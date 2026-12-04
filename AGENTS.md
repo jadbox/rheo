@@ -1004,6 +1004,18 @@ review rules for every change.
     chain is reported without a `has` conclusion, or a conclusion is cut when
     its sentence carries another claim.
 
+103. **A multi-word noun phrase is judged by its head.**
+    The kind-of gate called `is_noun` on the whole phrase, so `Snakes are
+    cold-blooded animals` was refused. The gate now checks the last word (the
+    head) of the lemma for both the bridge object and subject. Measured on the
+    natural 25-example corpus: **111 admitted, 7 property + 1 kind-of = 8 chains,
+    12 entailed, 99 roots, 6 removed, UDR 0, sound**. The new witness is `Snakes
+    are reptiles.` and `Reptiles are cold-blooded animals.` The class taxonomies
+    are unchanged (35/77, 34/75); the property corpus unchanged (25/56); the
+    Undivided unchanged **18/2,536**, 0 chains, sound. Test:
+    `a_multi_word_noun_head_chains`. Falsifier: an adjective object is admitted
+    as a kind-of chain, or a multi-word noun head is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

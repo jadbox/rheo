@@ -2580,10 +2580,12 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     continue;
                 }
                 // A kind-of chain is a chain of nouns; an adjective object
-                // (`X is invariant`) is a property, not a class.
+                // (`X is invariant`) is a property, not a class. A multi-word
+                // noun phrase is judged by its head (`cold-blooded animals`).
+                let head = |term: &str| term.split_whitespace().last().unwrap_or(term).to_string();
                 if let Some(wordnet) = wordnet
-                    && (!wordnet.is_noun(&lemma(&bridge.object))
-                        || !wordnet.is_noun(&lemma(&bridge.subject)))
+                    && (!wordnet.is_noun(&head(&lemma(&bridge.object)))
+                        || !wordnet.is_noun(&head(&lemma(&bridge.subject))))
                 {
                     continue;
                 }

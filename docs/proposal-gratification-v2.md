@@ -1806,6 +1806,17 @@ property analogue of the 43.1% class taxonomy and the first corpus-scale
 property core in the 25-50% range. Test:
 `the_property_chain_taxonomy_has_a_quarter_core`.
 
+**C7.81 a multi-word noun phrase is judged by its head (landed 2026-12-04).**
+The kind-of gate called `is_noun` on the whole phrase, so `Snakes are
+cold-blooded animals` was refused. The gate now checks the last word (the head)
+of the lemma for both the bridge object and subject. Measured on the natural
+25-example corpus: **111 admitted, 7 property + 1 kind-of = 8 chains, 12
+entailed, 99 roots, 6 removed, UDR 0, sound**. The new witness is `Snakes are
+reptiles.` and `Reptiles are cold-blooded animals.` The class taxonomies are
+unchanged (35/77, 34/75); the property corpus unchanged (25/56); the Undivided
+unchanged **18/2,536**, 0 chains, sound. Test:
+`a_multi_word_noun_head_chains`.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

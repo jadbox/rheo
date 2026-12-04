@@ -1067,6 +1067,25 @@ fn the_property_chain_taxonomy_has_a_quarter_core() {
 }
 
 #[test]
+fn a_multi_word_noun_head_chains() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Snakes are reptiles.\n\nReptiles are cold-blooded animals.\n\n\
+                Snakes are cold-blooded animals.\n";
+    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+        .expect("multi-word head corpus");
+    let kind = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .count();
+    assert_eq!(kind, 1, "{:?}", report.entailments);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("head chain: {kind}");
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
