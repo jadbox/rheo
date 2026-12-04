@@ -265,6 +265,13 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut glue = 0usize;
     let mut glue_clauses = 0usize;
     let mut gaps = 0usize;
+    let mut quotes = 0usize;
+    let mut noops = 0usize;
+    let mut unreads = 0usize;
+    let mut quote_examples: Vec<String> = Vec::new();
+    let mut noop_examples: Vec<String> = Vec::new();
+    let mut unread_reasons: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
     let mut contract_laws = 0usize;
     let mut contract_findings = 0usize;
     let mut body_laws = 0usize;
@@ -361,6 +368,30 @@ fn report(dir: &Path) -> Result<(), String> {
                     }
                 }
             }
+            Composition::Quote => {
+                quotes += 1;
+                if quote_examples.len() < 3 {
+                    quote_examples.push(format!(
+                        "quote `{anchor}` [{}:{}] — the reader fell back; not an operation",
+                        fact.file.display(),
+                        fact.name
+                    ));
+                }
+            }
+            Composition::NoOp => {
+                noops += 1;
+                if noop_examples.len() < 3 {
+                    noop_examples.push(format!(
+                        "no-op `{anchor}` [{}:{}] — the body does nothing",
+                        fact.file.display(),
+                        fact.name
+                    ));
+                }
+            }
+            Composition::Unread(reason) => {
+                unreads += 1;
+                *unread_reasons.entry(reason).or_default() += 1;
+            }
             Composition::Gap(reason) => {
                 gaps += 1;
                 *gap_reasons.entry(reason).or_default() += 1;
@@ -369,14 +400,30 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     let clauses: usize = derived.iter().map(|(_, _, _, _, _, ops)| *ops).sum();
     println!(
-        "  compositions: {} derived ({} operation clauses), {} single, {} glue ({} clauses), {} unprojectable",
+        "  compositions: {} derived ({} operation clauses), {} single, {} glue ({} clauses), {} quote, {} no-op, {} unread, {} gap",
         derived.len(),
         clauses,
         admitted,
         glue,
         glue_clauses,
+        quotes,
+        noops,
+        unreads,
         gaps
     );
+    for example in quote_examples.iter().chain(noop_examples.iter()) {
+        println!("    {example}");
+    }
+    if !unread_reasons.is_empty() {
+        println!(
+            "    unread reasons: {}",
+            unread_reasons
+                .iter()
+                .map(|(reason, count)| format!("{reason} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     println!(
         "  glue contracts: {contract_laws} claim laws, {contract_findings} claim findings, {body_laws} body laws, {post_states} post-state laws, {body_gaps} body gaps"
     );
@@ -480,22 +527,28 @@ enum Composition {
         clauses: usize,
         spec: rheo_reason::spec::Spec,
     },
+    /// The reader fell back to a quoted body: a named refusal, not an operation.
+    Quote,
+    /// The body has no effects: it does nothing, a no-op law.
+    NoOp,
+    /// The body could not be read (read/slice/explain/project): a named refusal.
+    Unread(&'static str),
     Gap(String),
 }
 
 fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
     let Ok(source) = fs::read_to_string(&fact.file) else {
-        return Composition::Gap("read".to_string());
+        return Composition::Unread("read");
     };
     let bare = fact.name.split('<').next().unwrap_or(&fact.name);
     let Some(slice) = rheo_reason::code_source::function_slice(&source, bare) else {
-        return Composition::Gap("slice".to_string());
+        return Composition::Unread("slice");
     };
     let Ok(prose) = rheo_rust::code_prose::explain_function(slice) else {
-        return Composition::Gap("explain".to_string());
+        return Composition::Unread("explain");
     };
     let Ok(spec) = rheo_reason::spec::project_prose("guide", &prose) else {
-        return Composition::Gap("project".to_string());
+        return Composition::Unread("project");
     };
     let operations = spec
         .effects
@@ -526,8 +579,12 @@ fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
             clauses: spec.effects.len(),
             operations,
         }
+    } else if spec.effects.is_empty() {
+        Composition::NoOp
+    } else if spec.effects.iter().any(|effect| effect.kind == "quote") {
+        Composition::Quote
     } else if spec.effects.len() <= 1 {
-        Composition::Gap("quote or empty".to_string())
+        Composition::Gap("a single non-quote effect".to_string())
     } else {
         Composition::Glue {
             clauses: spec.effects.len(),
