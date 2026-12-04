@@ -851,6 +851,17 @@ review rules for every change.
     Falsifier: a property chain is admitted as kind-of, or a plural bridge is
     silently dropped.
 
+91. **A plural generic copula is a definition and chains by lemma.**
+    `Mammals are animals.` was `claim_copula_miss`. A bare plural noun object
+    after `are` is now a definition (`is_noun && !is_adjective`), while a bare
+    adjective (`Variables are local.`, `All men are mortal.`) stays a property.
+    The chain compares terms by WordNet lemma, so `A dog is a mammal.` and
+    `Mammals are animals.` form one chain. Measured: the plural fixture is
+    **3 admitted, 1 chain, 1 removed, sound**; the singular taxonomy is
+    unchanged (**31 chains / 43.1%**), the Undivided book unchanged
+    (**18/2,579, 0 chains**), Koragraph 1 chain. Falsifier: an adjective object
+    is admitted as a definition, or a plural bridge is silently dropped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

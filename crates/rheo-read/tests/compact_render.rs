@@ -973,6 +973,41 @@ fn the_large_chain_taxonomy_has_a_quarter_core() {
 }
 
 #[test]
+fn a_plural_bridge_chains_with_a_singular_premise() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "A dog is a mammal.\n\nMammals are animals.\n\nA dog is an animal.\n\n\
+                The variables are local.\n";
+    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+        .expect("compact plural chain");
+    let bridge = report
+        .claims
+        .iter()
+        .find(|claim| claim.subject == "mammals")
+        .expect("plural bridge admitted");
+    // A bare plural noun is a definition; a bare adjective stays a property.
+    assert_eq!(bridge.pattern, "definition");
+    let local = report
+        .claims
+        .iter()
+        .find(|claim| claim.subject == "variables")
+        .expect("adjective predicate admitted");
+    assert_eq!(local.pattern, "property");
+    let chains = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .count();
+    assert_eq!(chains, 1, "{:?}", report.entailments);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "plural chain: {chains} chain, bridge `{}` -> `{}`",
+        bridge.subject, bridge.object
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

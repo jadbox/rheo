@@ -2538,6 +2538,14 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     // The middle premise is a definition and is not itself entailed; the first
     // premise is checked by the retained-claim set in the compaction.
     let mut concluded: BTreeSet<String> = out.iter().map(|edge| edge.conclusion.clone()).collect();
+    // Singular and plural surfaces name the same class; compare lemmas so
+    // `A dog is a mammal` and `Mammals are animals` form one chain.
+    let lemma = |term: &str| -> String {
+        let base = normalize_claim_term(term);
+        wordnet
+            .map(|wordnet| wordnet.lemmatize(&base))
+            .unwrap_or(base)
+    };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
@@ -2545,15 +2553,12 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     for claim in &admitted {
         if claim.pattern == "definition" {
             definitions_by_subject
-                .entry(normalize_claim_term(&claim.subject))
+                .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
         }
         by_subject_object
-            .entry((
-                normalize_claim_term(&claim.subject),
-                normalize_claim_term(&claim.object),
-            ))
+            .entry((lemma(&claim.subject), lemma(&claim.object)))
             .or_default()
             .push(claim);
     }
@@ -2561,8 +2566,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         if !matches!(premise.verb.as_str(), "is" | "are") {
             continue;
         }
-        let Some(middle) = definitions_by_subject.get(&normalize_claim_term(&premise.object))
-        else {
+        let Some(middle) = definitions_by_subject.get(&lemma(&premise.object)) else {
             continue;
         };
         for bridge in middle {
@@ -2572,15 +2576,12 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             // A kind-of chain is a chain of nouns; an adjective object
             // (`X is invariant`) is a property, not a class.
             if let Some(wordnet) = wordnet
-                && (!wordnet.is_noun(&normalize_claim_term(&bridge.object))
-                    || !wordnet.is_noun(&normalize_claim_term(&bridge.subject)))
+                && (!wordnet.is_noun(&lemma(&bridge.object))
+                    || !wordnet.is_noun(&lemma(&bridge.subject)))
             {
                 continue;
             }
-            let target = (
-                normalize_claim_term(&premise.subject),
-                normalize_claim_term(&bridge.object),
-            );
+            let target = (lemma(&premise.subject), lemma(&bridge.object));
             let Some(conclusions) = by_subject_object.get(&target) else {
                 continue;
             };

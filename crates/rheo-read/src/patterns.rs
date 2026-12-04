@@ -533,10 +533,16 @@ fn definitions(
                 "to" | "of" | "for" | "in" | "with" | "by" | "on" | "at" | "from" | "as" | "than"
             )
         });
-        let noun_phrase = tokens[index] == "are"
-            && object.split_whitespace().count() >= 2
-            && !adverb
-            && !preposition;
+        // A plural copula with a bare noun object is still a definition
+        // (`Mammals are animals`), but a bare adjective is a property
+        // (`Variables are local`). A word that is both stays a property.
+        let object_words = object.split_whitespace().count();
+        let bare_noun = tokens[index] == "are"
+            && object_words == 1
+            && nouns
+                .is_some_and(|wordnet| wordnet.is_noun(&object) && !wordnet.is_adjective(&object));
+        let noun_phrase =
+            tokens[index] == "are" && (object_words >= 2 || bare_noun) && !adverb && !preposition;
         if words.len() <= 4
             && !clause
             && !repeated

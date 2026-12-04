@@ -1678,6 +1678,16 @@ plural/singular lemma comparison has no consumer and was reverted. The
 singular-bridge taxonomy remains 31 chains / 43.1%. Next law: admit a plural
 generic copula.
 
+**C7.69 a plural generic copula is a definition and chains by lemma (landed
+2026-12-04).** `Mammals are animals.` was `claim_copula_miss`. A bare plural noun
+object after `are` is now a definition (`is_noun && !is_adjective`), while a
+bare adjective (`Variables are local.`, `All men are mortal.`) stays a property.
+The chain compares terms by WordNet lemma, so `A dog is a mammal.` and `Mammals
+are animals.` form one chain. Measured: the plural fixture is **3 admitted, 1
+chain, 1 removed, sound**; the singular taxonomy is unchanged (**31 chains /
+43.1%**), the Undivided book unchanged (**18/2,579, 0 chains**), Koragraph 1
+chain.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
