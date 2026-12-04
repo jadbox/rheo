@@ -637,6 +637,15 @@ review rules for every change.
     excluded), not the core. A 50% prose core has no proof yet. Falsifier: a
     non-entailed claim is dropped, or the unparsed/OCR frontier is hidden.
 
+66. **A peephole line count is not a code core.** The code core
+    (`receipt --assess FILE --core`) is a **93.7%** contract/mechanism summary,
+    not a rewrite. The optimizer on `consistency.rs` applied **6** law-witness
+    rewrites (**net -7 lines**) with the crate suite green, but the inlining
+    reduced clarity and is not an essential-operation reduction; the change was
+    reverted. A 25–50% code rewrite needs a synthesis oracle, not a peephole
+    pass. Falsifier: a peephole line count is called a code core, or a rewrite
+    is shipped without a green oracle and a readability check.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

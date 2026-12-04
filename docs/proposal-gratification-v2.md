@@ -1487,10 +1487,18 @@ coverage), so the core is nearly the full ledger. A 30-claim gold measures the
 term basis (**4/10** laws kept, **3/3** artifacts excluded). A 50% prose core
 still has no proof.
 
-**C7.44 next law (P0): a code core with a green oracle.** Take the term/contract
-selection to a real file, re-emit the essential operations, and require the
-crate's test suite green plus a measured line reduction; otherwise name the
-refusal. Falsifier: a rewrite without a green oracle, or a contract dropped.
+**C7.44 a peephole line count is not a code core (first slice, 2026-12-03).**
+The code core is a **93.7%** contract/mechanism summary. The optimizer on
+`consistency.rs` applied **6** law-witness rewrites (**net -7 lines**) with the
+crate suite green, but the inlining reduced clarity and is not an
+essential-operation reduction; the change was reverted. The named refusal
+stands: a 25–50% code rewrite needs a synthesis oracle.
+
+**C7.45 next law (P0): code synthesis with a green oracle.** Re-emit the
+essential operation for a real function (not a peephole inline), require the
+crate suite green and a measured line reduction, and refuse by name when the
+synthesis is not witnessed. Falsifier: a projection is called a rewrite, or a
+peephole line count is called a core.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
