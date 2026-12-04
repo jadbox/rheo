@@ -1077,7 +1077,8 @@ fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &s
     let new_count = shown + (new.len() - head - tail) + tail_shown;
     let hunk = start + head - shown;
     let displayed = path.display().to_string();
-    let displayed = displayed.strip_prefix('/').unwrap_or(&displayed);
+    let displayed = displayed.strip_prefix("./").unwrap_or(&displayed);
+    let displayed = displayed.strip_prefix('/').unwrap_or(displayed);
     println!("--- a/{displayed}");
     println!("+++ b/{displayed}");
     println!("@@ -{hunk},{old_count} +{hunk},{new_count} @@");
@@ -1182,8 +1183,18 @@ fn optimize_code_file(
 /// One directory, one effect. `simplify` previews by default and writes only
 /// with an explicit mode; `optimize` keeps the gated in-place write.
 fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, String> {
-    let mut files = Vec::new();
-    collect_code(dir, &mut files)?;
+    let mut files = if dir.join("Cargo.toml").is_file() || !crate::project::members(dir).is_empty()
+    {
+        // The human crawl: the guide, then each member's entry points and src.
+        crate::project::crawl(dir)
+    } else {
+        let mut flat = Vec::new();
+        collect_code(dir, &mut flat)?;
+        flat
+    };
+    if files.is_empty() {
+        collect_code(dir, &mut files)?;
+    }
     if files.is_empty() {
         return Err(format!(
             "{} holds no code or prose file to optimize",
