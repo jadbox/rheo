@@ -2877,20 +2877,15 @@ fn definitional_relation(
             .to_ascii_lowercase()
     };
     let words: Vec<String> = subject.split_whitespace().map(clean).collect();
-    let Some(first) = words
-        .iter()
-        .find(|word| !word.is_empty() && !crate::reader::stopword(word))
-    else {
-        return false;
-    };
-    if !wordnet.is_noun(first) || wordnet.is_adjective(first) {
-        return false;
-    }
-    let head = words
+    // The head noun is the term; a leading adjective (`ontological`, `quantum`,
+    // `relativistic`) is not a reason to reject the definition.
+    let Some(head) = words
         .iter()
         .rev()
         .find(|word| !word.is_empty() && wordnet.is_noun(word) && !wordnet.is_adjective(word))
-        .unwrap_or(first);
+    else {
+        return false;
+    };
     if terms.get(head).copied().unwrap_or(0) < 2 {
         return false;
     }

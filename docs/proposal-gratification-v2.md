@@ -1538,11 +1538,20 @@ excluded. The equation is kept as an OCR span, not parsed.
 
 **C7.52 the core reports definitional support and an undefined frontier
 (landed 2026-12-03).** The `core` receipt carries `defined_terms`,
-`supported_claims`, and a top-20 `undefined_frontier`. Undivided: **15 defined
-terms**, **138 / 2,579** admitted claims supported (5.3%); the frontier is led
-by `interpretation`, `theory`, `particle`. This is a support graph, not an
+`supported_claims`, and a top-20 `undefined_frontier`. Undivided: **34 defined
+terms**, **334 / 2,579** admitted claims supported (13.0%); the frontier is led
+by `theory`, `function`, `particle`, `interpretation`. This is a support graph, not an
 entailment; a supported claim is kept. The next definitional law grows the
 basis from the frontier, with the gold as the precision gate.
+
+**C7.53 a leading adjective does not reject a definition (landed
+2026-12-03).** The subject's head noun is the term; requiring the first content
+word to be a noun rejected `ontological interpretation`, `quantum theory`, and
+`relativistic particle`. The fix raises defined terms **15 -> 34** and supported
+claims **138 -> 334 / 2,579 (13.0%)**; the frontier is `theory` 72, `function`
+65, `particle` 63, `interpretation` 54. The core is **436 sentences / 60,412
+chars (93.4%)**, 379 law spans; gold **9/10**, 3/3 artifacts. Next: a reader law
+for the frontier terms, or a user code target.
 
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical

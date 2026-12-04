@@ -714,11 +714,20 @@ review rules for every change.
 
 74. **The core reports its definitional support and undefined frontier.** The
     `core` receipt carries `support` (defined terms, supported claims, top-20
-    undefined terms). On the Undivided Universe: **15 defined terms**, **138 /
-    2,579** admitted claims use one (5.3%), and the frontier is led by
-    `interpretation`, `theory`, `particle`. That is a support graph, not an
+    undefined terms). On the Undivided Universe: **34 defined terms**, **334 /
+    2,579** admitted claims use one (13.0%), and the frontier is led by
+    `theory`, `function`, `particle`, `interpretation`. That is a support graph, not an
     entailment: a supported claim is still kept. Falsifier: a support count is
     reported without the frontier, or a supported claim is called entailed.
+
+75. **A leading adjective does not reject a definition.** The subject's head
+    noun is the term; requiring the *first* content word to be a noun rejected
+    `ontological interpretation`, `quantum theory`, and `relativistic particle`.
+    The fix raises defined terms **15 -> 34** and supported claims **138 -> 334
+    / 2,579 (13.0%)**; the frontier is `theory` 72, `function` 65, `particle`
+    63, `interpretation` 54. The core is **436 sentences / 60,412 chars
+    (93.4%)**, 379 law spans; gold **9/10**, 3/3 artifacts. Falsifier: a leading
+    adjective rejects a term definition again.
 
 ## Working method
 
