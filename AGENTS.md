@@ -2035,6 +2035,17 @@ review rules for every change.
     `pure`; `rheo-reason` 92 suites, clippy 0. Falsifier: a writing function is
     claimed pure, or a pure callee makes its caller impure.
 
+183. **The Python AST lens is the same two shapes.** `rheo_py::core_ast`
+    reads `total = 0; for value in values: total += value; return total` as the
+    engine's `Reduce` and `out = []; for value in values: out.append(e);
+    return out` as `Transform` from tree-sitter-python. The adapter owns the
+    node table (`augmented_assignment`, `for_statement` with `left`/`right`,
+    `attribute`/`append`); the mechanism is the engine's. Measured: the prose
+    sentence and the AST share one key for both shapes; a non-loop body refuses
+    by name; `rheo-py` 6 suites, clippy 0; `op_coverage` 31 operations, 4,569
+    accepted (0.67%). Falsifier: the Python body and its prose sentence differ
+    in key, or a non-accumulator body is admitted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

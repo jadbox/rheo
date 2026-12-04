@@ -7,6 +7,8 @@
 use rheo_reason::adapter::identifier as simple;
 
 /// Explain the function `name` in `source` (a `.py` file).
+pub mod core_ast;
+
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
     let body = strip_hash_comments(&body);

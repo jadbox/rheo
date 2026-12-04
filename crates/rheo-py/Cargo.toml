@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 rheo-reason = { path = "../rheo-reason" }
+tree-sitter = "0.25"
+tree-sitter-python = "0.23"
