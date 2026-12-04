@@ -729,6 +729,15 @@ review rules for every change.
     (93.4%)**, 379 law spans; gold **9/10**, 3/3 artifacts. Falsifier: a leading
     adjective rejects a term definition again.
 
+76. **A frontier term is a review item, not a missing definition.** The top
+    undefined terms are common nouns (`theory`, `function`, `particle`,
+    `interpretation`). Their copular sentences are state claims ("the particle
+    is at rest", "the theory is valid"), not definitions; a frontier reader
+    would admit states as laws. The frontier is a review list; the next law is
+    a technical-term filter (multi-word/rare), not a blanket reader. Falsifier:
+    a state claim is admitted as a definition, or a technical term is dropped
+    with the common ones.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

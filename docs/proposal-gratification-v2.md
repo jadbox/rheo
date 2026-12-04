@@ -1553,6 +1553,15 @@ claims **138 -> 334 / 2,579 (13.0%)**; the frontier is `theory` 72, `function`
 chars (93.4%)**, 379 law spans; gold **9/10**, 3/3 artifacts. Next: a reader law
 for the frontier terms, or a user code target.
 
+**C7.54 a frontier term is a review item, not a missing definition (measured
+refusal, 2026-12-03).** The top undefined terms are common nouns (`theory` 72,
+`function` 65, `particle` 63, `interpretation` 54). Their copular sentences are
+state claims ("the particle is at rest", "the theory is valid"), not
+definitions; a frontier reader would admit states as laws. The next law is a
+technical-term filter (multi-word/rare), not a blanket reader.
+Falsifier: a state claim is admitted as a definition, or a technical term is
+dropped with the common ones.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
