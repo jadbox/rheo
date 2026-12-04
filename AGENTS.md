@@ -2118,8 +2118,10 @@ review rules for every change.
     a `state` body, and "state" is not a mechanism. The reader version is
     **0 laws, 13 gaps** on the real whitepaper: the guide describes these
     compositions in prose or abbreviates the sentence with `…`, so it states no
-    mechanism. The gap names the missing class or says the guide states no
-    mechanism. Falsifier: a cue word admits a claim the reader refuses, or a
+    mechanism. The code's own doc sentence is the second witness (the same
+    claim source the glue path uses); on the 13 it also states no mechanism, so
+    the measured rate stays **0/13**. The gap names the class neither source
+    states. Falsifier: a cue word admits a claim the reader refuses, or a
     parsed guide sentence is not counted.
 
 ## Working method

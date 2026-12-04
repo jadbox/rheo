@@ -481,19 +481,33 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut composition_laws = 0usize;
     // A gap names the missing class, or the reason the guide states nothing.
     let mut composition_gaps: Vec<(&str, Option<&'static str>)> = Vec::new();
-    for (anchor, path, line, _, _, _, kinds) in &derived {
+    for (anchor, path, line, fact, _, _, kinds) in &derived {
         let stated = guide_operation_kinds(path, *line, anchor);
-        if stated.is_empty() {
-            composition_gaps.push((anchor, None));
-            continue;
-        }
-        if let Some(missing) = kinds.iter().find(|kind| !stated.contains(kind)) {
-            composition_gaps.push((anchor, Some(missing)));
-        } else {
+        let missing = kinds.iter().find(|kind| !stated.contains(kind));
+        if missing.is_none() {
             composition_laws += 1;
             println!(
                 "    composition law: `{anchor}` [{}:{line}] names its {} operation classes ({})",
                 path.display(),
+                kinds.len(),
+                kinds.join(", ")
+            );
+            continue;
+        }
+        // The code's own doc sentence is the second witness: a function whose
+        // doc states the mechanism is checked against the body it describes.
+        let doc = fs::read_to_string(&fact.file)
+            .ok()
+            .and_then(|source| doc_text(&source, anchor));
+        let doc_kinds = doc.as_deref().map(statement_kinds).unwrap_or_default();
+        if let Some(missing) = kinds.iter().find(|kind| !doc_kinds.contains(kind)) {
+            composition_gaps.push((anchor, Some(missing)));
+        } else {
+            composition_laws += 1;
+            println!(
+                "    doc law: `{anchor}` [{}:{line}] -> {} states {} operation classes ({})",
+                path.display(),
+                fact.file.display(),
                 kinds.len(),
                 kinds.join(", ")
             );
@@ -642,6 +656,27 @@ fn is_operation_kind(kind: &str) -> bool {
             | "state"
             | "transform"
     )
+}
+
+/// The operation classes a text's sentences state, each read by
+/// `project_prose`. A sentence that does not project states no mechanism.
+fn statement_kinds(text: &str) -> Vec<&'static str> {
+    let mut kinds = Vec::new();
+    for sentence in text.split(". ") {
+        let sentence = sentence.trim().trim_end_matches('.');
+        if sentence.is_empty() {
+            continue;
+        }
+        let Ok(spec) = rheo_reason::spec::project_prose("claim", sentence) else {
+            continue;
+        };
+        for effect in &spec.effects {
+            if is_operation_kind(effect.kind) && !kinds.contains(&effect.kind) {
+                kinds.push(effect.kind);
+            }
+        }
+    }
+    kinds
 }
 
 /// The operation classes the guide's own sentences state about `anchor`. The
