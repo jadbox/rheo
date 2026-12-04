@@ -1711,6 +1711,15 @@ review rules for every change.
     post-state, 0 gaps. Falsifier: a value dispatch is called a post-state, or a
     bind is called an operation.
 
+156. **A quote is a named refusal; an empty body is a no-op law.** The
+    unprojectable glue splits by cause: a quote is the reader's fallback (a
+    named refusal, not an operation); an empty body is a no-op law (it does
+    nothing); a read/slice/explain/project failure is `unread`. Measured:
+    `rheo ./` **16 quote, 0 no-op, 1 unread, 0 gap**; `dzog3d` 2 quote. A
+    quote is never counted as an operation, and a no-op is not a quote.
+    Falsifier: a quote is called an operation, or an empty body is called a
+    quote.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
