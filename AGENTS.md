@@ -889,6 +889,20 @@ review rules for every change.
     outside it is missed. Falsifier: a lead-in outside the cue class is missed,
     or a dialogue/thought frame is split.
 
+94. **A speculative cue is a word, not a substring.**
+    `speculative` matched substrings: `plants` contained `plan`, `division`
+    contained `vision`, `greatest` contained `test`; all were falsely candidate.
+    The **claim** gate now matches whole words/lemmas, while the **event** gate
+    keeps the measured legacy substring behavior (the event gold is the
+    authority; a reported thought stays an event). The fix unlocks the plant
+    chains. Measured: plural corpus **75 admitted, 34 chains, 34 removed, UDR
+    0, 45.3%, sound**; five-chain taxonomy **5/5**; singular large **35/77 =
+    45.5%**; Undivided **18/2,536 (0.71%)**, 0 chains, sound, term basis **52
+    terms / 535 supported (21.1%)**; Dune roles **44/48 exact (0.92)**, events
+    exact, prompts **0.90**. The event gate retains the legacy substring list;
+    the claim path is precise. Falsifier: a plant/division/greatest claim is
+    candidate, or a modal event is admitted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

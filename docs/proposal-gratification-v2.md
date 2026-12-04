@@ -1710,6 +1710,18 @@ prompts stay **0.90 (27/30)**; the large taxonomy unchanged (**31 chains /
 43.1%**); the Undivided book **18/2,577, 0 chains, sound** (the denominator
 moves from 2,579; entailed is unchanged). The cue class is a closed lexicon.
 
+**C7.72 a speculative cue is a word, not a substring (landed 2026-12-04).**
+`speculative` matched substrings: `plants` contained `plan`, `division`
+contained `vision`, `greatest` contained `test`; all were falsely candidate.
+The **claim** gate now matches whole words/lemmas, while the **event** gate
+keeps the measured legacy substring behavior (the event gold is the authority;
+a reported thought stays an event). Measured: new plural corpus **75 admitted,
+34 chains, 34 removed, UDR 0, 45.3%, sound**; five-chain taxonomy **5/5**;
+singular large **35/77 = 45.5%**; Undivided **18/2,536 (0.71%)**, 0 chains,
+sound, term basis **52 terms / 535 supported (21.1%)**; Dune roles **44/48
+exact (0.92)**, events exact, prompts **0.90**. The event gate retains the
+legacy substring list; the claim path is precise.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

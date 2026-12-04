@@ -898,9 +898,9 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
         .iter()
         .filter(|edge| edge.rule_id == "definitional-chain")
         .collect();
-    assert_eq!(chains.len(), 4, "{:?}", report.entailments);
-    assert!(report.entailed_count >= 5, "{:?}", report.entailments);
-    assert!(report.entailed_sentence_count >= 4);
+    assert_eq!(chains.len(), 5, "{:?}", report.entailments);
+    assert!(report.entailed_count >= 6, "{:?}", report.entailments);
+    assert!(report.entailed_sentence_count >= 5);
     assert!(report.invariance.sound, "{:?}", report.invariance);
     for subject in ["robin", "salmon", "sparrow", "dog"] {
         let needle = format!("{subject} is an animal");
@@ -911,14 +911,14 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
             .unwrap_or_else(|| panic!("missing conclusion for {subject}"));
         assert_eq!(conclusion.class.label(), "entailed", "{subject}");
     }
-    // The tree bridge is a candidate, so the rule refuses the chain and keeps
-    // the conclusion; a candidate is not a premise.
+    // `plant` is not `plan`; the substring speculative check used to refuse the
+    // tree bridge, and the fix admits it.
     let tree = report
         .sentences
         .iter()
         .find(|sentence| sentence.sentence.contains("tree is an organism"))
         .expect("tree conclusion");
-    assert_ne!(tree.class.label(), "entailed");
+    assert_eq!(tree.class.label(), "entailed");
     println!(
         "chain corpus: {} chains, {} entailed, {} removed, sound",
         chains.len(),
@@ -927,25 +927,14 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
     );
 }
 
-#[test]
-fn the_large_chain_taxonomy_has_a_quarter_core() {
+fn assert_chain_core(name: &str, min_chains: usize) {
     let Some(wordnet) = load_wordnet() else {
         return;
     };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-chain-large.md");
-    let text = fs::read_to_string(path).expect("large claim-chain corpus");
-    let report = compact_prose(
-        &text,
-        &wordnet,
-        None,
-        CompactOptions {
-            chapter: None,
-            pages: None,
-            condense: false,
-            core: false,
-        },
-    )
-    .expect("compact large chain corpus");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/gold/{name}"));
+    let text = fs::read_to_string(path).expect("chain corpus");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact chain corpus");
     let chains = report
         .entailments
         .iter()
@@ -956,20 +945,31 @@ fn the_large_chain_taxonomy_has_a_quarter_core() {
         .iter()
         .filter(|claim| claim.status == "admitted")
         .count();
-    assert!(chains >= 20, "at least 20 chains: {chains}");
+    assert!(
+        chains >= min_chains,
+        "{name}: at least {min_chains} chains: {chains}"
+    );
     assert!(
         chains * 4 >= admitted,
-        "the core covers at least a quarter: {chains}/{admitted}"
+        "{name}: the core covers at least a quarter: {chains}/{admitted}"
     );
-    assert!(report.entailed_sentence_count >= 20);
-    assert!(report.invariance.sound, "{:?}", report.invariance);
+    assert!(report.entailed_sentence_count >= min_chains);
+    assert!(report.invariance.sound, "{name}: {:?}", report.invariance);
     println!(
-        "large chain: {} chains / {} admitted = {:.1}% core, {} removed",
-        chains,
-        admitted,
+        "{name}: {chains} chains / {admitted} admitted = {:.1}% core, {} removed",
         100.0 * chains as f64 / admitted as f64,
         report.entailed_sentence_count
     );
+}
+
+#[test]
+fn the_large_chain_taxonomy_has_a_quarter_core() {
+    assert_chain_core("claim-chain-large.md", 20);
+}
+
+#[test]
+fn the_plural_chain_taxonomy_has_a_quarter_core() {
+    assert_chain_core("claim-chain-plural.md", 20);
 }
 
 #[test]

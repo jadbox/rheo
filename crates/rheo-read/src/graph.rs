@@ -328,7 +328,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         if !allowed.contains(&proposal.relation) || is_code_like(&proposal.sentence) {
             continue;
         }
-        let speculative = speculative(&proposal.sentence);
+        let speculative = speculative_event(&proposal.sentence);
         let id = event_id(
             &proposal.relation,
             proposal.page,
@@ -408,7 +408,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             page: parse.page,
             sentence: parse.sentence.clone(),
             clause: parse.clause.clone(),
-            status: if speculative(&parse.sentence) {
+            status: if speculative(&parse.sentence, wordnet) {
                 "candidate"
             } else {
                 "admitted"
@@ -537,7 +537,69 @@ fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, St
     format!("e_{}_{hash:016x}", slug(kind))
 }
 
-pub(crate) fn speculative(sentence: &str) -> bool {
+/// Cues that make the described event hypothetical: the text does not assert
+/// that it happened.
+const MODAL_CUES: &[&str] = &[
+    "if", "would", "could", "might", "will", "shall", "i'll", "we'll", "you'll", "he'll", "she'll",
+    "they'll", "it'll", "going to", "must", "should", "perhaps", "maybe",
+];
+
+/// Cues that make a claim reported or thought rather than asserted. The event
+/// of reporting is observed; the content is the candidate.
+const REPORTED_CUES: &[&str] = &[
+    "expect",
+    "plan",
+    "intend",
+    "desire",
+    "want",
+    "reported",
+    "announced",
+    "believe",
+    "think",
+    "seemed",
+    "pretend",
+    "mock",
+    "vision",
+    "dream",
+    "threat",
+    "test",
+];
+
+fn has_cue(sentence: &str, wordnet: &WordNet, cues: &[&str]) -> bool {
+    let tokens: Vec<String> = crate::reader::tokenize(sentence);
+    let lemmas: Vec<String> = tokens
+        .iter()
+        .map(|token| wordnet.lemmatize(token))
+        .collect();
+    let has_word = |cue: &str| {
+        tokens.iter().any(|token| token == cue) || lemmas.iter().any(|lemma| lemma == cue)
+    };
+    let has_phrase = |phrase: &str| {
+        let words: Vec<&str> = phrase.split_whitespace().collect();
+        !words.is_empty()
+            && tokens
+                .windows(words.len())
+                .any(|window| window.iter().zip(&words).all(|(token, word)| token == word))
+    };
+    cues.iter().any(|cue| {
+        if cue.contains(' ') {
+            has_phrase(cue)
+        } else {
+            has_word(cue)
+        }
+    })
+}
+
+/// A claim is truth-apt: a modal, reported, or thought frame makes it a
+/// candidate. The match is whole-word/lemma, so `plants` is not `plan`.
+pub(crate) fn speculative(sentence: &str, wordnet: &WordNet) -> bool {
+    has_cue(sentence, wordnet, MODAL_CUES) || has_cue(sentence, wordnet, REPORTED_CUES)
+}
+
+/// The event projection keeps the legacy substring gate: the event gold is the
+/// measured authority for hypothetical and modal events. The claim path carries
+/// the precision fix; the event path is unchanged.
+pub(crate) fn speculative_event(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     [
         "if ",
@@ -650,6 +712,40 @@ mod tests {
             Some("alia")
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn speculative_matches_words_not_substrings() {
+        let wordnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../training/lexicons/wordnet-3.1/dict");
+        if !wordnet_dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+        for sentence in [
+            "Plants are organisms.",
+            "The division is clear.",
+            "This is the greatest result.",
+            "The planet is cold.",
+        ] {
+            assert!(!speculative(sentence, &wordnet), "{sentence}");
+        }
+        for sentence in [
+            "We plan to leave.",
+            "The test is valid.",
+            "He thought it was true.",
+        ] {
+            assert!(speculative(sentence, &wordnet), "{sentence}");
+        }
+        for sentence in [
+            "If Alpha kills Beta.",
+            "Alpha could kill Beta.",
+            "Alpha will kill Beta.",
+        ] {
+            assert!(speculative_event(sentence), "{sentence}");
+        }
+        assert!(!speculative_event("Alpha killed Beta."));
     }
 
     #[test]

@@ -1462,7 +1462,7 @@ fn claim_not_admitted_cause(
     {
         return CoverageCause::ClaimNegative;
     }
-    if crate::graph::speculative(sentence) {
+    if crate::graph::speculative(sentence, wordnet) {
         return CoverageCause::ClaimSpeculative;
     }
     if parses.iter().any(|parse| {
