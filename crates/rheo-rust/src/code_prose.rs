@@ -449,6 +449,11 @@ fn write_backwards_body(name: &str, body: &str) -> Option<String> {
 fn argmin_body(name: &str, body: &str) -> Option<String> {
     let flat = body.trim().trim_end_matches(';').trim();
     let flat = flat.strip_prefix("return ").unwrap_or(flat);
+    // The chain must be the whole body, not a clause inside a statement run.
+    // A `min_by_key` in the middle leaves a `;` or a brace on the prefix; a
+    // collection/key that carries one is a different body, and the generic
+    // reader must name it.
+    let whole = |text: &str| !text.contains(';') && !text.contains('{') && !text.contains('}');
     // Index: `xs.iter().enumerate().map(|(index, x)| (index, key))
     // .filter(|(_, d)| *d < f64::INFINITY).min_by(...).map(|(index, _)| index
     // as i64).unwrap_or(0)`.
@@ -461,7 +466,11 @@ fn argmin_body(name: &str, body: &str) -> Option<String> {
         let collection = collection.trim();
         let sample = sample.trim();
         let key = key.trim();
-        if !collection.is_empty() && !sample.is_empty() && !key.is_empty() {
+        if whole(collection)
+            && !collection.is_empty()
+            && !sample.is_empty()
+            && !key.is_empty()
+        {
             return Some(format!(
                 "`{name}` returns the index of the `{sample}` in `{collection}` with the smallest `{key}` while ignoring a key that is not below positive infinity or `0`."
             ));
@@ -475,7 +484,12 @@ fn argmin_body(name: &str, body: &str) -> Option<String> {
         let collection = collection.trim();
         let param = param.trim();
         let key = key.trim();
-        if !collection.is_empty() && !param.is_empty() && !key.is_empty() {
+        if whole(collection)
+            && whole(key)
+            && !collection.is_empty()
+            && !param.is_empty()
+            && !key.is_empty()
+        {
             return Some(format!(
                 "`{name}` returns the `{param}` in `{collection}` with the smallest `{key}` or `None`."
             ));
@@ -3326,6 +3340,26 @@ fn matching(text: &str, open: usize) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `min_by_key` inside a statement run is a clause, not the whole
+    /// body: the inverse must not treat the prefix as its collection.
+    #[test]
+    fn a_min_by_key_inside_a_statement_run_is_not_the_whole_body() {
+        let body = "if xs.is_empty() {\n        return None;\n    }\n    let c: Vec<_> = xs.iter().collect();\n    if let Some((x, _)) = c.iter().min_by_key(|(_, k)| *k) {\n        return Some(*x);\n    }\n    None";
+        assert!(
+            argmin_body("f", body).is_none(),
+            "{:?}",
+            argmin_body("f", body)
+        );
+    }
+
+    #[test]
+    fn a_single_argmin_chain_is_the_body() {
+        assert_eq!(
+            argmin_body("f", "xs.iter().min_by_key(|x| *x).copied()").as_deref(),
+            Some("`f` returns the `x` in `xs` with the smallest `*x` or `None`.")
+        );
+    }
 
     #[test]
     fn a_single_if_else_explains() {
