@@ -656,6 +656,15 @@ review rules for every change.
     with a red→green test. Falsifier: an exact round trip is called a
     reduction, or a shorter body is applied without the crate suite green.
 
+68. **A fold is read exactly but is not a line reduction.** `quantity_claims`
+    was rewritten from a nested accumulator loop to
+    `pages().flat_map(...).filter_map(...).collect()`. The crate suite is
+    **green** and `check` on the new body is **exact**, but the diff is **9/9
+    lines (net 0)**. The higher-law form is verified; the 25–50% code-core claim
+    is a named refusal. A real reduction needs an accumulator whose fold
+    actually removes lines. Falsifier: a fold is sold as a reduction with an
+    unchanged line count, or the crate suite is not green.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

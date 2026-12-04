@@ -1502,11 +1502,16 @@ readability regression and were reverted. The code core remains a **93.7%**
 contract/mechanism spec; a verified essential-operation reduction has no proof.
 The named refusal stands.
 
-**C7.46 next law (P0): a higher-law code synthesis.** Recognize a fold/pattern
-form that is shorter than the source (a manual accumulator, a repeated branch, a
-wrapper chain), re-emit it, and require the crate suite green plus a measured
-line reduction; otherwise refuse by name. Falsifier: an exact round trip is
-called a reduction, or a peephole line count is called a core.
+**C7.46 a fold is read exactly but is not a line reduction (first slice,
+2026-12-03).** `quantity_claims` was rewritten from a nested accumulator loop to
+`pages().flat_map(...).filter_map(...).collect()`. The crate suite is green,
+`check` is exact, and the diff is **9/9 lines (net 0)**. The higher-law form is
+verified; the 25–50% code-core claim is a named refusal.
+
+**C7.47 next law (P0): a fold that removes lines.** Find an accumulator,
+repeated branch, or wrapper chain whose fold/pattern form is measurably
+shorter, re-emit it, and require the crate suite green. Falsifier: a fold is
+sold as a reduction with an unchanged line count, or the suite is not green.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a

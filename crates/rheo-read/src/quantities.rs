@@ -28,15 +28,15 @@ pub struct QuantityClaim {
 /// Extract named quantities from a document. Every row carries its page and
 /// sentence; an unparsable or hedged statement produces nothing.
 pub fn quantity_claims(text: &str) -> Vec<QuantityClaim> {
-    let mut out = Vec::new();
-    for page in reader::pages(text) {
-        for sentence in reader::sentences(&page.text) {
-            if let Some(claim) = parse_quantity(&sentence, page.number) {
-                out.push(claim);
-            }
-        }
-    }
-    out
+    reader::pages(text)
+        .into_iter()
+        .flat_map(|page| {
+            let number = page.number;
+            reader::sentences(&page.text)
+                .into_iter()
+                .filter_map(move |sentence| parse_quantity(&sentence, number))
+        })
+        .collect()
 }
 
 fn parse_quantity(sentence: &str, page: usize) -> Option<QuantityClaim> {
