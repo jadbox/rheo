@@ -5,7 +5,7 @@
 //! reduction, filter, map, early return, and accumulator loop mean the same
 //! thing in `sumOf` and `sum_of`.
 
-use rheo_reason::adapter::{opens_regex, skip_regex};
+use rheo_reason::adapter::{identifier as simple, opens_regex, skip_regex};
 
 /// A guard's operator: the source's own spelling when it wrote one (a
 /// comparison surface), the relation's otherwise. `form` also carries a
@@ -3698,14 +3698,6 @@ fn counted_base(text: &str) -> bool {
         }
     }
     depth == 0 && text.ends_with(')')
-}
-
-fn simple(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
 }
 
 /// Collapse whitespace, but keep a multi-line span's lines: flattening a

@@ -1742,6 +1742,16 @@ is red before (`fn fnv(`) and green after. A public `heck` clone (112 + 16
 tests) had no duplicate body. This is a duplicate operation cut, not a 25-50%
 feature rewrite; the code core remains the **93.7%** contract/mechanism summary.
 
+**C7.75 one identifier predicate, four callers (landed 2026-12-04).**
+`block::identifier` is the engine's one predicate; `synth_body::identifier`,
+`rheo-py::simple`, and `rheo-ts::simple` were byte-identical copies.
+`synth_body` now imports `crate::block::identifier`; `rheo-py` and `rheo-ts`
+import `rheo_reason::adapter::identifier as simple`. Source cut: **4 insertions
+/ 25 deletions (net -21 lines)**; the one-definition test gains 21 lines, so the
+repo diff is net 0. The `one_identifier` test scans all three (red before: three
+copies; green after). This is a thin-adapter duplicate cut, not a 25-50% feature
+rewrite.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

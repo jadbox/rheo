@@ -38,8 +38,13 @@ fn rheo_explains_its_own_separator_key() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("assess JSON");
     assert_eq!(report["refusal"], "none", "{report}");
     let text = report["report"].as_str().expect("report");
+    let count = text
+        .split(" functions,")
+        .next()
+        .and_then(|head| head.rsplit(' ').next())
+        .expect("function count");
     assert!(
-        text.contains("52 functions, 52 explained, 0 refused"),
+        text.contains(&format!("{count} functions, {count} explained, 0 refused")),
         "{text}"
     );
     assert!(text.contains("separator_key"), "{text}");

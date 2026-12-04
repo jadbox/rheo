@@ -7,6 +7,7 @@
 //! them.
 
 use crate::spec::Spec;
+use crate::block::identifier;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reduction {
@@ -3152,14 +3153,6 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             }
         }
     }
-}
-
-fn identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
 }
 
 #[cfg(test)]

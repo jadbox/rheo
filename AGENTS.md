@@ -927,6 +927,18 @@ review rules for every change.
     **93.7%** contract/mechanism summary. Falsifier: a second FNV definition
     returns, or the hash changes without a covering test.
 
+97. **One identifier predicate, four callers.**
+    `block::identifier` is the engine's one predicate; `synth_body::identifier`,
+    `rheo-py::simple`, and `rheo-ts::simple` were byte-identical copies.
+    `synth_body` imports `crate::block::identifier`; `rheo-py` and `rheo-ts`
+    import `rheo_reason::adapter::identifier as simple`. Source cut: **4
+    insertions / 25 deletions (net -21 lines)**; the one-definition test gains
+    21 lines, so the repo diff is net 0. The `one_identifier` test now scans
+    all three (red before: three copies; green after). `rheo-reason`, `rheo-py`,
+    `rheo-ts`, and `rheo-rust` are green; clippy clean. This is a thin-adapter
+    duplicate cut, not a 25-50% feature rewrite. Falsifier: a second identifier
+    predicate returns, or an adapter reaches past the thin API.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

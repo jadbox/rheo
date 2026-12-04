@@ -4,6 +4,8 @@
 //! A body outside the shapes refuses with a name. This is an adapter, not a
 //! third law.
 
+use rheo_reason::adapter::identifier as simple;
+
 /// Explain the function `name` in `source` (a `.py` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
@@ -2172,14 +2174,6 @@ fn comprehension_parts(inner: &str) -> Option<(&str, &str, &str, Option<&str>)> 
         None => (rest, None),
     };
     Some((value.trim(), var.trim(), iter.trim(), pred.map(str::trim)))
-}
-
-fn simple(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
 }
 
 /// Remove `# …` outside strings.
