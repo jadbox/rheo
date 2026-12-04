@@ -1332,15 +1332,26 @@ before (2), green after (1). The receipt names the removed CLI span, the
 retained reader span, the frozen digest, the derivation, and soundness. The
 `rheo-cli` tests stay green.
 
-**C7.27 next law (P0): push/merge the landed branch, or find another real
-finding.** `rheo/c7.25-energy-guard` is a local commit; pushing or merging it
-is a repository decision and is not done without authorization. The rheo-side
-next step is a second real finding with an oracle: a repo-owned doc/body
-mismatch, or a real-document contradiction with two citations. Falsifier: a
-push without authorization, a threshold edit with no oracle, or a contradiction
-with one citation.
+**C7.27 quoted speech and cross-page actions are not contradictions (landed
+2026-12-03).** Dune reported seven contradictions: four were dialogue
+attributions and three were cross-page narrative actions. Quoted speech is
+attributed, not asserted; a reporting state is not truth-apt; a past-tense
+action with no year across pages is a revision candidate, not a denial. Dune now
+reports **0 contradictions and 3 revisions** (the committed gate test reports
+the edition it loads). Tests:
+`quoted_speech_and_cross_page_actions_are_not_contradictions`,
+`dune_reports_no_quoted_speech_contradiction`.
 
-**C7.10 (after C7.27).** A precision-gated relation admission **per clause**:
+**C7.28 next law (P0): a real positive finding or a landed PR.** The
+`rheo/c7.25-energy-guard` branch is pushed and open as PR #2; merging is a
+repository decision. The rheo-side next step is a second real finding with an
+oracle: a real positive contradiction with two citations, or an essential
+rewrite beyond the set cut. Do not downgrade a genuine state contradiction to a
+revision without an interval. Falsifier: a push without authorization, a quoted
+line reported as a contradiction, or a real state contradiction silently
+downgraded.
+
+**C7.10 (after C7.28).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

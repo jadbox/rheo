@@ -768,6 +768,12 @@ and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two
 distinct claims.
 
+**Quoted speech is attributed, not asserted.** A quote with an attribution, or
+a reporting state, is not truth-apt; two dialogue lines by one speaker are not a
+contradiction. A past-tense action with no year across pages is a **revision
+candidate**, not a denial: the narrative may have moved between the spans. A
+genuine state contradiction is not downgraded without an interval.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

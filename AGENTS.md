@@ -478,6 +478,17 @@ review rules for every change.
     Falsifier: a second page parser returns, or page numbers/body text change
     without a covering test.
 
+51. **Quoted speech is attributed, not asserted; a cross-page action is a
+    revision.** Dune reported seven contradictions: four were dialogue
+    attributions and three were cross-page narrative actions. A quote with an
+    attribution, or a reporting state, is not truth-apt. A past-tense action
+    with no year across pages is a revision candidate, not a denial. Dune now
+    reports **0 contradictions and 3 revisions**. Tests:
+    `quoted_speech_and_cross_page_actions_are_not_contradictions`,
+    `dune_reports_no_quoted_speech_contradiction`. Falsifier: a quoted line or a
+    cross-page action is reported as a contradiction, or a genuine state
+    contradiction is downgraded without an interval.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
