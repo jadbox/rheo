@@ -543,7 +543,7 @@ fn claim_contract(
     line: usize,
     body: &rheo_reason::spec::Spec,
 ) -> Claim {
-    let body_guards = guard_keys(body);
+    let body_guards = rheo_reason::spec::state_guards(body);
     let doc = fs::read_to_string(&fact.file)
         .ok()
         .and_then(|source| doc_text(&source, &fact.name));
@@ -558,7 +558,7 @@ fn claim_contract(
         let Some((claim, spec)) = state_claim_in(&text) else {
             continue;
         };
-        let guards = guard_keys(&spec);
+        let guards = rheo_reason::spec::state_guards(&spec);
         if guards.is_empty() {
             continue;
         }
@@ -590,70 +590,6 @@ fn state_claim_in(text: &str) -> Option<(String, rheo_reason::spec::Spec)> {
         }
     }
     None
-}
-
-/// The pre-condition keys of a state `Spec`: a body `retif`/`if_value`, or a
-/// prose `guard` (whose subject/relation/object carry the condition).
-fn guard_keys(spec: &rheo_reason::spec::Spec) -> Vec<String> {
-    spec.effects
-        .iter()
-        .filter_map(|effect| match effect.kind {
-            "retif" | "if_value" => Some(condition_key(&effect.subject)),
-            "guard" if effect.relation == "when" => Some(condition_key(&effect.subject)),
-            "guard" => Some(condition_key(&format!(
-                "{} {} {}",
-                effect.subject, effect.relation, effect.object
-            ))),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A condition key: `input.is_empty()`, `the input is empty`, and `input eq
-/// empty` are the same key. Equality is dropped because `==` and `eq` are the
-/// same relation; an ordered comparison keeps its `<`/`>`.
-fn condition_key(text: &str) -> String {
-    let mut text = text.to_ascii_lowercase();
-    for from in [
-        "is_empty()",
-        ".is_empty()",
-        "is empty",
-        "isempty()",
-        "isempty",
-    ] {
-        text = text.replace(from, "empty");
-    }
-    // `X.is_none()` is `!X`; `has no X` / `no X` is `!X`; `or`/`and` are
-    // the boolean operators. A function name (`is_ident`) is not mapped: that
-    // is a domain lexicon, not a spelling.
-    while let Some(at) = text.find(".is_none()") {
-        let start = text[..at]
-            .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
-            .map(|index| index + 1)
-            .unwrap_or(0);
-        let receiver = text[start..at].to_string();
-        text.replace_range(start..at + ".is_none()".len(), &format!("!{receiver}"));
-    }
-    text = text
-        .replace("has no ", "!")
-        .replace("is none", "!")
-        .replace("no ", "!")
-        .replace(" or ", "||")
-        .replace(" and ", "&&")
-        .replace("not ", "!")
-        .replace("an ", "")
-        .replace("==", "")
-        .replace(" eq ", "")
-        .replace("the ", "");
-    text.chars()
-        .filter(|ch| {
-            ch.is_ascii_alphanumeric()
-                || matches!(
-                    ch,
-                    '!' | '=' | '<' | '>' | '&' | '|' | '+' | '-' | '*' | '/'
-                )
-        })
-        .collect()
 }
 
 /// The guide claim is the **paragraph** around the anchor, not the line: a

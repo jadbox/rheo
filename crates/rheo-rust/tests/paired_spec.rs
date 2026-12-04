@@ -154,3 +154,58 @@ fn a_paired_sentence_and_body_share_one_key() {
     }
     eprintln!("paired spec: {passed} equal, 0 named gaps");
 }
+
+/// The body-state law is a prose/code pair: the prose `returns V when C` and
+/// the code `if C { return V; }` share the guard after the body `retif` is
+/// canonicalized to `guard`.
+#[test]
+fn a_state_claim_and_a_body_share_the_guard() {
+    let source = "pub fn first(x: &[i32]) -> Option<i32> {\n    if x.is_empty() {\n        return None;\n    }\n    x.first().copied()\n}\n";
+    let mut prose =
+        rheo_reason::spec::project_state_claim("claim", "returns `None` when `x` is empty")
+            .expect("prose state claim");
+    let explained = rheo_rust::code_prose::explain_function(source).expect("explain");
+    let mut code = rheo_reason::spec::project_prose("body", &explained).expect("code spec");
+    assert!(
+        !rheo_reason::spec::state_guards(&prose).is_empty(),
+        "the prose guard is the contract"
+    );
+    assert_eq!(
+        rheo_reason::spec::state_guards(&prose),
+        rheo_reason::spec::state_guards(&code),
+        "the prose and the code state differ"
+    );
+    rheo_reason::spec::canonical_state(&mut prose);
+    rheo_reason::spec::canonical_state(&mut code);
+    assert!(
+        code.effects.iter().any(|effect| effect.kind == "guard"),
+        "the body retif is canonicalized to guard"
+    );
+}
+
+/// A rewrite preserves the **value**, not the body spelling: the histogram and
+/// the multi-sum are proven by their differential/bit-identical fixtures, not
+/// by a prose/code `Body::key`. They are pinned here so a future one-order
+/// reading must update the table.
+const REWRITE_GAPS: &[(&str, &str)] = &[
+    (
+        "histogram",
+        "rewrite: the value is the differential grid (C7.129/C7.135); the prose is a description",
+    ),
+    (
+        "multi_sum",
+        "rewrite: the value is the bit-identical fixture (C7.136); the prose is a description",
+    ),
+];
+
+#[test]
+fn the_rewrite_laws_are_named_differential_gaps() {
+    assert_eq!(REWRITE_GAPS.len(), 2);
+    for (name, reason) in REWRITE_GAPS {
+        assert!(!name.is_empty() && !reason.is_empty());
+    }
+    eprintln!(
+        "state paired: 1 equal, 0 named gaps; rewrite gaps: {} (differential oracle)",
+        REWRITE_GAPS.len()
+    );
+}

@@ -2050,6 +2050,81 @@ fn split_lower<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
     Some((&text[..at], &text[at + needle.len()..]))
 }
 
+/// The body `retif` is the prose `guard`: the condition is the subject and the
+/// `then` is the code's spelling of `when`. A `guard`+`return` pair is the
+/// same state contract in both projections.
+pub fn canonical_state(spec: &mut Spec) {
+    for effect in &mut spec.effects {
+        if effect.kind == "retif" {
+            effect.kind = "guard";
+            effect.relation = "when".to_string();
+        }
+    }
+}
+
+/// A condition key: `x.is_empty()`, `the x is empty`, and `x eq empty` are the
+/// same key. Equality is dropped (`==`/`eq` are the same relation); an ordered
+/// comparison keeps its `<`/`>`.
+pub fn condition_key(text: &str) -> String {
+    let mut text = text.to_ascii_lowercase();
+    for from in [
+        "is_empty()",
+        ".is_empty()",
+        "is empty",
+        "isempty()",
+        "isempty",
+    ] {
+        text = text.replace(from, "empty");
+    }
+    // `X.is_none()` is `!X`; `has no X` / `no X` is `!X`; `or`/`and` are the
+    // boolean operators. A function name (`is_ident`) is not a spelling.
+    while let Some(at) = text.find(".is_none()") {
+        let start = text[..at]
+            .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let receiver = text[start..at].to_string();
+        text.replace_range(start..at + ".is_none()".len(), &format!("!{receiver}"));
+    }
+    text = text
+        .replace("has no ", "!")
+        .replace("is none", "!")
+        .replace("no ", "!")
+        .replace(" or ", "||")
+        .replace(" and ", "&&")
+        .replace("not ", "!")
+        .replace("an ", "")
+        .replace("==", "")
+        .replace(" eq ", "")
+        .replace("the ", "");
+    text.chars()
+        .filter(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '!' | '=' | '<' | '>' | '&' | '|' | '+' | '-' | '*' | '/'
+                )
+        })
+        .collect()
+}
+
+/// The pre-condition keys of a state `Spec`: a body `retif`/`if_value`, or a
+/// prose `guard` (whose subject/relation/object carry the condition).
+pub fn state_guards(spec: &Spec) -> Vec<String> {
+    spec.effects
+        .iter()
+        .filter_map(|effect| match effect.kind {
+            "retif" | "if_value" => Some(condition_key(&effect.subject)),
+            "guard" if effect.relation == "when" => Some(condition_key(&effect.subject)),
+            "guard" => Some(condition_key(&format!(
+                "{} {} {}",
+                effect.subject, effect.relation, effect.object
+            ))),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
