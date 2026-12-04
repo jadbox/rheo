@@ -1116,6 +1116,23 @@ review rules for every change.
     particular, or the conclusion is cut when its sentence carries another
     claim.
 
+111. **Dimatis and Bramantip: the figure-4 forms.**
+    **Dimatis** (`Some P are M` + `All M are S` gives `Some S are P`) fires;
+    fixture `Some Greeks are philosophers.` + `All philosophers are mortal.`
+    gives `Some mortals are Greeks.` — **1 chain / 1 removed / sound**.
+    **Bramantip** (`All P are M` + `All M are S` gives `Some S are P`) is
+    **refused** without an existence premise: the two universals do not entail
+    the existential. Fixture `All Greeks are philosophers.` + `All philosophers
+    are mortal.` + `Some mortals are Greeks.` leaves the existential `essential`
+    (not entailed), 0 `bramantip` edges, sound. The sound conclusion is the
+    universal `All P are S` (Barbara), which the chain rule already handles when
+    stated. The studylib worksheet is **41 admitted, 2 entailed (Celarent +
+    Cesare), 0 Dimatis, 0 Bramantip, sound**; the Undivided is **18/2,533**, 0
+    Dimatis, sound; the taxonomies are unchanged. Tests:
+    `dimatis_entails_the_conclusion`, `bramantip_existential_is_refused`.
+    Falsifier: Dimatis is derived without a matching particular, or an
+    existential is derived from universals alone.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

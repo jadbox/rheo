@@ -1223,6 +1223,58 @@ fn baroco_entails_the_conclusion() {
 }
 
 #[test]
+fn dimatis_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Some Greeks are philosophers.\n\nAll philosophers are mortal.\n\n\
+                Some mortals are Greeks.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("dimatis corpus");
+    let dimatis: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "dimatis")
+        .collect();
+    assert_eq!(dimatis.len(), 1, "{:?}", report.entailments);
+    assert!(dimatis[0].witness.contains("Some Greeks are philosophers"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "dimatis: {} via `{}`",
+        dimatis[0].conclusion, dimatis[0].witness
+    );
+}
+
+#[test]
+fn bramantip_existential_is_refused() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    // Two universals do not entail an existence claim; Bramantip's particular
+    // conclusion needs an explicit existence premise.
+    let text = "All Greeks are philosophers.\n\nAll philosophers are mortal.\n\n\
+                Some mortals are Greeks.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("bramantip corpus");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let conclusion = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("Some mortals are Greeks"))
+        .expect("existential conclusion");
+    assert_ne!(conclusion.class.label(), "entailed");
+    assert!(
+        report
+            .entailments
+            .iter()
+            .all(|edge| edge.rule_id != "bramantip"),
+        "{:?}",
+        report.entailments
+    );
+    println!("bramantip: existential refused");
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

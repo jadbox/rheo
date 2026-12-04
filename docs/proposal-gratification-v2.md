@@ -1899,6 +1899,19 @@ removed / sound**. The studylib worksheet is **41 admitted, 2 entailed (Celarent
 Undivided is unchanged **18/2,533**, 0 Festino/Baroco, sound; the taxonomies are
 unchanged.
 
+**C7.89 Dimatis and Bramantip: the figure-4 forms (landed 2026-12-04).**
+**Dimatis** (`Some P are M` + `All M are S` gives `Some S are P`) fires;
+fixture `Some Greeks are philosophers.` + `All philosophers are mortal.` gives
+`Some mortals are Greeks.` — **1 chain / 1 removed / sound**. **Bramantip** (`All
+P are M` + `All M are S` gives `Some S are P`) is **refused** without an
+existence premise: the two universals do not entail the existential. Fixture
+`All Greeks are philosophers.` + `All philosophers are mortal.` + `Some mortals
+are Greeks.` leaves the existential `essential` (not entailed), 0 `bramantip`
+edges, sound. The sound conclusion is the universal `All P are S` (Barbara),
+which the chain rule already handles when stated. The studylib worksheet is **41
+admitted, 2 entailed (Celarent + Cesare), 0 Dimatis, 0 Bramantip, sound**; the
+Undivided is **18/2,533**, 0 Dimatis, sound; the taxonomies are unchanged.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

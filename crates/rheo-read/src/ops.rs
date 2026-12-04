@@ -2554,6 +2554,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut negative_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut positive_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut positive_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut particular_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
@@ -2591,6 +2592,10 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         {
             positive_by_object
                 .entry(lemma(&claim.object))
+                .or_default()
+                .push(claim);
+            positive_by_subject
+                .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
         }
@@ -2892,6 +2897,46 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     witness: format!(
                         "`{}` (p{}) and `{}` (p{})",
                         particular.clause, particular.page, positive.clause, positive.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
+            }
+        }
+    }
+    // Dimatis: `Some P are M` and `All M are S` give `Some S are P`.
+    for definition in positive_by_subject.values().flatten() {
+        let Some(particulars) = particular_by_object.get(&lemma(&definition.subject)) else {
+            continue;
+        };
+        for particular in particulars {
+            if particular.id == definition.id || concluded.contains(&particular.id) {
+                continue;
+            }
+            let target = (lemma(&definition.object), lemma(&particular.subject));
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.pattern != "particular_definition"
+                    || conclusion.id == definition.id
+                    || conclusion.id == particular.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: particular.id.clone(),
+                    rule_id: "dimatis".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!(
+                        "p{}-p{}-p{}",
+                        particular.page, definition.page, conclusion.page
+                    ),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        particular.clause, particular.page, definition.clause, definition.page
                     ),
                 });
                 concluded.insert(conclusion.id.clone());
@@ -3703,6 +3748,7 @@ pub fn compact_prose(
                 | "ferio"
                 | "festino"
                 | "baroco"
+                | "dimatis"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
