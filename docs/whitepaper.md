@@ -1223,9 +1223,17 @@ file:name/class); one that reaches no body is a missing law. A prose word, a
 type, a number, and a hash are not operations. The first measurement finds the
 guide names functions the reader quotes or classifies, not the operation basis;
 the finding classes (sequence, loop, quote, control, restate) are the next
-law's partition, and the largest is the sequence composition. The next law is
-the reader admission or the claim-to-contract map. A matched name is a review
-item, not a verdict.
+law's partition, and the largest is the sequence composition. A matched name is
+a review item, not a verdict.
+
+**A sequence is a composition, not a distinction.** A guide-named body whose
+census class is a sequence is read through its composed prose into the one
+`Spec`; its operation clauses are the distinctions and the sequence is their
+derivation. A derived composition has at least two operation clauses; a single
+recovers one operation the census classed otherwise; glue is a procedure with
+no operation clause; a quote or an empty body is unprojectable. The smallest set
+of distinctions is the operation basis, and the guide's named functions are
+derived compositions of it — the code projection of the prose chain.
 
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
