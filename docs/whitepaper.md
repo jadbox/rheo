@@ -805,7 +805,8 @@ is syntax, not a language law; the engine owns it, the adapter API re-exports
 it, and the adapters stay thin. A comment-aware matcher is a different law, not
 another spelling of the same one. The same cut applies inside one file: two
 identical predicates are one operation, and the one-definition test is the
-oracle.
+oracle. It applies across cores too: the CLI page parser is the reader's
+`pages`, not a second page grammar.
 
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured

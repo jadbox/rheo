@@ -1322,7 +1322,16 @@ was pushed. The same two-citation receipt names the doc, the body, the `1.75 ->
 1.8` cut, and soundness. After landing the historical test prints `landed` and
 returns, so the gate is valid before and after.
 
-**C7.26 next law (P0): push/merge the landed branch, or find another real
+**C7.26 the CLI page parser is the reader page parser (landed 2026-12-03).**
+`rheo-cli/src/ask.rs` carried a byte-identical copy of
+`rheo-read/src/reader.rs::pages`, including its two markdown-page helpers. The
+CLI imports the reader's `Page` and `pages as parse_pages`; the copy is removed.
+The covering test scans ask.rs and reader.rs and requires one definition: red
+before (2), green after (1). The receipt names the removed CLI span, the
+retained reader span, the frozen digest, the derivation, and soundness. The
+`rheo-cli` tests stay green.
+
+**C7.27 next law (P0): push/merge the landed branch, or find another real
 finding.** `rheo/c7.25-energy-guard` is a local commit; pushing or merging it
 is a repository decision and is not done without authorization. The rheo-side
 next step is a second real finding with an oracle: a repo-owned doc/body
@@ -1330,7 +1339,7 @@ mismatch, or a real-document contradiction with two citations. Falsifier: a
 push without authorization, a threshold edit with no oracle, or a contradiction
 with one citation.
 
-**C7.10 (after C7.26).** A precision-gated relation admission **per clause**:
+**C7.10 (after C7.27).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

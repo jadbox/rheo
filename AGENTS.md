@@ -468,6 +468,16 @@ review rules for every change.
     threshold edit with no oracle, a test that passes before the body edit, or a
     push without authorization.
 
+50. **The CLI page parser is the reader page parser.** `rheo-cli/src/ask.rs`
+    carried a byte-identical copy of `rheo-read/src/reader.rs::pages`, including
+    its two markdown-page helpers. The CLI imports the reader's `Page` and
+    `pages as parse_pages`; the copy is removed. The covering test scans ask.rs
+    and reader.rs and requires one definition: red before (2), green after (1).
+    The receipt names the removed CLI span, the retained reader span, the frozen
+    digest, the derivation, and soundness. The `rheo-cli` tests stay green.
+    Falsifier: a second page parser returns, or page numbers/body text change
+    without a covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
