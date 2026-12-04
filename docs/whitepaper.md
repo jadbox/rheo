@@ -1216,10 +1216,14 @@ workspace file is written, and only with `--write`/`--yes`.
 The guide is also a proof surface: its code-shaped backticked names (a
 qualified name, a call, a snake_case identifier) are matched to the body basis,
 and the report states both frontier sides — a declared name with no body and an
-operation with no declaration. The map is lexical first: a prose word, a type,
-a number, and a hash are not operations, and a matched name is a review item,
-not a verdict. The semantic unification of a claim and a contract is the next
-law.
+operation with no declaration. The match is a **class** check, not only a name:
+an anchor that reaches an operation body is a checked law; one that reaches a
+quoted/sequence/control body is a two-citation finding (guide path:line, body
+file:name/class); one that reaches no body is a missing law. A prose word, a
+type, a number, and a hash are not operations. The first measurement finds the
+guide names functions the reader quotes or classifies, not the operation basis;
+the next law is the reader admission or the claim-to-contract map. A matched
+name is a review item, not a verdict.
 
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
