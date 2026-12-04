@@ -1640,11 +1640,14 @@ review rules for every change.
     path:line, body file:name/class); one that reaches no body is a missing
     law. Measured: `rheo ./` **212 anchors, 0 checked operations, 74
     named-non-operations, 80 declared-with-no-body**, 24 of 30 operations
-    undeclared; `dzog3d` **44/0/6/26**, 4 of 5. The guide names functions the
-    reader quotes or classifies; the next law is to admit those shapes as
-    operations or map the claims to the operation contracts. Falsifier: a prose
-    word in backticks is a declared operation, a named non-operation is called a
-    checked law, or an undeclared operation is called a proof.
+    undeclared; `dzog3d` **44/0/6/26**, 4 of 5. The findings are partitioned by
+    the reader's class — `rheo` **sequence 27, loop 18, quote 17, control 6,
+    restate 6** — and the largest class names the next reader law. The guide
+    names functions the reader quotes or classifies; the next law is to read the
+    sequence as a composition of operations or map the claims to the operation
+    contracts. Falsifier: a prose word in backticks is a declared operation, a
+    named non-operation is called a checked law, or an undeclared operation is
+    called a proof.
 
 ## Working method
 
