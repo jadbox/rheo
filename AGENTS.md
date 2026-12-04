@@ -798,6 +798,14 @@ review rules for every change.
     Falsifier: a chain is reported without the triple, or a peephole inline is
     called a feature deletion.
 
+85. **No local ZIM; every available natural text has zero definitional chains.**
+    There is no `*.zim` under `/mnt/storage` (depth 5 and files >1G searched) and
+    no `zimdump`/`kiwix-serve`; the local Wikipedia corpus cannot be extracted.
+    The remaining texts chain 0 times: dzogchen-atiyoga (0/136),
+    dzogchen-introduction (0/152), HTML5 (42), Bash (69), Go (393), 40 docs
+    (31), Rust (35). Only the authored taxonomy fires (4, 31.3%). Falsifier: a
+    chain is reported without the triple, or a missing ZIM is claimed measured.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

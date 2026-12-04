@@ -1630,6 +1630,14 @@ empty: `opt-ext`/`real-rust` propose peephole inlines (11/11 tests green),
 canonical. Trigger: a natural chain corpus or a user app with a processible
 redundant feature.
 
+**C7.63 no local ZIM; every available natural text has zero definitional
+chains (measured refusal, 2026-12-04).** There is no `*.zim` under
+`/mnt/storage` and no `zimdump`/`kiwix-serve`, so the Wikipedia corpus cannot be
+extracted. The remaining texts chain 0 times: dzogchen-atiyoga (0/136),
+dzogchen-introduction (0/152), HTML5 (42), Bash (69), Go (393), 40 docs (31),
+Rust (35). Only the authored taxonomy fires (4, 31.3%). Trigger: the ZIM file
+and tools, or a user chain corpus.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
