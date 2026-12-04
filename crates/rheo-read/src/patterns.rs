@@ -141,6 +141,10 @@ fn parse_clause(
             }
         }
     }
+    if let Some(mut parse) = negative_universal(sentence, page, &lower, verbs) {
+        parse.clause = clause.to_string();
+        return vec![parse];
+    }
     if has_negation(&lower) {
         let mut out = rules(sentence, page, &lower, verbs);
         if out.is_empty() {
@@ -282,6 +286,50 @@ fn is_cataphoric_lead_in(text: &str) -> bool {
         "cases",
     ];
     words.iter().any(|word| cues.contains(&word.as_str()))
+}
+
+/// `No X are Y`: a universal negative class claim (Celarent's major premise).
+fn negative_universal(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Option<PatternParse> {
+    if tokens.first().map(String::as_str) != Some("no") {
+        return None;
+    }
+    let copula = tokens.iter().position(|token| is_copula_token(token))?;
+    if copula < 2 {
+        return None;
+    }
+    // The subject and predicate of a class negative are noun phrases, not
+    // clauses: another verb means the sentence describes an event.
+    if tokens[1..copula].iter().any(|token| verbs.contains(token))
+        || tokens[copula + 1..]
+            .iter()
+            .any(|token| verbs.contains(token))
+    {
+        return None;
+    }
+    let subject = subject_phrase(&tokens[1..copula]);
+    if matches!(subject.as_str(), "one" | "thing" | "body") {
+        return None;
+    }
+    let object = phrase(&tokens[copula + 1..], false);
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        clause: String::new(),
+        pattern: "negative_definition".to_string(),
+        subject,
+        verb: tokens[copula].clone(),
+        object,
+        negative: true,
+        roles: BTreeMap::new(),
+    })
 }
 
 fn has_negation(tokens: &[String]) -> bool {

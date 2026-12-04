@@ -1086,6 +1086,29 @@ fn a_multi_word_noun_head_chains() {
 }
 
 #[test]
+fn negative_inheritance_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "No philosophers are evil.\n\nAll Greeks are philosophers.\n\nNo Greeks are evil.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("celarent corpus");
+    let neg: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "negative-inheritance")
+        .collect();
+    assert_eq!(neg.len(), 1, "{:?}", report.entailments);
+    assert!(
+        neg[0].witness.contains("No philosophers are evil"),
+        "{:?}",
+        neg[0]
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("negative: {} via `{}`", neg[0].conclusion, neg[0].witness);
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

@@ -1483,6 +1483,7 @@ fn claim_not_admitted_cause(
                 | "requires"
                 | "depends_on"
                 | "has"
+                | "negative_definition"
                 | "rule"
         )
     };
@@ -2549,6 +2550,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut negative_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
@@ -2560,6 +2562,12 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         }
         if claim.pattern == "has" {
             has_by_subject
+                .entry(lemma(&claim.subject))
+                .or_default()
+                .push(claim);
+        }
+        if claim.pattern == "negative_definition" {
+            negative_by_subject
                 .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
@@ -2640,6 +2648,43 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     out.push(Entailment {
                         premise: premise.id.clone(),
                         rule_id: "property-inheritance".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!(
+                            "p{}-p{}-p{}",
+                            premise.page, bridge.page, conclusion.page
+                        ),
+                        witness: format!(
+                            "`{}` (p{}) and `{}` (p{})",
+                            premise.clause, premise.page, bridge.clause, bridge.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
+            }
+        }
+        // Negative class inheritance: `A is B` and `No B are P` give `No A are P`.
+        if let Some(bridges) = negative_by_subject.get(&middle) {
+            for bridge in bridges {
+                if bridge.id == premise.id || concluded.contains(&bridge.id) {
+                    continue;
+                }
+                let target = (lemma(&premise.subject), lemma(&bridge.object));
+                let Some(conclusions) = by_subject_object.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if conclusion.pattern != "negative_definition"
+                        || conclusion.id == premise.id
+                        || conclusion.id == bridge.id
+                        || concluded.contains(&conclusion.id)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "negative-inheritance".to_string(),
                         conclusion: conclusion.id.clone(),
                         page: conclusion.page,
                         interval: format!(
@@ -3452,7 +3497,10 @@ pub fn compact_prose(
     for edge in &entailments {
         if matches!(
             edge.rule_id.as_str(),
-            "and-elimination" | "definitional-chain" | "property-inheritance"
+            "and-elimination"
+                | "definitional-chain"
+                | "property-inheritance"
+                | "negative-inheritance"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));

@@ -1051,6 +1051,23 @@ review rules for every change.
     feature; canonical public crates do not carry one. Falsifier: a public crate
     with a duplicate production module or function and a green suite is found.
 
+107. **Negative class inheritance: `No B are P`, `A is B` gives `No A are P`.**
+    `No X are Y` is parsed as a `negative_definition` (a universal negative
+    class claim) and admitted; a negative sentence with another verb or an
+    indefinite subject (`No one is able to employ ...`) is refused, because it
+    describes an event/clause, not a class. The `negative-inheritance` rule
+    joins a definition `A is B` with a negative bridge `No B are P` and a
+    negative conclusion `No A are P`. Measured on the studylib 17-syllogism
+    worksheet: **41 admitted, 1 negative chain, 1 removed, UDR 0, sound**; the
+    Celarent witness is `All Greeks are philosophers.` and `No philosophers are
+    evil.` The WPI worksheet is 105 admitted / 25 entailed / 3 kind / 0 negative
+    / sound; the Undivided is **18/2,533**, 0 negative, sound; the taxonomies are
+    unchanged (35/77, 34/75, 25/56). Tests:
+    `negative_inheritance_entails_the_conclusion`; the Bohm gold is 21/21 after
+    the clause guard. Falsifier: a `No X are Y` class claim is used as a positive
+    chain, an event clause is admitted as a class negative, or the negative
+    conclusion is cut when its sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

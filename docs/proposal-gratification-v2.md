@@ -1848,6 +1848,19 @@ duplicate cuts are the real wins: C7.74 (FNV, net -9), C7.75 (identifier, net
 feature deletion needs a product with a genuinely redundant feature; canonical
 public crates do not carry one.
 
+**C7.85 negative class inheritance: `No B are P`, `A is B` gives `No A are P`
+(landed 2026-12-04).** `No X are Y` is parsed as a `negative_definition` and
+admitted; a negative sentence with another verb or an indefinite subject (`No
+one is able to employ ...`) is refused, because it describes an event/clause,
+not a class. The `negative-inheritance` rule joins a definition `A is B` with a
+negative bridge `No B are P` and a negative conclusion `No A are P`. Measured on
+the studylib 17-syllogism worksheet: **41 admitted, 1 negative chain, 1 removed,
+UDR 0, sound**; the Celarent witness is `All Greeks are philosophers.` and `No
+philosophers are evil.` The WPI worksheet is 105 admitted / 25 entailed / 3 kind
+/ 0 negative / sound; the Undivided is **18/2,533**, 0 negative, sound; the
+taxonomies are unchanged (35/77, 34/75, 25/56). The Bohm gold is 21/21 after the
+clause guard.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
