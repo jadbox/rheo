@@ -564,8 +564,8 @@ review rules for every change.
 60. **A sound render keeps an unproven cut.** The clean render is the source
     bytes minus the cut spans for **every** page; reflowing a page to its kept
     sentences loses table columns and line-sensitive rows. A table row (a
-    sentence with two or more column gaps) is data, outside the prose claim and
-    number ledger, and a number's identity is its unit, dimension, value, role,
+    sentence with two or more column gaps) is data, outside the invariance claim
+    and number ledger, and a number's identity is its unit, dimension, value, role,
     and subject, not the sentence that carries it. A cut is legal only when the
     rebuilt ledger is unchanged; when it is not, a duplicate, meta-discourse
     sentence, or table header is **retained** (`kept: its cut changes the

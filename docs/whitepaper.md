@@ -813,7 +813,7 @@ number, and a clean document has no refusal.
 **A sound render keeps an unproven cut.** The clean render is the source bytes
 minus the cut spans for every page; reflowing a page to its kept sentences loses
 table columns and line-sensitive rows. A table row is data: a sentence with two
-or more column gaps is outside the prose claim and number ledger, and a number's
+or more column gaps is outside the invariance claim and number ledger, and a number's
 identity is its unit, dimension, value, role, and subject, not the sentence that
 carries it. A cut is legal only when the rebuilt ledger is unchanged. When it is
 not, a duplicate, a meta-discourse sentence, or a table header is retained and
