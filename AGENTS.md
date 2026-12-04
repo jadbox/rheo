@@ -2003,6 +2003,26 @@ review rules for every change.
     authority. Falsifier: a conditional pairs with an unconditional claim, or
     the reader drops the matrix again.
 
+181. **A leaf idiom is data, not an engine arm.** Ten `Body` variants (`Scan`,
+    `LastSegment`, `PathTail`, `GuardedJoin`, `JsonPairs`, `EmptyDefault`,
+    `Utf8Slice`, `WriteBackwards`, `QuotientRemainder`, `DigitCount`) collapsed
+    into `Body::Leaf(Leaf { op: LeafOp, args: Vec<LeafArg> })`. `LeafOp::name`
+    is the census/lowering name, `LeafArg::{Value, Place, Terms}` keeps a value,
+    a written place, and a guarded join's pairs typed, and the lowering is one
+    `App(name, args)`; each adapter matches `leaf.op` in an exhaustive table,
+    so a new leaf idiom adds a row to every table the compiler names. The key
+    shape is pinned to the old variants' output (`the_leaf_lowering_is_the_shape
+    _the_variants_gave`), including `guarded_join`'s `seq(term(..))` and
+    `write_backwards`'s `place(out)`. Measured: `rheo-reason` 92 suites,
+    `rheo-rust` 36, `rheo-ts` 13, `rheo-py` 5, all green; round_trip
+    **exact 4898, lossy 15, wrong 0**; `op_coverage` **31 operations, 4554
+    accepted (0.68%)** — the operation count is unchanged, the denominator grew
+    with the helper functions added since C7.173; clippy 0. The same work fixed
+    `declares_unit` (a `->` inside a parameter type was read as the return) and
+    the writer's value-tail arm, so `HEAD`'s pre-existing `wrong=1` is gone.
+    Falsifier: a new leaf needs a new `Body` arm, or a leaf key differs from the
+    variant it replaced.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

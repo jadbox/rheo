@@ -827,6 +827,11 @@ mod tests {
         assert!(declares_unit("fn a() -> () {"));
         assert!(declares_unit("fn a() -> () "));
         assert!(!declares_unit("fn a() -> i32 {"));
+        // A `->` inside a parameter type is not the return.
+        assert!(declares_unit("fn a(key: impl Fn(NodeId) -> (Tier, u64))"));
+        assert!(!declares_unit(
+            "fn a(key: impl Fn(NodeId) -> (Tier, u64)) -> u8"
+        ));
         assert!(!declares_unit("fn a() -> Result<(), E> {"));
     }
 
@@ -2284,10 +2289,13 @@ pub fn closes_char(text: &str, at: usize) -> bool {
 /// statement in both: the reader names it `then`, the writer emits no
 /// `return`. A declared value keeps `return`.
 pub fn declares_unit(head: &str) -> bool {
-    let Some((_, returned)) = head.rsplit_once("->") else {
-        return true;
-    };
-    returned.trim().trim_end_matches('{').trim() == "()"
+    // The return arrow is the one after the parameter list's closing paren; a
+    // `->` inside a parameter type (`key: impl Fn(NodeId) -> (Tier, u64)`) is
+    // not the function's return.
+    match crate::contract::return_text(head) {
+        None => true,
+        Some(returned) => returned.trim().trim_end_matches('{').trim() == "()",
+    }
 }
 
 /// The shared brace matcher: the first depth-zero `}` for the `{` at `open`.

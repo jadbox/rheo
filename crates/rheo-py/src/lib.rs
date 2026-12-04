@@ -2717,10 +2717,6 @@ fn py_source(
                 format!("[v for {param} in {collection} if (v := {value}) is not None]");
             Ok((format!("{head}\n    return {expression}\n"), expression))
         }
-        rheo_reason::adapter::Body::QuotientRemainder { .. }
-        | rheo_reason::adapter::Body::DigitCount { .. } => {
-            Err("this row is emitted by its request writer, not the body emitter".to_string())
-        }
         rheo_reason::adapter::Body::FoldBy(_) => {
             Err("a fold with a stated step is not declared for Python".to_string())
         }
@@ -2834,23 +2830,6 @@ fn py_source(
         rheo_reason::adapter::Body::FirstIndex { .. } => {
             Err("a first-index is not declared for Python".to_string())
         }
-        Body::LastSegment { .. } => {
-            Err("a last path segment is not declared for Python".to_string())
-        }
-        Body::PathTail { .. } => {
-            Err("a normalized path name is not declared for Python".to_string())
-        }
-        Body::GuardedJoin { .. } => {
-            Err("a guarded list join is not declared for Python".to_string())
-        }
-        Body::JsonPairs { .. } => {
-            Err("a JSON key-value recovery is not declared for Python".to_string())
-        }
-        Body::EmptyDefault { .. } => Err("an empty value is not declared for Python".to_string()),
-        Body::Utf8Slice { .. } => Err("a UTF-8 slice is not declared for Python".to_string()),
-        Body::WriteBackwards { .. } => {
-            Err("a backwards decimal write is not declared for Python".to_string())
-        }
         Body::Fallback { values, default } => {
             let mut expression = values[0].clone();
             for value in &values[1..] {
@@ -2859,22 +2838,7 @@ fn py_source(
             expression = format!("{expression} or {default}");
             Ok((format!("{head}\n    return {expression}\n"), expression))
         }
-        Body::Scan {
-            source,
-            delimiter,
-            default,
-        } => {
-            let delimiter = delimiter.replace('\'', "\\\'");
-            let otherwise = if default == "null" {
-                "None"
-            } else {
-                default.as_str()
-            };
-            let expression = format!(
-                "indices = []\n    start = 0\n    while True:\n        index = {source}.find('{delimiter}', start)\n        if index == -1:\n            break\n        indices.append(index)\n        start = index + 1\n    return indices[-1] if len(indices) % 2 == 1 else {otherwise}"
-            );
-            Ok((format!("{head}\n    {expression}\n"), expression))
-        }
+        Body::Leaf(leaf) => py_leaf(leaf, &head),
         Body::ListJoin { .. } => Err("a literal-list join is not declared for Python".to_string()),
         Body::Join {
             collection,
@@ -3095,6 +3059,38 @@ fn py_source(
         Body::LoopThen { .. } => Err(
             "a loop continuation has a quoted tail; the Python emitter is not declared".to_string(),
         ),
+    }
+}
+
+/// A leaf operation: a one-line effect; a Python spelling that is not declared
+/// refuses by name, and a scan emits the index loop the source's body states.
+fn py_leaf(leaf: &rheo_reason::adapter::Leaf, head: &str) -> Result<(String, String), String> {
+    use rheo_reason::adapter::LeafOp;
+    match leaf.op {
+        LeafOp::QuotientRemainder | LeafOp::DigitCount => {
+            Err("this row is emitted by its request writer, not the body emitter".to_string())
+        }
+        LeafOp::LastSegment => Err("a last path segment is not declared for Python".to_string()),
+        LeafOp::PathTail => Err("a normalized path name is not declared for Python".to_string()),
+        LeafOp::GuardedJoin => Err("a guarded list join is not declared for Python".to_string()),
+        LeafOp::JsonPairs => {
+            Err("a JSON key-value recovery is not declared for Python".to_string())
+        }
+        LeafOp::EmptyDefault => Err("an empty value is not declared for Python".to_string()),
+        LeafOp::Utf8Slice => Err("a UTF-8 slice is not declared for Python".to_string()),
+        LeafOp::WriteBackwards => {
+            Err("a backwards decimal write is not declared for Python".to_string())
+        }
+        LeafOp::Scan => {
+            let source = leaf.value(0)?;
+            let delimiter = leaf.value(1)?.replace('\'', "\\\'");
+            let default = leaf.value(2)?;
+            let otherwise = if default == "null" { "None" } else { default };
+            let expression = format!(
+                "indices = []\n    start = 0\n    while True:\n        index = {source}.find('{delimiter}', start)\n        if index == -1:\n            break\n        indices.append(index)\n        start = index + 1\n    return indices[-1] if len(indices) % 2 == 1 else {otherwise}"
+            );
+            Ok((format!("{head}\n    {expression}\n"), expression))
+        }
     }
 }
 

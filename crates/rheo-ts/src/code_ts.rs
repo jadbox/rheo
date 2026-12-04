@@ -4736,7 +4736,10 @@ fn inferred_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Result<Stri
     if let Some(header) = structural_header(name, &body) {
         return Ok(header);
     }
-    if let rheo_reason::adapter::Body::Scan { source, .. } = &body {
+    if let rheo_reason::adapter::Body::Leaf(leaf) = &body
+        && leaf.op == rheo_reason::adapter::LeafOp::Scan
+    {
+        let source = leaf.value(0)?;
         return Ok(format!(
             "export function {name}({source}: string): number | null"
         ));
@@ -4805,29 +4808,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             out.push_str(&format!("  return {};\n", ts_chain(transform)?));
             Ok(Some(out))
         }
-        Body::JsonPairs { source } => Ok(Some(format!(
-            "  try {{\n    const parsed = JSON.parse({source});\n    if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {{\n      return [];\n    }}\n    return Object.entries(parsed).map(([key, value]) => ({{ key, value: String(value) }}));\n  }} catch {{\n    return [];\n  }}\n"
-        ))),
-        Body::EmptyDefault { .. } => {
-            Err("an empty value is not declared for TypeScript".to_string())
-        }
-        Body::Utf8Slice { .. } => Err("a UTF-8 slice is not declared for TypeScript".to_string()),
-        Body::WriteBackwards { .. } => {
-            Err("a backwards decimal write is not declared for TypeScript".to_string())
-        }
-        Body::PathTail { source } => Ok(Some(format!(
-            "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
-        ))),
-        Body::Scan {
-            source,
-            delimiter,
-            default,
-        } => {
-            let delimiter = delimiter.replace('\\', "\\\\").replace('/', "\\/");
-            Ok(Some(format!(
-                "  const fences = [...{source}.matchAll(/{delimiter}/g)].map((match) => match.index);\n  return fences.length % 2 === 1 ? fences[fences.length - 1] : {default};\n"
-            )))
-        }
+        Body::Leaf(leaf) => ts_leaf_statements(leaf),
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
             // if (c) return a; return b;  ==  return c ? a : b;
@@ -4855,7 +4836,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
                 // A statement tail (a scan binds its own locals) already ends
                 // in its return; a value tail is spelled by the expression
                 // emitter.
-                Body::Scan { .. } => {
+                Body::Leaf(leaf) if leaf.op == rheo_reason::adapter::LeafOp::Scan => {
                     if let Some(tail) = ts_statements(tail)? {
                         out.push_str(&tail);
                     }
@@ -4942,6 +4923,80 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             Ok(Some(out))
         }
         _ => Ok(None),
+    }
+}
+
+/// A leaf operation as a statement body. The expression leaves return `None`
+/// so the expression path states them; the statement leaves are spelled here,
+/// and the three that TypeScript cannot state refuse by name.
+fn ts_leaf_statements(leaf: &rheo_reason::adapter::Leaf) -> Result<Option<String>, String> {
+    use rheo_reason::adapter::LeafOp;
+    match leaf.op {
+        LeafOp::JsonPairs => {
+            let source = leaf.value(0)?;
+            Ok(Some(format!(
+                "  try {{\n    const parsed = JSON.parse({source});\n    if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {{\n      return [];\n    }}\n    return Object.entries(parsed).map(([key, value]) => ({{ key, value: String(value) }}));\n  }} catch {{\n    return [];\n  }}\n"
+            )))
+        }
+        LeafOp::EmptyDefault => Err("an empty value is not declared for TypeScript".to_string()),
+        LeafOp::Utf8Slice => Err("a UTF-8 slice is not declared for TypeScript".to_string()),
+        LeafOp::WriteBackwards => {
+            Err("a backwards decimal write is not declared for TypeScript".to_string())
+        }
+        LeafOp::PathTail => {
+            let source = leaf.value(0)?;
+            Ok(Some(format!(
+                "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
+            )))
+        }
+        LeafOp::Scan => {
+            let source = leaf.value(0)?;
+            let delimiter = leaf.value(1)?.replace('\\', "\\\\").replace('/', "\\/");
+            let default = leaf.value(2)?;
+            Ok(Some(format!(
+                "  const fences = [...{source}.matchAll(/{delimiter}/g)].map((match) => match.index);\n  return fences.length % 2 === 1 ? fences[fences.length - 1] : {default};\n"
+            )))
+        }
+        LeafOp::QuotientRemainder
+        | LeafOp::DigitCount
+        | LeafOp::GuardedJoin
+        | LeafOp::LastSegment => Ok(None),
+    }
+}
+
+/// A leaf operation as one expression. The statement leaves keep the statement
+/// emitter's refusal; Scan and the request rows are neither, and refuse by
+/// their own name.
+fn ts_leaf_expression(leaf: &rheo_reason::adapter::Leaf) -> Result<String, String> {
+    use rheo_reason::adapter::LeafOp;
+    match leaf.op {
+        LeafOp::QuotientRemainder | LeafOp::DigitCount => {
+            Err("this row is emitted by its request writer, not the body emitter".to_string())
+        }
+        LeafOp::Scan => Err("a scan is a statement body".to_string()),
+        LeafOp::GuardedJoin => {
+            let terms = leaf.terms(0)?;
+            let separator = leaf.value(1)?;
+            let items = terms
+                .iter()
+                .map(|(value, excluded)| format!("{value} !== {excluded} && {value}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(format!("[{items}].filter(Boolean).join({separator})"))
+        }
+        LeafOp::LastSegment => {
+            let source = leaf.value(0)?;
+            Ok(format!("{source}.split(/[\\\\/]/).slice(-1)[0]"))
+        }
+        LeafOp::PathTail
+        | LeafOp::JsonPairs
+        | LeafOp::EmptyDefault
+        | LeafOp::Utf8Slice
+        | LeafOp::WriteBackwards => Err(
+            "a statement body (state or guard chain) needs a statement emitter; \
+             the TypeScript adapter emits expressions only"
+                .to_string(),
+        ),
     }
 }
 
@@ -5834,10 +5889,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         } => Ok(format!(
             "{collection}.flatMap(({param}) => {{ const found = {value}; return found === null || found === undefined ? [] : [found]; }})"
         )),
-        Body::QuotientRemainder { .. } | Body::DigitCount { .. } => {
-            Err("this row is emitted by its request writer, not the body emitter".to_string())
-        }
-        Body::Scan { .. } => Err("a scan is a statement body".to_string()),
+        Body::Leaf(leaf) => ts_leaf_expression(leaf),
         Body::ArgMin {
             transform,
             key,
@@ -5875,15 +5927,6 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             }
         }
         Body::Fallback { values, default } => Ok(format!("{} ?? {default}", values.join(" ?? "))),
-        Body::GuardedJoin { terms, separator } => {
-            let items = terms
-                .iter()
-                .map(|(value, excluded)| format!("{value} !== {excluded} && {value}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            Ok(format!("[{items}].filter(Boolean).join({separator})"))
-        }
-        Body::LastSegment { source } => Ok(format!("{source}.split(/[\\\\/]/).slice(-1)[0]")),
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
         Body::Render {
@@ -6026,12 +6069,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::LoopThen { .. }
         | Body::Recover { .. }
         | Body::Sequence { .. }
-        | Body::SequenceBody { .. }
-        | Body::PathTail { .. }
-        | Body::JsonPairs { .. }
-        | Body::EmptyDefault { .. }
-        | Body::Utf8Slice { .. }
-        | Body::WriteBackwards { .. } => Err(
+        | Body::SequenceBody { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),

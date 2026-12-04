@@ -437,16 +437,8 @@ impl Body {
             Body::Render { .. } => "render",
             Body::Join { .. } => "join",
             Body::ListJoin { .. } => "list_join",
-            Body::Scan { .. } => "scan",
-            Body::LastSegment { .. } => "last_segment",
-            Body::PathTail { .. } => "path_tail",
-            Body::GuardedJoin { .. } => "guarded_join",
-            Body::JsonPairs { .. } => "json_pairs",
-            Body::EmptyDefault { .. } => "empty_default",
-            Body::Utf8Slice { .. } => "utf8_slice",
+            Body::Leaf(leaf) => return leaf.op.operation(),
             Body::Fallback { .. } => "fallback",
-            Body::QuotientRemainder { .. } => "quotient_remainder",
-            Body::DigitCount { .. } => "digit_count",
             Body::FilterJoin { .. } => "filter_join",
             // A statement run whose value is an operation is that operation;
             // the prefix is the source's statements, not a second mechanism.
@@ -458,7 +450,6 @@ impl Body {
             Body::Quote { .. } => return Err("quote"),
             Body::ValueReturn { .. } => return Err("control"),
             Body::ValueDispatch { .. } => return Err("control"),
-            Body::WriteBackwards { .. } => return Err("effect"),
             // A statement run with a loop is loop-bearing, not a flat
             // sequence: the distinction is the operation-bearing denominator,
             // not a claim that the loop is already an operation.
@@ -556,11 +547,10 @@ impl Body {
                 *param = "_0".to_string();
                 *separator = separator_key(separator);
             }
-            Body::Join { separator, .. }
-            | Body::ListJoin { separator, .. }
-            | Body::GuardedJoin { separator, .. } => {
+            Body::Join { separator, .. } | Body::ListJoin { separator, .. } => {
                 *separator = separator_key(separator);
             }
+            Body::Leaf(leaf) => leaf.clear_spelling(),
             Body::FilterJoin {
                 param,
                 condition,
@@ -873,15 +863,6 @@ pub enum Body {
     Quote {
         value: String,
     },
-    /// `X / N, X % N`: the quotient and remainder are one value product.
-    QuotientRemainder {
-        value: String,
-        divisor: String,
-    },
-    /// `how many digits X has`: the base-10 length of the absolute value.
-    DigitCount {
-        value: String,
-    },
     /// A keyed minimum: the element or its index, with the stated tie, key
     /// domain, and no-winner policy. The key is compared, never returned. The
     /// empty guard and the tail stay in the enclosing sequence.
@@ -953,49 +934,6 @@ pub enum Body {
         values: Vec<String>,
         separator: String,
     },
-    /// A delimiter scan: collect the occurrences of `delimiter` in `source`;
-    /// when the count is odd, the last occurrence's index, else `default`.
-    Scan {
-        source: String,
-        delimiter: String,
-        default: String,
-    },
-    /// The last path segment of `source`: split on the path separators and
-    /// take the last piece. One law; each adapter spells the split.
-    LastSegment {
-        source: String,
-    },
-    /// A path name normalized: trimmed; the two-segment form when there are
-    /// exactly two non-empty segments, otherwise the last segment.
-    PathTail {
-        source: String,
-    },
-    /// A list of values, each kept only when it is not an excluded literal,
-    /// filtered for presence and joined by a separator.
-    GuardedJoin {
-        terms: Vec<(String, String)>,
-        separator: String,
-    },
-    /// The key-value pairs of a parsed JSON object, or an empty array when the
-    /// JSON is invalid.
-    JsonPairs {
-        source: String,
-    },
-    /// The empty value of a type: its `Default`. A named constructor whose
-    /// `Default` delegates back to it would recurse; the construct refuses.
-    EmptyDefault {
-        ty: String,
-    },
-    /// The UTF-8 text of a byte slice, failing on invalid UTF-8.
-    Utf8Slice {
-        source: String,
-    },
-    /// Write the decimal digits of `value` backwards into `out`, least
-    /// significant first. A side effect; the function returns nothing.
-    WriteBackwards {
-        value: String,
-        out: String,
-    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -1037,6 +975,121 @@ pub enum Body {
         steps: Vec<(String, String)>,
         tail: String,
     },
+    /// A leaf operation: one named `CoreIR::App`, its arguments as data. The
+    /// name is a table entry, not an engine mechanism.
+    Leaf(Leaf),
+}
+
+/// The leaf operations: idioms with no engine mechanism beyond a named
+/// `CoreIR::App`. The name is data, so a new leaf idiom is a table entry in
+/// each adapter, not a new engine arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LeafOp {
+    Scan,
+    LastSegment,
+    PathTail,
+    GuardedJoin,
+    JsonPairs,
+    EmptyDefault,
+    Utf8Slice,
+    WriteBackwards,
+    QuotientRemainder,
+    DigitCount,
+}
+
+impl LeafOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            LeafOp::Scan => "scan",
+            LeafOp::LastSegment => "last_segment",
+            LeafOp::PathTail => "path_tail",
+            LeafOp::GuardedJoin => "guarded_join",
+            LeafOp::JsonPairs => "json_pairs",
+            LeafOp::EmptyDefault => "empty_default",
+            LeafOp::Utf8Slice => "utf8_slice",
+            LeafOp::WriteBackwards => "write_backwards",
+            LeafOp::QuotientRemainder => "quotient_remainder",
+            LeafOp::DigitCount => "digit_count",
+        }
+    }
+
+    /// The census class: an operation's name, or the reason it is not one.
+    pub fn operation(self) -> Result<&'static str, &'static str> {
+        match self {
+            LeafOp::WriteBackwards => Err("effect"),
+            other => Ok(other.name()),
+        }
+    }
+}
+
+/// One leaf argument, as the source states it: a value expression, the place
+/// the operation writes, or the value/exclusion pairs of a guarded join.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeafArg {
+    Value(String),
+    Place(String),
+    Terms(Vec<(String, String)>),
+}
+
+/// A leaf operation and its arguments. One lowering: `App(op, args)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf {
+    pub op: LeafOp,
+    pub args: Vec<LeafArg>,
+}
+
+impl Leaf {
+    /// The value expression at `at`. A caller that has the wrong shape gets a
+    /// refusal, never a panic and never an invented argument.
+    pub fn value(&self, at: usize) -> Result<&str, String> {
+        match self.args.get(at) {
+            Some(LeafArg::Value(value)) => Ok(value),
+            _ => Err(format!("{} has no value at {at}", self.op.name())),
+        }
+    }
+
+    pub fn place(&self, at: usize) -> Result<&str, String> {
+        match self.args.get(at) {
+            Some(LeafArg::Place(place)) => Ok(place),
+            _ => Err(format!("{} has no place at {at}", self.op.name())),
+        }
+    }
+
+    pub fn terms(&self, at: usize) -> Result<&[(String, String)], String> {
+        match self.args.get(at) {
+            Some(LeafArg::Terms(terms)) => Ok(terms),
+            _ => Err(format!("{} has no terms at {at}", self.op.name())),
+        }
+    }
+
+    fn clear_spelling(&mut self) {
+        if self.op == LeafOp::GuardedJoin
+            && let Some(LeafArg::Value(separator)) = self.args.get_mut(1)
+        {
+            *separator = separator_key(separator);
+        }
+    }
+}
+
+impl Leaf {
+    /// The leaf operation named by `name`, for a table keyed by the lowered
+    /// name.
+    pub fn op_named(name: &str) -> Option<LeafOp> {
+        [
+            LeafOp::Scan,
+            LeafOp::LastSegment,
+            LeafOp::PathTail,
+            LeafOp::GuardedJoin,
+            LeafOp::JsonPairs,
+            LeafOp::EmptyDefault,
+            LeafOp::Utf8Slice,
+            LeafOp::WriteBackwards,
+            LeafOp::QuotientRemainder,
+            LeafOp::DigitCount,
+        ]
+        .into_iter()
+        .find(|op| op.name() == name)
+    }
 }
 
 /// One element mutation, with the guard that scopes it.
@@ -1525,37 +1578,43 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .iter()
         .find(|effect| effect.kind == "write_backwards")
     {
-        return Ok(Body::WriteBackwards {
-            value: effect.subject.clone(),
-            out: effect.relation.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::WriteBackwards,
+            args: vec![
+                LeafArg::Value(effect.subject.clone()),
+                LeafArg::Place(effect.relation.clone()),
+            ],
+        }));
     }
     if let Some(effect) = spec
         .effects
         .iter()
         .find(|effect| effect.kind == "utf8_slice")
     {
-        return Ok(Body::Utf8Slice {
-            source: effect.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::Utf8Slice,
+            args: vec![LeafArg::Value(effect.subject.clone())],
+        }));
     }
     if let Some(effect) = spec
         .effects
         .iter()
         .find(|effect| effect.kind == "empty_default")
     {
-        return Ok(Body::EmptyDefault {
-            ty: effect.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::EmptyDefault,
+            args: vec![LeafArg::Value(effect.subject.clone())],
+        }));
     }
     if let Some(effect) = spec
         .effects
         .iter()
         .find(|effect| effect.kind == "json_pairs")
     {
-        return Ok(Body::JsonPairs {
-            source: effect.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::JsonPairs,
+            args: vec![LeafArg::Value(effect.subject.clone())],
+        }));
     }
     if let Some(join) = spec
         .effects
@@ -1571,35 +1630,40 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         if terms.is_empty() {
             return Err("a guarded join needs one value".to_string());
         }
-        return Ok(Body::GuardedJoin {
-            terms,
-            separator: join.object.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::GuardedJoin,
+            args: vec![LeafArg::Terms(terms), LeafArg::Value(join.object.clone())],
+        }));
     }
     if let Some(effect) = spec
         .effects
         .iter()
         .find(|effect| effect.kind == "path_tail")
     {
-        return Ok(Body::PathTail {
-            source: effect.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::PathTail,
+            args: vec![LeafArg::Value(effect.subject.clone())],
+        }));
     }
     if let Some(effect) = spec
         .effects
         .iter()
         .find(|effect| effect.kind == "last_segment")
     {
-        return Ok(Body::LastSegment {
-            source: effect.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::LastSegment,
+            args: vec![LeafArg::Value(effect.subject.clone())],
+        }));
     }
     if let Some(scan) = spec.effects.iter().find(|effect| effect.kind == "scan") {
-        return Ok(Body::Scan {
-            source: scan.subject.clone(),
-            delimiter: scan.relation.clone(),
-            default: scan.object.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::Scan,
+            args: vec![
+                LeafArg::Value(scan.subject.clone()),
+                LeafArg::Value(scan.relation.clone()),
+                LeafArg::Value(scan.object.clone()),
+            ],
+        }));
     }
     if let Some(join) = spec
         .effects
@@ -1631,13 +1695,17 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .iter()
         .find(|effect| effect.kind == "digit_count")
     {
-        return Ok(Body::DigitCount {
-            value: digit.subject.clone(),
-        });
+        return Ok(Body::Leaf(Leaf {
+            op: LeafOp::DigitCount,
+            args: vec![LeafArg::Value(digit.subject.clone())],
+        }));
     }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
         if let Some((value, divisor)) = quotient_remainder_parts(&quote.object) {
-            return Ok(Body::QuotientRemainder { value, divisor });
+            return Ok(Body::Leaf(Leaf {
+                op: LeafOp::QuotientRemainder,
+                args: vec![LeafArg::Value(value), LeafArg::Value(divisor)],
+            }));
         }
         // A product is one value: `return a, b` is the tuple the source wrote.
         if !crate::code_source::is_expression(&quote.object)
@@ -3248,6 +3316,47 @@ fn free_key_vars(expression: &str, binder: &str) -> Vec<String> {
     out
 }
 
+/// The declared signature a leaf operation states: the value parameters and
+/// the return type its idiom carries. One table, keyed by the operation.
+fn leaf_signature(name: &str, leaf: &Leaf) -> Signature {
+    let value = |at: usize| match leaf.args.get(at) {
+        Some(LeafArg::Value(value)) => value.clone(),
+        _ => String::new(),
+    };
+    let param = |at: usize, ty: Type| vec![(value(at), ty)];
+    let (params, ret) = match leaf.op {
+        LeafOp::QuotientRemainder => (
+            vec![(value(0), Type::Int), (value(1), Type::Int)],
+            Type::Int,
+        ),
+        LeafOp::DigitCount => (param(0, Type::Int), Type::Int),
+        LeafOp::WriteBackwards => (
+            vec![(value(0), Type::Int), (value(1), Type::Int)],
+            Type::Unit,
+        ),
+        LeafOp::Utf8Slice => (param(0, Type::String), Type::String),
+        LeafOp::EmptyDefault => (
+            Vec::new(),
+            match value(0).as_str() {
+                "String" => Type::String,
+                _ => Type::Int,
+            },
+        ),
+        LeafOp::JsonPairs => (param(0, Type::String), Type::String),
+        LeafOp::GuardedJoin => (Vec::new(), Type::String),
+        LeafOp::PathTail | LeafOp::LastSegment => (param(0, Type::String), Type::String),
+        LeafOp::Scan => (
+            vec![(collection_param(&value(0)), Type::String)],
+            Type::String,
+        ),
+    };
+    Signature {
+        name: name.to_string(),
+        params,
+        ret,
+    }
+}
+
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
         // A dispatch has no element type: its scrutinee is a value and the
@@ -3347,16 +3456,6 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
         },
-        Body::QuotientRemainder { value, divisor } => Signature {
-            name: name.to_string(),
-            params: vec![(value.clone(), Type::Int), (divisor.clone(), Type::Int)],
-            ret: Type::Int,
-        },
-        Body::DigitCount { value } => Signature {
-            name: name.to_string(),
-            params: vec![(value.clone(), Type::Int)],
-            ret: Type::Int,
-        },
         Body::Join { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
@@ -3381,49 +3480,7 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
-        Body::WriteBackwards { value, out } => Signature {
-            name: name.to_string(),
-            params: vec![(value.clone(), Type::Int), (out.clone(), Type::Int)],
-            ret: Type::Unit,
-        },
-        Body::Utf8Slice { source } => Signature {
-            name: name.to_string(),
-            params: vec![(source.clone(), Type::String)],
-            ret: Type::String,
-        },
-        Body::EmptyDefault { ty } => Signature {
-            name: name.to_string(),
-            params: Vec::new(),
-            ret: match ty.as_str() {
-                "String" => Type::String,
-                _ => Type::Int,
-            },
-        },
-        Body::JsonPairs { source } => Signature {
-            name: name.to_string(),
-            params: vec![(source.clone(), Type::String)],
-            ret: Type::String,
-        },
-        Body::GuardedJoin { .. } => Signature {
-            name: name.to_string(),
-            params: Vec::new(),
-            ret: Type::String,
-        },
-        Body::PathTail { source } => Signature {
-            name: name.to_string(),
-            params: vec![(source.clone(), Type::String)],
-            ret: Type::String,
-        },
-        Body::LastSegment { source } => Signature {
-            name: name.to_string(),
-            params: vec![(source.clone(), Type::String)],
-            ret: Type::String,
-        },
-        Body::Scan { source, .. } => Signature {
-            name: name.to_string(),
-            params: vec![(collection_param(&source.clone()), Type::String)],
-            ret: Type::String,
-        },
+        Body::Leaf(leaf) => leaf_signature(name, leaf),
         Body::ListJoin { values, .. } => {
             // A value that is a bare name is a parameter; the join's element
             // law is text, so the default type is the string. A literal or a
@@ -3550,6 +3607,54 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Unit,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod leaf_table_tests {
+    use super::*;
+
+    #[test]
+    fn a_leaf_name_round_trips_and_lowers_to_one_app() {
+        let ops = [
+            LeafOp::Scan,
+            LeafOp::LastSegment,
+            LeafOp::PathTail,
+            LeafOp::GuardedJoin,
+            LeafOp::JsonPairs,
+            LeafOp::EmptyDefault,
+            LeafOp::Utf8Slice,
+            LeafOp::WriteBackwards,
+            LeafOp::QuotientRemainder,
+            LeafOp::DigitCount,
+        ];
+        for op in ops {
+            assert_eq!(Leaf::op_named(op.name()), Some(op), "{}", op.name());
+            let leaf = Body::Leaf(Leaf {
+                op,
+                args: vec![LeafArg::Value("x".to_string())],
+            });
+            let key = leaf.key();
+            assert!(
+                key.contains(&format!("\"{}\"", op.name())),
+                "{} is not one named app: {key}",
+                op.name()
+            );
+        }
+        // A place is a place, not a literal.
+        let leaf = Body::Leaf(Leaf {
+            op: LeafOp::WriteBackwards,
+            args: vec![
+                LeafArg::Value("n".to_string()),
+                LeafArg::Place("out".to_string()),
+            ],
+        });
+        let key = leaf.key();
+        assert!(key.contains("out"), "{key}");
+        assert!(!key.contains("lit:\"out\""), "{key}");
+        // An effect is not an operation; a scan is.
+        assert_eq!(LeafOp::WriteBackwards.operation(), Err("effect"));
+        assert_eq!(LeafOp::Scan.operation(), Ok("scan"));
     }
 }
 

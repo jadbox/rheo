@@ -320,19 +320,10 @@ impl Block {
             Body::Render { .. }
             | Body::Join { .. }
             | Body::ListJoin { .. }
-            | Body::Scan { .. }
-            | Body::LastSegment { .. }
-            | Body::PathTail { .. }
-            | Body::GuardedJoin { .. }
-            | Body::JsonPairs { .. }
-            | Body::EmptyDefault { .. }
-            | Body::Utf8Slice { .. }
-            | Body::WriteBackwards { .. }
+            | Body::Leaf(_)
             | Body::Fallback { .. }
             | Body::FilterJoin { .. }
-            | Body::ArgMin { .. }
-            | Body::QuotientRemainder { .. }
-            | Body::DigitCount { .. } => {
+            | Body::ArgMin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
             Body::ValueDispatch { .. } => {

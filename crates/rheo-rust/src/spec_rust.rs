@@ -34,16 +34,18 @@ fn guard_operator(guard: &Effect) -> Option<&str> {
     )
 }
 
-pub(crate) fn synth_rust_body(
-    body: &rheo_reason::adapter::Body,
+/// Synthesize a leaf operation from its engine-side argument layout.
+fn synth_rust_leaf(
+    leaf: &rheo_reason::adapter::Leaf,
     signature: Option<&str>,
-    claim: &str,
 ) -> Result<Generated, String> {
-    use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
-    match body {
-        Body::QuotientRemainder { value, divisor } => {
+    use rheo_reason::adapter::LeafOp;
+    match leaf.op {
+        LeafOp::QuotientRemainder => {
             let signature =
                 signature.ok_or("a quotient/remainder body needs the declared signature")?;
+            let value = leaf.value(0)?;
+            let divisor = leaf.value(1)?;
             let name = signature
                 .split("fn ")
                 .nth(1)
@@ -62,8 +64,9 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
-        Body::DigitCount { value } => {
+        LeafOp::DigitCount => {
             let signature = signature.ok_or("a digit-count body needs the declared signature")?;
+            let value = leaf.value(0)?;
             let name = signature
                 .split("fn ")
                 .nth(1)
@@ -80,6 +83,142 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        LeafOp::PathTail => Err("a normalized path name is not declared for Rust".to_string()),
+        LeafOp::GuardedJoin => Err("a guarded list join is not declared for Rust".to_string()),
+        LeafOp::WriteBackwards => {
+            let signature = signature
+                .ok_or("a backwards write needs the declared signature of the function")?;
+            let value = leaf.value(0)?;
+            let out = leaf.place(1)?;
+            // The body dereferences a raw pointer: the function is unsafe.
+            let signature = if signature.starts_with("pub unsafe fn ") {
+                signature.to_string()
+            } else if let Some(rest) = signature.strip_prefix("pub fn ") {
+                format!("pub unsafe fn {rest}")
+            } else {
+                signature.to_string()
+            };
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!(
+                "while {value} >= 10 {{\n    {out} = {out}.sub(1);\n    *{out} = b'0' + ({value} % 10) as u8;\n    {value} /= 10;\n}}\n{out} = {out}.sub(1);\n*{out} = b'0' + {value} as u8;"
+            );
+            Ok(Generated {
+                source: function_source(&signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        LeafOp::Utf8Slice => {
+            let signature =
+                signature.ok_or("a UTF-8 slice needs the declared signature of the function")?;
+            let source = leaf.value(0)?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("core::str::from_utf8({source})");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        LeafOp::EmptyDefault => {
+            let signature =
+                signature.ok_or("an empty value needs the declared signature of the function")?;
+            let ty = leaf.value(0)?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("{ty}::default()");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        LeafOp::JsonPairs => Err("a JSON key-value recovery is not declared for Rust".to_string()),
+        LeafOp::LastSegment => {
+            let signature = signature
+                .ok_or("a last path segment needs the declared signature of the function")?;
+            let source = leaf.value(0)?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("{source}.rsplit(['/', '\\\\']).next().unwrap_or(\"\")");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        LeafOp::Scan => {
+            let source = leaf.value(0)?;
+            let delimiter = leaf.value(1)?;
+            let default = leaf.value(2)?;
+            let signature = signature
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("pub fn scan({source}: &str) -> Option<usize>"));
+            let delimiter = delimiter.replace('"', "\\\"");
+            let otherwise = if default.parse::<usize>().is_ok() {
+                format!("Some({default})")
+            } else {
+                "None".to_string()
+            };
+            let body = format!(
+                "let indices: Vec<usize> = {source}.match_indices(\"{delimiter}\").map(|(index, _)| index).collect();\n    if indices.len() % 2 == 1 {{ indices[indices.len() - 1] }} else {{ {otherwise} }}"
+            );
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .unwrap_or_else(|| "scan".to_string());
+            Ok(Generated {
+                source: function_source(&signature, &body),
+                name,
+                body,
+                params: vec![source.to_string()],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+    }
+}
+
+pub(crate) fn synth_rust_body(
+    body: &rheo_reason::adapter::Body,
+    signature: Option<&str>,
+    claim: &str,
+) -> Result<Generated, String> {
+    use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
+    match body {
+        Body::Leaf(leaf) => synth_rust_leaf(leaf, signature),
         Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
         Body::ArgMin {
             transform,
@@ -155,129 +294,6 @@ pub(crate) fn synth_rust_body(
                 name,
                 body,
                 params: Vec::new(),
-                sample: Vec::new(),
-                expected: false,
-            })
-        }
-        Body::PathTail { .. } => Err("a normalized path name is not declared for Rust".to_string()),
-        Body::GuardedJoin { .. } => Err("a guarded list join is not declared for Rust".to_string()),
-        Body::WriteBackwards { value, out } => {
-            let signature = signature
-                .ok_or("a backwards write needs the declared signature of the function")?;
-            // The body dereferences a raw pointer: the function is unsafe.
-            let signature = if signature.starts_with("pub unsafe fn ") {
-                signature.to_string()
-            } else if let Some(rest) = signature.strip_prefix("pub fn ") {
-                format!("pub unsafe fn {rest}")
-            } else {
-                signature.to_string()
-            };
-            let name = signature
-                .split("fn ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(|name| name.trim().to_string())
-                .ok_or("the signature has no function name")?;
-            let body = format!(
-                "while {value} >= 10 {{\n    {out} = {out}.sub(1);\n    *{out} = b'0' + ({value} % 10) as u8;\n    {value} /= 10;\n}}\n{out} = {out}.sub(1);\n*{out} = b'0' + {value} as u8;"
-            );
-            Ok(Generated {
-                source: function_source(&signature, &body),
-                name,
-                body,
-                params: Vec::new(),
-                sample: Vec::new(),
-                expected: false,
-            })
-        }
-        Body::Utf8Slice { source } => {
-            let signature =
-                signature.ok_or("a UTF-8 slice needs the declared signature of the function")?;
-            let name = signature
-                .split("fn ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(|name| name.trim().to_string())
-                .ok_or("the signature has no function name")?;
-            let body = format!("core::str::from_utf8({source})");
-            Ok(Generated {
-                source: function_source(signature, &body),
-                name,
-                body,
-                params: Vec::new(),
-                sample: Vec::new(),
-                expected: false,
-            })
-        }
-        Body::EmptyDefault { ty } => {
-            let signature =
-                signature.ok_or("an empty value needs the declared signature of the function")?;
-            let name = signature
-                .split("fn ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(|name| name.trim().to_string())
-                .ok_or("the signature has no function name")?;
-            let body = format!("{ty}::default()");
-            Ok(Generated {
-                source: function_source(signature, &body),
-                name,
-                body,
-                params: Vec::new(),
-                sample: Vec::new(),
-                expected: false,
-            })
-        }
-        Body::JsonPairs { .. } => {
-            Err("a JSON key-value recovery is not declared for Rust".to_string())
-        }
-        Body::LastSegment { source } => {
-            let signature = signature
-                .ok_or("a last path segment needs the declared signature of the function")?;
-            let name = signature
-                .split("fn ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(|name| name.trim().to_string())
-                .ok_or("the signature has no function name")?;
-            let body = format!("{source}.rsplit(['/', '\\\\']).next().unwrap_or(\"\")");
-            Ok(Generated {
-                source: function_source(signature, &body),
-                name,
-                body,
-                params: Vec::new(),
-                sample: Vec::new(),
-                expected: false,
-            })
-        }
-        Body::Scan {
-            source,
-            delimiter,
-            default,
-        } => {
-            let signature = signature
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("pub fn scan({source}: &str) -> Option<usize>"));
-            let delimiter = delimiter.replace('"', "\\\"");
-            let otherwise = if default.parse::<usize>().is_ok() {
-                format!("Some({default})")
-            } else {
-                "None".to_string()
-            };
-            let body = format!(
-                "let indices: Vec<usize> = {source}.match_indices(\"{delimiter}\").map(|(index, _)| index).collect();\n    if indices.len() % 2 == 1 {{ indices[indices.len() - 1] }} else {{ {otherwise} }}"
-            );
-            let name = signature
-                .split("fn ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(|name| name.trim().to_string())
-                .unwrap_or_else(|| "scan".to_string());
-            Ok(Generated {
-                source: function_source(&signature, &body),
-                name,
-                body,
-                params: vec![source.clone()],
                 sample: Vec::new(),
                 expected: false,
             })
@@ -426,7 +442,7 @@ pub(crate) fn synth_rust_body(
             // A function that declares no return type returns `()`: its final
             // expression is a statement, and the source writes the semicolon.
             let unit = rheo_reason::adapter::declares_unit(signature);
-            let mut text = rust_sequence(stmts, 0, unit)?;
+            let mut text = rust_sequence(stmts, 0, unit, !unit && tail.is_none())?;
             if let Some(tail) = tail {
                 text.push_str(tail);
                 if unit && !tail.trim_end().ends_with([';', '}']) {
@@ -454,7 +470,7 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
-            let mut text = rust_sequence(stmts, 0, false)?;
+            let mut text = rust_sequence(stmts, 0, false, false)?;
             let made = synth_rust_body(tail, Some(signature), claim)?;
             text.push_str(&made.body);
             Ok(Generated {
@@ -1591,11 +1607,12 @@ fn rust_when(
     otherwise: &[rheo_reason::adapter::Stmt],
     indent: usize,
     lead: &str,
+    value: bool,
 ) -> Result<String, String> {
     use rheo_reason::adapter::Stmt;
     let pad = "    ".repeat(indent);
     let mut out = format!("{pad}{lead}if {cond} {{\n");
-    out.push_str(&rust_sequence(then, indent + 1, false)?);
+    out.push_str(&rust_sequence(then, indent + 1, false, value)?);
     // Only a composed chain collapses to `else if`: its arms were flattened
     // from `else if` in the source. A braced `else` keeps its nested `if`.
     if let [
@@ -1608,12 +1625,12 @@ fn rust_when(
         },
     ] = otherwise
     {
-        out.push_str(&rust_when(cond, then, otherwise, indent, "} else ")?);
+        out.push_str(&rust_when(cond, then, otherwise, indent, "} else ", value)?);
     } else if otherwise.is_empty() {
         out.push_str(&format!("{pad}}}\n"));
     } else {
         out.push_str(&format!("{pad}}} else {{\n"));
-        out.push_str(&rust_sequence(otherwise, indent + 1, false)?);
+        out.push_str(&rust_sequence(otherwise, indent + 1, false, value)?);
         out.push_str(&format!("{pad}}}\n"));
     }
     Ok(out)
@@ -1675,6 +1692,7 @@ fn rust_sequence(
     stmts: &[rheo_reason::adapter::Stmt],
     indent: usize,
     unit: bool,
+    value_tail: bool,
 ) -> Result<String, String> {
     use rheo_reason::adapter::{Expr, Stmt};
     let pad = "    ".repeat(indent);
@@ -1692,7 +1710,16 @@ fn rust_sequence(
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
                 let value = reindent(value, &pad);
-                if value.trim_end().ends_with(';') {
+                // An unterminated expression in the last position of a
+                // value-producing sequence *is* the value: the source wrote
+                // `if c { text } else { tail }`, not `text;`.
+                if value_tail
+                    && at + 1 == stmts.len()
+                    && !value.trim_end().ends_with(';')
+                    && !rheo_reason::adapter::block_statement(&value)
+                {
+                    out.push_str(&format!("{pad}{value}\n"));
+                } else if value.trim_end().ends_with(';') {
                     // A restated span carries its own terminator.
                     out.push_str(&format!("{pad}{value}\n"));
                 } else if rheo_reason::adapter::block_statement(&value) {
@@ -1743,7 +1770,7 @@ fn rust_sequence(
                         }
                     }
                     out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
-                    out.push_str(&rust_sequence(body, indent + 2, false)?);
+                    out.push_str(&rust_sequence(body, indent + 2, false, false)?);
                     if let Some(tail) = tail {
                         out.push_str(&format!("{arm_pad}    {tail}\n"));
                     }
@@ -1787,7 +1814,10 @@ fn rust_sequence(
                 otherwise,
                 ..
             } => {
-                out.push_str(&rust_when(cond, then, otherwise, indent, "")?);
+                // Only the last statement of a value-producing sequence is the
+                // function's value; an earlier `if` is a statement.
+                let arm_value = value_tail && at + 1 == stmts.len();
+                out.push_str(&rust_when(cond, then, otherwise, indent, "", arm_value)?);
             }
             Stmt::While {
                 cond,
@@ -1798,7 +1828,7 @@ fn rust_sequence(
                     return Err("a Rust while has no completion arm".to_string());
                 }
                 out.push_str(&format!("{pad}while {cond} {{\n"));
-                out.push_str(&rust_sequence(body, indent + 1, unit)?);
+                out.push_str(&rust_sequence(body, indent + 1, unit, false)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::With { .. } => {
@@ -1827,7 +1857,7 @@ fn rust_sequence(
                 } else {
                     out.push_str(&format!("{pad}for {pattern} in {iter} {{\n"));
                 }
-                out.push_str(&rust_sequence(body, indent + 1, unit)?);
+                out.push_str(&rust_sequence(body, indent + 1, unit, false)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::Fold {

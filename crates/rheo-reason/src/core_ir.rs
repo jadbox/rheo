@@ -8,6 +8,11 @@
 //! lowered term. A shape that needs a ninth primitive is a design error; a
 //! shape that needs a new *operation name* is data.
 //!
+//! A leaf idiom (`scan`, `last_segment`, `quotient_remainder`, ...) is
+//! `Body::Leaf`: one variant carrying a [`crate::synth_body::LeafOp`] and its
+//! arguments, lowered to one `App(name, args)`. Its name and spelling are
+//! table entries in the adapters; the engine has one arm.
+//!
 //! Eight primitives:
 //!
 //! 1. `Atom` — a literal, a bound variable, or a place (a collection).
@@ -25,7 +30,7 @@
 
 use crate::block::{Cond, Expr, Stmt};
 use crate::spec::{Span, Spec, condition_key};
-use crate::synth_body::{Body, Filter, Reduction, StateGuard, StateRelation, Transform};
+use crate::synth_body::{Body, Filter, LeafArg, Reduction, StateGuard, StateRelation, Transform};
 
 /// A `CoreIR` node with optional provenance. The span is traceability, not
 /// veracity: two terms with one shape have one key whatever their spans.
@@ -554,11 +559,6 @@ pub fn lower_body(body: &Body) -> CoreIR {
             default,
         } => first_fold("first_index", item, collection, condition, default),
         Body::Quote { value } => CoreIR::lit(value.clone()),
-        Body::QuotientRemainder { value, divisor } => CoreIR::app(
-            "quotient_remainder",
-            vec![CoreIR::lit(value.clone()), CoreIR::lit(divisor.clone())],
-        ),
-        Body::DigitCount { value } => CoreIR::app("digit_count", vec![CoreIR::lit(value.clone())]),
         Body::ArgMin {
             transform,
             key,
@@ -695,45 +695,9 @@ pub fn lower_body(body: &Body) -> CoreIR {
                 CoreIR::lit(separator.clone()),
             ],
         ),
-        Body::Scan {
-            source,
-            delimiter,
-            default,
-        } => CoreIR::app(
-            "scan",
-            vec![
-                CoreIR::lit(source.clone()),
-                CoreIR::lit(delimiter.clone()),
-                CoreIR::lit(default.clone()),
-            ],
-        ),
-        Body::LastSegment { source } => {
-            CoreIR::app("last_segment", vec![CoreIR::lit(source.clone())])
-        }
-        Body::PathTail { source } => CoreIR::app("path_tail", vec![CoreIR::lit(source.clone())]),
-        Body::GuardedJoin { terms, separator } => CoreIR::app(
-            "guarded_join",
-            vec![
-                CoreIR::seq(
-                    terms
-                        .iter()
-                        .map(|(value, excluded)| {
-                            CoreIR::app(
-                                "term",
-                                vec![CoreIR::lit(value.clone()), CoreIR::lit(excluded.clone())],
-                            )
-                        })
-                        .collect(),
-                ),
-                CoreIR::lit(separator.clone()),
-            ],
-        ),
-        Body::JsonPairs { source } => CoreIR::app("json_pairs", vec![CoreIR::lit(source.clone())]),
-        Body::EmptyDefault { ty } => CoreIR::app("empty_default", vec![CoreIR::lit(ty.clone())]),
-        Body::Utf8Slice { source } => CoreIR::app("utf8_slice", vec![CoreIR::lit(source.clone())]),
-        Body::WriteBackwards { value, out } => CoreIR::app(
-            "write_backwards",
-            vec![CoreIR::lit(value.clone()), CoreIR::place(out.clone())],
+        Body::Leaf(leaf) => CoreIR::app(
+            leaf.op.name(),
+            leaf.args.iter().map(lower_leaf_arg).collect(),
         ),
         Body::Fallback { values, default } => CoreIR::app(
             "fallback",
@@ -865,6 +829,27 @@ fn branch(arms: impl Iterator<Item = (CoreIR, CoreIR)>, otherwise: CoreIR) -> Co
         };
     }
     node
+}
+
+/// A leaf argument in the one algebra: a value is a literal, a written place is
+/// a place, and a guarded join's pairs are the `term` sequence the old variant
+/// lowered to.
+fn lower_leaf_arg(arg: &LeafArg) -> CoreIR {
+    match arg {
+        LeafArg::Value(value) => CoreIR::lit(value.clone()),
+        LeafArg::Place(place) => CoreIR::place(place.clone()),
+        LeafArg::Terms(terms) => CoreIR::seq(
+            terms
+                .iter()
+                .map(|(value, excluded)| {
+                    CoreIR::app(
+                        "term",
+                        vec![CoreIR::lit(value.clone()), CoreIR::lit(excluded.clone())],
+                    )
+                })
+                .collect(),
+        ),
+    }
 }
 
 fn lower_transform(transform: &Transform) -> CoreIR {
@@ -1459,6 +1444,81 @@ mod tests {
             "negative",
             "a universal negative is signed"
         );
+    }
+
+    #[test]
+    fn the_leaf_lowering_is_the_shape_the_variants_gave() {
+        use crate::synth_body::{Leaf, LeafArg, LeafOp};
+        let lit = CoreIR::lit;
+        let cases = [
+            (
+                LeafOp::Scan,
+                vec![
+                    LeafArg::Value("s".into()),
+                    LeafArg::Value(",".into()),
+                    LeafArg::Value("0".into()),
+                ],
+                CoreIR::app("scan", vec![lit("s"), lit(","), lit("0")]),
+            ),
+            (
+                LeafOp::LastSegment,
+                vec![LeafArg::Value("p".into())],
+                CoreIR::app("last_segment", vec![lit("p")]),
+            ),
+            (
+                LeafOp::PathTail,
+                vec![LeafArg::Value("p".into())],
+                CoreIR::app("path_tail", vec![lit("p")]),
+            ),
+            (
+                LeafOp::JsonPairs,
+                vec![LeafArg::Value("j".into())],
+                CoreIR::app("json_pairs", vec![lit("j")]),
+            ),
+            (
+                LeafOp::EmptyDefault,
+                vec![LeafArg::Value("String".into())],
+                CoreIR::app("empty_default", vec![lit("String")]),
+            ),
+            (
+                LeafOp::Utf8Slice,
+                vec![LeafArg::Value("b".into())],
+                CoreIR::app("utf8_slice", vec![lit("b")]),
+            ),
+            (
+                LeafOp::WriteBackwards,
+                vec![LeafArg::Value("n".into()), LeafArg::Place("out".into())],
+                CoreIR::app("write_backwards", vec![lit("n"), CoreIR::place("out")]),
+            ),
+            (
+                LeafOp::QuotientRemainder,
+                vec![LeafArg::Value("x".into()), LeafArg::Value("n".into())],
+                CoreIR::app("quotient_remainder", vec![lit("x"), lit("n")]),
+            ),
+            (
+                LeafOp::DigitCount,
+                vec![LeafArg::Value("x".into())],
+                CoreIR::app("digit_count", vec![lit("x")]),
+            ),
+            (
+                LeafOp::GuardedJoin,
+                vec![
+                    LeafArg::Terms(vec![("a".into(), "1".into())]),
+                    LeafArg::Value(",".into()),
+                ],
+                CoreIR::app(
+                    "guarded_join",
+                    vec![
+                        CoreIR::seq(vec![CoreIR::app("term", vec![lit("a"), lit("1")])]),
+                        lit(","),
+                    ],
+                ),
+            ),
+        ];
+        for (op, args, expected) in cases {
+            let body = Body::Leaf(Leaf { op, args });
+            assert_eq!(body.lower().key(), expected.key(), "{}", op.name());
+        }
     }
 
     #[test]
