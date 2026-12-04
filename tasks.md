@@ -12,11 +12,11 @@
 
 ## Status (2026-12-04)
 
-**Closed:** 62 (archived 57 + 5 landed slices in this file); **open:** 38 in this file (2 dream + 19 S0–S5 + 13 P2 + 4 P3). The status table is the live measurement.
+**S0 is complete** (S0.1a/b, S0.2a/b, S0.3a/b, S0.4a/b): closed by landed change or by a measured boundary (decision 0183). **Closed:** 67; **open:** 33 in this file (2 dream + 14 S1–S5 + 13 P2 + 4 P3). The status table is the live measurement.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **722 green**; 723 **blocked on inputs** | clean `957d9136`; 837.9s/111.7s. `957d9136`+AST is locally tested; the clean gate fails because `/mnt/storage/opencode/rheo-llm` (rust/bash/undivided books) was pruned (25 MB left). The tests fail under `RHEO_REQUIRE_INPUTS=1` (rule 165), not skip. |
+| Gate | **S0 gate 292/293 green** | clean `48f9ecc8`, books restored (rust/bash/go + the Undivided extraction); 293 binaries, 880.5s work / 110.4s wall. Only `bohm_gold` fails: its calibration OCR is lost and the same test fails identically at `957d9136`, so it is an input loss, not a regression (decision 0183). |
 | One order | **17 equal, 0 named gaps** (16 + the `discover` filter_map); coverage **31/4523 (0.68%)**; AST-first **32/4523 (0.70%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Equivalence | **2 axioms** (`sort_then_first -> argmin`, identity map) + **Pareto extraction** + **certificate in `simplify`** (proof steps, 121-case oracle, realization); proof replayed, a tampered step fails | S1.1/S1.3 slice: union-find + `App` congruence over `CoreIR`; AC and the full axiom library are open |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
