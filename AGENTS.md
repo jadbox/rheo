@@ -496,6 +496,15 @@ review rules for every change.
     a `never ... without ...` sentence is reported as a denial, or a genuine
     denial using the same words is skipped.
 
+53. **A known true positive is an oracle for the positive path.** The repo's
+    consistency gold pairs `The door is open.` with `The door is not open.` The
+    consistency check returns one pair, and the same `IllogicalityReceipt` names
+    both spans, the positive/negative derivation, **no cut**, and soundness.
+    Test: `a_known_true_positive_has_a_two_citation_receipt`. This is the second
+    independent true positive; the first is the merged dzog2d doc/body guard.
+    Falsifier: a known pair yields one citation, or a contradiction is turned
+    into a cut without a derivation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

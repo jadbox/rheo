@@ -779,6 +779,11 @@ never asserted without a span" does not contradict "The clause is a span." The
 negative fact is a condition on assertion, not a negative predicate; it is not a
 polarity pair.
 
+**A known true positive is the positive path of the receipt.** The consistency
+gold pairs `The door is open.` with `The door is not open.` The check returns one
+pair; the receipt names both spans, the positive/negative derivation, no cut, and
+soundness. A contradiction is a finding, not a rewrite.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

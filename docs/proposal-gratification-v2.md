@@ -1349,15 +1349,22 @@ predicate; the polarity pair now skips `never`/`not ... without`. The whitepaper
 gate `the_whitepaper_reports_no_false_contradiction` and the unit case assert
 zero false contradictions. Dune remains 0 contradictions, 3 revisions.
 
-**C7.29 next law (P0): a true positive contradiction or a landed PR.** The
-available corpora now report no false contradiction; the next evidence must be
-a real positive pair with two citations, or an essential rewrite beyond the set
-cut, or the merge of PR #2. Do not downgrade a genuine state contradiction to a
-revision without an interval. Falsifier: a `never ... without ...` denial is
-skipped, a quoted line is reported as a contradiction, or a real state
-contradiction is silently downgraded.
+**C7.29 a known true positive has a two-citation receipt (landed 2026-12-03).**
+The repo's consistency gold has a known positive pair: `The door is open.` /
+`The door is not open.` The consistency check returns one pair, and the same
+`IllogicalityReceipt` names both spans, the positive/negative derivation, no
+cut, and soundness. This is the second independent true positive and the
+positive path of the receipt; the first is the merged dzog2d doc/body guard.
 
-**C7.10 (after C7.29).** A precision-gated relation admission **per clause**:
+**C7.30 next law (P0): a true positive in a larger real corpus, or an essential
+rewrite beyond the set cut.** The receipt now covers a known pair and a merged
+code/doc guard. The next evidence is a true positive found in a larger real
+document with two citations, or a prose/code rewrite that removes more than the
+single set-cut sentence. Do not manufacture a positive by loosening a filter.
+Falsifier: a known pair yields one citation, or a contradiction is turned into a
+cut without a derivation.
+
+**C7.10 (after C7.30).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
