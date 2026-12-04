@@ -186,7 +186,7 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
                 0
             };
             let owner = if key.is_some() {
-                rheo_reason::code_source::enclosing_owner_at(&text, at)
+                rheo_reason::adapter::enclosing_owner_at(&text, at)
             } else {
                 None
             };
