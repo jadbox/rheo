@@ -1799,6 +1799,17 @@ review rules for every change.
     the sentence would refuse with a different operation, or a non-accumulator
     body.
 
+164. **The Rust AST lens is the same table as the TS one.**
+    `rheo_rust::core_ast` reads `let mut sum = 0; for value in values { sum += value } sum`
+    as the engine's `Reduce` and
+    `let mut out = Vec::new(); for value in values { out.push(e) } out` as
+    `Transform`, from `tree-sitter-rust`. The real `accumulator_sum` body pairs
+    with `returns the sum of values`; the map is an authored real-shaped
+    fixture (the repo's clean build loops are nested filter-maps or wrapped
+    tails). A string build (`out.push_str`) refuses. Falsifier: a string build
+    is read as a map, or the AST body differs from the prose body for the same
+    operation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

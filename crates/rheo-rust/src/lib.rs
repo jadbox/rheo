@@ -4,6 +4,7 @@
 
 pub mod census;
 pub mod code_prose;
+pub mod core_ast;
 pub mod lexicon;
 pub mod reader_seq;
 pub mod spec_rust;
