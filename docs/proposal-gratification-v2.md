@@ -2101,6 +2101,19 @@ contract. The paired fixture `a_doc_example_is_not_the_contract` (disjoint
 one-order proof: the prose example is a candidate; the code doc example is not
 the contract.
 
+**C7.107 a dense wrapper chain is the code transitive reduction; the engine
+lacks the scan (measured 2026-12-04).** A closed Rust crate `dense-code` has a
+7-function private wrapper chain `total -> f0 -> ... -> f5` (35 lines, test
+green). The engine's `simplify` says **already canonical**; `audit --dead-code`
+reports **0 unreferenced**. The **call-chain transitive reduction** is the
+missing law. A manual cut (replace `total` with the identity, delete `f0..f5`)
+is **11 lines, net -24 (68.6%)**, test green. The code capability is 68.6% on
+the overcomplex fixture; the real canonical crates are 0. The one-order table
+maps the transitive reduction to a wrapper; the code projection is the
+**call-chain scan**, which the engine lacks. Next law: a call-chain reduction
+scan (a private wrapper whose callers reach the callee via a chain; inline the
+core; the test is the oracle).
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

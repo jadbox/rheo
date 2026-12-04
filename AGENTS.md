@@ -1361,6 +1361,21 @@ review rules for every change.
     example is not the contract. Falsifier: a doc example changes the
     explanation/contract, or the bare and doc-example explanations differ.
 
+129. **A dense wrapper chain is the code transitive reduction; the engine lacks the scan.**
+    A closed Rust crate `dense-code` has a 7-function private wrapper chain
+    `total -> f0 -> f1 -> f2 -> f3 -> f4 -> f5` (35 lines, test green). The
+    engine's `simplify` says **already canonical**; `audit --dead-code` reports
+    **0 unreferenced** (the wrappers are referenced). The **call-chain
+    transitive reduction** is the missing law. A manual cut (replace `total`
+    with the identity, delete `f0..f5`) is **11 lines, net -24 (68.6%)**, test
+    green. The code capability is 68.6% on the overcomplex fixture; the real
+    canonical crates are 0. The one-order table maps the transitive reduction to
+    a wrapper; the code projection is the **call-chain scan**, which the engine
+    lacks. **Next law:** a call-chain reduction scan: a private wrapper whose
+    callers reach the callee via a chain; inline the core; the test is the
+    oracle. Falsifier: the cut changes behavior without the test, or the scan
+    misses a wrapper.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
