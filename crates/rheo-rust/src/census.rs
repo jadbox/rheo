@@ -186,13 +186,13 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                     }
                 }
             };
-            if ast && !matches!(class, Class::Operation(_)) {
-                if let Ok(body) = crate::core_ast::body_from_ast(&text, &name) {
-                    if let Ok(op) = body.operation() {
-                        body_key = Some(body.key());
-                        class = Class::Operation(op);
-                    }
-                }
+            if ast
+                && !matches!(class, Class::Operation(_))
+                && let Ok(body) = crate::core_ast::body_from_ast(&text, &name)
+                && let Ok(op) = body.operation()
+            {
+                body_key = Some(body.key());
+                class = Class::Operation(op);
             }
             let key = match &class {
                 Class::Operation(_) => body_key,
