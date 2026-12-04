@@ -290,8 +290,9 @@ fn report(dir: &Path) -> Result<(), String> {
             Composition::Derived {
                 clauses,
                 operations,
+                kinds,
             } if operations >= 2 => {
-                derived.push((*anchor, *path, *line, *fact, clauses, operations));
+                derived.push((*anchor, *path, *line, *fact, clauses, operations, kinds));
             }
             Composition::Derived { .. } => admitted += 1,
             Composition::Glue { clauses, spec } => {
@@ -397,7 +398,7 @@ fn report(dir: &Path) -> Result<(), String> {
             }
         }
     }
-    let clauses: usize = derived.iter().map(|(_, _, _, _, _, ops)| *ops).sum();
+    let clauses: usize = derived.iter().map(|(_, _, _, _, _, ops, _)| *ops).sum();
     println!(
         "  compositions: {} derived ({} operation clauses), {} single, {} glue ({} clauses), {} quote, {} no-op, {} unread, {} gap",
         derived.len(),
@@ -464,7 +465,7 @@ fn report(dir: &Path) -> Result<(), String> {
                 .join(", ")
         );
     }
-    for (anchor, path, line, fact, clauses, operations) in derived.iter().take(3) {
+    for (anchor, path, line, fact, clauses, operations, _) in derived.iter().take(3) {
         println!(
             "    derived: `{anchor}` [{}:{line}] -> {} ({} clauses, {} operations)",
             path.display(),
@@ -472,6 +473,44 @@ fn report(dir: &Path) -> Result<(), String> {
             clauses,
             operations
         );
+    }
+    // A composition claim: the guide paragraph around the anchor names every
+    // operation class the body states. The body is the clause sequence; the
+    // guide is the claim. Two citations when they agree, a named gap when the
+    // guide does not name a class.
+    let mut composition_laws = 0usize;
+    // A gap names the missing class, or the reason the guide states nothing.
+    let mut composition_gaps: Vec<(&str, Option<&'static str>)> = Vec::new();
+    for (anchor, path, line, _, _, _, kinds) in &derived {
+        let stated = guide_operation_kinds(path, *line, anchor);
+        if stated.is_empty() {
+            composition_gaps.push((anchor, None));
+            continue;
+        }
+        if let Some(missing) = kinds.iter().find(|kind| !stated.contains(kind)) {
+            composition_gaps.push((anchor, Some(missing)));
+        } else {
+            composition_laws += 1;
+            println!(
+                "    composition law: `{anchor}` [{}:{line}] names its {} operation classes ({})",
+                path.display(),
+                kinds.len(),
+                kinds.join(", ")
+            );
+        }
+    }
+    if !derived.is_empty() {
+        println!(
+            "composition claims: {composition_laws} laws, {} gaps (of {} derived)",
+            composition_gaps.len(),
+            derived.len()
+        );
+        for (anchor, missing) in composition_gaps.iter().take(3) {
+            match missing {
+                Some(kind) => println!("    gap: `{anchor}` does not state `{kind}`"),
+                None => println!("    gap: `{anchor}` — the guide states no mechanism"),
+            }
+        }
     }
     if !missing.is_empty() {
         let shown: Vec<&str> = missing.iter().take(8).map(|(name, _, _)| *name).collect();
@@ -521,6 +560,8 @@ enum Composition {
     Derived {
         clauses: usize,
         operations: usize,
+        /// The distinct operation classes the body states, in source order.
+        kinds: Vec<&'static str>,
     },
     Glue {
         clauses: usize,
@@ -549,34 +590,23 @@ fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
     let Ok(spec) = rheo_reason::spec::project_prose("guide", &prose) else {
         return Composition::Unread("project");
     };
+    let is_operation = is_operation_kind;
     let operations = spec
         .effects
         .iter()
-        .filter(|effect| {
-            matches!(
-                effect.kind,
-                "reduce"
-                    | "first"
-                    | "first_index"
-                    | "map"
-                    | "map_ref"
-                    | "filter"
-                    | "compute"
-                    | "case"
-                    | "default"
-                    | "str_cond"
-                    | "action"
-                    | "append"
-                    | "insert_front"
-                    | "state"
-                    | "transform"
-            )
-        })
+        .filter(|effect| is_operation(effect.kind))
         .count();
+    let mut kinds: Vec<&'static str> = Vec::new();
+    for effect in &spec.effects {
+        if is_operation(effect.kind) && !kinds.contains(&effect.kind) {
+            kinds.push(effect.kind);
+        }
+    }
     if operations >= 1 {
         Composition::Derived {
             clauses: spec.effects.len(),
             operations,
+            kinds,
         }
     } else if spec.effects.is_empty() {
         Composition::NoOp
@@ -590,6 +620,56 @@ fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
             spec,
         }
     }
+}
+
+/// The engine's operation classes: a clause a composition is built from.
+fn is_operation_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "reduce"
+            | "first"
+            | "first_index"
+            | "map"
+            | "map_ref"
+            | "filter"
+            | "compute"
+            | "case"
+            | "default"
+            | "str_cond"
+            | "action"
+            | "append"
+            | "insert_front"
+            | "state"
+            | "transform"
+    )
+}
+
+/// The operation classes the guide's own sentences state about `anchor`. The
+/// claim is read by the same `project_prose` the body uses; a sentence that
+/// does not project states no mechanism, so it names no class. No cue table.
+fn guide_operation_kinds(path: &std::path::Path, line: usize, anchor: &str) -> Vec<&'static str> {
+    let Some(paragraph) = guide_paragraph(path, line) else {
+        return Vec::new();
+    };
+    let mut kinds = Vec::new();
+    for sentence in paragraph.split(". ") {
+        if !sentence.contains(anchor) {
+            continue;
+        }
+        let sentence = sentence.trim().trim_end_matches('.');
+        if sentence.is_empty() {
+            continue;
+        }
+        let Ok(spec) = rheo_reason::spec::project_prose("guide", sentence) else {
+            continue;
+        };
+        for effect in &spec.effects {
+            if is_operation_kind(effect.kind) && !kinds.contains(&effect.kind) {
+                kinds.push(effect.kind);
+            }
+        }
+    }
+    kinds
 }
 
 /// A glue procedure's body is a state `Spec`; the claim is the guide line at
@@ -802,6 +882,26 @@ mod tests {
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");
         assert_eq!(discover(&make).map(|profile| profile.name), Some("make"));
         let _ = fs::remove_dir_all(&make);
+    }
+
+    #[test]
+    fn the_composition_claim_reads_the_guide_sentence() {
+        use super::{guide_operation_kinds, is_operation_kind};
+        assert!(is_operation_kind("reduce"));
+        assert!(is_operation_kind("case"));
+        assert!(!is_operation_kind("bind"));
+        let dir = std::env::temp_dir().join(format!("rheo-claim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("guide.md");
+        std::fs::write(
+            &path,
+            "Intro.\n\n`kind_rank` returns `0` when `kind` is `\"definition\"`; otherwise `5`.\n",
+        )
+        .expect("write");
+        let kinds = guide_operation_kinds(&path, 3, "kind_rank");
+        assert!(kinds.contains(&"case"), "{kinds:?}");
+        assert!(kinds.contains(&"default"), "{kinds:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

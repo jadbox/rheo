@@ -2109,6 +2109,19 @@ review rules for every change.
     grid is small by design. Falsifier: a mutant survives the grid, or a
     candidate that does not compile is reported `Live`.
 
+189. **A composition claim is the guide sentence the reader parses, not a
+    shared word.** `condense` takes the guide paragraph around a derived
+    composition's anchor, projects each sentence that names the anchor with
+    `project_prose`, and requires every operation class of the body
+    (`body kinds ⊆ guide kinds`). A cue table was the first prototype: it
+    passed 5 of 13, but "binds" in a sentence about the *clause grammar* matched
+    a `state` body, and "state" is not a mechanism. The reader version is
+    **0 laws, 13 gaps** on the real whitepaper: the guide describes these
+    compositions in prose or abbreviates the sentence with `…`, so it states no
+    mechanism. The gap names the missing class or says the guide states no
+    mechanism. Falsifier: a cue word admits a claim the reader refuses, or a
+    parsed guide sentence is not counted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
