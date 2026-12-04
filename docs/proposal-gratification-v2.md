@@ -1621,6 +1621,15 @@ entailed, 11 roots, 31.3% coverage, 4 removed, UDR 0, sound**. The Undivided
 book still has 0 chains. Falsifier: a candidate bridge is used as a premise, or
 a chain conclusion is cut when its sentence carries another claim.
 
+**C7.62 natural corpora do not chain definitions; real apps are canonical or
+peephole (measured refusal, 2026-12-04).** Definitional-chain count is 0 on
+HTML5 (42 entailments), Bash (69), Go (393), the 40-doc gold (31), and the Rust
+book (35); the rule fires only on the authored taxonomy. The feature audit is
+empty: `opt-ext`/`real-rust` propose peephole inlines (11/11 tests green),
+`daily-rust`/`gen-pacman` have 0 dead functions, `adler2`/`gen-cli` are
+canonical. Trigger: a natural chain corpus or a user app with a processible
+redundant feature.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -789,6 +789,15 @@ review rules for every change.
     0 chains. Falsifier: a candidate bridge is used as a premise, or a chain
     conclusion is cut when its sentence carries another claim.
 
+84. **Natural corpora do not chain definitions; real apps are canonical or
+    peephole.** Definitional-chain count is 0 on HTML5 (42 entailments), Bash
+    (69), Go (393), the 40-doc gold (31), and the Rust book (35); the rule
+    fires only on the authored taxonomy. The feature audit is empty: `opt-ext`
+    and `real-rust` propose peephole inlines (11/11 tests green), `daily-rust`
+    and `gen-pacman` have 0 dead functions, `adler2`/`gen-cli` are canonical.
+    Falsifier: a chain is reported without the triple, or a peephole inline is
+    called a feature deletion.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
