@@ -1235,6 +1235,15 @@ no operation clause; a quote or an empty body is unprojectable. The smallest set
 of distinctions is the operation basis, and the guide's named functions are
 derived compositions of it — the code projection of the prose chain.
 
+**A glue procedure is a state contract.** A guide-named sequence with no
+operation clause is read as its state `Spec` (`retif`/`bind`/`match_value`/
+`stmt`). The claim is the code's first doc sentence, then the guide line; it is
+a law only when the claim is itself a state contract and equals the body, a
+finding only when both are state contracts and differ, and a named gap when the
+claim is a description or does not project. A one-effect description is never a
+finding. The body states are read; the claim grammar — a pre/post state
+sentence in the doc — is the next law.
+
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
 count for each class, then a mean — as one pass over an intersection/union
