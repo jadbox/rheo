@@ -1988,6 +1988,21 @@ review rules for every change.
     becomes an empty subject, or a negation stays on the value so an opposite
     pair is missed.
 
+180. **A condition scopes the consistency fact.** The consistency reader
+    splits a leading `When/If/While C, S` clause with the claim reader's own
+    `spec::split_condition`, reads the matrix `S`, and carries `C` as the
+    fact's `scope` (`condition <key>`); `same_scope` already refuses a pair of
+    different or absent scopes, so a conditional and an unconditional claim
+    never pair and a conditional sentence is no longer dropped whole. Measured
+    with `check`: the Undivided Universe goes from **9,663 to 9,789 attested
+    claims** with **10 to 10** inconsistencies (pre-existing, not from the
+    split); the whitepaper **4,283 to 4,299** with **0**; the fixture pairs
+    `When the tank is full, ...` with its opposite under the same condition
+    and refuses it under a different one. The pack's looser normalizer (article
+    stripped) is not imported as a pair source; the detector stays the
+    authority. Falsifier: a conditional pairs with an unconditional claim, or
+    the reader drops the matrix again.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

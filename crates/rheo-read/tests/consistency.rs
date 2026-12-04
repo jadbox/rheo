@@ -261,6 +261,28 @@ fn an_explicit_contradiction_is_cited_both_ways() {
 }
 
 #[test]
+fn a_condition_scopes_the_contradiction() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // Two opposite claims under different conditions are not one assertion,
+    // and neither is an unconditional claim a contradiction of a conditional.
+    let scoped = "=== page 1 ===\nWhen the tank is full, the door is open.\nWhen the tank is empty, the door is not open.\nThe pump is off.\n";
+    let text = reply(scoped, "is this document logical?").expect("logical");
+    assert!(
+        text.contains("yes: no explicit contradiction in 2"),
+        "{text}"
+    );
+    // The same condition: the opposite claim is one cited inconsistency.
+    let same = "=== page 1 ===\nWhen the tank is full, the door is open.\nWhen the tank is full, the door is not open.\n";
+    let text = reply(same, "is this document logical?").expect("logical");
+    assert!(text.contains("no: 1 inconsistency"), "{text}");
+    assert!(text.contains("door is open"), "{text}");
+    assert!(text.contains("door is not open"), "{text}");
+}
+
+#[test]
 fn a_consistent_document_names_the_checked_count() {
     if wordnet_dir().is_none() {
         eprintln!("skip: WordNet not found");

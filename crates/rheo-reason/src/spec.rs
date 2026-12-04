@@ -2184,6 +2184,15 @@ fn split_subordinate(body: &str) -> Option<(&str, &str)> {
     (!condition.is_empty() && !clause.is_empty()).then_some((condition, clause))
 }
 
+/// The condition and the matrix clause of a subordinate-led sentence. This is
+/// the same split `project_claim` uses, so the claim reader and the
+/// consistency reader cannot disagree about what scopes a claim.
+pub fn split_condition(sentence: &str) -> Option<(&str, &str)> {
+    let body = sentence.trim();
+    let body = body.strip_suffix('.').unwrap_or(body);
+    split_subordinate(body)
+}
+
 /// The effect that states the claim: a predicate or a return, never the guard
 /// that scopes it. A spec with no claim effect states no claim.
 pub fn claim_effect(spec: &Spec) -> Option<&Effect> {

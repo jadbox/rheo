@@ -124,14 +124,22 @@ pub fn check(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            // A leading `When/If C, S` clause scopes the matrix: read `S` as
+            // the claim and keep `C` as its condition. The split is the claim
+            // reader's, so the two projections share one law.
+            let (claim, condition) = match rheo_reason::spec::split_condition(&sentence) {
+                Some((guard, matrix)) => (matrix, Some(rheo_reason::spec::condition_key(guard))),
+                None => (sentence.as_str(), None),
+            };
             let description = descriptive_subject(&sentence, &verbs, wordnet);
             let binding = Binding {
                 description: description.as_deref(),
                 topic: topic.as_deref(),
+                condition: condition.as_deref(),
             };
             bound_measurements.extend(read_bound_measurements(&sentence, &verbs, wordnet, binding));
             read_sentence(
-                &sentence,
+                claim,
                 page.number,
                 &verbs,
                 wordnet,
@@ -252,6 +260,7 @@ pub fn measurement_view(document: &str, wordnet: &WordNet) -> MeasurementView {
             let binding = Binding {
                 description: description.as_deref(),
                 topic: topic.as_deref(),
+                condition: None,
             };
             for measurement in read_bound_measurements(&sentence, &verbs, wordnet, binding) {
                 keys.push(MeasurementKey {
@@ -2010,6 +2019,13 @@ fn read_sentence(
     } else {
         sentence
     };
+    // The condition scopes every fact this sentence yields: two claims under
+    // different conditions are different assertions, and a conditional claim
+    // is not the unconditional one.
+    let scope = binding
+        .condition
+        .map(|key| format!("condition {key}"))
+        .or_else(|| scope_of(sentence));
     let tokens = crate::reader::tokenize(clause);
     let year = extract_year(sentence);
 
@@ -2044,7 +2060,6 @@ fn read_sentence(
         let (state_word, class_scope) = complement(object);
         if !subject.is_empty() && !is_unresolved_pronoun(&subject) && !state_word.is_empty() {
             let state = wordnet.states().canonical(&state_word);
-            let scope = scope_of(sentence);
             let measurement = parse_measurement(object);
             let quantifier = if universal_negative {
                 Some("every".to_string())
@@ -2107,7 +2122,7 @@ fn read_sentence(
             state,
             polarity: true,
             year,
-            scope: scope_of(sentence),
+            scope: scope.clone(),
             measurement: None,
             quantifier: None,
             class_scope: None,
@@ -2211,7 +2226,7 @@ fn read_sentence(
                 state: state.clone(),
                 polarity,
                 year,
-                scope: scope_of(sentence),
+                scope: scope.clone(),
                 measurement: None,
                 quantifier: quantifier.clone(),
                 class_scope: None,
@@ -2229,7 +2244,7 @@ fn read_sentence(
                 state: state_verb.clone(),
                 polarity,
                 year,
-                scope: scope_of(sentence),
+                scope: scope.clone(),
                 measurement: None,
                 quantifier: None,
                 class_scope: None,
@@ -2245,7 +2260,7 @@ fn read_sentence(
                 state: state.clone(),
                 polarity,
                 year,
-                scope: scope_of(sentence),
+                scope: scope.clone(),
                 measurement: None,
                 quantifier: None,
                 class_scope: None,
@@ -2284,7 +2299,7 @@ fn read_sentence(
             state: projection.state.clone(),
             polarity: true,
             year,
-            scope: scope_of(sentence),
+            scope: scope.clone(),
             measurement: None,
             quantifier: None,
             class_scope: None,
@@ -2305,7 +2320,7 @@ fn read_sentence(
             state: projection.state,
             polarity: false,
             year,
-            scope: scope_of(sentence),
+            scope: scope.clone(),
             measurement: None,
             quantifier: None,
             class_scope: None,
@@ -3922,11 +3937,13 @@ fn object_names(document: &str, scope: &Scope) -> BTreeSet<String> {
     out
 }
 
-/// How a definite description in one sentence binds to the document's topic.
+/// How a definite description in one sentence binds to the document's topic,
+/// and the condition a leading `When/If C, S` clause scopes its claim to.
 #[derive(Debug, Clone, Copy, Default)]
 struct Binding<'a> {
     description: Option<&'a str>,
     topic: Option<&'a str>,
+    condition: Option<&'a str>,
 }
 
 impl Binding<'_> {
