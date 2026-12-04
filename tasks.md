@@ -60,6 +60,7 @@ One order, two projections. Rheo is not a prose reasoner plus a code optimizer: 
 - [x] **P0.17 The semantic guide-to-body frontier.** Each guide-named operation is checked against the matched body's class/`Body::key`: an operation body is a **checked law**, a quoted/sequence/control body is a **two-citation finding** (guide path:line + body file:name/class), and a name with no body is a **missing law**. `guide_anchor_spans` keeps the first citation. Measured: `rheo ./` **212 anchors, 0 checked operations, 74 named-non-operations, 80 declared-with-no-body**, 24 of 30 operations undeclared; `dzog3d` **44/0/6/26**, 4 of 5. The guide names functions the reader quotes or classifies; the reader admission or the claim-to-contract map is the next law. Falsifier: a named non-operation is called a checked law, or a missing law is called a proof.
 - [x] **P0.18 The finding classes choose the next reader law.** A named non-operation is partitioned by the reader's class; the largest class is the next law. Measured: `rheo ./` **sequence 27, loop 18, quote 17, control 6, restate 6**; `dzog3d` **loop 2, quote 2, sequence 2**. The sequence composition reader is the next law: a guide-named function is a composition of operations, not a single canonical operation. Falsifier: a class with no reader law is called a measurement, or the largest class is not the next target.
 - [x] **P0.19 The sequence composition reader.** A guide-named non-operation is read through its body's composed prose into one `Spec`; its operation clauses are the distinctions and the sequence is their derivation. A `derived` composition has at least two operation clauses; `single` recovers one operation the census classed otherwise; `glue` is a procedure with no operation clause; `unprojectable` is a quote/empty or slice gap. Measured: `rheo ./` **14 derived, 89 operation clauses**, 6 single, 37 glue (300 clauses), 17 unprojectable (16 quote/empty, 1 slice); `dzog3d` **2 derived, 46 clauses**, 1 single, 1 glue, 2 unprojectable. Examples: `assemble` (43 clauses, 2 operations), `branch` (32 clauses, 15 operations), `solve_hologram` (143 clauses, 42 operations). Falsifier: a glue procedure is called a derived law, or an operation clause is counted from a quote.
+- [x] **P0.20 The glue procedure contract.** A guide-named sequence with no operation clause is read as its state `Spec` (`retif`/`bind`/`match_value`/`stmt`). The claim is the code's first doc sentence, then the guide line; a **law** requires the claim to be a state contract (>=2 effects) and equal the body, a **finding** requires both to be state contracts and differ, and otherwise it is a **named gap**. Measured: `rheo ./` **0 laws, 0 findings, 37 gaps (21 no projection, 16 description)**; `dzog3d` **0/0/1**. The body states are read (`add_constant_synonym`: retif/bind/retif; `orb_plan`: bind/bind/stmt); the claim grammar is the next law. Falsifier: a one-effect description is called a finding, or a glue state is called an operation.
 
 ## Priority 1 — one order, two projections
 
@@ -340,30 +341,6 @@ The standing review laws are [AGENTS.md](./AGENTS.md) rules 1–19; the design c
 - **A value in statement position is a statement.** A terminated call or `return` is a step; a branch that ends in an exit is bracketed; one scan (`split_clauses`) decides where a clause ends.
 - **An arm belongs to its owner.** `try … else …` and `for … else …` are the construct's own arms, parsed inside its clause; a sibling `otherwise` attaches to whatever `when` is open, which is a measured bug, not a design.
 - **The sentence is a projection, and it re-reads.** `sentence::of_block` must emit a sentence `project_prose` accepts back to the same `Block`; a string difference is spelling, a Block that does not return is lost structure. `ir_coverage` prints `projection re-read: ok 5231 · lost 0`; equal **4343 · differ 888 · unrepresentable 105** (0176: closure compares structure, layout is canonical). Tree not recorded by the log.
-
-## Measured boundaries (closed)
-
-A boundary is a completed finding, not open work. The full record is in the [2026-12-04 archive](./docs/archive/tasks-2026-12-04.md).
-
-- [x] **10.50 A frontier term is a review item, not a missing definition.** _(measured boundary; closed; see the archive)_
-- [x] **10.52 A technical frontier term is used, not defined.** _(measured boundary; closed; see the archive)_
-- [x] **10.58 A cue definition widens the term basis, not the deductive core.** _(measured boundary; closed; see the archive)_
-- [x] **10.60 The second real-crate audit is canonical; no claim-chain corpus.** _(measured boundary; closed; see the archive)_
-- [x] **10.92 No feature-level redundant command in the scanned public CLIs.** _(measured boundary; closed; see the archive)_
-- [x] **10.96 A 20-example natural page yields 0 chains.** _(measured boundary; closed; see the archive)_
-- [x] **10.103 A logic worksheet's invalid examples are not factual premises.** _(measured boundary; closed; see the archive)_
-- [x] **10.110 A pure method alias needs the receiver's type; the parser-only law refuses it.** _(measured boundary; closed; see the archive)_
-- [x] **10.113 A real product's line-law preview is ~6%, not 25–50%.** _(measured boundary; closed; see the archive)_
-- [x] **10.109 A single-use helper is a distinction, not a redundancy.** _(measured boundary; closed; see the archive)_
-- [x] **10.68 A property syllogism is not a kind-of chain; a plural copula is unparsed.** _(measured boundary; closed; see the archive)_
-- [x] **10.70 A general colon clause boundary regresses event prompts (measured loser).** _(measured boundary; closed; see the archive)_
-- [x] **10.76 Canonical public crates have no dead production module.** _(measured boundary; closed; see the archive)_
-- [x] **10.84 Canonical public crates have no duplicate module.** _(measured boundary; closed; see the archive)_
-- [x] **10.62 Natural corpora do not chain definitions; real apps are canonical or peephole.** _(measured boundary; closed; see the archive)_
-- [x] **10.63 No local ZIM; every available natural text has zero definitional chains.** _(measured boundary; closed; see the archive)_
-- [x] **10.64 A natural encyclopedia does not state the chain closure.** _(measured boundary; closed; see the archive)_
-- [x] **10.66 A public app is canonical; a textbook taxonomy does not state the closure.** _(measured boundary; closed; see the archive)_
-- [x] **10.47 A feature-level code deletion has no safe target in the engine.** _(measured boundary; closed; see the archive)_
 
 ## Superseded / dropped
 

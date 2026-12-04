@@ -1659,6 +1659,19 @@ review rules for every change.
     operation basis, not new distinctions. Falsifier: a glue procedure is called
     a derived law, or an operation clause is counted from a quote.
 
+151. **A glue procedure is a state contract; a claim must state one.** A
+    guide-named sequence with no operation clause is read as its state `Spec`
+    (`retif`/`bind`/`match_value`/`stmt`). The claim is the code's first doc
+    sentence, then the guide line; it is a **law** only when it is itself a
+    state contract (two or more effects) and equals the body, a **finding** only
+    when both are state contracts and differ, and otherwise a **named gap**
+    (claim does not project, or claim is a description). Measured: `rheo ./`
+    **0 laws, 0 findings, 37 gaps (21 no projection, 16 description)**;
+    `dzog3d` **0/0/1**. The body states are read (`add_constant_synonym`:
+    retif/bind/retif; `orb_plan`: bind/bind/stmt); the claim grammar is the next
+    law. Falsifier: a one-effect description is called a finding, or a glue
+    state is called an operation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
