@@ -229,10 +229,24 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
         // numbers
         if ch.is_ascii_digit() {
             let start = at;
-            while at < bytes.len()
-                && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b'.' | b'_'))
-            {
-                at += 1;
+            let mut dot = false;
+            while at < bytes.len() {
+                let c = bytes[at];
+                if c.is_ascii_alphanumeric() || c == b'_' {
+                    at += 1;
+                    continue;
+                }
+                // A `.` is a decimal point only before a digit. `0..dims` is
+                // a range and `1.max(2)` is a method: a bare dot ends the
+                // number, so the identifier is its own token and a later read
+                // of it is seen.
+                if c == b'.' && !dot && bytes.get(at + 1).is_some_and(|next| next.is_ascii_digit())
+                {
+                    dot = true;
+                    at += 1;
+                    continue;
+                }
+                break;
             }
             push(out, TokenKind::Literal, base + start, base + at);
             continue;
@@ -591,6 +605,28 @@ mod tests {
         let debug = "f\"{x=}\"";
         let debug_mask = mask(Language::Python, debug);
         assert!(!debug_mask[debug.find('x').unwrap()], "{debug}");
+    }
+
+    #[test]
+    fn a_range_does_not_swallow_the_identifier() {
+        use super::{Language, TokenKind, lex};
+        let line = "for y in 0..dims[1] {";
+        let tokens = lex(Language::Rust, line);
+        let words: Vec<&str> = tokens
+            .iter()
+            .filter(|token| token.kind == TokenKind::Ident)
+            .map(|token| &line[token.start..token.end])
+            .collect();
+        assert!(words.contains(&"dims"), "{words:?}");
+        assert!(
+            !tokens
+                .iter()
+                .any(|token| &line[token.start..token.end] == "0..dims"),
+            "the range swallowed the identifier"
+        );
+        // A decimal and a method still lex apart.
+        let decimal = lex(Language::Rust, "1.5.max(2)");
+        assert_eq!(&"1.5.max(2)"[decimal[0].start..decimal[0].end], "1.5");
     }
 
     #[test]

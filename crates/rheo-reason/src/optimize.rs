@@ -4805,6 +4805,15 @@ mod inline_soundness_tests {
     }
 
     #[test]
+    fn a_binding_read_after_a_range_is_not_inlined() {
+        // The real dzog3d shape: `0..dims[1]` is a range, and the lexer used
+        // to swallow `dims` into the number, so the later read was invisible.
+        let source = "    let dims = [20usize, 15, 20];\n    let mut complex = f(HolonSupport::new(dims, min, cell)?);\n    for y in 0..dims[1] {\n        complex.insert(y);\n    }\n";
+        let (_, count) = super::inline_call_argument(source);
+        assert_eq!(count, 0, "{source}");
+    }
+
+    #[test]
     fn a_binding_that_reads_a_moved_collection_is_not_inlined() {
         // `samples.into_iter()` moves the collection before the inlined
         // `samples.len()` is read.

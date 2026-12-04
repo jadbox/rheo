@@ -2175,6 +2175,20 @@ review rules for every change.
     the helper. The gate works; the sibling is the next bug. Falsifier: a site
     has no naming test, or the fused body fails the crate's covering test.
 
+194. **A number token ends before `..`, or a later read hides.** The dzog3d
+    `run_corner` write was refused with `E0425: cannot find value dims`: the
+    line lexer read `0..dims` as one numeric literal (it consumed any run of
+    alphanumerics and dots), so `uses_elsewhere` never saw `dims[1]` and the
+    call-argument inline removed `let dims = [20usize, 15, 20];`. The lexer's
+    numeric rule now takes a `.` only when a digit follows, so a range and a
+    method (`1.5.max(2)`) lex apart. Witnesses: the lexer test
+    `a_range_does_not_swallow_the_identifier` and the law test
+    `a_binding_read_after_a_range_is_not_inlined` use the real shape. After the
+    fix the whole-file write applies 6 rewrites (0 refused), `cargo check -p
+    dzog-play` is exit 0, and the covering test is green. Falsifier: a range or
+    a method swallows the following identifier, or a law removes a binding a
+    later line reads.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
