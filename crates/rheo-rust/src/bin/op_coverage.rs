@@ -40,6 +40,7 @@ fn main() {
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     let mut details = Vec::new();
+    let mut quotients = Vec::new();
     for (tree, root) in &roots {
         if !root.exists() {
             println!("| {tree} | absent | | | | | | | | | | | | |");
@@ -82,6 +83,13 @@ fn main() {
                 println!("{row}");
             }
         }
+        quotients.push(format!(
+            "| {tree} | {} | {} | {:.2}% | {:.2}% |",
+            summary.operation_count(),
+            summary.distinct_keys(),
+            summary.r_dist_bps() as f64 / 100.0,
+            summary.r_surf_bps() as f64 / 100.0,
+        ));
         if detail {
             let mut operations: Vec<_> = summary.operations.iter().collect();
             operations.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
@@ -103,6 +111,11 @@ fn main() {
         }
     }
     if detail {
+        println!("\n| tree | operations | distinct keys | R_dist | R_surf |");
+        println!("| --- | ---: | ---: | ---: | ---: |");
+        for row in &quotients {
+            println!("{row}");
+        }
         println!("\n| tree | top operations | top unbuilt causes |");
         println!("| --- | --- | --- |");
         for row in details {

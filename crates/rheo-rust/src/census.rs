@@ -34,6 +34,10 @@ pub struct BodyFact {
     pub file: PathBuf,
     pub name: String,
     pub class: Class,
+    /// The canonical operation key, when the body is an operation.
+    pub key: Option<String>,
+    /// The function slice's characters, for the surface measure.
+    pub chars: usize,
 }
 
 /// The census totals. `accepted` is the denominator: the bodies the reader
@@ -46,11 +50,40 @@ pub struct Summary {
     pub non_operations: BTreeMap<&'static str, usize>,
     pub unbuilt: BTreeMap<String, usize>,
     pub refused: BTreeMap<String, usize>,
+    /// Operation key -> the largest representative's characters.
+    pub operation_keys: BTreeMap<String, usize>,
+    /// All operation bodies' characters.
+    pub operation_chars: usize,
 }
 
 impl Summary {
     pub fn operation_count(&self) -> usize {
         self.operations.values().sum()
+    }
+
+    /// The distinct operation keys: the equivalence quotient of the operations.
+    pub fn distinct_keys(&self) -> usize {
+        self.operation_keys.len()
+    }
+
+    /// The duplicate-quotient distance: `1 - distinct keys / operations`.
+    pub fn r_dist_bps(&self) -> u32 {
+        let operations = self.operation_count();
+        if operations == 0 {
+            return 0;
+        }
+        ((operations - self.distinct_keys()) as u64 * 10_000 / operations as u64) as u32
+    }
+
+    /// The duplicate-quotient surface: `1 - kept chars / operation chars`,
+    /// keeping the largest representative of each key. A capability measure,
+    /// not a proof of a real cut.
+    pub fn r_surf_bps(&self) -> u32 {
+        if self.operation_chars == 0 {
+            return 0;
+        }
+        let kept: usize = self.operation_keys.values().sum();
+        ((self.operation_chars - kept) as u64 * 10_000 / self.operation_chars as u64) as u32
     }
 
     /// Basis points, so the floor is an integer and no float rounding hides a
@@ -115,6 +148,7 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
             if slice.contains("use super::*") {
                 continue;
             }
+            let mut body_key = None;
             let class = match explain_function(slice) {
                 Err(reason) => Class::Refused(first_reason(&reason)),
                 Ok(explanation) => {
@@ -127,17 +161,31 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
                     };
                     match spec.and_then(|spec| body_from_spec(&spec)) {
                         Ok(body) => match body.operation() {
-                            Ok(op) => Class::Operation(op),
+                            Ok(op) => {
+                                body_key = Some(body.key());
+                                Class::Operation(op)
+                            }
                             Err(reason) => Class::NonOperation(reason),
                         },
                         Err(reason) => Class::Unbuilt(first_reason(&reason)),
                     }
                 }
             };
+            let key = match &class {
+                Class::Operation(_) => body_key,
+                _ => None,
+            };
+            let chars = if key.is_some() {
+                slice.chars().count()
+            } else {
+                0
+            };
             out.push(BodyFact {
                 file: file.clone(),
                 name,
                 class,
+                key,
+                chars,
             });
         }
     }
@@ -151,6 +199,11 @@ pub fn summarize(facts: &[BodyFact]) -> Summary {
             Class::Operation(op) => {
                 out.accepted += 1;
                 *out.operations.entry(op).or_default() += 1;
+                if let Some(key) = &fact.key {
+                    out.operation_chars += fact.chars;
+                    let kept = out.operation_keys.entry(key.clone()).or_insert(0);
+                    *kept = (*kept).max(fact.chars);
+                }
             }
             Class::NonOperation(reason) => {
                 out.accepted += 1;
