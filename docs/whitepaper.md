@@ -800,6 +800,13 @@ pages; the deictic referent is local. A contradiction over a deictic sentence
 requires the same page. Multiple duplicate cuts are each stored as their own
 two-citation receipt.
 
+**A fragment subject is not a contradiction; shell code is data.** A subject
+ending in a function word (`own the`) is a parse fragment, not a term. Shell
+statements are code-like, and second-person subjects are page-local. A table or
+script that yields both "you own the file" and "you do not own the file" is two
+branches, not a denial. A table/number compaction that loses a row is still
+unsound and must be fixed or refused by name.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

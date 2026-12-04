@@ -533,6 +533,17 @@ review rules for every change.
     render. Falsifier: a deictic code example is compared across pages, or a
     duplicate receipt cites one side.
 
+57. **A fragment subject is not a contradiction; shell code is data.** The Bash
+    book's "you own the file" / "you do not own the file" came from two branches
+    of one script/output block; the parser subject was `own the`, a fragment
+    ending in a determiner. A contradiction now requires a real subject, shell
+    statements are code-like, and second-person subjects are deictic. The Bash
+    book reports **0 contradictions**. The Rust book exposes 14 duplicate
+    receipts and the Go book 5; all two-citation and sound. The Bash render
+    still reports `sound=false` from 15 claim and 7 number diffs in tables/code;
+    that is the next target, not hidden. Falsifier: a fragment subject is called
+    a contradiction, or the Bash table defect is reported sound.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1380,14 +1380,23 @@ example`, `the program`, ...) now require the same page. The Rust book reports
 `CompactReport::illogicality_receipts` returns every duplicate receipt; the Go
 book yields **5** two-citation duplicate receipts with a sound render.
 
-**C7.33 next law (P0): a true positive in a larger real corpus, or an essential
-rewrite beyond the set cut.** The false-positive classes are now filtered; the
-next evidence is a two-citation true positive found in a larger real document,
-or a prose/code rewrite that removes more than the single doc-036 -> doc-010
-sentence. Falsifier: a true positive with one citation, or a rewrite without a
-derivation.
+**C7.33 a fragment subject is not a contradiction; shell code is data (landed
+2026-12-03).** The Bash book reported "you own the file" vs "you do not own the
+file" from two branches of one script/output block. The parser subject was `own
+the`, a fragment ending in a determiner; a contradiction now requires a real
+subject. Shell statements are code-like, and second-person subjects are
+deictic. The Bash book reports **0 contradictions**. The Rust book exposes 14
+duplicate receipts and the Go book 5; all two-citation and sound.
 
-**C7.10 (after C7.33).** A precision-gated relation admission **per clause**:
+**C7.34 next law (P0): the Bash book's table/number compaction is unsound.**
+The Bash book reports `sound=false` with 15 claim diffs and 7 number diffs in
+table/code lines. That is a real larger-corpus rewrite defect, not a
+contradiction: fix the table/number row extraction or refuse the page by name.
+Do not hide it behind the false-positive filters. Falsifier: a table row is
+reported sound while a number or claim disappears. After the fix, look again for
+a larger-corpus true positive.
+
+**C7.10 (after C7.34).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
