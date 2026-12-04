@@ -1008,6 +1008,32 @@ fn a_plural_bridge_chains_with_a_singular_premise() {
 }
 
 #[test]
+fn property_inheritance_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Birds are animals.\n\nAll animals have cells.\n\nThus, birds have cells.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("property corpus");
+    let props: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "property-inheritance")
+        .collect();
+    assert_eq!(props.len(), 1, "{:?}", report.entailments);
+    assert!(
+        props[0].witness.contains("Birds are animals"),
+        "{:?}",
+        props[0]
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "property: {} via `{}`",
+        props[0].conclusion, props[0].witness
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

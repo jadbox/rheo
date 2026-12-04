@@ -1772,6 +1772,20 @@ entry_point` now treats `main` as an entry point; `lsp_dead_code` checks the
 **2 / 0** (was `main`); `sd/src` 46/0; `semver` 88/0. Test:
 `main_and_nested_tests_are_entry_points`.
 
+**C7.78 property inheritance: `A is B`, `B has P` gives `A has P` (landed
+2026-12-04).** A second syllogism form, not only kind-of chains. The
+`entailments_with` rule `property-inheritance` joins a definition premise with a
+`has` bridge and a `has` conclusion; the `has` path now uses the shared
+`subject_phrase`, so `Therefore, cats have lungs` strips the discourse marker.
+Measured on the natural 25-example deductive corpus (`maestrovirtuale.com`):
+**115 admitted, 4 property chains, 8 entailed, 107 roots, UDR 0, sound**.
+Witnesses: elephants/hair, cats/lungs, this object/triangles/three sides,
+birds/cells. The kind-of taxonomies are unchanged (35/77, 34/75); the Undivided
+is unchanged **18/2,536**, 0 property chains, sound. Test:
+`property_inheritance_entails_the_conclusion`. The remaining examples are
+property syllogisms polluted by list labels (`Premise II:`, `Conclusion:`), a
+named normalization gap.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

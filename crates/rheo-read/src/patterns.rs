@@ -719,7 +719,7 @@ fn definitions(
             .get(index + 1)
             .is_some_and(|token| token != "been" && !is_past_participle(token, verbs))
     {
-        let subject = phrase(&tokens[..index], true);
+        let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
         if !is_discourse_subject(&subject)
             && subject.split_whitespace().count() <= 8

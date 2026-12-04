@@ -963,6 +963,22 @@ review rules for every change.
     is reported as a dead candidate, or a real production dead function is
     excluded.
 
+100. **Property inheritance: `A is B`, `B has P` gives `A has P`.**
+    A second syllogism form, not only kind-of chains. The `entailments_with`
+    rule `property-inheritance` joins a definition premise with a `has` bridge
+    and a `has` conclusion; the `has` path now uses the shared `subject_phrase`,
+    so `Therefore, cats have lungs` strips the discourse marker. Measured on the
+    natural 25-example deductive corpus (`maestrovirtuale.com`): **115 admitted,
+    4 property chains, 8 entailed, 107 roots, UDR 0, sound**. Witnesses:
+    elephants/hair, cats/lungs, this object/triangles/three sides, birds/cells.
+    The kind-of taxonomies are unchanged (35/77, 34/75); the Undivided is
+    unchanged **18/2,536**, 0 property chains, sound. Test:
+    `property_inheritance_entails_the_conclusion`. The remaining examples are
+    property syllogisms polluted by list labels (`Premise II:`, `Conclusion:`), a
+    named normalization gap. Falsifier: a property chain is admitted without a
+    `has` conclusion, or a `has` conclusion is cut when its sentence carries
+    another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

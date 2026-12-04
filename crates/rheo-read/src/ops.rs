@@ -2548,11 +2548,18 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
+    let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
         if claim.pattern == "definition" {
             definitions_by_subject
+                .entry(lemma(&claim.subject))
+                .or_default()
+                .push(claim);
+        }
+        if claim.pattern == "has" {
+            has_by_subject
                 .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
@@ -2566,45 +2573,85 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         if !matches!(premise.verb.as_str(), "is" | "are") {
             continue;
         }
-        let Some(middle) = definitions_by_subject.get(&lemma(&premise.object)) else {
-            continue;
-        };
-        for bridge in middle {
-            if bridge.id == premise.id || concluded.contains(&bridge.id) {
-                continue;
-            }
-            // A kind-of chain is a chain of nouns; an adjective object
-            // (`X is invariant`) is a property, not a class.
-            if let Some(wordnet) = wordnet
-                && (!wordnet.is_noun(&lemma(&bridge.object))
-                    || !wordnet.is_noun(&lemma(&bridge.subject)))
-            {
-                continue;
-            }
-            let target = (lemma(&premise.subject), lemma(&bridge.object));
-            let Some(conclusions) = by_subject_object.get(&target) else {
-                continue;
-            };
-            for conclusion in conclusions {
-                if conclusion.id == premise.id
-                    || conclusion.id == bridge.id
-                    || concluded.contains(&conclusion.id)
+        let middle = lemma(&premise.object);
+        if let Some(bridges) = definitions_by_subject.get(&middle) {
+            for bridge in bridges {
+                if bridge.id == premise.id || concluded.contains(&bridge.id) {
+                    continue;
+                }
+                // A kind-of chain is a chain of nouns; an adjective object
+                // (`X is invariant`) is a property, not a class.
+                if let Some(wordnet) = wordnet
+                    && (!wordnet.is_noun(&lemma(&bridge.object))
+                        || !wordnet.is_noun(&lemma(&bridge.subject)))
                 {
                     continue;
                 }
-                out.push(Entailment {
-                    premise: premise.id.clone(),
-                    rule_id: "definitional-chain".to_string(),
-                    conclusion: conclusion.id.clone(),
-                    page: conclusion.page,
-                    interval: format!("p{}-p{}-p{}", premise.page, bridge.page, conclusion.page),
-                    witness: format!(
-                        "`{}` (p{}) and `{}` (p{})",
-                        premise.clause, premise.page, bridge.clause, bridge.page
-                    ),
-                });
-                concluded.insert(conclusion.id.clone());
-                break;
+                let target = (lemma(&premise.subject), lemma(&bridge.object));
+                let Some(conclusions) = by_subject_object.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if conclusion.id == premise.id
+                        || conclusion.id == bridge.id
+                        || concluded.contains(&conclusion.id)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "definitional-chain".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!(
+                            "p{}-p{}-p{}",
+                            premise.page, bridge.page, conclusion.page
+                        ),
+                        witness: format!(
+                            "`{}` (p{}) and `{}` (p{})",
+                            premise.clause, premise.page, bridge.clause, bridge.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
+            }
+        }
+        // Property inheritance: `A is B` and `B has P` give `A has P`.
+        if let Some(bridges) = has_by_subject.get(&middle) {
+            for bridge in bridges {
+                if bridge.id == premise.id || concluded.contains(&bridge.id) {
+                    continue;
+                }
+                let target = (lemma(&premise.subject), lemma(&bridge.object));
+                let Some(conclusions) = by_subject_object.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if conclusion.pattern != "has"
+                        || conclusion.id == premise.id
+                        || conclusion.id == bridge.id
+                        || concluded.contains(&conclusion.id)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "property-inheritance".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!(
+                            "p{}-p{}-p{}",
+                            premise.page, bridge.page, conclusion.page
+                        ),
+                        witness: format!(
+                            "`{}` (p{}) and `{}` (p{})",
+                            premise.clause, premise.page, bridge.clause, bridge.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
             }
         }
     }
@@ -3403,7 +3450,7 @@ pub fn compact_prose(
     for edge in &entailments {
         if matches!(
             edge.rule_id.as_str(),
-            "and-elimination" | "definitional-chain"
+            "and-elimination" | "definitional-chain" | "property-inheritance"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
