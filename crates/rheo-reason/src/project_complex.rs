@@ -29,6 +29,19 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct ComplexProgram {
     facts: BTreeSet<String>,
+    /// The functions declared in the pack; a call target is resolved against
+    /// this set, so a cross-file callee is a single target.
+    functions: BTreeSet<String>,
+    /// Calls read from a real body, resolved in program(): a method or an
+    /// unknown target is multi_target, a known bare callee is one call.
+    raw_calls: Vec<RawCall>,
+}
+
+struct RawCall {
+    caller: String,
+    callee: String,
+    method: bool,
+    source_known: bool,
 }
 
 impl ComplexProgram {
@@ -156,6 +169,7 @@ impl ComplexProgram {
     /// call to a function defined in the same source is one target; a method,
     /// a path call, or an unknown name marks the caller multi-target.
     pub fn add_function_facts(&mut self, source: &str, name: &str) -> usize {
+        self.functions.insert(name.to_string());
         let mut added = 0;
         if let Some((facts, _line)) = crate::contract::body_facts(source, name)
             && facts.panic_site
@@ -163,17 +177,14 @@ impl ComplexProgram {
             self.add_direct_panic(name);
             added += 1;
         }
-        let mut multi = false;
         for (callee, method) in callees(source, name) {
-            if method || !source.contains(&format!("fn {callee}(")) {
-                multi = true;
-                continue;
-            }
-            self.add_call(name, &callee);
-            added += 1;
-        }
-        if multi {
-            self.add_multi_target(name);
+            let source_known = source.contains(&format!("fn {callee}("));
+            self.raw_calls.push(RawCall {
+                caller: name.to_string(),
+                callee,
+                method,
+                source_known,
+            });
             added += 1;
         }
         added
@@ -197,7 +208,16 @@ impl ComplexProgram {
              rule @src(\"panics-direct\") panics(?f) :- direct_panics(?f).\n\
              rule @src(\"panics-callee\") panics(?f) :- calls(?f, ?g), panics(?g), !multi_target(?f).\n",
         );
-        for fact in &self.facts {
+        let mut facts = self.facts.clone();
+        for call in &self.raw_calls {
+            let known = call.source_known || self.functions.contains(&call.callee);
+            if call.method || !known {
+                facts.insert(fact(&call.caller, "multi_target", &[&call.caller]));
+            } else {
+                facts.insert(fact(&call.caller, "calls", &[&call.caller, &call.callee]));
+            }
+        }
+        for fact in &facts {
             out.push_str(fact);
             out.push('\n');
         }
@@ -457,6 +477,47 @@ mod tests {
         let quiet = quiet.evaluate().expect("one complex");
         assert!(matches!(
             quiet.answer(&crate::GroundAtom::new("panics", vec!["quiet".to_string()])),
+            crate::Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn a_cross_file_panic_propagates_in_the_pack() {
+        let callee = "fn checked(x: u32) -> u32 {\n    assert!(x != 0);\n    x\n}\n";
+        let caller = "fn half(x: u32) -> u32 {\n    checked(x) / 2\n}\n";
+        assert!(
+            matches!(
+                crate::contract::check_in_file(
+                    "# Panics\n\nPanics if x is zero.",
+                    caller,
+                    "half",
+                    "doc:1"
+                ),
+                crate::contract::Verdict::Refused(_)
+            ),
+            "the single-file oracle cannot see the callee"
+        );
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(callee, "checked");
+        program.add_function_facts(caller, "half");
+        let knowledge = program.evaluate().expect("one complex");
+        for name in ["checked", "half"] {
+            assert!(
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new("panics", vec![name.to_string()])),
+                    crate::Answer::Proven { .. }
+                ),
+                "{name}"
+            );
+        }
+        let quiet = "fn quiet(x: u32) -> u32 {\n    x\n}\n";
+        let caller2 = "fn half2(x: u32) -> u32 {\n    quiet(x) / 2\n}\n";
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(quiet, "quiet");
+        program.add_function_facts(caller2, "half2");
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new("panics", vec!["half2".to_string()])),
             crate::Answer::Unknown { .. }
         ));
     }

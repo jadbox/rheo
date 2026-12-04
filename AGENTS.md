@@ -1919,6 +1919,16 @@ review rules for every change.
     Falsifier: the prose value is lowercased, or a filter+map pair is read as a
     filter_map.
 
+175. **A cross-file call resolves against the pack's declared functions, not the file.**
+    `ComplexProgram` registers each `add_function_facts` name and defers call
+    resolution to `program()`: a bare callee in the declared set (or the same
+    source) is one call; a method or unknown target is `multi_target` and
+    refuses. Measured: the two-file `checked`/`half` chain proves
+    `panics(half)` in one `Knowledge` while the single-file contract oracle
+    refuses it; a quiet cross-file callee is `Unknown`; a method target stays
+    `Unknown`. Falsifier: a cross-file callee is called `multi_target`, or a
+    quiet callee propagates.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
