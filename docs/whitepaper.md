@@ -805,7 +805,8 @@ ending in a function word (`own the`) is a parse fragment, not a term. Shell
 statements are code-like, and second-person subjects are page-local. A table or
 script that yields both "you own the file" and "you do not own the file" is two
 branches, not a denial. A table/number compaction that loses a row is still
-unsound and must be fixed or refused by name.
+unsound and must be fixed or refused by name. The refusal carries the counts and
+the first lost claim, event, and number; a clean document has no refusal.
 
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not

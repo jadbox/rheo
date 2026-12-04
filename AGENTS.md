@@ -544,6 +544,15 @@ review rules for every change.
     that is the next target, not hidden. Falsifier: a fragment subject is called
     a contradiction, or the Bash table defect is reported sound.
 
+58. **An unsound compaction names its first lost row and number.**
+    `CompactReport.refusal` carries the claim/event/number counts and the first
+    diff of each. The Bash book's table/code render reports **15 claim, 0 event,
+    7 number diffs** and names the first lost claim and number instead of
+    silently `sound=false`. Test:
+    `the_bash_book_has_a_named_refusal_for_its_table_defect`. The table
+    extraction is still the next fix. Falsifier: an unsound render has no
+    refusal, or a table row is called sound while a number disappears.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1388,15 +1388,21 @@ subject. Shell statements are code-like, and second-person subjects are
 deictic. The Bash book reports **0 contradictions**. The Rust book exposes 14
 duplicate receipts and the Go book 5; all two-citation and sound.
 
-**C7.34 next law (P0): the Bash book's table/number compaction is unsound.**
-The Bash book reports `sound=false` with 15 claim diffs and 7 number diffs in
-table/code lines. That is a real larger-corpus rewrite defect, not a
-contradiction: fix the table/number row extraction or refuse the page by name.
-Do not hide it behind the false-positive filters. Falsifier: a table row is
-reported sound while a number or claim disappears. After the fix, look again for
-a larger-corpus true positive.
+**C7.34 an unsound compaction names its first lost row and number (landed
+2026-12-03).** `CompactReport` now carries a `refusal` when the render is
+unsound, with the claim/event/number counts and the first diff of each. The Bash
+book's table/code render reports **15 claim, 0 event, 7 number diffs**, naming
+the first lost claim and number instead of silently `sound=false`.
+`the_bash_book_has_a_named_refusal_for_its_table_defect` asserts the refusal.
 
-**C7.10 (after C7.34).** A precision-gated relation admission **per clause**:
+**C7.35 next law (P0): make the Bash table render sound or refuse the page.**
+The table extraction still loses rows and numbers. Fix the table/number row
+extraction, or refuse the page/table by name with the exact row. Do not hide it
+behind the false-positive filters. After the fix, look again for a larger-corpus
+true positive. Falsifier: a table row is reported sound while a number
+disappears.
+
+**C7.10 (after C7.35).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
