@@ -1316,10 +1316,9 @@ The user authorized a worktree oracle for
 `../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`
 (doc `energy >= 1.8`, body `energy >= 1.75`). The worktree test uses a fresh
 asteroid: 1.79 must not fully cleave (red at the body 1.75), and 1.8 must
-(green after the body edit to 1.8). The patch is pushed on branch
-`rheo/c7.25-energy-guard` at `ea6209c` and open as PR #2
-(`https://github.com/jadbox/dzog2d/pull/2`, state OPEN, mergeable); `main`
-remains `1273191` until the PR is merged. The same two-citation receipt names the doc, the body, the `1.75 ->
+(green after the body edit to 1.8). The patch is merged as PR #2
+(`https://github.com/jadbox/dzog2d/pull/2`, state MERGED, merge commit
+`5e1c763`); `main` is `5e1c763`. The same two-citation receipt names the doc, the body, the `1.75 ->
 1.8` cut, and soundness. After landing the historical test prints `landed` and
 returns, so the gate is valid before and after.
 

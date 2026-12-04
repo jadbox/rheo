@@ -462,9 +462,8 @@ review rules for every change.
     The `dzoglang2d` `carve_cleavage_fissure` guard (doc `energy >= 1.8`, body
     `energy >= 1.75`) is repaired in a temporary worktree: a fresh asteroid at
     1.79 must not fully cleave (red at the body), and 1.8 must (green after the
-    edit). The patch is pushed on `rheo/c7.25-energy-guard` at `ea6209c` and
-    open as PR #2 (dzog2d, OPEN, mergeable); `main` remains `1273191` until the
-    PR is merged. The same receipt names the doc, the body, the `1.75 -> 1.8`
+    edit). The patch is merged as PR #2 (dzog2d, MERGED, merge commit `5e1c763`);
+    `main` is `5e1c763`. The same receipt names the doc, the body, the `1.75 -> 1.8`
     cut, and soundness. Falsifier: a threshold edit with no oracle, a test that
     passes before the body edit, or a push without authorization.
 
