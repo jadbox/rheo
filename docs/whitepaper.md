@@ -774,6 +774,11 @@ contradiction. A past-tense action with no year across pages is a **revision
 candidate**, not a denial: the narrative may have moved between the spans. A
 genuine state contradiction is not downgraded without an interval.
 
+**`never ... without ...` is a necessary condition, not a denial.** "A clause is
+never asserted without a span" does not contradict "The clause is a span." The
+negative fact is a condition on assertion, not a negative predicate; it is not a
+polarity pair.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

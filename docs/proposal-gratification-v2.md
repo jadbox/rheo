@@ -1342,16 +1342,23 @@ the edition it loads). Tests:
 `quoted_speech_and_cross_page_actions_are_not_contradictions`,
 `dune_reports_no_quoted_speech_contradiction`.
 
-**C7.28 next law (P0): a real positive finding or a landed PR.** The
-`rheo/c7.25-energy-guard` branch is pushed and open as PR #2; merging is a
-repository decision. The rheo-side next step is a second real finding with an
-oracle: a real positive contradiction with two citations, or an essential
-rewrite beyond the set cut. Do not downgrade a genuine state contradiction to a
-revision without an interval. Falsifier: a push without authorization, a quoted
-line reported as a contradiction, or a real state contradiction silently
-downgraded.
+**C7.28 `never ... without ...` is a necessary condition (landed 2026-12-03).**
+The project whitepaper reported a contradiction between "The clause is the
+comparison and certificate span" and "A clause is never asserted without a
+span." The negative fact is a necessary condition, not a denial of the
+predicate; the polarity pair now skips `never`/`not ... without`. The whitepaper
+gate `the_whitepaper_reports_no_false_contradiction` and the unit case assert
+zero false contradictions. Dune remains 0 contradictions, 3 revisions.
 
-**C7.10 (after C7.28).** A precision-gated relation admission **per clause**:
+**C7.29 next law (P0): a true positive contradiction or a landed PR.** The
+available corpora now report no false contradiction; the next evidence must be
+a real positive pair with two citations, or an essential rewrite beyond the set
+cut, or the merge of PR #2. Do not downgrade a genuine state contradiction to a
+revision without an interval. Falsifier: a `never ... without ...` denial is
+skipped, a quoted line is reported as a contradiction, or a real state
+contradiction is silently downgraded.
+
+**C7.10 (after C7.29).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

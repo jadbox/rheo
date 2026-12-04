@@ -489,6 +489,14 @@ review rules for every change.
     cross-page action is reported as a contradiction, or a genuine state
     contradiction is downgraded without an interval.
 
+52. **`never ... without ...` is a necessary condition, not a denial.** The
+    whitepaper's "A clause is never asserted without a span" does not contradict
+    "The clause is the comparison and certificate span." The polarity pair skips
+    `never`/`not ... without`; the whitepaper gate and the unit case assert zero
+    false contradictions. Dune remains 0 contradictions, 3 revisions. Falsifier:
+    a `never ... without ...` sentence is reported as a denial, or a genuine
+    denial using the same words is skipped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
