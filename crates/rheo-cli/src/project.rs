@@ -310,7 +310,11 @@ fn report(dir: &Path) -> Result<(), String> {
                     Claim::Finding { claim } => {
                         contract_findings += 1;
                         if contract_examples.len() < 3 {
-                            contract_examples.push(format!("finding `{anchor}`: {claim}"));
+                            contract_examples.push(format!(
+                                "finding `{anchor}`: {claim} vs {}:{}",
+                                fact.file.display(),
+                                fact.name
+                            ));
                         }
                     }
                     Claim::Gap(reason) => {
@@ -501,36 +505,28 @@ fn claim_contract(
     line: usize,
     body: &rheo_reason::spec::Spec,
 ) -> Claim {
-    // The code's own doc summary is the first claim; the guide line is the
-    // second. A claim must itself be a state contract (two or more effects);
-    // a one-effect description is a named gap, never a finding.
-    if let Ok(source) = fs::read_to_string(&fact.file)
-        && let Some(doc) = doc_summary(&source, &fact.name)
-        && let Ok(spec) = rheo_reason::spec::project_prose("doc", &doc)
+    let body_guards = guard_keys(body);
+    let doc = fs::read_to_string(&fact.file)
+        .ok()
+        .and_then(|source| doc_text(&source, &fact.name));
+    let guide = claim_line(guide, line);
+    for (text, witness) in [
+        doc.map(|text| (text, "doc")),
+        guide.map(|text| (text, "guide")),
+    ]
+    .into_iter()
+    .flatten()
     {
-        if spec.effects.len() < 2 {
-            return Claim::Gap("claim is a description");
-        }
-        return if same_spec(&spec, body) {
-            Claim::Law {
-                claim: doc,
-                witness: "doc",
-            }
-        } else {
-            Claim::Finding { claim: doc }
+        let Some((claim, spec)) = state_claim_in(&text) else {
+            continue;
         };
-    }
-    if let Some(claim) = claim_line(guide, line)
-        && let Ok(spec) = rheo_reason::spec::project_prose("claim", &claim)
-    {
-        if spec.effects.len() < 2 {
-            return Claim::Gap("claim is a description");
+        let guards = guard_keys(&spec);
+        if guards.is_empty() {
+            continue;
         }
-        return if same_spec(&spec, body) {
-            Claim::Law {
-                claim,
-                witness: "guide",
-            }
+        let matched = guards.iter().all(|guard| body_guards.contains(guard));
+        return if matched {
+            Claim::Law { claim, witness }
         } else {
             Claim::Finding { claim }
         };
@@ -538,14 +534,64 @@ fn claim_contract(
     Claim::Gap("claim does not project")
 }
 
-fn same_spec(left: &rheo_reason::spec::Spec, right: &rheo_reason::spec::Spec) -> bool {
-    left.effects.len() == right.effects.len()
-        && left.effects.iter().zip(&right.effects).all(|(a, b)| {
-            a.kind == b.kind
-                && a.subject == b.subject
-                && a.relation == b.relation
-                && a.object == b.object
+/// The first sentence of a doc/guide text that is a state claim.
+fn state_claim_in(text: &str) -> Option<(String, rheo_reason::spec::Spec)> {
+    for sentence in text.split_terminator(". ") {
+        let sentence = sentence.trim().trim_end_matches('.').trim();
+        if sentence.is_empty() {
+            continue;
+        }
+        if let Some(spec) = rheo_reason::spec::project_state_claim("claim", sentence) {
+            return Some((sentence.to_string(), spec));
+        }
+    }
+    None
+}
+
+/// The pre-condition keys of a state `Spec`: a body `retif`/`if_value`, or a
+/// prose `guard` (whose subject/relation/object carry the condition).
+fn guard_keys(spec: &rheo_reason::spec::Spec) -> Vec<String> {
+    spec.effects
+        .iter()
+        .filter_map(|effect| match effect.kind {
+            "retif" | "if_value" => Some(condition_key(&effect.subject)),
+            "guard" if effect.relation == "when" => Some(condition_key(&effect.subject)),
+            "guard" => Some(condition_key(&format!(
+                "{} {} {}",
+                effect.subject, effect.relation, effect.object
+            ))),
+            _ => None,
         })
+        .collect()
+}
+
+/// A condition key: `input.is_empty()`, `the input is empty`, and `input eq
+/// empty` are the same key. Equality is dropped because `==` and `eq` are the
+/// same relation; an ordered comparison keeps its `<`/`>`.
+fn condition_key(text: &str) -> String {
+    let mut text = text.to_ascii_lowercase();
+    for from in [
+        "is_empty()",
+        ".is_empty()",
+        "is empty",
+        "isempty()",
+        "isempty",
+    ] {
+        text = text.replace(from, "empty");
+    }
+    text = text
+        .replace("==", "")
+        .replace(" eq ", "")
+        .replace("the ", "");
+    text.chars()
+        .filter(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '!' | '=' | '<' | '>' | '&' | '|' | '+' | '-' | '*' | '/'
+                )
+        })
+        .collect()
 }
 
 fn claim_line(path: &std::path::Path, line: usize) -> Option<String> {
@@ -556,9 +602,9 @@ fn claim_line(path: &std::path::Path, line: usize) -> Option<String> {
         .map(|text| text.trim().to_string())
 }
 
-/// The first paragraph of the `///` doc above the function; a `#` section and
-/// a blank line end it.
-fn doc_summary(source: &str, name: &str) -> Option<String> {
+/// All `///` doc lines above the function, joined; the state claim may be a
+/// later sentence, so the whole doc is the claim text.
+fn doc_text(source: &str, name: &str) -> Option<String> {
     let bare = name.split('<').next().unwrap_or(name);
     let lines: Vec<&str> = source.lines().collect();
     let at = lines.iter().position(|line| {
@@ -582,20 +628,7 @@ fn doc_summary(source: &str, name: &str) -> Option<String> {
         }
     }
     doc.reverse();
-    let summary: Vec<&str> = doc
-        .iter()
-        .take_while(|line| !line.is_empty() && !line.starts_with('#'))
-        .copied()
-        .collect();
-    let summary = summary.join(" ");
-    // The claim is the first sentence, not the whole paragraph: a multi-sentence
-    // paragraph is a description of several things, not one state contract.
-    let first = summary
-        .split_once(". ")
-        .map(|(head, _)| head)
-        .unwrap_or(&summary);
-    let first = first.trim_end_matches('.').trim();
-    (!first.is_empty()).then(|| first.to_string())
+    (!doc.is_empty()).then(|| doc.join(" "))
 }
 
 fn class_label(class: &rheo_rust::census::Class) -> String {

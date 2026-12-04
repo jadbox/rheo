@@ -1980,6 +1980,76 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
 /// code path projects. The span is the document line; the claim is the
 /// sentence with hard wraps and runs of space collapsed, so its render is
 /// exact by construction; the effect keeps the surface frame.
+/// A state claim: `returns V when C`, `returns V if C`, `when C, returns V`,
+/// `if C, returns V`, or a bare `returns V`. The canonical effects are a
+/// `guard` for the condition and a `return` for the value; the code body's
+/// `retif` is the same guard, so a glue procedure's pre-condition is compared
+/// in the one order.
+pub fn project_state_claim(label: &str, text: &str) -> Option<Spec> {
+    let text = normalize_prose(text);
+    let lower = text.to_ascii_lowercase();
+    let (condition, value) = if let Some(rest) = lower.strip_prefix("returns ") {
+        let rest_text = &text[text.len() - rest.len()..];
+        if let Some((head, tail)) = split_lower(rest_text, " when ") {
+            (tail, head)
+        } else if let Some((head, tail)) = split_lower(rest_text, " if ") {
+            (tail, head)
+        } else {
+            ("", rest_text)
+        }
+    } else {
+        let rest = lower
+            .strip_prefix("when ")
+            .or_else(|| lower.strip_prefix("if "))?;
+        let rest_text = &text[text.len() - rest.len()..];
+        let (head, tail) = rest_text
+            .split_once(", returns ")
+            .or_else(|| split_lower(rest_text, " returns "))?;
+        (head, tail)
+    };
+    let condition = unfence(condition.trim());
+    let value = unfence(value.trim());
+    if value.is_empty() {
+        return None;
+    }
+    let span = Span {
+        source: label.to_string(),
+        line: 0,
+    };
+    let mut effects = Vec::new();
+    if !condition.is_empty() {
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "guard",
+            subject: condition,
+            relation: "when".to_string(),
+            object: String::new(),
+            span: span.clone(),
+        });
+    }
+    effects.push(Effect {
+        form: String::new(),
+        binders: String::new(),
+        declaration: String::new(),
+        kind: "return",
+        subject: String::new(),
+        relation: value,
+        object: String::new(),
+        span,
+    });
+    Some(Spec {
+        claim: text,
+        effects,
+    })
+}
+
+fn split_lower<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+    let at = text.to_ascii_lowercase().find(needle)?;
+    Some((&text[..at], &text[at + needle.len()..]))
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
