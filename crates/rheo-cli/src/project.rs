@@ -244,6 +244,22 @@ fn report(dir: &Path) -> Result<(), String> {
             class_label(&fact.class)
         );
     }
+    let mut classes: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (_, _, _, fact) in &findings {
+        *classes.entry(class_name(&fact.class)).or_default() += 1;
+    }
+    let mut classes: Vec<(&str, usize)> = classes.into_iter().collect();
+    classes.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    if !classes.is_empty() {
+        println!(
+            "  finding classes: {}",
+            classes
+                .iter()
+                .map(|(name, count)| format!("{name} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     if !missing.is_empty() {
         let shown: Vec<&str> = missing.iter().take(8).map(|(name, _, _)| *name).collect();
         println!("  declared-with-no-body: {}", shown.join(", "));
@@ -272,6 +288,16 @@ fn report(dir: &Path) -> Result<(), String> {
             .join(", ")
     );
     Ok(())
+}
+
+fn class_name(class: &rheo_rust::census::Class) -> &str {
+    use rheo_rust::census::Class;
+    match class {
+        Class::Operation(_) => "operation",
+        Class::NonOperation(reason) => reason,
+        Class::Unbuilt(_) => "unbuilt",
+        Class::Refused(_) => "refused",
+    }
 }
 
 fn class_label(class: &rheo_rust::census::Class) -> String {
