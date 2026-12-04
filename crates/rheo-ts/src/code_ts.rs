@@ -480,6 +480,227 @@ pub fn name_collisions(source: &str) -> Vec<(String, String)> {
 /// callback's block for a callable bound at a call. The declaration's own
 /// parentheses are not call sites, so a contract about the body reads this,
 /// not the function's whole span.
+/// The direct `CoreIR` of an accumulator loop, read from the AST:
+///
+/// ```text
+/// let acc = 0;
+/// for (const x of xs) { acc = acc + e; }   // or `acc += e`, `acc *= e`
+/// return acc;
+/// ```
+///
+/// is the engine's `Reduce` (`Sum`/`Count`/`Product`) over `xs`, with a map
+/// when `e` is not the element itself. The string reader loses this shape
+/// (`total = total + entry.score` is not `+=`); the adapter's tree keeps it.
+/// Every other body refuses by name; this is one thin syntax table, not a
+/// second reader.
+pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::core_ir::CoreIR, String> {
+    let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let binding = binding_for(&tree, source, name)?;
+    let body = binding
+        .node
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    if body.kind() != "statement_block" {
+        return Err("an accumulator loop is a block body".to_string());
+    }
+    let statements = named_children(body);
+    accumulator_reduce(source, &statements)
+        .map(|body| body.lower())
+        .ok_or_else(|| "not an accumulator loop".to_string())
+}
+
+fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
+    let mut cursor = node.walk();
+    node.children(&mut cursor)
+        .filter(|child| child.is_named())
+        .collect()
+}
+
+fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
+    &source[node.byte_range()]
+}
+
+fn has_token(source: &str, node: tree_sitter::Node, token: &str) -> bool {
+    (0..node.child_count())
+        .filter_map(|index| node.child(index))
+        .any(|child| !child.is_named() && text(source, child).trim() == token)
+}
+
+fn operator_text(source: &str, node: tree_sitter::Node) -> String {
+    node.child_by_field_name("operator")
+        .map(|node| text(source, node).trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| {
+            (0..node.child_count())
+                .filter_map(|index| node.child(index))
+                .map(|child| text(source, child).trim().to_string())
+                .find(|text| {
+                    matches!(
+                        text.as_str(),
+                        "=" | "+=" | "-=" | "*=" | "/=" | "+" | "-" | "*" | "/"
+                    )
+                })
+                .unwrap_or_default()
+        })
+}
+
+/// `let acc = init;` -> the name and the initial value.
+fn let_binding(source: &str, node: tree_sitter::Node) -> Option<(String, String)> {
+    if !matches!(node.kind(), "lexical_declaration" | "variable_declaration") {
+        return None;
+    }
+    let declarator = named_children(node).into_iter().next()?;
+    if declarator.kind() != "variable_declarator" {
+        return None;
+    }
+    let name = declarator.child_by_field_name("name")?;
+    let value = declarator.child_by_field_name("value")?;
+    Some((
+        text(source, name).trim().to_string(),
+        text(source, value).trim().to_string(),
+    ))
+}
+
+struct AccMutation {
+    acc: String,
+    reduction: rheo_reason::synth_body::Reduction,
+    value: String,
+}
+
+/// The loop's one statement: `acc = acc + e`, `acc += e`, `acc = acc * e`,
+/// `acc *= e`. A constant increment is a count.
+fn accumulator_mutation(source: &str, node: tree_sitter::Node) -> Option<AccMutation> {
+    let expression = if node.kind() == "expression_statement" {
+        named_children(node).into_iter().next()?
+    } else {
+        node
+    };
+    if !matches!(
+        expression.kind(),
+        "assignment_expression" | "augmented_assignment_expression"
+    ) {
+        return None;
+    }
+    let left = expression.child_by_field_name("left")?;
+    let right = expression.child_by_field_name("right")?;
+    let acc = text(source, left).trim().to_string();
+    let operator = expression
+        .child_by_field_name("operator")
+        .map(|node| text(source, node).trim().to_string())
+        .unwrap_or_else(|| {
+            // The operator is the unnamed child between the operands.
+            (0..expression.child_count())
+                .filter_map(|index| expression.child(index))
+                .map(|child| text(source, child).trim().to_string())
+                .find(|text| matches!(text.as_str(), "=" | "+=" | "-=" | "*=" | "/="))
+                .unwrap_or_default()
+        });
+    let value = text(source, right).trim();
+    let reduction = match operator.as_str() {
+        "+=" => {
+            if value == "1" {
+                rheo_reason::synth_body::Reduction::Count
+            } else {
+                rheo_reason::synth_body::Reduction::Sum
+            }
+        }
+        "*=" => rheo_reason::synth_body::Reduction::Product,
+        "=" => {
+            // `acc = acc + e` / `acc = acc * e`.
+            if right.kind() != "binary_expression" {
+                return None;
+            }
+            let inner_left = right.child_by_field_name("left")?;
+            let inner_right = right.child_by_field_name("right")?;
+            if text(source, inner_left).trim() != acc {
+                return None;
+            }
+            let inner = text(source, inner_right).trim().to_string();
+            let op = operator_text(source, right);
+            let reduction = match op.as_str() {
+                "+" if inner == "1" => rheo_reason::synth_body::Reduction::Count,
+                "+" => rheo_reason::synth_body::Reduction::Sum,
+                "*" => rheo_reason::synth_body::Reduction::Product,
+                _ => return None,
+            };
+            return Some(AccMutation {
+                acc,
+                reduction,
+                value: inner,
+            });
+        }
+        _ => return None,
+    };
+    Some(AccMutation {
+        acc,
+        reduction,
+        value: value.to_string(),
+    })
+}
+
+fn accumulator_reduce(
+    source: &str,
+    statements: &[tree_sitter::Node],
+) -> Option<rheo_reason::synth_body::Body> {
+    if statements.len() != 3 {
+        return None;
+    }
+    let (acc, init) = let_binding(source, statements[0])?;
+    let loop_node = statements[1];
+    if !matches!(loop_node.kind(), "for_of_statement" | "for_in_statement") {
+        return None;
+    }
+    // `for_in_statement` covers both `of` and `in`; only `of` is iteration.
+    if loop_node.kind() == "for_in_statement" && !has_token(source, loop_node, "of") {
+        return None;
+    }
+    let left = loop_node.child_by_field_name("left")?;
+    let iter = loop_node.child_by_field_name("right")?;
+    let pattern = if left.kind() == "identifier" {
+        text(source, left).trim().to_string()
+    } else {
+        let_binding(source, left)?.0
+    };
+    let loop_body = loop_node.child_by_field_name("body")?;
+    let inner = named_children(loop_body);
+    if inner.len() != 1 {
+        return None;
+    }
+    let mutation = accumulator_mutation(source, inner[0])?;
+    if mutation.acc != acc {
+        return None;
+    }
+    let returned = statements[2];
+    if returned.kind() != "return_statement" {
+        return None;
+    }
+    let value = returned
+        .child_by_field_name("argument")
+        .or_else(|| named_children(returned).into_iter().next())?;
+    if text(source, value).trim() != acc {
+        return None;
+    }
+    let iter = text(source, iter).trim().to_string();
+    let map = (mutation.value.trim() != pattern.trim())
+        .then(|| (pattern.clone(), mutation.value.clone()));
+    Some(rheo_reason::synth_body::Body::Reduce {
+        collection: iter.clone(),
+        reduction: mutation.reduction,
+        transform: rheo_reason::synth_body::Transform {
+            collection: iter,
+            filter: None,
+            map,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        },
+        identity: Some(init),
+    })
+}
+
 pub fn function_body(source: &str, name: &str) -> Result<String, String> {
     let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let binding = binding_for(&tree, source, name)?;

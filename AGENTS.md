@@ -1785,6 +1785,17 @@ review rules for every change.
     specialization differs from its input, or an unrelated pair yields a
     variable.
 
+163. **An AST lens is a syntax table; the sentence is a fallback.**
+    `rheo_ts::code_ts::core_ir` reads
+    `let acc = init; for (const x of xs) { acc = acc + e } return acc` as the
+    engine's `Reduce`; the sentence reader still says `loop`. The lens handles
+    `for_of` and `for_in ... of`, one assignment or augmented assignment, and
+    refuses every other body by name. Measured: `tmpagent/inbox/src/inbox.ts:
+    totalScore` lifts `loop -> reduce`, and its `CoreIR` key equals the prose
+    mapped-sum key (`wrong == 0`). Falsifier: the lens admits a body the
+    sentence would refuse with a different operation, or a non-accumulator
+    body.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
