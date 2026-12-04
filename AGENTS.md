@@ -1730,6 +1730,14 @@ review rules for every change.
     `counts(&rows)` green, `check` exact. Falsifier: a different collection or a
     side-effecting predicate is fused, or a count differs.
 
+158. **A noun phrase is a skip, not a predicate.** A determiner-led sentence
+    with no finite verb is a noun phrase (`A quiet plan`), not a claim. A finite
+    verb is an auxiliary, a third-person/past form, or a base form after a
+    plural/pronoun subject; a lone determiner subject makes no clause. The
+    document reader records a named `Skip` ("noun phrase, not a clause"), never
+    a `predicate` and never a contradiction. Falsifier: a noun phrase is a
+    claim, or a real finite clause is skipped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
