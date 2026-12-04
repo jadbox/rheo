@@ -71,11 +71,10 @@ fn parse_sentence_with(
 ) -> Vec<PatternParse> {
     let clauses = split_clauses(sentence, verbs);
     if clauses.len() > 1 {
-        let mut out = Vec::new();
-        for clause in clauses {
-            out.extend(parse_clause(sentence, &clause, page, verbs, nouns));
-        }
-        return out;
+        return clauses
+            .into_iter()
+            .flat_map(|clause| parse_clause(sentence, &clause, page, verbs, nouns))
+            .collect();
     }
     parse_clause(sentence, sentence, page, verbs, nouns)
 }

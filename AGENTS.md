@@ -665,6 +665,16 @@ review rules for every change.
     actually removes lines. Falsifier: a fold is sold as a reduction with an
     unchanged line count, or the crate suite is not green.
 
+69. **A fold can remove a line, but the code is already dense.** `parse_sentence_with`
+    rewrote its clause accumulator as
+    `clauses.into_iter().flat_map(|clause| parse_clause(...)).collect()`:
+    **4 insertions / 5 deletions (net -1 line)**, crate suite green, `check`
+    exact. That is a verified higher-law reduction, but a 25–50% code core is a
+    named refusal: the remaining bulk is features and contracts, not loop
+    boilerplate. A larger reduction needs a feature-level deletion or a
+    synthesis law, not another fold. Falsifier: a fold is sold as a reduction
+    with an unchanged line count, or the suite is not green.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

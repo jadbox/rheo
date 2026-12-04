@@ -1508,10 +1508,18 @@ The named refusal stands.
 `check` is exact, and the diff is **9/9 lines (net 0)**. The higher-law form is
 verified; the 25–50% code-core claim is a named refusal.
 
-**C7.47 next law (P0): a fold that removes lines.** Find an accumulator,
-repeated branch, or wrapper chain whose fold/pattern form is measurably
-shorter, re-emit it, and require the crate suite green. Falsifier: a fold is
-sold as a reduction with an unchanged line count, or the suite is not green.
+**C7.47 a fold that removes a line (first slice, 2026-12-03).**
+`parse_sentence_with` rewrote its clause accumulator as
+`clauses.into_iter().flat_map(|clause| parse_clause(...)).collect()`:
+**4 insertions / 5 deletions (net -1 line)**, crate suite green, `check` exact.
+A verified higher-law reduction, but one line. A 25–50% code core is a named
+refusal: the remaining bulk is features and contracts.
+
+**C7.48 next law (P0): a feature-level deletion with an oracle.** A 25–50%
+reduction cannot come from loop folds; it must remove a redundant feature,
+branch, or wrapper chain, with the crate suite green and a contract check.
+Falsifier: a fold is sold as a reduction, or a feature is deleted without its
+covering test.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
