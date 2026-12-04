@@ -1587,6 +1587,18 @@ review rules for every change.
     near-miss predicate is rewritten, or a derived histogram disagrees with the
     grid.
 
+145. **A run of sums is one pass; the engine derives it.** `fused_sums` reads
+    consecutive `let x: f64 = pairs.iter().map(|(f, r)| expr).sum();` lines over
+    the same collection as one loop with one accumulator per sum. Each
+    accumulator sees the elements in source order, so every value is
+    bit-identical; six passes become one. The guard: same collection, `f64` and
+    `sum()`, consistent tuple field names, and a pure deref/arithmetic
+    expression (only `.abs()` as a method, no arbitrary call). Real site:
+    `dzog3d/.../combined_gate.rs:main` (preview, 1 rewrite). End-to-end fixture:
+    `simplify` **1 rewritten, 0 refused**, the independent one-loop reference
+    green, `check` exact. Falsifier: a sum over a different collection or with a
+    side-effecting method is fused, or an accumulator disagrees.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

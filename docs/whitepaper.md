@@ -1183,6 +1183,7 @@ plus a separate code optimizer; each is the same order projected onto code:
 | assertion context | an example/section is shown, not asserted | a doc-comment fenced example is shown, not the contract; a test fixture is an example |
 | closure answer | a class question with a two-premise proof | a contract question answered from the callees' contracts |
 | algorithmic reduction | a per-class rescan of the same pairs | one histogram pass (`O(classes * n)` → `O(n + classes)`) |
+| multi-sum fusion | a run of sums over one collection | one pass, one accumulator per sum |
 
 The adapter is a lexer, a block splitter, and a statement table; the mechanism
 (definition, chain, reduction, example) lives in the engine. A paired fixture is
@@ -1205,8 +1206,10 @@ histogram. The guard is the whole shape: the seed accumulators, the class
 variable, the same zipped pair, the `&&`/`||` predicates, and the mean
 accumulation; a near miss refuses. The differential grid is the oracle: the
 derived body must reproduce the independent per-class reference over the mask
-grid, and the out-of-range labels are the same. The measure is the operation's
-cost, not the line count.
+grid, and the out-of-range labels are the same. A run of sums over one
+collection is the same law at a lower fold: one pass, one accumulator per sum,
+each keeping source order. The measure is the operation's cost, not the line
+count.
 
 **The reduction scan is measured.** The code projection of the transitive
 reduction is `code_source::reduce_forwarders`: a private free function whose
