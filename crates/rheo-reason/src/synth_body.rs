@@ -258,6 +258,141 @@ impl Transform {
     }
 }
 
+/// An exact integer identity: `0`, `0usize`, `0i64`, `1`, ...; a float, a
+/// non-identity, or an expression is refused.
+fn exact_integer(text: &str, want: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains('.') || text.contains(['f', 'F']) {
+        return None;
+    }
+    let digits: String = text.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+    let suffix = &text[digits.len()..];
+    let allowed = [
+        "", "usize", "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128",
+    ];
+    if digits.is_empty() || !allowed.contains(&suffix) {
+        return None;
+    }
+    (digits == want).then(|| digits.to_string())
+}
+
+/// The accumulator name of a `let` declaration: `mut count`, `count: usize`.
+fn accumulator_name(decl: &str) -> String {
+    let text = decl.trim().strip_prefix("mut ").unwrap_or(decl.trim());
+    text.split(':').next().unwrap_or(text).trim().to_string()
+}
+
+/// A word occurrence, not a substring: `n` is not mentioned by `count`.
+fn word_mentions(text: &str, name: &str) -> bool {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|word| word == name)
+}
+
+/// A single-accumulator loop is a reduce operation. The emitted body stays the
+/// `Sequence`; this is the canonical key/operation identity, not a rewrite.
+/// Soundness: an exact integer identity (`0`/`0usize`, `1`/`1usize`), one
+/// optional guard that does not mention the accumulator, no second statement,
+/// no `break`/`continue`/`return`, and the tail is the accumulator itself.
+/// Floats, non-identity seeds, multi-accumulators, and a prefixed or transformed
+/// loop are refused by returning `None`.
+fn canonical_sequence_reduce(stmts: &[crate::block::Stmt], tail: Option<&str>) -> Option<Body> {
+    use crate::block::{Expr, Stmt};
+    if stmts.len() != 2 {
+        return None;
+    }
+    let Stmt::Let { decl, value: seed } = &stmts[0] else {
+        return None;
+    };
+    let Stmt::Loop {
+        pattern,
+        iter,
+        body,
+        completion: None,
+        ..
+    } = &stmts[1]
+    else {
+        return None;
+    };
+    if body.len() != 1 {
+        return None;
+    }
+    let acc = accumulator_name(decl);
+    if acc.is_empty() {
+        return None;
+    }
+    let tail = tail?.trim();
+    if tail != acc || word_mentions(iter, &acc) {
+        return None;
+    }
+    let (mutate, guard) = match &body[0] {
+        Stmt::Mutate { .. } => (&body[0], None),
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            ..
+        } if otherwise.is_empty() && then.len() == 1 => (&then[0], Some(cond.as_str())),
+        _ => return None,
+    };
+    let Stmt::Mutate {
+        collection,
+        op,
+        value,
+        guard: inner,
+    } = mutate
+    else {
+        return None;
+    };
+    if collection.trim() != acc {
+        return None;
+    }
+    let guard = guard.or_else(|| inner.as_ref().map(|cond| cond.text.as_str()));
+    if let Some(guard) = guard
+        && (word_mentions(guard, &acc)
+            || ["break", "continue", "return"]
+                .iter()
+                .any(|cue| guard.contains(cue)))
+    {
+        return None;
+    }
+    let rhs = value.as_ref().map(Expr::text).unwrap_or("");
+    if rhs.is_empty() || word_mentions(rhs, &acc) || rhs.contains([';', '{', '}']) {
+        return None;
+    }
+    let element = rhs.trim().trim_start_matches('*').trim();
+    let (reduction, want) = match op {
+        StateRelation::Add if element == "1" => (Reduction::Count, "0"),
+        StateRelation::Add => (Reduction::Sum, "0"),
+        StateRelation::Multiply => (Reduction::Product, "1"),
+        _ => return None,
+    };
+    let identity = exact_integer(seed.text(), want)?;
+    let map = (reduction != Reduction::Count && element != pattern.trim())
+        .then(|| (pattern.trim().to_string(), element.to_string()));
+    let filter = guard.map(|cond| {
+        Filter::Expr(
+            cond.replace(&format!("*{}", pattern.trim()), pattern.trim()),
+            Some(pattern.trim().to_string()),
+        )
+    });
+    Some(Body::Reduce {
+        collection: iter.trim().to_string(),
+        reduction,
+        transform: Transform {
+            collection: iter.trim().to_string(),
+            filter,
+            map,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        },
+        identity: Some(identity),
+    })
+}
+
 /// A fold whose operator and identity are the source's own:
 /// `xs.reduce((a, b) => a + f(b), "")`. The parts are the sentence's; no
 /// operator table decides them, so any associative binary expression folds.
@@ -325,17 +460,20 @@ impl Body {
             // A statement run with a loop is loop-bearing, not a flat
             // sequence: the distinction is the operation-bearing denominator,
             // not a claim that the loop is already an operation.
-            Body::Sequence { stmts, .. }
+            Body::Sequence { stmts, tail } => {
+                if canonical_sequence_reduce(stmts, tail.as_deref()).is_some() {
+                    return Ok("reduce");
+                }
                 if stmts.iter().any(|stmt| {
                     matches!(
                         stmt,
                         crate::block::Stmt::Loop { .. } | crate::block::Stmt::While { .. }
                     )
-                }) =>
-            {
-                return Err("loop");
+                }) {
+                    return Err("loop");
+                }
+                return Err("sequence");
             }
-            Body::Sequence { .. } => return Err("sequence"),
             Body::LoopThen { .. } => return Err("loop"),
         })
     }
@@ -475,6 +613,12 @@ impl Body {
                     *value = numeric_spelling(value);
                 }
                 *default = numeric_spelling(default);
+            }
+            Body::Sequence { stmts, tail } => {
+                if let Some(mut reduce) = canonical_sequence_reduce(stmts, tail.as_deref()) {
+                    reduce.clear_spelling();
+                    *self = reduce;
+                }
             }
             // A sequence's statements own binders the key does not yet
             // alpha-normalise; a named gap, never a silent merge.
@@ -3750,6 +3894,171 @@ mod tests {
             identity: Some("0".to_string()),
         };
         assert_eq!(count_fold.key(), count_reduce.key());
+    }
+
+    #[test]
+    fn a_guarded_count_loop_is_a_reduce() {
+        use crate::block::{Expr, Stmt};
+        let stmts = vec![
+            Stmt::Let {
+                decl: "mut count".to_string(),
+                value: Expr::Code("0usize".to_string()),
+            },
+            Stmt::Loop {
+                keyword: "for".to_string(),
+                pattern: "task".to_string(),
+                iter: "tasks".to_string(),
+                body: vec![Stmt::When {
+                    cond: "!task.done".to_string(),
+                    then: vec![Stmt::Mutate {
+                        collection: "count".to_string(),
+                        op: StateRelation::Add,
+                        value: Some(Expr::Code("1".to_string())),
+                        guard: None,
+                    }],
+                    otherwise: Vec::new(),
+                    braced: true,
+                    else_braced: false,
+                    chained: false,
+                }],
+                completion: None,
+            },
+        ];
+        let body = Body::Sequence {
+            stmts,
+            tail: Some("count".to_string()),
+        };
+        assert_eq!(body.operation(), Ok("reduce"));
+        let reduce = Body::Reduce {
+            collection: "tasks".to_string(),
+            reduction: Reduction::Count,
+            transform: Transform {
+                collection: "tasks".to_string(),
+                filter: Some(Filter::Expr(
+                    "!task.done".to_string(),
+                    Some("task".to_string()),
+                )),
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some("0".to_string()),
+        };
+        assert_eq!(body.key(), reduce.key());
+    }
+
+    #[test]
+    fn a_guarded_sum_loop_is_a_reduce() {
+        use crate::block::{Expr, Stmt};
+        let stmts = vec![
+            Stmt::Let {
+                decl: "mut acc".to_string(),
+                value: Expr::Code("0".to_string()),
+            },
+            Stmt::Loop {
+                keyword: "for".to_string(),
+                pattern: "x".to_string(),
+                iter: "xs".to_string(),
+                body: vec![Stmt::When {
+                    cond: "*x > 0".to_string(),
+                    then: vec![Stmt::Mutate {
+                        collection: "acc".to_string(),
+                        op: StateRelation::Add,
+                        value: Some(Expr::Code("*x".to_string())),
+                        guard: None,
+                    }],
+                    otherwise: Vec::new(),
+                    braced: true,
+                    else_braced: false,
+                    chained: false,
+                }],
+                completion: None,
+            },
+        ];
+        let body = Body::Sequence {
+            stmts,
+            tail: Some("acc".to_string()),
+        };
+        assert_eq!(body.operation(), Ok("reduce"));
+        let reduce = Body::Reduce {
+            collection: "xs".to_string(),
+            reduction: Reduction::Sum,
+            transform: Transform {
+                collection: "xs".to_string(),
+                filter: Some(Filter::Expr("x > 0".to_string(), Some("x".to_string()))),
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some("0".to_string()),
+        };
+        assert_eq!(body.key(), reduce.key());
+    }
+
+    #[test]
+    fn a_float_or_multi_accumulator_loop_is_not_a_reduce() {
+        use crate::block::{Expr, Stmt};
+        let make = |seed: &str, extra: bool| {
+            let mut body = vec![Stmt::When {
+                cond: "!task.done".to_string(),
+                then: vec![Stmt::Mutate {
+                    collection: "count".to_string(),
+                    op: StateRelation::Add,
+                    value: Some(Expr::Code("1".to_string())),
+                    guard: None,
+                }],
+                otherwise: Vec::new(),
+                braced: true,
+                else_braced: false,
+                chained: false,
+            }];
+            if extra {
+                body.push(Stmt::Mutate {
+                    collection: "other".to_string(),
+                    op: StateRelation::Add,
+                    value: Some(Expr::Code("1".to_string())),
+                    guard: None,
+                });
+            }
+            Body::Sequence {
+                stmts: vec![
+                    Stmt::Let {
+                        decl: "mut count".to_string(),
+                        value: Expr::Code(seed.to_string()),
+                    },
+                    Stmt::Loop {
+                        keyword: "for".to_string(),
+                        pattern: "task".to_string(),
+                        iter: "tasks".to_string(),
+                        body,
+                        completion: None,
+                    },
+                ],
+                tail: Some("count".to_string()),
+            }
+        };
+        assert_ne!(make("0.0", false).operation(), Ok("reduce"));
+        assert_ne!(make("1", false).operation(), Ok("reduce"));
+        assert_ne!(make("0", true).operation(), Ok("reduce"));
+        let mut prefix = make("0", false);
+        if let Body::Sequence { stmts, .. } = &mut prefix {
+            stmts.insert(
+                0,
+                Stmt::Let {
+                    decl: "let x".to_string(),
+                    value: Expr::Code("1".to_string()),
+                },
+            );
+        }
+        assert_ne!(prefix.operation(), Ok("reduce"));
     }
 
     #[test]
