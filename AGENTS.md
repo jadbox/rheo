@@ -1172,6 +1172,19 @@ review rules for every change.
     feature; none is in the scanned set. Falsifier: a public CLI with two
     commands of the same effect and a green suite.
 
+115. **A cue definition with a definiens is a claim.**
+    `We call X Y` now emits a `definition` claim `X is Y`; a bare `we call X`
+    remains a 0-cell naming (no claim). The defined-term noun gate accepts a
+    text-defined term (`holomovement`) that is not in WordNet. Fixture: `We call
+    the implicate order the holomovement.` + `The holomovement is a process.` ->
+    `The implicate order is a process.` — **1 definitional-chain, 1 removed,
+    sound**. The Undivided still has **0 cue chains** (its cue sentences are
+    namings without a definiens); the term-basis *projection* remains 52/535 and
+    `derives_claims=false`, but a cue with a definiens is now a claim-level
+    premise in the graph. Test: `cue_definition_entails_the_conclusion`.
+    Falsifier: a bare naming is admitted as a claim, or a cue definition with a
+    definiens is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1946,6 +1946,16 @@ sd (46), and human-panic (16). The engine's own cuts are net -44. A 25-50%
 feature cut needs a product with a genuinely redundant feature; none is in the
 scanned set.
 
+**C7.93 a cue definition with a definiens is a claim (landed 2026-12-04).**
+`We call X Y` now emits a `definition` claim `X is Y`; a bare `we call X`
+remains a 0-cell naming. The defined-term noun gate accepts a text-defined term
+(`holomovement`) not in WordNet. Fixture: `We call the implicate order the
+holomovement.` + `The holomovement is a process.` -> `The implicate order is a
+process.` — **1 definitional-chain, 1 removed, sound**. The Undivided still has
+**0 cue chains** (its cue sentences are namings without a definiens); the
+term-basis *projection* remains 52/535 and `derives_claims=false`, but a cue with
+a definiens is now a claim-level premise in the graph.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -141,6 +141,10 @@ fn parse_clause(
             }
         }
     }
+    if let Some(mut parse) = cue_definition(sentence, page, &lower, verbs) {
+        parse.clause = clause.to_string();
+        return vec![parse];
+    }
     if let Some(mut parse) = particular_claim(sentence, page, &lower, verbs) {
         parse.clause = clause.to_string();
         return vec![parse];
@@ -384,6 +388,73 @@ fn particular_claim(
         verb: tokens[copula].clone(),
         object,
         negative,
+        roles: BTreeMap::new(),
+    })
+}
+
+/// `We call X Y` names a term and gives its definiens: a definition claim.
+/// A cue with no second determiner (`we call the implicate order`) is a naming,
+/// not a claim.
+fn cue_definition(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    _verbs: &BTreeSet<String>,
+) -> Option<PatternParse> {
+    let cues: &[&[&str]] = &[
+        &["we", "call", "the"],
+        &["we", "call", "a"],
+        &["we", "call"],
+        &["call", "the"],
+        &["call", "a"],
+        &["call"],
+        &["what", "is", "called", "the"],
+        &["what", "is", "called", "a"],
+        &["what", "is", "called"],
+        &["is", "called", "the"],
+        &["is", "called", "a"],
+        &["is", "called"],
+        &["are", "called"],
+    ];
+    let start = cues.iter().find_map(|cue| {
+        (tokens.len() > cue.len()
+            && tokens[..cue.len()]
+                .iter()
+                .zip(*cue)
+                .all(|(token, word)| token == word))
+        .then_some(cue.len())
+    })?;
+    let determiner = tokens[start..]
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| matches!(token.as_str(), "the" | "a" | "an"))
+        .map(|(index, _)| start + index)
+        .next_back()?;
+    if determiner == start {
+        return None;
+    }
+    let subject_tokens = &tokens[start..determiner];
+    if subject_tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "we" | "call" | "which" | "that"))
+    {
+        return None;
+    }
+    let object_tokens = &tokens[determiner..];
+    let subject = subject_phrase(subject_tokens);
+    let object = phrase(object_tokens, false);
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        clause: String::new(),
+        pattern: "definition".to_string(),
+        subject,
+        verb: "is".to_string(),
+        object,
+        negative: false,
         roles: BTreeMap::new(),
     })
 }

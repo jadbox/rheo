@@ -1275,6 +1275,27 @@ fn bramantip_existential_is_refused() {
 }
 
 #[test]
+fn cue_definition_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "We call the implicate order the holomovement.\n\n\
+                The holomovement is a process.\n\n\
+                The implicate order is a process.\n";
+    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+        .expect("cue definition corpus");
+    let chains: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .collect();
+    assert_eq!(chains.len(), 1, "{:?}", report.entailments);
+    assert!(chains[0].witness.contains("We call the implicate order"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("cue: {} via `{}`", chains[0].conclusion, chains[0].witness);
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

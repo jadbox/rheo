@@ -2551,6 +2551,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
+    let mut defined_terms: BTreeSet<String> = BTreeSet::new();
     let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut negative_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut positive_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
@@ -2564,6 +2565,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                 .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
+            defined_terms.insert(lemma(&claim.subject));
         }
         if claim.pattern == "has" {
             has_by_subject
@@ -2626,11 +2628,15 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                 // (`X is invariant`) is a property, not a class. A multi-word
                 // noun phrase is judged by its head (`cold-blooded animals`).
                 let head = |term: &str| term.split_whitespace().last().unwrap_or(term).to_string();
-                if let Some(wordnet) = wordnet
-                    && (!wordnet.is_noun(&head(&lemma(&bridge.object)))
-                        || !wordnet.is_noun(&head(&lemma(&bridge.subject))))
-                {
-                    continue;
+                if let Some(wordnet) = wordnet {
+                    // A term the text defines is a class even when it is not in
+                    // WordNet (`holomovement`).
+                    let noun = |term: &str| {
+                        wordnet.is_noun(&head(&lemma(term))) || defined_terms.contains(&lemma(term))
+                    };
+                    if !noun(&bridge.object) || !noun(&bridge.subject) {
+                        continue;
+                    }
                 }
                 let target = (lemma(&premise.subject), lemma(&bridge.object));
                 let Some(conclusions) = by_subject_object.get(&target) else {

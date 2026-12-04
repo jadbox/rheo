@@ -849,6 +849,11 @@ never `sound`; its selection is a **definitional term basis**
 "principle" is a term, not a law. A **deductive core** — the roots of a checked
 derivation relation — is `Unknown` until that relation exists.
 
+A cue definition **with a definiens** (`we call X Y`) is a claim-level definition
+`X is Y` and can seed a checked chain; a bare naming (`we call X`) remains a
+0-cell. The term-basis *projection* still reports `derives_claims: false`; the
+claim-level cue lives in the graph, not in the projection.
+
 **A condensation is a reading render, not a byte dump.** It joins only the kept
 sentences, heals a hyphen at a wrap, collapses the page's layout, and drops a
 navigation page (contents, list of figures) as a named `navigation` class. The
