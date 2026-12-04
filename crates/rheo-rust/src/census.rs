@@ -103,6 +103,16 @@ impl Summary {
 /// Every `src` Rust body under `root`, classified. Test modules, templates,
 /// writer bodies, and vendored/build directories are not user code.
 pub fn bodies(root: &Path) -> Vec<BodyFact> {
+    bodies_with(root, false)
+}
+
+/// The same census with the AST lens tried when the sentence path does not
+/// name an operation. It is a diagnostic: the default stays sentence-first.
+pub fn bodies_ast(root: &Path) -> Vec<BodyFact> {
+    bodies_with(root, true)
+}
+
+fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
     let mut files = Vec::new();
     collect(root, &mut files);
     files.sort();
@@ -154,7 +164,7 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
                 continue;
             }
             let mut body_key = None;
-            let class = match explain_function(slice) {
+            let mut class = match explain_function(slice) {
                 Err(reason) => Class::Refused(first_reason(&reason)),
                 Ok(explanation) => {
                     let spec = match guard_chain_effects(slice, "census") {
@@ -176,6 +186,14 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
                     }
                 }
             };
+            if ast && !matches!(class, Class::Operation(_)) {
+                if let Ok(body) = crate::core_ast::body_from_ast(&text, &name) {
+                    if let Ok(op) = body.operation() {
+                        body_key = Some(body.key());
+                        class = Class::Operation(op);
+                    }
+                }
+            }
             let key = match &class {
                 Class::Operation(_) => body_key,
                 _ => None,

@@ -1808,7 +1808,10 @@ review rules for every change.
     fixture (the repo's clean build loops are nested filter-maps or wrapped
     tails). A string build (`out.push_str`) refuses. Falsifier: a string build
     is read as a map, or the AST body differs from the prose body for the same
-    operation.
+    operation. Measured on the real tree: `op_coverage --ast` is **4472
+    accepted, 31 operations (0.69%)**, identical to the sentence path: the
+    lens is a second projection, not a coverage lever, because the real
+    non-operations are nested sequences/loops, not the simple shapes.
 
 ## Working method
 

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{Class, bodies, summarize};
+use rheo_rust::census::{Class, bodies, bodies_ast, summarize};
 
 fn main() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -20,6 +20,7 @@ fn main() {
     let mut detail = false;
     let mut nonops = false;
     let mut dups = false;
+    let mut ast = false;
     for arg in std::env::args().skip(1) {
         if let Some(spec) = arg.strip_prefix("--root=") {
             if let Some((name, path)) = spec.split_once('=') {
@@ -31,6 +32,8 @@ fn main() {
             nonops = true;
         } else if arg == "--dups" {
             dups = true;
+        } else if arg == "--ast" {
+            ast = true;
         }
     }
     if !explicit.is_empty() {
@@ -49,7 +52,7 @@ fn main() {
             println!("| {tree} | absent | | | | | | | | | | | | |");
             continue;
         }
-        let facts = bodies(root);
+        let facts = if ast { bodies_ast(root) } else { bodies(root) };
         let summary = summarize(&facts);
         let n = |key: &str| summary.non_operations.get(key).copied().unwrap_or(0);
         let unbuilt: usize = summary.unbuilt.values().sum();
