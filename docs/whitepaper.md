@@ -1213,6 +1213,14 @@ never proposed; they may be read for an interface, not rewritten. An attached
 code document is previewed by its adapter as a unified diff; only a named
 workspace file is written, and only with `--write`/`--yes`.
 
+The guide is also a proof surface: its code-shaped backticked names (a
+qualified name, a call, a snake_case identifier) are matched to the body basis,
+and the report states both frontier sides — a declared name with no body and an
+operation with no declaration. The map is lexical first: a prose word, a type,
+a number, and a hash are not operations, and a matched name is a review item,
+not a verdict. The semantic unification of a claim and a contract is the next
+law.
+
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
 count for each class, then a mean — as one pass over an intersection/union
