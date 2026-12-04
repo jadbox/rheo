@@ -1491,6 +1491,21 @@ review rules for every change.
     a type-blind key merges two owners, or a duplicate cut changes behavior
     without its test.
 
+138. **A shared branch is one proof graph with a base, not a second body.**
+    `OverlayProofs` (`overlay.rs`) was a near-identical copy of `ProofGraph`
+    (`proof.rs`): the same nodes/roots, `add_fact`/`add_rule`/`render_into`/
+    `normalize_tiers`/`verify`, with a virtual offset. `ProofGraph` now carries a
+    `base` (0 for the main graph); the branch is `ProofGraph::with_base(offset)`.
+    Measured: **-203 net lines** (overlay -337, proof +180); the one-definition
+    gate `one_proof_graph` is red before (add_fact 2, add_rule 2, render_into 2,
+    OverlayProofs 1) and green after (1/1/1/0); `rheo-reason` **650 tests**;
+    clippy 0. Semantic note: the old overlay dropped equal-tier alternate
+    derivations; the unified `add_rule` keeps them as the base does; the
+    `branch_random` differential oracle is green. This is the engine's own real
+    duplicate cut (the Gödel-Machine dogfood). Falsifier: a second
+    `OverlayProofs` returns, or an equal-tier branch loses a derivation without a
+    test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

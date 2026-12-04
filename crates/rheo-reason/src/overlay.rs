@@ -14,18 +14,17 @@ use crate::compaction::CanonicalRule;
 use crate::complex::{Complex, FactSupport, Tier};
 use crate::error::EngineError;
 use crate::join::{Match, MatchView, match_body, unify};
-use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support, combine_hashes, hash_node};
+use crate::proof::{NodeId, ProofGraph};
 use crate::reason::{Answer, BranchDelta, Knowledge, QueryMatch};
 use crate::syntax::{Atom, Interval, Span, Term};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write;
 use std::sync::Arc;
 
 /// A monotone branch computed as a delta over an immutable base.
 #[derive(Debug, Clone)]
 pub(crate) struct Overlay {
     facts: Complex,
-    proofs: OverlayProofs,
+    proofs: ProofGraph,
     /// Intervals introduced by the branch assumptions, in insertion order.
     assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>>,
 }
@@ -33,7 +32,7 @@ pub(crate) struct Overlay {
 impl Overlay {
     pub(crate) fn build(base: &Knowledge, delta: &BranchDelta) -> Result<Self, EngineError> {
         let mut facts = Complex::new();
-        let mut proofs = OverlayProofs::new(base.proofs.len());
+        let mut proofs = ProofGraph::with_base(base.proofs.len());
         let mut assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>> = BTreeMap::new();
         let mut work: Vec<(GroundAtom, Interval)> = Vec::new();
         for (atom, span) in delta.assumptions() {
@@ -114,8 +113,8 @@ impl Overlay {
             }
             work = next;
         }
-        proofs.normalize_tiers(base, &facts);
-        proofs.canonicalize_roots(base);
+        proofs.normalize_tiers_with(|node| Some(merged_tier(base, &facts, &node.atom)));
+        proofs.canonicalize_roots_against(&base.proofs.node_hashes());
         Ok(Self {
             facts,
             proofs,
@@ -134,7 +133,7 @@ impl Overlay {
     }
 
     pub(crate) fn proof_count(&self, base: &Knowledge) -> usize {
-        base.proofs.len() + self.proofs.nodes.len()
+        base.proofs.len() + self.proofs.len()
     }
 
     pub(crate) fn answer_at(&self, base: &Knowledge, query: &GroundAtom, as_of: usize) -> Answer {
@@ -251,18 +250,17 @@ impl Overlay {
     }
 
     pub(crate) fn proof_hash(&self, base: &Knowledge) -> u64 {
-        let base_hashes = base.proofs.node_hashes();
-        self.proofs
-            .proof_hash(&base_hashes)
-            .unwrap_or_else(|| combine_hashes(base_hashes))
+        self.proofs.proof_hash_with_base(&base.proofs.node_hashes())
     }
 
     pub(crate) fn verify(&self, base: &Knowledge) -> Result<(), EngineError> {
-        self.proofs.verify(&base.proofs)
+        self.proofs
+            .verify_against(Some(&base.proofs))
+            .map_err(EngineError::Internal)
     }
 
     pub(crate) fn render(&self, base: &Knowledge, root: NodeId) -> String {
-        self.proofs.render(&base.proofs, root)
+        self.proofs.render_with_base(Some(&base.proofs), root)
     }
 
     fn union_atoms<'a>(&'a self, base: &'a Knowledge) -> BTreeSet<&'a Arc<GroundAtom>> {
@@ -331,7 +329,7 @@ impl Overlay {
 
 fn merged_root(
     base: &Knowledge,
-    proofs: &OverlayProofs,
+    proofs: &ProofGraph,
     atom: &GroundAtom,
     interval: &Interval,
 ) -> Option<NodeId> {
@@ -409,7 +407,7 @@ fn overlay_candidates(
 fn overlay_entries(
     base: &Knowledge,
     facts: &Complex,
-    proofs: &OverlayProofs,
+    proofs: &ProofGraph,
     atom: &GroundAtom,
 ) -> Vec<(Interval, NodeId, Tier)> {
     let mut out = Vec::new();
@@ -437,7 +435,7 @@ fn overlay_entries(
 struct OverlayView<'a> {
     base: &'a Knowledge,
     facts: &'a Complex,
-    proofs: &'a OverlayProofs,
+    proofs: &'a ProofGraph,
 }
 
 impl MatchView for OverlayView<'_> {
@@ -478,7 +476,7 @@ fn apply_match(
     rule_index: usize,
     matched: Match,
     facts: &mut Complex,
-    proofs: &mut OverlayProofs,
+    proofs: &mut ProofGraph,
 ) -> Result<Option<(GroundAtom, Interval)>, EngineError> {
     let head = ground(&rule.head, &matched.binding)
         .ok_or_else(|| EngineError::NotGround(format!("rule #{rule_index} head is not ground")))?;
@@ -540,309 +538,4 @@ fn apply_match(
     } else {
         None
     })
-}
-
-/// Proof nodes appended by a shared branch. Node ids are virtual: base ids are
-/// `0..offset`, local ids are `offset..offset+len`.
-#[derive(Debug, Clone)]
-struct OverlayProofs {
-    offset: usize,
-    nodes: Vec<ProofNode>,
-    roots: BTreeMap<Arc<GroundAtom>, RootEntry>,
-}
-
-impl OverlayProofs {
-    fn new(offset: usize) -> Self {
-        Self {
-            offset,
-            nodes: Vec::new(),
-            roots: BTreeMap::new(),
-        }
-    }
-
-    fn root(&self, atom: &GroundAtom, interval: &Interval) -> Option<NodeId> {
-        self.roots.get(atom)?.find(interval)
-    }
-
-    fn add_fact(
-        &mut self,
-        atom: Arc<GroundAtom>,
-        span: Span,
-        interval: Interval,
-        tier: Tier,
-    ) -> NodeId {
-        if let Some(id) = self.root(&atom, &interval) {
-            if tier > self.nodes[id - self.offset].tier {
-                self.nodes[id - self.offset].tier = tier;
-            }
-            return id;
-        }
-        let id = self.offset + self.nodes.len();
-        self.nodes.push(ProofNode {
-            atom: Arc::clone(&atom),
-            support: Support::Fact(span),
-            interval: interval.clone(),
-            tier,
-        });
-        match self.roots.entry(atom) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(RootEntry::One(interval, id));
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                entry.get_mut().push(interval, id);
-            }
-        }
-        id
-    }
-
-    fn add_rule(
-        &mut self,
-        atom: Arc<GroundAtom>,
-        rule: usize,
-        premises: Vec<NodeId>,
-        span: Span,
-        interval: Interval,
-        tier: Tier,
-    ) -> NodeId {
-        if let Some(id) = self.root(&atom, &interval) {
-            if tier <= self.nodes[id - self.offset].tier {
-                return id;
-            }
-            let new_id = self.offset + self.nodes.len();
-            self.nodes.push(ProofNode {
-                atom: Arc::clone(&atom),
-                support: Support::Rule {
-                    rule,
-                    premises,
-                    span,
-                },
-                interval: interval.clone(),
-                tier,
-            });
-            self.roots
-                .get_mut(atom.as_ref())
-                .expect("upgraded local root exists")
-                .push_alt(interval, new_id);
-            return new_id;
-        }
-        let id = self.offset + self.nodes.len();
-        self.nodes.push(ProofNode {
-            atom: Arc::clone(&atom),
-            support: Support::Rule {
-                rule,
-                premises,
-                span,
-            },
-            interval: interval.clone(),
-            tier,
-        });
-        match self.roots.entry(atom) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(RootEntry::One(interval, id));
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                entry.get_mut().push(interval, id);
-            }
-        }
-        id
-    }
-
-    fn normalize_tiers(&mut self, base: &Knowledge, facts: &Complex) {
-        let tiers: Vec<Tier> = self
-            .nodes
-            .iter()
-            .map(|node| match &node.support {
-                Support::Fact(_) => node.tier,
-                Support::Rule { premises, .. } => {
-                    let premise_tiers = premises.iter().filter_map(|&premise| {
-                        let atom = if premise < self.offset {
-                            base.proofs.get(premise).map(|node| node.atom.as_ref())
-                        } else {
-                            self.nodes
-                                .get(premise - self.offset)
-                                .map(|node| node.atom.as_ref())
-                        };
-                        atom.map(|atom| merged_tier(base, facts, atom))
-                    });
-                    Tier::consequence(premise_tiers)
-                }
-            })
-            .collect();
-        for (node, tier) in self.nodes.iter_mut().zip(tiers) {
-            if matches!(node.support, Support::Rule { .. }) {
-                node.tier = tier;
-            }
-        }
-    }
-
-    fn canonicalize_roots(&mut self, base: &Knowledge) {
-        if !self.roots.values().any(RootEntry::needs_canonical_order) {
-            return;
-        }
-        let base_hashes = base.proofs.node_hashes();
-        let offset = self.offset;
-        let mut local = Vec::with_capacity(self.nodes.len());
-        for node in &self.nodes {
-            let hash = hash_node(node, |premise| {
-                if premise < offset {
-                    base_hashes[premise]
-                } else {
-                    local[premise - offset]
-                }
-            });
-            local.push(hash);
-        }
-        let nodes = &self.nodes;
-        for entry in self.roots.values_mut() {
-            entry.canonicalize(|id| (nodes[id - offset].tier, local[id - offset]));
-        }
-    }
-
-    fn proof_hash(&self, base_hashes: &[u64]) -> Option<u64> {
-        let mut local = Vec::with_capacity(self.nodes.len());
-        for node in &self.nodes {
-            let offset = self.offset;
-            let hash = hash_node(node, |premise| {
-                if premise < offset {
-                    base_hashes[premise]
-                } else {
-                    local[premise - offset]
-                }
-            });
-            local.push(hash);
-        }
-        if local.is_empty() {
-            return None;
-        }
-        let hashes = base_hashes.iter().copied().chain(local).collect();
-        Some(combine_hashes(hashes))
-    }
-
-    fn verify(&self, base: &ProofGraph) -> Result<(), EngineError> {
-        for (index, node) in self.nodes.iter().enumerate() {
-            let id = self.offset + index;
-            if let Support::Rule { premises, .. } = &node.support {
-                for &premise in premises {
-                    if premise < id {
-                        if premise < self.offset {
-                            let premise_node = base.get(premise).ok_or_else(|| {
-                                EngineError::Internal(format!(
-                                    "node {id} references missing base premise {premise}"
-                                ))
-                            })?;
-                            if !premise_node.interval.contains_interval(&node.interval) {
-                                return Err(EngineError::Internal(format!(
-                                    "node {id} interval {} escapes premise {premise} interval {}",
-                                    node.interval, premise_node.interval
-                                )));
-                            }
-                        } else {
-                            let premise_node = &self.nodes[premise - self.offset];
-                            if !premise_node.interval.contains_interval(&node.interval) {
-                                return Err(EngineError::Internal(format!(
-                                    "node {id} interval {} escapes premise {premise} interval {}",
-                                    node.interval, premise_node.interval
-                                )));
-                            }
-                        }
-                    } else {
-                        return Err(EngineError::Internal(format!(
-                            "node {id} has a non-topological premise {premise}"
-                        )));
-                    }
-                }
-            }
-        }
-        for (atom, entry) in &self.roots {
-            for (interval, id) in entry.pairs() {
-                let Some(node) = self.nodes.get(id - self.offset) else {
-                    return Err(EngineError::Internal(format!(
-                        "root `{}` references missing node {id}",
-                        atom.key()
-                    )));
-                };
-                if &node.atom != atom {
-                    return Err(EngineError::Internal(format!(
-                        "root `{}` points at `{}`",
-                        atom.key(),
-                        node.atom.key()
-                    )));
-                }
-                if &node.interval != interval {
-                    return Err(EngineError::Internal(format!(
-                        "root `{}` interval mismatch",
-                        atom.key()
-                    )));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn render(&self, base: &ProofGraph, root: NodeId) -> String {
-        let mut out = String::new();
-        let mut path = Vec::new();
-        self.render_into(base, root, 0, &mut path, &mut out);
-        out
-    }
-
-    fn render_into(
-        &self,
-        base: &ProofGraph,
-        id: NodeId,
-        depth: usize,
-        path: &mut Vec<NodeId>,
-        out: &mut String,
-    ) {
-        let node = if id < self.offset {
-            base.get(id)
-        } else {
-            self.nodes.get(id - self.offset)
-        };
-        let Some(node) = node else {
-            let _ = writeln!(out, "  [missing proof node {id}]");
-            return;
-        };
-        let indent = "  ".repeat(depth);
-        let span = match &node.support {
-            Support::Fact(span) => span,
-            Support::Rule { span, .. } => span,
-        };
-        let interval_note = if node.interval.is_open_from(span) {
-            String::new()
-        } else {
-            format!(" valid {}", node.interval)
-        };
-        match &node.support {
-            Support::Fact(span) => {
-                let _ = writeln!(
-                    out,
-                    "{indent}{}  [{} {span}{interval_note}]",
-                    node.atom.key(),
-                    node.tier.label()
-                );
-            }
-            Support::Rule {
-                rule,
-                premises,
-                span,
-            } => {
-                let _ = writeln!(
-                    out,
-                    "{indent}{}  [{} by rule #{rule} {span}{interval_note}]",
-                    node.atom.key(),
-                    node.tier.label()
-                );
-                if path.contains(&id) {
-                    let _ = writeln!(out, "{indent}  ...");
-                    return;
-                }
-                path.push(id);
-                for &premise in premises {
-                    self.render_into(base, premise, depth + 1, path, out);
-                }
-                path.pop();
-            }
-        }
-    }
 }

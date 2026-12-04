@@ -867,6 +867,11 @@ lossless witness stays byte-preserving; the reading render keeps its page
 citations in the sentence ledger. A kept sentence can still open with a
 dangling `This`/`Nor`/`It`; antecedent binding is a separate semantic rule.
 
+**A shared branch is one proof graph with a base.** A branch that appends nodes
+to a base graph is `ProofGraph::with_base(base)`; it is a view of one graph, not
+a second body. The base is 0 for the main graph; the branch ids are virtual. A
+second `OverlayProofs` is a duplicate operation, not a design.
+
 **A code core is the assessed contract and mechanism, not the body.** The same
 projection for code keeps each function's contract (arguments, return) and
 essential mechanism, and drops the body. It is the assess report under a

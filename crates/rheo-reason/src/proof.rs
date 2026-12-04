@@ -144,11 +144,22 @@ pub struct ProofGraph {
     /// Root index by canonical atom. One root is the common case, so the
     /// entry avoids a Vec allocation until a second interval appears.
     pub roots: BTreeMap<Arc<GroundAtom>, RootEntry>,
+    /// Virtual ids of this graph start here. A branch overlay sets it to the
+    /// base graph's node count; `nodes` still holds only the local nodes.
+    pub(crate) base: usize,
 }
 
 impl ProofGraph {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A graph whose node ids continue a base graph's id space.
+    pub fn with_base(base: usize) -> Self {
+        Self {
+            base,
+            ..Self::default()
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -160,7 +171,7 @@ impl ProofGraph {
     }
 
     pub fn get(&self, id: NodeId) -> Option<&ProofNode> {
-        self.nodes.get(id)
+        self.nodes.get(id.checked_sub(self.base)?)
     }
 
     pub fn root(&self, atom: &GroundAtom, interval: &Interval) -> Option<NodeId> {
@@ -180,12 +191,13 @@ impl ProofGraph {
         if let Some(entry) = self.roots.get(atom.as_ref())
             && let Some(id) = entry.find(&interval)
         {
-            if tier > self.nodes[id].tier {
-                self.nodes[id].tier = tier;
+            let node = &mut self.nodes[id - self.base];
+            if tier > node.tier {
+                node.tier = tier;
             }
             return id;
         }
-        let id = self.nodes.len();
+        let id = self.base + self.nodes.len();
         self.nodes.push(ProofNode {
             atom: Arc::clone(&atom),
             support: Support::Fact(span),
@@ -223,7 +235,7 @@ impl ProofGraph {
                 if candidate_interval != &interval {
                     continue;
                 }
-                let node = &self.nodes[id];
+                let node = &self.nodes[id - self.base];
                 if node.tier == tier
                     && let Support::Rule {
                         rule: existing_rule,
@@ -242,7 +254,7 @@ impl ProofGraph {
                 }
             }
         }
-        let id = self.nodes.len();
+        let id = self.base + self.nodes.len();
         self.nodes.push(ProofNode {
             atom: Arc::clone(&atom),
             support: Support::Rule {
@@ -266,14 +278,31 @@ impl ProofGraph {
 
     /// Render one proof as an indented tree.
     pub fn render(&self, id: NodeId) -> String {
+        self.render_with_base(None, id)
+    }
+
+    /// Render a base-offset graph, resolving ids below `base` in `base`.
+    pub(crate) fn render_with_base(&self, base: Option<&ProofGraph>, id: NodeId) -> String {
         let mut out = String::new();
         let mut path = Vec::new();
-        self.render_into(id, 0, &mut path, &mut out);
+        self.render_into(base, id, 0, &mut path, &mut out);
         out
     }
 
-    fn render_into(&self, id: NodeId, depth: usize, path: &mut Vec<NodeId>, out: &mut String) {
-        let Some(node) = self.nodes.get(id) else {
+    fn render_into(
+        &self,
+        base: Option<&ProofGraph>,
+        id: NodeId,
+        depth: usize,
+        path: &mut Vec<NodeId>,
+        out: &mut String,
+    ) {
+        let node = if id < self.base {
+            base.and_then(|base| base.get(id))
+        } else {
+            self.get(id)
+        };
+        let Some(node) = node else {
             let _ = writeln!(out, "  [missing proof node {id}]");
             return;
         };
@@ -313,7 +342,7 @@ impl ProofGraph {
                 }
                 path.push(id);
                 for &premise in premises {
-                    self.render_into(premise, depth + 1, path, out);
+                    self.render_into(base, premise, depth + 1, path, out);
                 }
                 path.pop();
             }
@@ -323,31 +352,64 @@ impl ProofGraph {
     /// Structural verification: every premise exists, every edge points
     /// backwards (acyclic), and every root names its own atom.
     pub fn verify(&self) -> Result<(), String> {
-        for (id, node) in self.nodes.iter().enumerate() {
+        self.verify_against(None)
+    }
+
+    /// Verify a base-offset graph, resolving premises below `base` in the
+    /// graph they came from.
+    pub(crate) fn verify_against(&self, base: Option<&ProofGraph>) -> Result<(), String> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            let id = self.base + index;
             if let Support::Rule { premises, .. } = &node.support {
                 for &premise in premises {
-                    if premise >= self.nodes.len() {
-                        return Err(format!("node {id} references missing premise {premise}"));
-                    }
-                    if premise >= id {
-                        return Err(format!("node {id} has a non-topological premise {premise}"));
-                    }
-                    let premise_node = &self.nodes[premise];
-                    if !premise_node.interval.contains_interval(&node.interval) {
-                        return Err(format!(
-                            "node {id} interval {} escapes premise {premise} interval {} (node {:?}, premise `{}`)",
-                            node.interval,
-                            premise_node.interval,
-                            node.support,
-                            premise_node.atom.key()
-                        ));
+                    match premise.checked_sub(self.base) {
+                        Some(local) if local < self.nodes.len() => {
+                            if premise >= id {
+                                return Err(format!(
+                                    "node {id} has a non-topological premise {premise}"
+                                ));
+                            }
+                            let premise_node = &self.nodes[local];
+                            if !premise_node.interval.contains_interval(&node.interval) {
+                                return Err(format!(
+                                    "node {id} interval {} escapes premise {premise} interval {} (node {:?}, premise `{}`)",
+                                    node.interval,
+                                    premise_node.interval,
+                                    node.support,
+                                    premise_node.atom.key()
+                                ));
+                            }
+                        }
+                        Some(_) => {
+                            return Err(format!("node {id} references missing premise {premise}"));
+                        }
+                        None => {
+                            let base = base.ok_or_else(|| {
+                                format!("node {id} references missing premise {premise}")
+                            })?;
+                            let premise_node = base.get(premise).ok_or_else(|| {
+                                format!("node {id} references missing base premise {premise}")
+                            })?;
+                            if !premise_node.interval.contains_interval(&node.interval) {
+                                return Err(format!(
+                                    "node {id} interval {} escapes premise {premise} interval {} (node {:?}, premise `{}`)",
+                                    node.interval,
+                                    premise_node.interval,
+                                    node.support,
+                                    premise_node.atom.key()
+                                ));
+                            }
+                        }
                     }
                 }
             }
         }
         for (atom, entry) in &self.roots {
             for (interval, id) in entry.pairs() {
-                let Some(node) = self.nodes.get(id) else {
+                let Some(node) = id
+                    .checked_sub(self.base)
+                    .and_then(|local| self.nodes.get(local))
+                else {
                     return Err(format!(
                         "root `{}` references missing node {id}",
                         atom.key()
@@ -376,13 +438,19 @@ impl ProofGraph {
     /// Sort every alternate-root set into canonical display order. The proof
     /// hash is unchanged; only which valid root `root()` returns changes.
     pub(crate) fn canonicalize_roots(&mut self) {
+        self.canonicalize_roots_against(&[]);
+    }
+
+    /// Canonicalize a base-offset graph, reusing the base node hashes.
+    pub(crate) fn canonicalize_roots_against(&mut self, base_hashes: &[u64]) {
         if !self.roots.values().any(RootEntry::needs_canonical_order) {
             return;
         }
-        let hashes = self.node_hashes();
+        let hashes = self.local_hashes(base_hashes);
+        let base = self.base;
         let nodes = &self.nodes;
         for entry in self.roots.values_mut() {
-            entry.canonicalize(|id| (nodes[id].tier, hashes[id]));
+            entry.canonicalize(|id| (nodes[id - base].tier, hashes[id - base]));
         }
     }
 
@@ -407,6 +475,7 @@ impl ProofGraph {
                 Arc::clone(&root_node.atom),
                 RootEntry::One(root_node.interval.clone(), root),
             )]),
+            base: 0,
         };
         let mut current_root = root;
         loop {
@@ -505,25 +574,38 @@ impl ProofGraph {
             Arc::clone(&root_node.atom),
             RootEntry::One(root_node.interval.clone(), next_root),
         )]);
-        Some((ProofGraph { nodes, roots }, next_root))
+        Some((
+            ProofGraph {
+                nodes,
+                roots,
+                ..Self::default()
+            },
+            next_root,
+        ))
     }
 
     /// Recompute rule-node tiers from the final support tiers. An alternate
     /// proof kept from before a premise upgrade must not claim a weaker tier
     /// than the same rule match would have now.
     pub(crate) fn normalize_tiers(&mut self, complex: &crate::complex::Complex) {
+        self.normalize_tiers_with(|premise| complex.get(&premise.atom).map(|support| support.tier));
+    }
+
+    /// Normalize rule-node tiers, resolving each premise node to its current
+    /// tier. A base-offset graph supplies the overlay's merged tiers here.
+    pub(crate) fn normalize_tiers_with(
+        &mut self,
+        premise_tier: impl Fn(&ProofNode) -> Option<Tier>,
+    ) {
         let tiers: Vec<Tier> = self
             .nodes
             .iter()
             .map(|node| match &node.support {
                 Support::Fact(_) => node.tier,
                 Support::Rule { premises, .. } => {
-                    let premise_tiers = premises.iter().filter_map(|&premise| {
-                        self.nodes
-                            .get(premise)
-                            .and_then(|premise| complex.get(&premise.atom))
-                            .map(|support| support.tier)
-                    });
+                    let premise_tiers = premises
+                        .iter()
+                        .filter_map(|&premise| self.get(premise).and_then(&premise_tier));
                     Tier::consequence(premise_tiers)
                 }
             })
@@ -542,15 +624,37 @@ impl ProofGraph {
     /// final hash. A local rederive and a full rebuild compare equal when they
     /// carry the same proof structure.
     pub fn proof_hash(&self) -> u64 {
-        combine_hashes(self.node_hashes())
+        self.proof_hash_with_base(&[])
+    }
+
+    /// Proof hash of a base-offset graph: the base hashes plus the local ones.
+    pub(crate) fn proof_hash_with_base(&self, base_hashes: &[u64]) -> u64 {
+        let hashes = base_hashes
+            .iter()
+            .copied()
+            .chain(self.local_hashes(base_hashes))
+            .collect();
+        combine_hashes(hashes)
     }
 
     /// Per-node structural hashes in topological order. A branch overlay can
     /// reuse the base hashes and hash only its appended nodes.
     pub(crate) fn node_hashes(&self) -> Vec<u64> {
+        self.local_hashes(&[])
+    }
+
+    /// Local node hashes, resolving premises below `base` from `base_hashes`.
+    fn local_hashes(&self, base_hashes: &[u64]) -> Vec<u64> {
+        let base = self.base;
         let mut hashes = Vec::with_capacity(self.nodes.len());
         for node in &self.nodes {
-            hashes.push(hash_node(node, |premise| hashes[premise]));
+            hashes.push(hash_node(node, |premise| {
+                if premise < base {
+                    base_hashes[premise]
+                } else {
+                    hashes[premise - base]
+                }
+            }));
         }
         hashes
     }
