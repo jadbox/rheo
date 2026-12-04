@@ -5216,6 +5216,38 @@ mod tests {
         )
     }
 
+    /// Two events on the same page: `first` answers the page and keeps the
+    /// rows in source order. This is the covering test for the
+    /// `sort_by_key` + `first` -> `min_by_key` move: the stable sort and the
+    /// first minimum agree, and the filtered subset keeps its relative order.
+    #[test]
+    fn first_keeps_equal_page_events_in_source_order() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("rheo-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp");
+        std::fs::write(
+            dir.join("characters.tsv"),
+            "stilgar\tStilgar\tStilgar\nalia\tAlia\tAlia\nagarves\tAgarves\tAgarves\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n",
+        )
+        .expect("roster");
+        let roster = crate::index::Roster::load(&dir.join("characters.tsv")).expect("roster");
+        let text =
+            "=== page 1 ===\nStilgar had killed Agarves.\nAlia had killed Baron Harkonnen.\n";
+        let index = crate::index::build(text, Some(&roster));
+        let graph = crate::graph::build(text, &index, &wordnet);
+        let reply = first("Who killed first?", &index, &graph, &wordnet).expect("first");
+        let rendered = reply.to_string();
+        let stilgar = rendered.find("Stilgar").expect("stilgar row");
+        let alia = rendered.find("Alia").expect("alia row");
+        assert!(
+            stilgar < alia,
+            "equal-page rows keep source order:\n{rendered}"
+        );
+    }
+
     #[test]
     fn an_assertion_and_its_denial_answer_as_a_pair() {
         let Some(wordnet) = entry_wordnet() else {
