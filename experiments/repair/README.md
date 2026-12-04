@@ -71,5 +71,5 @@ so single-step cases pay no planner cost.
 
 ```bash
 cargo test -p rheo-repair
-cargo run -p rheo-repair -- --root DIR --repro "cargo check" --allow-unsandboxed
+rheo ask "fix the failing request"        # the CLI `fix` route (the standalone bin was a duplicate)
 ```
