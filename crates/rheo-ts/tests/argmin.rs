@@ -13,7 +13,8 @@ fn an_argmin_sentence_synthesizes_a_null_safe_reduce() {
     )
     .expect("emit");
     assert!(
-        made.body.contains("reduce<{ index: number; d: number } | null>"),
+        made.body
+            .contains("reduce<{ index: number; d: number } | null>"),
         "{}",
         made.body
     );

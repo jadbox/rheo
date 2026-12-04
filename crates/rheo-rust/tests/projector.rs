@@ -378,17 +378,15 @@ fn a_reduction_request_synthesizes() {
 fn a_min_or_max_is_partial_on_an_empty_collection() {
     // The invented `0` was wrong for an empty collection and for a max over
     // negatives; the reduction is partial, and the inferred signature says so.
-    let (made, _, _) = request_loop(
-        "add a function named biggest that returns the largest of xs to src/lib.rs",
-    )
-    .expect("max");
+    let (made, _, _) =
+        request_loop("add a function named biggest that returns the largest of xs to src/lib.rs")
+            .expect("max");
     assert!(made.source.contains("-> Option<i64>"), "{}", made.source);
     assert!(made.source.contains(".max()"), "{}", made.source);
     assert!(!made.source.contains("unwrap_or(0)"), "{}", made.source);
-    let (made, _, _) = request_loop(
-        "add a function named smallest that returns the smallest of xs to src/lib.rs",
-    )
-    .expect("min");
+    let (made, _, _) =
+        request_loop("add a function named smallest that returns the smallest of xs to src/lib.rs")
+            .expect("min");
     assert!(made.source.contains("-> Option<i64>"), "{}", made.source);
     assert!(made.source.contains(".min()"), "{}", made.source);
 }

@@ -1,5 +1,5 @@
-use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::project_prose;
+use rheo_rust::code_prose::explain_function;
 use rheo_rust::synth_with;
 
 #[test]

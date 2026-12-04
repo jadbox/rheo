@@ -92,7 +92,9 @@ fn wordnet_dir() -> Option<PathBuf> {
 }
 
 fn document() -> Option<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(DOC);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DOC);
     let text = std::fs::read_to_string(&path).ok();
     assert!(
         text.is_some() || std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
@@ -126,14 +128,15 @@ fn a_paraphrased_lookup_cites_the_same_claim() {
     let mut exact = 0usize;
     let mut misses = Vec::new();
     for (question, page, quote) in ROWS {
-        let reply = match query::reply_with_text(question, &report, &graph, &wordnet, None, Some(&text))
-        {
-            Ok(reply) => reply,
-            Err(reason) => Reply::refused(question, reason),
-        };
-        let cited = reply.rows().iter().any(|row| {
-            row.page == page && normalize(&row.quote).contains(&normalize(quote))
-        });
+        let reply =
+            match query::reply_with_text(question, &report, &graph, &wordnet, None, Some(&text)) {
+                Ok(reply) => reply,
+                Err(reason) => Reply::refused(question, reason),
+            };
+        let cited = reply
+            .rows()
+            .iter()
+            .any(|row| row.page == page && normalize(&row.quote).contains(&normalize(quote)));
         if cited {
             exact += 1;
         } else {

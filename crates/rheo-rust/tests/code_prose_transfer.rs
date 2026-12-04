@@ -105,8 +105,7 @@ fn workspace_functions_explain_without_a_wrong() {
                         ["+", "-", "*", "/", "%"]
                             .iter()
                             .flat_map(|op| {
-                                part.split_once(op)
-                                    .map(|(left, right)| (*op, left, right))
+                                part.split_once(op).map(|(left, right)| (*op, left, right))
                             })
                             .any(|(op, left, right)| {
                                 let left = left.trim().to_string();

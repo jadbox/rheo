@@ -8,8 +8,8 @@
 //! coverage, not derivation: a verbatim quote passes, and the round trip is
 //! the bar for an explanation.
 
-use rheo_rust::code_prose::{explain_function, strip_comments};
 use rheo_reason::test_contract::code_only;
+use rheo_rust::code_prose::{explain_function, strip_comments};
 use std::path::{Path, PathBuf};
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
