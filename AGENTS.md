@@ -1468,18 +1468,19 @@ review rules for every change.
     loop. Falsifier: a mapped accumulation is called a loop, or a continuation
     is folded into a reduce.
 
-137. **The duplicate quotient is typed by owner and return; `Body::key` alone is unsound.**
+137. **The duplicate quotient is per artifact, typed by owner and return.**
     `op_coverage` groups by `(Body::key, declared return, enclosing owner)` and
-    reports `R_dist = 1 - keys/operations` and `R_surf`. Measured: `tmpagent`
-    **127 operations / 40 keys, R_dist 68.50%, R_surf 67.55%** (authored
-    capability); `rheo-reason` **9 / 9, 0.00% / 0.00%**. The type-blind key
-    falsely merged five `new` constructors of different types (`complex`,
-    `effect`, `proof`, `reason`, `translator`) at 44.44%; the owner+return key
-    is sound. The `tmpagent` is an authored **capability fixture**, not the
-    non-authored 60% prevalence and not the full D7 derivation reduction. The
-    next law is the duplicate operation -> one definition with the covering test
-    as the oracle. Falsifier: a duplicate quotient is called the 60% prevalence,
-    or a type-blind key merges two owners.
+    reports `R_dist = 1 - keys/operations` and `R_surf`. The quotient is **per
+    artifact**: the `tmpagent` **collection** is 127/40, 68.50%/67.55%, but its
+    `--dups` are mostly **58 copies of the same `lsp-client-*` app**, not one
+    artifact's overcomplexity. `rheo-reason` is 9/9, 0.00%/0.00% (the type-blind
+    44.44% falsely merged five `new` constructors of different types). The real
+    per-artifact duplicate is `tmpagent/ledger`: `credits`/`positive_total`,
+    **4/3, 25.00%/23.76%**; the dead `credits` is cut, the crate tests 2+1 green,
+    and the quotient is **3/3, 0.00%/0.00%**. The 60% prevalence remains a named
+    refusal (no non-authored Denominator B). Falsifier: a collection's copies are
+    called one artifact's 60%, a type-blind key merges two owners, or a duplicate
+    cut changes behavior without its test.
 
 ## Working method
 
