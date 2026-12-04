@@ -738,6 +738,15 @@ review rules for every change.
     a state claim is admitted as a definition, or a technical term is dropped
     with the common ones.
 
+77. **The undefined frontier splits common from technical.** A term used by at
+    least **2% of admitted claims** is `common`; the rest is the `technical`
+    review list, noun-filtered. Undivided: common `theory`, `function`,
+    `particle`, `interpretation`, `way`; technical `order`, `space`, `equation`,
+    `field`, `state`, `universe`, `apparatus`, `physics`, `momentum`. Residual
+    noise (`above`, plural `particles`) is a review-list limitation. Falsifier:
+    a state claim is admitted as a definition, or a technical term is dropped
+    with the common ones.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

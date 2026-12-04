@@ -1803,8 +1803,9 @@ pub struct Condensation {
     pub defined_terms: usize,
     /// Admitted claims whose subject or object head is a defined term.
     pub supported_claims: usize,
-    /// Terms used by admitted claims but not defined, with their claim counts.
-    pub undefined_frontier: Vec<(String, usize)>,
+    /// Terms used by admitted claims but not defined, with their claim counts
+    /// and `common`/`technical` kind.
+    pub undefined_frontier: Vec<(String, usize, &'static str)>,
     pub kept_sentences: usize,
     pub kept_chars: usize,
     pub before_chars: usize,
@@ -2057,9 +2058,10 @@ impl CompactReport {
                 "support": self.condensation.as_ref().filter(|c| c.core).map(|c| json!({
                     "defined_terms": c.defined_terms,
                     "supported_claims": c.supported_claims,
-                    "undefined_frontier": c.undefined_frontier.iter().map(|(term, count)| json!({
+                    "undefined_frontier": c.undefined_frontier.iter().map(|(term, count, kind)| json!({
                         "term": term,
                         "claims": count,
+                        "kind": kind,
                     })).collect::<Vec<_>>(),
                 })),
                 "note": if self.entailed_count > 0 && self.invariance.sound {
@@ -3882,6 +3884,14 @@ pub fn compact_prose(
                 definition_claims.push(claim);
             }
         }
+        let admitted_total = slice_graph
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "admitted")
+            .count();
+        // A term used by at least 2% of the admitted claims is common; the
+        // rest of the frontier is the technical review list.
+        let common_threshold = (admitted_total / 50).max(5);
         let mut supported_claims = 0usize;
         let mut undefined: BTreeMap<String, usize> = BTreeMap::new();
         for claim in slice_graph
@@ -3895,13 +3905,27 @@ pub fn compact_prose(
                 supported_claims += 1;
             } else {
                 for term in [subject, object] {
-                    if term.chars().count() > 2 && !crate::reader::stopword(&term) {
+                    if term.chars().count() > 2
+                        && !crate::reader::stopword(&term)
+                        && wordnet.is_noun(&term)
+                    {
                         *undefined.entry(term).or_default() += 1;
                     }
                 }
             }
         }
-        let mut undefined_frontier: Vec<(String, usize)> = undefined.into_iter().collect();
+        let mut undefined_frontier: Vec<(String, usize, &'static str)> = undefined
+            .into_iter()
+            .filter(|(term, _)| term.chars().count() >= 3 && !term.contains('.'))
+            .map(|(term, claims)| {
+                let kind = if claims >= common_threshold {
+                    "common"
+                } else {
+                    "technical"
+                };
+                (term, claims, kind)
+            })
+            .collect();
         undefined_frontier.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
         undefined_frontier.truncate(20);
         let _ = &definition_claims;

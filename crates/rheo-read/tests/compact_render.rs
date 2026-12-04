@@ -761,6 +761,29 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
         frontier > 0,
         "the undefined-term frontier is surfaced: {core}"
     );
+    let frontier_rows = support["undefined_frontier"]
+        .as_array()
+        .expect("frontier rows");
+    assert!(
+        frontier_rows.iter().any(|row| row["kind"] == "common"),
+        "the frontier splits common terms: {core}"
+    );
+    assert!(
+        frontier_rows.iter().any(|row| row["kind"] == "technical"),
+        "the frontier names technical terms: {core}"
+    );
+    assert!(
+        frontier_rows
+            .iter()
+            .any(|row| row["term"] == "theory" && row["kind"] == "common"),
+        "a high-frequency noun is common: {core}"
+    );
+    assert!(
+        !frontier_rows
+            .iter()
+            .any(|row| row["term"].as_str().unwrap_or("").contains('.')),
+        "a dotted fragment is not a frontier term: {core}"
+    );
     let basis = report
         .condensation
         .as_ref()

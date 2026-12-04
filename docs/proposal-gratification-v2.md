@@ -1562,6 +1562,15 @@ technical-term filter (multi-word/rare), not a blanket reader.
 Falsifier: a state claim is admitted as a definition, or a technical term is
 dropped with the common ones.
 
+**C7.55 the undefined frontier splits common from technical (landed
+2026-12-03).** A term used by at least 2% of admitted claims is `common`; the
+rest is the technical review list, noun-filtered. Undivided: common `theory`
+72, `function` 65, `particle` 63, `interpretation` 54, `way` 51; technical
+`order` 36, `space` 34, `approach` 31, `equation` 25, `field` 23, `state` 23,
+`universe` 22, `apparatus` 20, `physics` 20, `momentum` 19. Residual noise
+(`above`, plural `particles`) is a review-list limitation. Next: a technical
+definition reader for the named terms, or a user code target.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
