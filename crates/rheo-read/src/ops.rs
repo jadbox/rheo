@@ -2551,6 +2551,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         BTreeMap::new();
     let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut negative_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut positive_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
@@ -2569,6 +2570,18 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         if claim.pattern == "negative_definition" {
             negative_by_subject
                 .entry(lemma(&claim.subject))
+                .or_default()
+                .push(claim);
+        }
+        if matches!(claim.pattern.as_str(), "definition" | "property" | "rule")
+            && (matches!(claim.verb.as_str(), "is" | "are" | "was" | "were")
+                || claim.verb.starts_with("is ")
+                || claim.verb.starts_with("are ")
+                || claim.verb.starts_with("was ")
+                || claim.verb.starts_with("were "))
+        {
+            positive_by_object
+                .entry(lemma(&claim.object))
                 .or_default()
                 .push(claim);
         }
@@ -2699,6 +2712,46 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     concluded.insert(conclusion.id.clone());
                     break;
                 }
+            }
+        }
+    }
+    // Cesare: `All A are B` and `No C are B` give `No C are A`.
+    for bridge in &admitted {
+        if bridge.pattern != "negative_definition" {
+            continue;
+        }
+        let Some(premises) = positive_by_object.get(&lemma(&bridge.object)) else {
+            continue;
+        };
+        for premise in premises {
+            if premise.id == bridge.id || concluded.contains(&premise.id) {
+                continue;
+            }
+            let target = (lemma(&bridge.subject), lemma(&premise.subject));
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.pattern != "negative_definition"
+                    || conclusion.id == premise.id
+                    || conclusion.id == bridge.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: premise.id.clone(),
+                    rule_id: "cesare".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}-p{}", premise.page, bridge.page, conclusion.page),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        premise.clause, premise.page, bridge.clause, bridge.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
             }
         }
     }
@@ -3501,6 +3554,7 @@ pub fn compact_prose(
                 | "definitional-chain"
                 | "property-inheritance"
                 | "negative-inheritance"
+                | "cesare"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));

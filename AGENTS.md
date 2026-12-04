@@ -1068,6 +1068,20 @@ review rules for every change.
     chain, an event clause is admitted as a class negative, or the negative
     conclusion is cut when its sentence carries another claim.
 
+108. **Cesare: `All A are B` and `No C are B` give `No C are A`.**
+    The studylib worksheet's fourth syllogism is `All students are eligible for
+    student government.` + `No teachers are eligible for student government.` +
+    `No teachers are students.` The positive premise is a copular `rule`, not a
+    definition; `cesare` indexes copular positives (`definition`/`property`/
+    `rule`) by object and joins a negative bridge whose object matches, with a
+    negative `No C are A` conclusion. Measured on the studylib worksheet: **41
+    admitted, 1 cesare + 1 negative-inheritance = 2 negative-form chains, 2
+    removed, UDR 0, sound**. The Undivided is unchanged **18/2,533**, 0 cesare,
+    sound; the WPI is unchanged 105/25/0/0/sound; the taxonomies are unchanged.
+    Test: `cesare_entails_the_conclusion`. Falsifier: Cesare is admitted from a
+    particular or negative positive premise, or the conclusion is cut when its
+    sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

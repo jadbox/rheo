@@ -1861,6 +1861,18 @@ philosophers are evil.` The WPI worksheet is 105 admitted / 25 entailed / 3 kind
 taxonomies are unchanged (35/77, 34/75, 25/56). The Bohm gold is 21/21 after the
 clause guard.
 
+**C7.86 Cesare: `All A are B` and `No C are B` give `No C are A` (landed
+2026-12-04).** The studylib worksheet's fourth syllogism is `All students are
+eligible for student government.` + `No teachers are eligible for student
+government.` + `No teachers are students.` The positive premise is a copular
+`rule`, not a definition; `cesare` indexes copular positives
+(`definition`/`property`/`rule`) by object and joins a negative bridge whose
+object matches, with a negative `No C are A` conclusion. Measured on the
+studylib worksheet: **41 admitted, 1 cesare + 1 negative-inheritance = 2
+negative-form chains, 2 removed, UDR 0, sound**. The Undivided is unchanged
+**18/2,533**, 0 cesare, sound; the WPI is unchanged 105/25/0/0/sound; the
+taxonomies are unchanged. Test: `cesare_entails_the_conclusion`.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -1109,6 +1109,34 @@ fn negative_inheritance_entails_the_conclusion() {
 }
 
 #[test]
+fn cesare_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "All students are eligible for student government.\n\n\
+                No teachers are eligible for student government.\n\n\
+                No teachers are students.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("cesare corpus");
+    let cesare: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "cesare")
+        .collect();
+    assert_eq!(cesare.len(), 1, "{:?}", report.entailments);
+    assert!(
+        cesare[0].witness.contains("All students are eligible"),
+        "{:?}",
+        cesare[0]
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "cesare: {} via `{}`",
+        cesare[0].conclusion, cesare[0].witness
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
