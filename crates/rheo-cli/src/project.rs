@@ -265,6 +265,13 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut glue = 0usize;
     let mut glue_clauses = 0usize;
     let mut gaps = 0usize;
+    let mut contract_laws = 0usize;
+    let mut contract_findings = 0usize;
+    let mut contract_gaps = 0usize;
+    let mut contract_gap_reasons: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    let mut contract_examples: Vec<String> = Vec::new();
+    let mut state_examples: Vec<String> = Vec::new();
     let mut gap_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     for (anchor, path, line, fact) in &findings {
@@ -276,9 +283,41 @@ fn report(dir: &Path) -> Result<(), String> {
                 derived.push((*anchor, *path, *line, *fact, clauses, operations));
             }
             Composition::Derived { .. } => admitted += 1,
-            Composition::Glue { clauses } => {
+            Composition::Glue { clauses, spec } => {
                 glue += 1;
                 glue_clauses += clauses;
+                if state_examples.len() < 2 {
+                    state_examples.push(format!(
+                        "state `{anchor}`: {}",
+                        spec.effects
+                            .iter()
+                            .take(3)
+                            .map(|effect| format!(
+                                "{} {} {}",
+                                effect.kind, effect.subject, effect.relation
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    ));
+                }
+                match claim_contract(fact, path, *line, &spec) {
+                    Claim::Law { claim, witness } => {
+                        contract_laws += 1;
+                        if contract_examples.len() < 3 {
+                            contract_examples.push(format!("law `{anchor}` ({witness}): {claim}"));
+                        }
+                    }
+                    Claim::Finding { claim } => {
+                        contract_findings += 1;
+                        if contract_examples.len() < 3 {
+                            contract_examples.push(format!("finding `{anchor}`: {claim}"));
+                        }
+                    }
+                    Claim::Gap(reason) => {
+                        contract_gaps += 1;
+                        *contract_gap_reasons.entry(reason).or_default() += 1;
+                    }
+                }
             }
             Composition::Gap(reason) => {
                 gaps += 1;
@@ -296,6 +335,25 @@ fn report(dir: &Path) -> Result<(), String> {
         glue_clauses,
         gaps
     );
+    println!(
+        "  glue contracts: {contract_laws} laws, {contract_findings} findings, {contract_gaps} gaps"
+    );
+    if !contract_gap_reasons.is_empty() {
+        println!(
+            "    contract gap reasons: {}",
+            contract_gap_reasons
+                .iter()
+                .map(|(reason, count)| format!("{reason} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    for example in &contract_examples {
+        println!("    {example}");
+    }
+    for example in &state_examples {
+        println!("    {example}");
+    }
     if !gap_reasons.is_empty() {
         println!(
             "    gap reasons: {}",
@@ -360,8 +418,14 @@ fn class_name(class: &rheo_rust::census::Class) -> &str {
 /// recovers a single operation the census classed otherwise, `Glue` is a
 /// procedure with no operation clause, and `Gap` is unprojectable.
 enum Composition {
-    Derived { clauses: usize, operations: usize },
-    Glue { clauses: usize },
+    Derived {
+        clauses: usize,
+        operations: usize,
+    },
+    Glue {
+        clauses: usize,
+        spec: rheo_reason::spec::Spec,
+    },
     Gap(String),
 }
 
@@ -413,8 +477,125 @@ fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
     } else {
         Composition::Glue {
             clauses: spec.effects.len(),
+            spec,
         }
     }
+}
+
+/// A glue procedure's body is a state `Spec`; the claim is the guide line at
+/// the anchor, and the code's own doc summary is the second witness.
+enum Claim {
+    Law {
+        claim: String,
+        witness: &'static str,
+    },
+    Finding {
+        claim: String,
+    },
+    Gap(&'static str),
+}
+
+fn claim_contract(
+    fact: &rheo_rust::census::BodyFact,
+    guide: &std::path::Path,
+    line: usize,
+    body: &rheo_reason::spec::Spec,
+) -> Claim {
+    // The code's own doc summary is the first claim; the guide line is the
+    // second. A claim must itself be a state contract (two or more effects);
+    // a one-effect description is a named gap, never a finding.
+    if let Ok(source) = fs::read_to_string(&fact.file)
+        && let Some(doc) = doc_summary(&source, &fact.name)
+        && let Ok(spec) = rheo_reason::spec::project_prose("doc", &doc)
+    {
+        if spec.effects.len() < 2 {
+            return Claim::Gap("claim is a description");
+        }
+        return if same_spec(&spec, body) {
+            Claim::Law {
+                claim: doc,
+                witness: "doc",
+            }
+        } else {
+            Claim::Finding { claim: doc }
+        };
+    }
+    if let Some(claim) = claim_line(guide, line)
+        && let Ok(spec) = rheo_reason::spec::project_prose("claim", &claim)
+    {
+        if spec.effects.len() < 2 {
+            return Claim::Gap("claim is a description");
+        }
+        return if same_spec(&spec, body) {
+            Claim::Law {
+                claim,
+                witness: "guide",
+            }
+        } else {
+            Claim::Finding { claim }
+        };
+    }
+    Claim::Gap("claim does not project")
+}
+
+fn same_spec(left: &rheo_reason::spec::Spec, right: &rheo_reason::spec::Spec) -> bool {
+    left.effects.len() == right.effects.len()
+        && left.effects.iter().zip(&right.effects).all(|(a, b)| {
+            a.kind == b.kind
+                && a.subject == b.subject
+                && a.relation == b.relation
+                && a.object == b.object
+        })
+}
+
+fn claim_line(path: &std::path::Path, line: usize) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()?
+        .lines()
+        .nth(line.checked_sub(1)?)
+        .map(|text| text.trim().to_string())
+}
+
+/// The first paragraph of the `///` doc above the function; a `#` section and
+/// a blank line end it.
+fn doc_summary(source: &str, name: &str) -> Option<String> {
+    let bare = name.split('<').next().unwrap_or(name);
+    let lines: Vec<&str> = source.lines().collect();
+    let at = lines.iter().position(|line| {
+        let text = line.trim_start();
+        let text = text
+            .strip_prefix("pub(crate) ")
+            .or_else(|| text.strip_prefix("pub "))
+            .unwrap_or(text);
+        text.starts_with(&format!("fn {bare}(")) || text.starts_with(&format!("fn {bare}<"))
+    })?;
+    let mut doc = Vec::new();
+    for line in lines[..at].iter().rev() {
+        let text = line.trim();
+        if text.starts_with("#[") {
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("///") {
+            doc.push(rest.trim());
+        } else {
+            break;
+        }
+    }
+    doc.reverse();
+    let summary: Vec<&str> = doc
+        .iter()
+        .take_while(|line| !line.is_empty() && !line.starts_with('#'))
+        .copied()
+        .collect();
+    let summary = summary.join(" ");
+    // The claim is the first sentence, not the whole paragraph: a multi-sentence
+    // paragraph is a description of several things, not one state contract.
+    let first = summary
+        .split_once(". ")
+        .map(|(head, _)| head)
+        .unwrap_or(&summary);
+    let first = first.trim_end_matches('.').trim();
+    (!first.is_empty()).then(|| first.to_string())
 }
 
 fn class_label(class: &rheo_rust::census::Class) -> String {
