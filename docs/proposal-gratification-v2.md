@@ -2035,6 +2035,17 @@ redundant 86, sound. The 2-level class/combined redundancies are a second proof
 **unique** entailed claims; the small chain gate is 5 chains / 5 entailed (the
 old 6th was an identity duplicate).
 
+**C7.101 the adapters import the engine wrappers (landed 2026-12-04).** The
+forwarding-wrapper scan found `reader_seq::{closes_char, flat, fence}`,
+`code_prose::flat`, and `code_ts::fence` as single-call wrappers around
+`rheo_reason::adapter`. They now import `rheo_reason::adapter::{closes_char,
+flatten as flat, fence}` and the wrappers are removed: **4 insertions / 21
+deletions (net -17 lines)**. The `one_adapter_wrapper` test is red before, green
+after. The scanned public crates' single-call bodies were API seams, trait
+impls, or feature gates (`init_log` is a cfg seam); the engine's adapters had the
+real forwarding wrappers. This is a real multi-line cut but not a 25-50%
+feature rewrite; that still needs a product with a genuinely redundant feature.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

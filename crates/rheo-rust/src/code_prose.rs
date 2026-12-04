@@ -5,6 +5,7 @@
 //! other body refuses. A misread branch would be a wrong explanation, so the
 //! shape is narrow on purpose.
 
+use rheo_reason::adapter::flatten as flat;
 /// Explain a function whose body is a single `if`/`else`.
 /// The effects of a guard chain whose body is exactly
 /// `if c { return X } if d { A } else { B }`: a guarded return and a
@@ -3206,10 +3207,6 @@ fn otherwise_chain(steps: &[String]) -> String {
         .map(|step| format!("otherwise `{step}`"))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-fn flat(text: &str) -> String {
-    rheo_reason::adapter::flatten(text)
 }
 
 /// The guarded or iterated steps, then the trailing statements; the last

@@ -5,7 +5,7 @@
 //! reduction, filter, map, early return, and accumulator loop mean the same
 //! thing in `sumOf` and `sum_of`.
 
-use rheo_reason::adapter::{identifier as simple, opens_regex, skip_regex};
+use rheo_reason::adapter::{fence, identifier as simple, opens_regex, skip_regex};
 
 /// A guard's operator: the source's own spelling when it wrote one (a
 /// comparison surface), the relation's otherwise. `form` also carries a
@@ -2322,10 +2322,6 @@ fn binding_body(source: &str, binding: &Binding<'_>, name: &str) -> Result<Strin
     }
     let (start, end) = (binding.node.start_byte(), binding.node.end_byte());
     slice_body(&source[start..end])
-}
-
-fn fence(text: &str) -> String {
-    rheo_reason::adapter::fence(text)
 }
 
 fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {

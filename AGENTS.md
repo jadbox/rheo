@@ -1284,6 +1284,19 @@ review rules for every change.
     `the_claim_chain_corpus_entails_each_admitted_chain`. Falsifier: the cut
     changes the closure or the render is unsound.
 
+123. **The adapters import the engine wrappers.**
+    The forwarding-wrapper scan found `reader_seq::{closes_char, flat, fence}`,
+    `code_prose::flat`, and `code_ts::fence` as single-call wrappers around
+    `rheo_reason::adapter`. They now import `rheo_reason::adapter::{closes_char,
+    flatten as flat, fence}` and the wrappers are removed: **4 insertions / 21
+    deletions (net -17 lines)**. The `one_adapter_wrapper` test is red before,
+    green after. The scanned public crates' single-call bodies were API seams,
+    trait impls, or feature gates (`init_log` is a cfg seam); the engine's
+    adapters had the real forwarding wrappers. This is a real multi-line cut but
+    not a 25-50% feature rewrite; that still needs a product with a genuinely
+    redundant feature. Falsifier: a wrapper returns, or the adapter reaches past
+    the thin API.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

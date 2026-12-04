@@ -11,6 +11,8 @@
 //! branch or loop at either depth use the same grammar. Deliberately not here
 //! yet: `match`, `while`, and an unbounded `loop`.
 
+use rheo_reason::adapter::{closes_char, fence, flatten as flat};
+
 thread_local! {
     static CLAUSE_MEMO: std::cell::RefCell<std::collections::HashMap<String, Option<String>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
@@ -352,10 +354,6 @@ fn assignment_clause(statement: &str) -> Option<String> {
 
 /// Whether the `'` at `at` opens a char literal: a closing `'` follows
 /// within a few bytes, and the content is one char or an escape.
-fn closes_char(body: &str, at: usize) -> bool {
-    rheo_reason::adapter::closes_char(body, at)
-}
-
 /// Split at the first standalone `=` at the top level: a rustfmt line break
 /// after `=` is still the same operator, and `==`, `=>`, `!=`, `<=`, `>=` are
 /// not assignments.
@@ -1323,14 +1321,6 @@ pub(crate) fn statements(body: &str) -> Vec<(String, bool)> {
         out.push((last.to_string(), false));
     }
     out
-}
-
-fn flat(text: &str) -> String {
-    rheo_reason::adapter::flatten(text)
-}
-
-fn fence(text: &str) -> String {
-    rheo_reason::adapter::fence(text)
 }
 
 #[cfg(test)]
