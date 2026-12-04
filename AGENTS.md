@@ -1082,6 +1082,23 @@ review rules for every change.
     particular or negative positive premise, or the conclusion is cut when its
     sentence carries another claim.
 
+109. **Darii and Ferio: particular premises.**
+    `Some X are Y` is a `particular_definition` and `Some X are not Y` a
+    `particular_negative`; both are admitted only when the subject is a
+    particular quantifier and the predicate has no other verb. **Darii** (`All A
+    are B` + `Some C are A` gives `Some C are B`) is the existing chain labeled
+    `darii` when the premise is particular. **Ferio** (`No A are B` + `Some C are
+    A` gives `Some C are not B`) is a new `ferio` rule. The positive chain now
+    skips negative premises. Fixtures: Darii **1 chain / 1 removed / sound**;
+    Ferio **1 chain / 1 removed / sound**. The studylib worksheet is **41
+    admitted, 2 entailed (Celarent + Cesare), 0 Darii, 0 Ferio, sound**: its
+    particular examples are invalid (#13) or term-mismatched (#7), a named
+    boundary, not a parser failure. The Undivided is unchanged **18/2,533**, 0
+    Darii/Ferio, sound; the taxonomies are unchanged. Tests:
+    `darii_entails_the_conclusion`, `ferio_entails_the_conclusion`. Falsifier: a
+    negative particular is used as a positive premise, or a Darii/Ferio
+    conclusion is derived without a matching particular.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

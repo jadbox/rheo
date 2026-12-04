@@ -141,6 +141,10 @@ fn parse_clause(
             }
         }
     }
+    if let Some(mut parse) = particular_claim(sentence, page, &lower, verbs) {
+        parse.clause = clause.to_string();
+        return vec![parse];
+    }
     if let Some(mut parse) = negative_universal(sentence, page, &lower, verbs) {
         parse.clause = clause.to_string();
         return vec![parse];
@@ -328,6 +332,58 @@ fn negative_universal(
         verb: tokens[copula].clone(),
         object,
         negative: true,
+        roles: BTreeMap::new(),
+    })
+}
+
+/// `Some X are Y` / `Some X are not Y`: a particular claim, not a universal
+/// definition. It is a premise for Darii/Ferio, never a chain bridge.
+fn particular_claim(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Option<PatternParse> {
+    if !particular_subject(tokens) {
+        return None;
+    }
+    let copula = tokens.iter().position(|token| is_copula_token(token))?;
+    if copula < 2 {
+        return None;
+    }
+    if tokens[1..copula].iter().any(|token| verbs.contains(token)) {
+        return None;
+    }
+    let negation = tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "not" | "never" | "no"));
+    let negative = negation.is_some_and(|at| at > copula);
+    let object_start = if negative { negation? + 1 } else { copula + 1 };
+    if tokens[object_start..]
+        .iter()
+        .any(|token| verbs.contains(token))
+    {
+        return None;
+    }
+    let subject = subject_phrase(&tokens[1..copula]);
+    let object = phrase(&tokens[object_start..], false);
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        clause: String::new(),
+        pattern: if negative {
+            "particular_negative"
+        } else {
+            "particular_definition"
+        }
+        .to_string(),
+        subject,
+        verb: tokens[copula].clone(),
+        object,
+        negative,
         roles: BTreeMap::new(),
     })
 }

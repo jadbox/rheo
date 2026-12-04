@@ -1873,6 +1873,19 @@ negative-form chains, 2 removed, UDR 0, sound**. The Undivided is unchanged
 **18/2,533**, 0 cesare, sound; the WPI is unchanged 105/25/0/0/sound; the
 taxonomies are unchanged. Test: `cesare_entails_the_conclusion`.
 
+**C7.87 Darii and Ferio: particular premises (landed 2026-12-04).**
+`Some X are Y` is a `particular_definition` and `Some X are not Y` a
+`particular_negative`; both are admitted only when the subject is a particular
+quantifier and the predicate has no other verb. **Darii** (`All A are B` + `Some
+C are A` gives `Some C are B`) is the existing chain labeled `darii` when the
+premise is particular. **Ferio** (`No A are B` + `Some C are A` gives `Some C
+are not B`) is a new `ferio` rule. The positive chain skips negative premises.
+Fixtures: Darii **1 chain / 1 removed / sound**; Ferio **1 chain / 1 removed /
+sound**. The studylib worksheet is **41 admitted, 2 entailed (Celarent +
+Cesare), 0 Darii, 0 Ferio, sound**: its particular examples are invalid (#13)
+or term-mismatched (#7), a named boundary. The Undivided is unchanged
+**18/2,533**, 0 Darii/Ferio, sound; the taxonomies are unchanged.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

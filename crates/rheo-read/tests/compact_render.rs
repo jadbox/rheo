@@ -1137,6 +1137,46 @@ fn cesare_entails_the_conclusion() {
 }
 
 #[test]
+fn darii_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "All Greeks are philosophers.\n\nSome Athenians are Greeks.\n\n\
+                Some Athenians are philosophers.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("darii corpus");
+    let darii: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "darii")
+        .collect();
+    assert_eq!(darii.len(), 1, "{:?}", report.entailments);
+    assert!(darii[0].witness.contains("Some Athenians are Greeks"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("darii: {} via `{}`", darii[0].conclusion, darii[0].witness);
+}
+
+#[test]
+fn ferio_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "No philosophers are evil.\n\nSome Athenians are philosophers.\n\n\
+                Some Athenians are not evil.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("ferio corpus");
+    let ferio: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "ferio")
+        .collect();
+    assert_eq!(ferio.len(), 1, "{:?}", report.entailments);
+    assert!(ferio[0].witness.contains("Some Athenians are philosophers"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("ferio: {} via `{}`", ferio[0].conclusion, ferio[0].witness);
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

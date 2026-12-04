@@ -366,6 +366,8 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
                 | "depends_on"
                 | "has"
                 | "negative_definition"
+                | "particular_definition"
+                | "particular_negative"
                 | "rule"
         ) {
             admitted_sentences.insert(key.clone());
@@ -386,6 +388,8 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
                 | "depends_on"
                 | "has"
                 | "negative_definition"
+                | "particular_definition"
+                | "particular_negative"
                 | "rule"
         );
         let key = (parse.page, parse.sentence.clone());
@@ -394,7 +398,10 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             && (active_counts.get(&key) == Some(&1) || backticked_subject(parse))
             && !admitted_sentences.contains(&key);
         if (!admitted_shape && !active_rule)
-            || (parse.negative && parse.pattern != "rule" && parse.pattern != "negative_definition")
+            || (parse.negative
+                && parse.pattern != "rule"
+                && parse.pattern != "negative_definition"
+                && parse.pattern != "particular_negative")
         {
             continue;
         }

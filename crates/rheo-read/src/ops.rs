@@ -1484,6 +1484,8 @@ fn claim_not_admitted_cause(
                 | "depends_on"
                 | "has"
                 | "negative_definition"
+                | "particular_definition"
+                | "particular_negative"
                 | "rule"
         )
     };
@@ -2552,6 +2554,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let mut has_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut negative_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut positive_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut particular_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
@@ -2570,6 +2573,12 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         if claim.pattern == "negative_definition" {
             negative_by_subject
                 .entry(lemma(&claim.subject))
+                .or_default()
+                .push(claim);
+        }
+        if claim.pattern == "particular_definition" {
+            particular_by_object
+                .entry(lemma(&claim.object))
                 .or_default()
                 .push(claim);
         }
@@ -2592,6 +2601,14 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     }
     for premise in &admitted {
         if !matches!(premise.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        // The positive chain (Barbara/Darii/property) never starts from a
+        // negative claim; the negative forms have their own rules.
+        if matches!(
+            premise.pattern.as_str(),
+            "negative_definition" | "particular_negative"
+        ) {
             continue;
         }
         let middle = lemma(&premise.object);
@@ -2623,7 +2640,11 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     }
                     out.push(Entailment {
                         premise: premise.id.clone(),
-                        rule_id: "definitional-chain".to_string(),
+                        rule_id: if premise.pattern == "particular_definition" {
+                            "darii".to_string()
+                        } else {
+                            "definitional-chain".to_string()
+                        },
                         conclusion: conclusion.id.clone(),
                         page: conclusion.page,
                         interval: format!(
@@ -2748,6 +2769,46 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     witness: format!(
                         "`{}` (p{}) and `{}` (p{})",
                         premise.clause, premise.page, bridge.clause, bridge.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
+            }
+        }
+    }
+    // Ferio: `No A are B` and `Some C are A` give `Some C are not B`.
+    for bridge in &admitted {
+        if bridge.pattern != "negative_definition" {
+            continue;
+        }
+        let Some(particulars) = particular_by_object.get(&lemma(&bridge.subject)) else {
+            continue;
+        };
+        for particular in particulars {
+            if particular.id == bridge.id || concluded.contains(&particular.id) {
+                continue;
+            }
+            let target = (lemma(&particular.subject), lemma(&bridge.object));
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.pattern != "particular_negative"
+                    || conclusion.id == bridge.id
+                    || conclusion.id == particular.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: particular.id.clone(),
+                    rule_id: "ferio".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}-p{}", particular.page, bridge.page, conclusion.page),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        particular.clause, particular.page, bridge.clause, bridge.page
                     ),
                 });
                 concluded.insert(conclusion.id.clone());
@@ -3555,6 +3616,8 @@ pub fn compact_prose(
                 | "property-inheritance"
                 | "negative-inheritance"
                 | "cesare"
+                | "darii"
+                | "ferio"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
