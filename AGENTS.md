@@ -1237,6 +1237,22 @@ review rules for every change.
     middle, a long OCR term as a distinction, or a closure that changes the
     stated entailments/render.
 
+120. **The closure answers a class question; a class term prefers its noun lemma.**
+    `closure_answer(report, wordnet, subject, object)` answers a
+    class-membership question: a stated link is `subject -> object (stated)`; a
+    derived link is `subject -> middle; middle -> object`; an absent link is
+    `None` (a refusal). Fixture: `alpha -> delta` gives `alpha -> gamma via
+    beta; gamma -> delta`. Combined corpus: `rose -> organism` gives `rose ->
+    plant (stated); plant -> organism`. The Undivided closure has **0 derived**;
+    an absent query returns `None`. `WordNet::noun_lemma` prefers a noun lemma
+    over a verb exception (`rose` is a flower, not the past of `rise`), so
+    singular and plural agree; the class chain rules use it. Tests:
+    `closure_answers_a_class_question_with_a_two_premise_proof`,
+    `closure_answers_the_combined_corpus_and_refuses_absence`,
+    `the_undivided_closure_derives_nothing`. Falsifier: a derived answer without
+    a middle, a stated link reported as derived, or a class term normalized to a
+    verb exception.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

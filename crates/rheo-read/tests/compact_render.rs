@@ -5,7 +5,7 @@
 //! `verify_compaction_invariance_with`, run inside `compact_prose` before the
 //! render is exposed. A number lost to a wrapped line is a hard failure.
 
-use rheo_read::ops::{CompactOptions, compact_prose};
+use rheo_read::ops::{CompactOptions, closure_answer, compact_prose};
 use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1388,6 +1388,54 @@ fn the_closure_derives_unstated_class_links() {
     );
     assert!(report.invariance.sound, "{:?}", report.invariance);
     println!("closure: {} pairs", report.closure.pairs.len());
+}
+
+#[test]
+fn closure_answers_a_class_question_with_a_two_premise_proof() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("closure corpus");
+    let proof = closure_answer(&report, &wordnet, "alpha", "delta").expect("derived answer");
+    assert!(proof.contains("alpha -> gamma"), "{proof}");
+    assert!(proof.contains("gamma -> delta"), "{proof}");
+    let stated = closure_answer(&report, &wordnet, "alpha", "beta").expect("stated answer");
+    assert!(stated.contains("(stated)"), "{stated}");
+    println!("closure answer: {proof}");
+}
+
+#[test]
+fn closure_answers_the_combined_corpus_and_refuses_absence() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-combined.md");
+    let text = fs::read_to_string(path).expect("combined corpus");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact combined corpus");
+    let proof = closure_answer(&report, &wordnet, "rose", "organism").expect("rose/organism");
+    assert!(proof.contains("plant"), "{proof}");
+    assert!(closure_answer(&report, &wordnet, "rose", "quantum").is_none());
+    println!("combined closure answer: {proof}");
+}
+
+#[test]
+fn the_undivided_closure_derives_nothing() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("../The_Undivided_universe.md");
+    if !path.is_file() {
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Undivided Universe");
+    let report =
+        compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact Undivided");
+    assert_eq!(report.closure.derived, 0, "{:?}", report.closure);
+    assert!(closure_answer(&report, &wordnet, "implicate order", "phenomenon").is_none());
+    println!("undivided closure: 0 derived, question refused");
 }
 
 #[test]

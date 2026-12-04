@@ -483,6 +483,37 @@ impl WordNet {
         word
     }
 
+    /// The noun lemma of a class term. A word that is both a noun lemma and a
+    /// verb exception (`rose` is a flower, not the past of `rise`) keeps its
+    /// noun reading; the class rules only see nouns.
+    pub fn noun_lemma(&self, word: &str) -> String {
+        let word = word.to_lowercase();
+        if self.noun_lemmas.contains(&word) {
+            return word;
+        }
+        if let Some(lemma) = self.exceptions.get(&word)
+            && self.noun_lemmas.contains(lemma)
+        {
+            return lemma.clone();
+        }
+        let mut candidates = Vec::new();
+        if let Some(base) = word.strip_suffix("ies") {
+            candidates.push(format!("{base}y"));
+        }
+        if let Some(base) = word.strip_suffix("es") {
+            candidates.push(base.to_string());
+        }
+        if let Some(base) = word.strip_suffix('s') {
+            candidates.push(base.to_string());
+        }
+        for candidate in candidates {
+            if self.noun_lemmas.contains(&candidate) {
+                return candidate;
+            }
+        }
+        word
+    }
+
     pub fn inflected_lemma(&self, word: &str) -> String {
         let word = word.to_lowercase();
         if let Some(lemma) = self.exceptions.get(&word) {

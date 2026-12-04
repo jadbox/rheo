@@ -2570,7 +2570,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let lemma = |term: &str| -> String {
         let base = normalize_claim_term(term);
         wordnet
-            .map(|wordnet| wordnet.lemmatize(&base))
+            .map(|wordnet| wordnet.noun_lemma(&base))
             .unwrap_or(base)
     };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
@@ -3809,6 +3809,44 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         top,
         pairs,
     }
+}
+
+/// Answer a class-membership question from the definitional closure with a
+/// two-premise proof. `None` is a refusal: the pair is neither stated nor
+/// derived.
+pub fn closure_answer(
+    report: &CompactReport,
+    wordnet: &WordNet,
+    subject: &str,
+    object: &str,
+) -> Option<String> {
+    let lemma = |term: &str| wordnet.noun_lemma(&normalize_claim_term(term));
+    let subject = lemma(subject);
+    let object = lemma(object);
+    if report.claims.iter().any(|claim| {
+        claim.status == "admitted"
+            && claim.pattern == "definition"
+            && matches!(claim.verb.as_str(), "is" | "are")
+            && lemma(&claim.subject) == subject
+            && lemma(&claim.object) == object
+    }) {
+        return Some(format!("{subject} -> {object} (stated)"));
+    }
+    let prefix = format!("{subject} -> {object} via ");
+    let pair = report
+        .closure
+        .pairs
+        .iter()
+        .find(|pair| pair.starts_with(&prefix))?;
+    let middle = pair.strip_prefix(&prefix)?;
+    let first = report
+        .closure
+        .pairs
+        .iter()
+        .find(|other| other.starts_with(&format!("{subject} -> {middle} via ")))
+        .cloned()
+        .unwrap_or_else(|| format!("{subject} -> {middle} (stated)"));
+    Some(format!("{first}; {middle} -> {object}"))
 }
 
 /// Classify sentences in `text` (or a chapter/page slice) into `essential`,

@@ -1999,6 +1999,17 @@ flat list, not an order; the initial 1 derived pair was a long OCR artifact,
 removed by the term bound. The closure is read-only: no new claim rows, no cut,
 the stated core/render unchanged.
 
+**C7.98 the closure answers a class question with a two-premise proof (landed
+2026-12-04).** `closure_answer(report, wordnet, subject, object)` answers a
+class-membership question: a stated link is `subject -> object (stated)`; a
+derived link is `subject -> middle; middle -> object`; an absent link is `None`
+(a refusal). Fixture: `alpha -> delta` gives `alpha -> gamma via beta; gamma ->
+delta`. Combined corpus: `rose -> organism` gives `rose -> plant (stated);
+plant -> organism`. The Undivided closure has **0 derived**; an absent query
+returns `None`. `WordNet::noun_lemma` prefers a noun lemma over a verb exception
+(`rose` is a flower, not the past of `rise`), so singular and plural agree; the
+class chain rules use it.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
