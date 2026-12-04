@@ -2872,6 +2872,97 @@ fn deictic_subject(subject: &str) -> bool {
 
 /// State identity up to a verb or object synonym: `drain concrete` and
 /// `discharge concrete` are one claim; `fly` and `fly` agree.
+/// A quotation with an attribution is reported speech: the speaker asserted it,
+/// the document did not. It is not a truth-apt state.
+fn is_quoted_speech(sentence: &str) -> bool {
+    let sentence = sentence.trim();
+    let quoted =
+        sentence.starts_with('"') || sentence.starts_with('“') || sentence.contains(": \"");
+    quoted
+        && [
+            " said",
+            " asked",
+            " replied",
+            " answered",
+            " shouted",
+            " whispered",
+        ]
+        .iter()
+        .any(|cue| sentence.contains(cue))
+}
+
+/// A speech act is evidence of what someone said, not a truth-apt state. Two
+/// dialogue lines by one speaker are not a contradiction.
+fn is_speech_state(state: &str) -> bool {
+    matches!(
+        state.split_whitespace().next().unwrap_or(""),
+        "say"
+            | "said"
+            | "ask"
+            | "asked"
+            | "reply"
+            | "replied"
+            | "answer"
+            | "answered"
+            | "tell"
+            | "told"
+            | "whisper"
+            | "whispered"
+            | "shout"
+            | "shouted"
+            | "write"
+            | "wrote"
+            | "report"
+            | "reported"
+            | "claim"
+            | "claimed"
+            | "assert"
+            | "asserted"
+            | "state"
+            | "stated"
+    )
+}
+
+/// A past-tense action is an event, not a state. With no year, two pages may
+/// be two moments in a narrative; the pair is a revision candidate, not a
+/// proven contradiction.
+fn is_event_state(state: &str) -> bool {
+    let first = state.split_whitespace().next().unwrap_or("");
+    if first.ends_with("ed") {
+        return true;
+    }
+    matches!(
+        first,
+        "went"
+            | "came"
+            | "saw"
+            | "took"
+            | "made"
+            | "gave"
+            | "found"
+            | "left"
+            | "ran"
+            | "rose"
+            | "fell"
+            | "began"
+            | "became"
+            | "brought"
+            | "thought"
+            | "heard"
+            | "felt"
+            | "kept"
+            | "held"
+            | "met"
+            | "sent"
+            | "built"
+            | "spent"
+            | "stood"
+            | "understood"
+            | "won"
+            | "lost"
+    )
+}
+
 fn states_agree(wordnet: &WordNet, left: &str, right: &str) -> bool {
     // An empty state is not a predicate. Two sentences that both deny an
     // unparsed predicate (`we need not ...` / `we have not ...`) do not
@@ -2937,10 +3028,21 @@ fn polarity_pairs(
         });
         let Some((left, right)) = found else { continue };
         let (affirmed, denied) = (&facts[left], &facts[right]);
+        if is_speech_state(&affirmed.state)
+            || is_speech_state(&denied.state)
+            || is_quoted_speech(&affirmed.sentence)
+            || is_quoted_speech(&denied.sentence)
+        {
+            continue;
+        }
+        let revision = affirmed.page != denied.page
+            && affirmed.year.is_none()
+            && denied.year.is_none()
+            && (is_event_state(&affirmed.state) || is_event_state(&denied.state));
         pairs.push(Inconsistency {
             positive: evidence(affirmed.page, &affirmed.sentence),
             negative: evidence(denied.page, &denied.sentence),
-            revision: false,
+            revision,
         });
     }
     // A contradiction needs two claims. One sentence that yields both a
@@ -4203,6 +4305,56 @@ mod tests {
         .expect("check")
         .to_string();
         assert!(reply.contains("quantity_range"), "{reply}");
+    }
+
+    fn fact(subject: &str, state: &str, polarity: bool, page: usize, sentence: &str) -> Fact {
+        Fact {
+            subject: subject.to_string(),
+            state: state.to_string(),
+            polarity,
+            year: None,
+            scope: None,
+            measurement: None,
+            quantifier: None,
+            class_scope: None,
+            page,
+            sentence: sentence.to_string(),
+        }
+    }
+
+    #[test]
+    fn quoted_speech_and_cross_page_actions_are_not_contradictions() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let quoted = vec![
+            fact("go", "go", true, 138, "\"Go back,\" Namri said."),
+            fact(
+                "go",
+                "go",
+                false,
+                179,
+                "\"You don't have to go,\" Leto said.",
+            ),
+        ];
+        assert!(
+            polarity_pairs(&quoted, &wordnet, &[], &BTreeSet::new()).is_empty(),
+            "quoted speech is not a contradiction"
+        );
+        let action = vec![
+            fact("jessica", "turned", true, 185, "Jessica turned."),
+            fact("jessica", "turned", false, 63, "Jessica did not turn."),
+        ];
+        let pairs = polarity_pairs(&action, &wordnet, &[], &BTreeSet::new());
+        assert_eq!(pairs.len(), 1);
+        assert!(
+            pairs[0].revision,
+            "a cross-page action is a revision candidate"
+        );
     }
 
     #[test]

@@ -384,6 +384,40 @@ fn a_claim_and_an_event_are_independent_supports() {
     );
 }
 
+#[test]
+fn dune_reports_no_quoted_speech_contradiction() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        return;
+    };
+    let Some(text) = load_document("dune") else {
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = rheo_read::ops::compact_prose(
+        &text,
+        &wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .expect("compact Dune");
+    assert!(
+        report
+            .weed_findings
+            .iter()
+            .all(|finding| finding.kind != "contradiction"),
+        "quoted speech or a cross-page action was reported as a contradiction: {:?}",
+        report.weed_findings
+    );
+    println!(
+        "dune weed: {} revision candidate(s), 0 contradictions",
+        report
+            .weed_findings
+            .iter()
+            .filter(|finding| finding.kind == "revision")
+            .count()
+    );
+}
+
 fn load_gold(path: &Path) -> Result<Vec<Row>, String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut rows = Vec::new();
