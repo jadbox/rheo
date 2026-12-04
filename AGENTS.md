@@ -515,6 +515,14 @@ review rules for every change.
     Falsifier: a code block yields an event, or a real prose claim is dropped by
     the code filter.
 
+55. **An escaped quote does not split a match arm.** `separator_key` was
+    refused with `an arm has no \`=>\`` because arm splitting ended a string at an
+    escaped quote and then split on the comma inside it. `split_arms` tracks the
+    escape; the whole `synth_body.rs` is explained **52/52**, and the dogfood
+    test `rheo_explains_its_own_separator_key` asserts no refusal. Falsifier: an
+    escaped quote splits an arm, or the dogfood assess refuses a function it
+    previously explained.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1364,15 +1364,21 @@ unchanged, so Go ch2 stays P=39/54 (72%), R=56/66 (85%), F1=78%. The full Go
 book is sound: 7157 sentences, 2381 essential, 4237 claims, 222 numbers, zero
 claim/event/number diff. Test: `the_go_book_is_sound`.
 
-**C7.31 next law (P0, dogfood): `separator_key` is refused by rheo.**
-`rheo receipt --assess crates/rheo-reason/src/synth_body.rs` explains 51/52
-functions and refuses `separator_key` with `an arm has no \`=>\``. That is a real
-self-reader gap in the project's own Rust. Read the function, name the shape,
-and make the reader explain it (or record a named refusal with the exact arm).
-Falsifier: a hand edit of the function without the reader law, or a refusal
-without the arm.
+**C7.31 an escaped quote does not split a match arm (landed 2026-12-03).**
+`separator_key` was refused with `an arm has no \`=>\`` because arm splitting
+ended a string at an escaped quote and then split on the comma inside it.
+`split_arms` now tracks the escape. The whole `synth_body.rs` is explained
+**52/52**, and the dogfood test `rheo_explains_its_own_separator_key` asserts
+`receipt --assess` reports no refusal.
 
-**C7.10 (after C7.31).** A precision-gated relation admission **per clause**:
+**C7.32 next law (P0): a true positive in a larger real corpus, or an essential
+rewrite beyond the set cut.** The self-reader gap is closed and the receipt has
+both paths. The next evidence is a two-citation true positive found in a larger
+real document, or a prose/code rewrite that removes more than the single
+doc-036 -> doc-010 sentence. Falsifier: a true positive with one citation, or a
+rewrite without a derivation.
+
+**C7.10 (after C7.32).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

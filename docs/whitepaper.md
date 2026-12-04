@@ -789,6 +789,11 @@ example can look like a subject-verb-object line; it is not an asserted event.
 The event projection filters code-like sentences while the claim projection
 keeps its measured set. The full Go book compacts soundly under this boundary.
 
+**An escape is part of the string, not the arm boundary.** A match arm's quoted
+value may contain an escaped quote and a comma; splitting there invents an arm
+without `=>`. The syntax reader tracks the escape, and rheo explains its own
+`separator_key` arm rather than refusing it.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the
