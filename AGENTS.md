@@ -646,6 +646,16 @@ review rules for every change.
     pass. Falsifier: a peephole line count is called a code core, or a rewrite
     is shipped without a green oracle and a readability check.
 
+67. **A round trip is not a reduction.** `check` (formerly `rebuild`) on four
+    real functions (`quantity_scope`, `clean_sentence`, `contains_word_ci`,
+    `first_copula_at`) is **exact**: the synthesizer re-emits the source, so it
+    proves reading, not a shorter operation. The optimizer's 6 law-witness
+    rewrites (net **-7** lines) were green but a readability regression and
+    were reverted. The code core remains a **93.7%** contract/mechanism spec.
+    A real code core needs a higher-law synthesis (fold/pattern unification)
+    with a red→green test. Falsifier: an exact round trip is called a
+    reduction, or a shorter body is applied without the crate suite green.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

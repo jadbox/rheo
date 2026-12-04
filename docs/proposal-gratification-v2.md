@@ -1494,11 +1494,19 @@ crate suite green, but the inlining reduced clarity and is not an
 essential-operation reduction; the change was reverted. The named refusal
 stands: a 25–50% code rewrite needs a synthesis oracle.
 
-**C7.45 next law (P0): code synthesis with a green oracle.** Re-emit the
-essential operation for a real function (not a peephole inline), require the
-crate suite green and a measured line reduction, and refuse by name when the
-synthesis is not witnessed. Falsifier: a projection is called a rewrite, or a
-peephole line count is called a core.
+**C7.45 a round trip is not a reduction (first slice, 2026-12-03).** `check`
+on `quantity_scope`, `clean_sentence`, `contains_word_ci`, and
+`first_copula_at` is **exact**: the synthesizer re-emits the source. The
+optimizer's 6 law-witness rewrites (net **-7** lines) were green but a
+readability regression and were reverted. The code core remains a **93.7%**
+contract/mechanism spec; a verified essential-operation reduction has no proof.
+The named refusal stands.
+
+**C7.46 next law (P0): a higher-law code synthesis.** Recognize a fold/pattern
+form that is shorter than the source (a manual accumulator, a repeated branch, a
+wrapper chain), re-emit it, and require the crate suite green plus a measured
+line reduction; otherwise refuse by name. Falsifier: an exact round trip is
+called a reduction, or a peephole line count is called a core.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
