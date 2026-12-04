@@ -1311,15 +1311,25 @@ green after (1). The receipt names the removed span, the retained span, the
 frozen digest, the derivation, and soundness. The probability suite stays green
 (25 + 7 tests).
 
-**C7.25 next law (P0): the doc/body guard with an oracle.** The only real guard
-finding is outside this workspace; the rewrite is the named refusal until a
-covering test names the authoritative side. The next slice either adds the
-oracle in a copy/worktree of that repository with authorization and runs
-red-before/green-after, or records the refusal permanently. A threshold edit
-with no oracle is never emitted. Falsifier: a guessed edit, or a refusal that
-cites one side.
+**C7.25 doc/body guard repair with an authorized worktree (landed 2026-12-03).**
+The user authorized a worktree oracle for
+`../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`
+(doc `energy >= 1.8`, body `energy >= 1.75`). The worktree test uses a fresh
+asteroid: 1.79 must not fully cleave (red at the body 1.75), and 1.8 must
+(green after the body edit to 1.8). The original `dzoglang2d` tree is untouched;
+the only edit is in `/tmp/opencode/dzog2d-c7`. The same two-citation receipt
+names the doc, the body, the `1.75 -> 1.8` cut, and soundness. The test reads
+`RHEO_DZOG2D_WORKTREE` and skips without the authorized worktree.
 
-**C7.10 (after C7.25).** A precision-gated relation admission **per clause**:
+**C7.26 next law (P0): land the oracle and the edit, or find a repo-owned
+doc/body mismatch.** The worktree proves the repair, not a landed change. The
+next step is an authorized oracle plus the `1.8` edit in the source repository,
+or a named `rheo-llm` file with an existing covering test and a real doc/body
+mismatch. Until one lands, the finding is a proven repair candidate, not a
+landed fix. Falsifier: a threshold edit with no oracle, or a test that passes
+before the body edit.
+
+**C7.10 (after C7.26).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
