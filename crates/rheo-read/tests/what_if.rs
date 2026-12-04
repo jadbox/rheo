@@ -385,6 +385,41 @@ fn a_claim_and_an_event_are_independent_supports() {
 }
 
 #[test]
+fn the_whitepaper_reports_no_false_contradiction() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/whitepaper.md");
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = rheo_read::ops::compact_prose(
+        &text,
+        &wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .expect("compact whitepaper");
+    assert!(
+        report
+            .weed_findings
+            .iter()
+            .all(|finding| finding.kind != "contradiction"),
+        "the whitepaper reports a false contradiction: {:?}",
+        report.weed_findings
+    );
+    println!(
+        "whitepaper weed: 0 contradictions, {} revision(s)",
+        report
+            .weed_findings
+            .iter()
+            .filter(|finding| finding.kind == "revision")
+            .count()
+    );
+}
+
+#[test]
 fn dune_reports_no_quoted_speech_contradiction() {
     let Some(wordnet_dir) = wordnet_dir() else {
         return;

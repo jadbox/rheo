@@ -2872,6 +2872,14 @@ fn deictic_subject(subject: &str) -> bool {
 
 /// State identity up to a verb or object synonym: `drain concrete` and
 /// `discharge concrete` are one claim; `fly` and `fly` agree.
+/// `never ... without ...` / `not ... without ...` states a necessary
+/// condition, not a denial of the predicate. `A clause is never asserted
+/// without a span` does not contradict `The clause is ... span`.
+fn is_necessary_condition(sentence: &str) -> bool {
+    let sentence = sentence.to_lowercase();
+    (sentence.contains("never") || sentence.contains("not")) && sentence.contains("without")
+}
+
 /// A quotation with an attribution is reported speech: the speaker asserted it,
 /// the document did not. It is not a truth-apt state.
 fn is_quoted_speech(sentence: &str) -> bool {
@@ -3032,6 +3040,8 @@ fn polarity_pairs(
             || is_speech_state(&denied.state)
             || is_quoted_speech(&affirmed.sentence)
             || is_quoted_speech(&denied.sentence)
+            || is_necessary_condition(&affirmed.sentence)
+            || is_necessary_condition(&denied.sentence)
         {
             continue;
         }
@@ -4344,6 +4354,20 @@ mod tests {
         assert!(
             polarity_pairs(&quoted, &wordnet, &[], &BTreeSet::new()).is_empty(),
             "quoted speech is not a contradiction"
+        );
+        let necessary = vec![
+            fact("clause", "span", true, 1, "The clause is a span."),
+            fact(
+                "clause",
+                "span",
+                false,
+                1,
+                "A clause is never asserted without a span.",
+            ),
+        ];
+        assert!(
+            polarity_pairs(&necessary, &wordnet, &[], &BTreeSet::new()).is_empty(),
+            "never ... without ... is a necessary condition, not a denial"
         );
         let action = vec![
             fact("jessica", "turned", true, 185, "Jessica turned."),
