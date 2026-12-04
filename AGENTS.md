@@ -1551,6 +1551,18 @@ review rules for every change.
     self-rewrite with no covering test, a `check` that refuses, or a rewrite that
     leaves a compile warning.
 
+142. **A chain is the whole body, or it is a clause.** `argmin_body` matched
+    `.iter().min_by_key(...)` anywhere in the flat body and called the statement
+    prefix its collection, so `choose_action` read as a garbage sentence and
+    `check` refused. The inverse now requires the chain to be the whole body (no
+    `;`, `{`, or `}` in the collection or key); a mid-body `min_by_key` is a
+    quoted clause for the sequence reader. With it, `simplify
+    repair.rs:choose_action and overwrite` applies (**1 rewritten, 0 refused**),
+    `check` is exact, and the covering `chooses_the_shortest_import_fix` is
+    green. The predicted "reference-return ArgMin reader" was not the cause; the
+    substring match was. The law left `mut candidates`, dropped. Falsifier: a
+    mid-body chain is read as the whole body, or a whole-body chain is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

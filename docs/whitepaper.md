@@ -1736,15 +1736,18 @@ no law names is returned unchanged.
 the body it writes must still explain as a sentence and project back to the
 same operation; a body the engine cannot re-read is a named refusal, never a
 write. The gate is not a spelling check: a `sort_by_key` + `first` ->
-`min_by_key` move reads back on a simple key and is refused on a
-reference-return tuple, because the `ArgMin` reader names the element form and
-not the reference form. The identity is the refinement certificate's operation
-(the `ArgMin` key), not the raw statement sequence: the certificate states the
-move, the read-back proves the written body is the same sentence, and the
-covering test plus `check` prove the behavior. A law that removes the only
-mutation must also drop the now-unused `mut`; the read-back is a reader, not a
-compiler, so the crate's warning gate is a separate obligation. (Figures in
-`log.md`.)
+`min_by_key` move reads back on a simple key and, after the whole-body guard, on
+a reference-return tuple inside a statement run. The guard is load-bearing: an
+inverse reader that matches a `min_by_key` anywhere in the body treats the
+statement prefix as its collection, and the sentence it writes is not the
+operation. A chain must be the whole body; a chain inside a sequence is a
+quoted clause, and the sequence reader rebuilds it exactly. The identity is the
+refinement certificate's operation (the `ArgMin` key), not the raw statement
+sequence: the certificate states the move, the read-back proves the written
+body is the same sentence, and the covering test plus `check` prove the
+behavior. A law that removes the only mutation must also drop the now-unused
+`mut`; the read-back is a reader, not a compiler, so the crate's warning gate
+is a separate obligation. (Figures in `log.md`.)
 
 **A condition binding is the condition.** `let x = e; if x { … }` is
 `if e { … }` when `x` is read once and nowhere else; the value is evaluated
