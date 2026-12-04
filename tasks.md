@@ -12,14 +12,16 @@
 
 ## Status (2026-12-04)
 
-**Closed:** 30 = **5 landed** (D1, P0.4–P0.6, 12.5) + **21 measured boundaries** + **4 dropped/moved**; **open:** 101.
+**Closed:** 38 (the archived P0 20 + 18 in this file); **open:** 57 in this file. The status table is the live measurement.
 
 "tree" is the shared working tree at the named gate; "clean" is a clean checkout.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **694, exit 0**, 282 binaries (24 heavy, 255 light) | clean `42c6562f`; 760.0s/103.8s |
+| Gate | **696, exit 0**, 283 binaries (24 heavy, 256 light) | clean `05b5043e`; 801.9s/109.0s |
 | One order | **16 equal, 0 named gaps**; coverage **30/4394 (0.68%)** | C7.1 paired spec + the integer-literal key + the fold/reduce law + the plain count + the guarded count/sum + the mapped-sum quotient; the raw coverage is a diagnostic |
+| Semantic frontier | **0 checked operations, 14 derived (89 clauses), 19 body laws, 17 body gaps, 1 claim finding, 16 quote/empty** | guide→body; the claim grammar and the body guard are live; the post-state and the quote/empty are the next laws |
+| Derived algorithms | **2** (histogram, multi-sum) | C7.135/C7.136; differential grid and bit-identical |
 | Code reduction | **35 -> 11 lines (68.6%)** dense; **~6%** real `dzoglang2d` preview | C7.108/C7.113; the 68.6% is the authored fixture, not prevalence |
 | Code core | **94.1%** `ops.rs`, **21 compositions** | C7.112; `reduce_forwarders` names its operations, not `sets reduced over &names` |
 | Prose core | **18/2,533 (0.71%)** Undivided; term basis **52/535**, `derives_claims=false` | the book states no closure; the boundary is named |
@@ -36,7 +38,7 @@ One order, two projections. Rheo is not a prose reasoner plus a code optimizer: 
 - [ ] **D7 The irreducible-basis measure.** The core is not the shortest text; it is the **irreducible basis** of the equivalence quotient and the derivation reduction: a 3-number tuple — **admitted coverage** `|D_admitted|/|D_eligible|`, **distinction core reduction** `R_dist = 1 - |B_irred|/|D_admitted|`, and **exact surface reduction** `R_surf = 1 - size(render(B_irred))/size(A)`, gated by `Pi(render(B_irred)) = Pi(A)`. Two denominators: **A canonical/expository** (target 0–15%; soundness) and **B unfolded/bloated** (real LLM-generated/CRUD/spec corpora with frozen tests; ≥25% first, >60% north star). A field accessor, an unparsed sentence, or a lossy condensation never counts in `R_dist`. Falsifier: a cut that raises either reduction by dropping an unparsed sentence, counting an accessor, or passing without a live test that kills the revert; or ≥5 real bloated corpora plateau below 25% once operation coverage exceeds 50%. See `docs/brainstorming/2026-12-04-intelligence-next-neon-plan.md`.
 - [ ] **D2 A checked entailment core.** A closed factual corpus states its conclusions, so the deductive core can chain definitions at corpus scale. The Undivided **0.71%** is the measured boundary, not a target to paper over.
 - [ ] **D3 A 25–50% code rewrite on a real product.** The authored dense fixture is **68.6%**; a real product's line-law preview is **~6%**. The criterion needs a redundant **feature** and a green suite (rheo itself is the current target).
-- [ ] **D4 The code core names the operation.** `mechanism_summary` composes the operations a multi-step body calls (**94.1%** on `ops.rs`, 21 compositions). A loop variable is never the mechanism.
+- [x] **D4 The code core names the operation.** `mechanism_summary` composes the operations a multi-step body calls (**94.1%** on `ops.rs`, 21 compositions). A loop variable is never the mechanism. **Closed (2026-12-04):** the code core composes its operations (94.1% on ops.rs); a loop binding is never the mechanism.
 - [ ] **D5 Real-world usage.** A refusal carries `next`; a write verb is safe by default; `rheo doctor` checks the declared tools; a policy file and a latency guard exist.
 
 ## Priority 0 — closed 2026-12-04
@@ -46,17 +48,24 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 ## Priority 1 — one order, two projections
 
 - [x] **P1.1 The body guard is the contract when the doc is silent.** A glue procedure with no doc/guide state claim is a **body law** when its body has a guard (`retif`/`if_value`/`guard`); the guard is the state contract, not a claim law. A body with no guard is a **body gap** (`no claim; body has no guard`). The condition key normalizes `is_none()`/`has no`/`no`/`or`/`and`; a domain function (`is_ident`) is not a spelling, so the one claim finding stays a named semantic gap. Measured: `rheo ./` **0 claim laws, 1 claim finding, 19 body laws, 17 body gaps**; `dzog3d` **0/0/0/1**. Falsifier: a body with no guard is called a law, or a body law is counted as a claim law.
+- [x] **P1.2 The state-claim grammar.** `spec::project_state_claim` parses `returns V when C` / `returns V if C` / `when C, returns V` / `if C, returns V` / a bare `returns V` into a canonical `guard`+`return` `Spec`; `condense` compares the guard keys (`input.is_empty()` = `the input is empty` = `input eq empty`). Measured: 1 claim finding, 36 claim gaps before the body-law fallback. The grammar is live; the docs mostly describe rather than state.
+- [ ] **P1.3 The post-state law.** The 17 body gaps are glue procedures with no guard; their binds/stmts are the post-state. Read the bind sequence as a state transformer; a body law when the code's documentation names the procedure and the post-state is the contract. Gate: a state `Spec` of the bind effects; a body with no bind and no guard is a named gap. Falsifier: a bind is called an operation.
+- [ ] **P1.4 The quote/empty admission.** 16 quote/empty bodies are unprojectable: a quote is the reader's fallback, an empty body has no effects. Admit a quote as a named `Body::Quote` or refuse it by name; an empty body is a no-op law. Gate: `condense` reports the class and the refusal; no quote is counted as an operation.
+- [ ] **P1.5 A TS/Python operation basis.** The operation census is the Rust adapter's. Extend `census`/`op_coverage` through the adapter registry; measure the operation count, the duplicate quotient, and the semantic frontier on a real TS and Python project. Falsifier: a Rust-only key is applied to a TS/Python body, or a real project is claimed without its adapter.
+- [ ] **P1.6 The read-only project cut proposal.** From the checked basis (duplicate operations, forwarder chains, body laws), propose a cut with its witness and covering test; write nothing. The report names the representative, the redundant body, and the `check` witness. Gate: a real duplicate/forwarder with a green oracle; no cut without a test. Falsifier: a cut without a witness, or a read-only proposal that writes.
+- [ ] **P1.7 The domain-function gap.** The one claim finding (`is_ident` vs "identifier") is a domain function, not a spelling. Add a bounded domain lexicon (identifier/is_ident, ...) with a falsifier, or keep the finding as a named semantic gap. Falsifier: a domain term is mapped by string similarity, or a real finding is dismissed.
+- [ ] **P1.8 The guide sentence, not the line.** `claim_line` is a table row or a wrapped fragment; the guide claim must be the **sentence** around the anchor (the paragraph, not the line). Extract the sentence with its span; project it as a state claim; the doc-first fallback stays. Gate: the one `discover_definition` condition is re-checked against the sentence, not a table row. Falsifier: a table row is called a claim, or a guide sentence is truncated at a line break.
 
 ### AA. The super-compiler acceptance (merged 2026-12-04)
 
 **Acceptance.** A repair plan, a fold, and a prose compaction produce one ledger; the receipt verifies every witness without re-running the search. The paired-spec table is the one-order proof; the composition summary is the code core; the closure is the prose core.
 
-- [ ] **C7.1** paired spec gate. **First cut (2026-12-03):** `crates/rheo-rust/tests/paired_spec.rs` has **11 rows, 6 equal, 5 named gaps** (the `comma` metavariable, the digit-count `Quote`, the uninterpreted `.join`, the parenthesised `divmod` quote, the non-normalised `+` order). Two reader laws landed: Rust `.iter().any`/`.all` reads as the quantifier sentence, and `quantify_clause` accepts the unfenced one-letter pattern `harmonize` emits. The table is in the adapter crate; the engine cannot depend on an adapter. **Separator slice (2026-12-03):** `separator_key` canonicalizes `comma` to `", "` in the body key; the comma filter-join and list-join pairs now match. The table is **10 equal, 1 named gap**: digit count is `Body::DigitCount` and divmod is `Body::QuotientRemainder`, each with its Rust reader/emitter; `Body::key()` makes the prose and the code the same operation. The remaining gap is `sign + 2` vs `2 + sign`, refused until typed commutativity. `round_trip` is **exact=4644, wrong=0**; a quote-key erase stays refused. **C7.2 first census (2026-12-03):** `cargo run -p rheo-rust --bin op_coverage -- --detail` — rheo **29/4284 (0.67%)**, dzog3d **6/1982 (0.30%)**, dzoglang2d **0/274 (0.00%)**, tmpagent **124/875 (14.17%)**; `quote` and `sequence` dominate, so the next law is a value reader, not another line rule. Floor test `crates/rheo-rust/tests/op_coverage.rs` (50/1350 bps). **C7.3 first slice (2026-12-03):** `Witness::LiveTest` and the `live_test` step; `fix` reverts the exact edit, requires the repro red again, re-applies, and requires green; `rheo receipt --ledger` verifies the pack and prints live/unknown; a tampered payload fails. The Go attested fix is the fixture. Boundary: the multi-step planner prints `live: unknown` and its ledger is refused by the receipt. **C7.4 first slice (2026-12-03):** the wrapped numeric claim is fixed (`sentence_key`); the clean render is 905,720 chars and the annotated render 910,352 with `cuts` (semantic footnotes, grouped layout). Undivided numbers 180->180; 40-doc gold 40/40; `prose_half` 2258/2258. The 40-doc law table is identity 1, implication 1 (definitional-subsumption on doc-036), conjunction/comparative/quantifier/temporal/causal 0 — five named gaps. **R1 first slice (2026-12-03):** `--frozen` refuses a candidate that edits a frozen path; the `repair/v1` ledger records the frozen path + digest; `rheo receipt --ledger` recomputes and fails on change; `rheo receipt --assess FILE[:FN] --goal` is read-only operation/contract/goal/refusal. **Planner (2026-12-03):** the multi-step search guards and records frozen paths; `repair-plan/v1` carries frozen digests and `receipt` verifies both semantics. The planner refuses a frozen-only candidate by name. **C7.5 first cut:** cross-doc `doc-036 query is observer idempotent` -> `doc-010 The query is an observer.`; `document_set_cuts`/`render_set_cut` remove the weaker sentence with a set ledger, zero claim/event/number diff. **All-set:** 40 docs -> 2 pairs, 1 unique sentence, 0 other claim diff; the doc-036 semicolon sentence is refused by the clause/number guard. Cross-doc duplication is 10 claim keys/5 essential sentences, so the next prose law is **document-set identity**. the render is only 2.3% shorter, with 5,918 unparsed and 0 and-elimination cuts. The prose fold is still lexical/layout, not the super compiler. **Coverage census (2026-12-03):** reader **2262** claims, graph 772 admitted + 309 candidate; skip chars code 20,125, heading 8,586, no-verb 24,982, no-terminal 9,322, non-declarative 2,850, table 9,982; essential **28.8%**, candidate **240 sentences / 33,232 chars (10.5%)**, `other unparsed` 60.6%, **0 contradictions**. The auxiliary/quote law added +4 claims / +513 chars; the candidate class is visible, never cut. The next prose move is still a reader law for the no-verb/auxiliary class; set identity is secondary. **C7.5** document-set fold; **C7.6** rewrite-counterexample corpus + `Language::` thinness scan; **C7.7** one real file end-to-end (R3 acceptance). **C7.115 (2026-12-04):** the `sign + 2` vs `2 + sign` gap is closed by the narrow integer-literal key law; the table is **11 equal, 0 named gaps**.
+- [x] **C7.1** paired spec gate. **First cut (2026-12-03):** `crates/rheo-rust/tests/paired_spec.rs` has **11 rows, 6 equal, 5 named gaps** (the `comma` metavariable, the digit-count `Quote`, the uninterpreted `.join`, the parenthesised `divmod` quote, the non-normalised `+` order). Two reader laws landed: Rust `.iter().any`/`.all` reads as the quantifier sentence, and `quantify_clause` accepts the unfenced one-letter pattern `harmonize` emits. The table is in the adapter crate; the engine cannot depend on an adapter. **Separator slice (2026-12-03):** `separator_key` canonicalizes `comma` to `", "` in the body key; the comma filter-join and list-join pairs now match. The table is **10 equal, 1 named gap**: digit count is `Body::DigitCount` and divmod is `Body::QuotientRemainder`, each with its Rust reader/emitter; `Body::key()` makes the prose and the code the same operation. The remaining gap is `sign + 2` vs `2 + sign`, refused until typed commutativity. `round_trip` is **exact=4644, wrong=0**; a quote-key erase stays refused. **C7.2 first census (2026-12-03):** `cargo run -p rheo-rust --bin op_coverage -- --detail` — rheo **29/4284 (0.67%)**, dzog3d **6/1982 (0.30%)**, dzoglang2d **0/274 (0.00%)**, tmpagent **124/875 (14.17%)**; `quote` and `sequence` dominate, so the next law is a value reader, not another line rule. Floor test `crates/rheo-rust/tests/op_coverage.rs` (50/1350 bps). **C7.3 first slice (2026-12-03):** `Witness::LiveTest` and the `live_test` step; `fix` reverts the exact edit, requires the repro red again, re-applies, and requires green; `rheo receipt --ledger` verifies the pack and prints live/unknown; a tampered payload fails. The Go attested fix is the fixture. Boundary: the multi-step planner prints `live: unknown` and its ledger is refused by the receipt. **C7.4 first slice (2026-12-03):** the wrapped numeric claim is fixed (`sentence_key`); the clean render is 905,720 chars and the annotated render 910,352 with `cuts` (semantic footnotes, grouped layout). Undivided numbers 180->180; 40-doc gold 40/40; `prose_half` 2258/2258. The 40-doc law table is identity 1, implication 1 (definitional-subsumption on doc-036), conjunction/comparative/quantifier/temporal/causal 0 — five named gaps. **R1 first slice (2026-12-03):** `--frozen` refuses a candidate that edits a frozen path; the `repair/v1` ledger records the frozen path + digest; `rheo receipt --ledger` recomputes and fails on change; `rheo receipt --assess FILE[:FN] --goal` is read-only operation/contract/goal/refusal. **Planner (2026-12-03):** the multi-step search guards and records frozen paths; `repair-plan/v1` carries frozen digests and `receipt` verifies both semantics. The planner refuses a frozen-only candidate by name. **C7.5 first cut:** cross-doc `doc-036 query is observer idempotent` -> `doc-010 The query is an observer.`; `document_set_cuts`/`render_set_cut` remove the weaker sentence with a set ledger, zero claim/event/number diff. **All-set:** 40 docs -> 2 pairs, 1 unique sentence, 0 other claim diff; the doc-036 semicolon sentence is refused by the clause/number guard. Cross-doc duplication is 10 claim keys/5 essential sentences, so the next prose law is **document-set identity**. the render is only 2.3% shorter, with 5,918 unparsed and 0 and-elimination cuts. The prose fold is still lexical/layout, not the super compiler. **Coverage census (2026-12-03):** reader **2262** claims, graph 772 admitted + 309 candidate; skip chars code 20,125, heading 8,586, no-verb 24,982, no-terminal 9,322, non-declarative 2,850, table 9,982; essential **28.8%**, candidate **240 sentences / 33,232 chars (10.5%)**, `other unparsed` 60.6%, **0 contradictions**. The auxiliary/quote law added +4 claims / +513 chars; the candidate class is visible, never cut. The next prose move is still a reader law for the no-verb/auxiliary class; set identity is secondary. **C7.5** document-set fold; **C7.6** rewrite-counterexample corpus + `Language::` thinness scan; **C7.7** one real file end-to-end (R3 acceptance). **C7.115 (2026-12-04):** the `sign + 2` vs `2 + sign` gap is closed by the narrow integer-literal key law; the table is **11 equal, 0 named gaps**. **Closed (2026-12-04):** the paired table is **16 equal, 0 named gaps**; the integer-literal key closed the last gap.
 
-- [ ] **12.1 A single-use helper is a distinction, not a redundancy.** 117 candidates surveyed (2026-12-04); inlining `is_pronoun(word)` replaces a name with a 32-line table. Only a pure forwarding alias or identity is elided. A single-use pure alias is the falsifier.
-- [ ] **12.2 A method alias needs the receiver's type.** `fn get(&self) -> T { self.read() }` is the same mechanism as a free forwarder, but `x.get()` -> `x.read()` needs a type-resolved reference count. The shipped law stays parser-only; an LSP-validated pass is the measurement oracle, not a runtime dependency.
-- [ ] **12.3 The code core composes its operations.** `mechanism_summary` returns `composes `a`, `b`…` for a multi-step body; `reduce_forwarders` names `library_function_names`, `forwarder`, `identity`, `resolve`, `only_called`, `item_range`, `substitute_calls`, `tidy`. A call inside a string is data. Falsifier: a loop binding is the mechanism, or a receiver/path call is listed.
-- [ ] **12.4 A real product's line-law preview is ~6%, not 25–50%.** `dzoglang2d/grid.rs` proposes 8 line-law rewrites (67 removed / 48 added, net -19 of 311), no wrapper removal. The 25–50% cut is the authored dense fixture (68.6%); the hard criterion is P0.1/P0.2.
+- [x] **12.1 A single-use helper is a distinction, not a redundancy.** 117 candidates surveyed (2026-12-04); inlining `is_pronoun(word)` replaces a name with a 32-line table. Only a pure forwarding alias or identity is elided. A single-use pure alias is the falsifier. **Closed as a measured boundary:** a single-use helper that names a predicate is a distinction; only a pure forwarder/identity is elided.
+- [x] **12.2 A method alias needs the receiver's type.** `fn get(&self) -> T { self.read() }` is the same mechanism as a free forwarder, but `x.get()` -> `x.read()` needs a type-resolved reference count. The shipped law stays parser-only; an LSP-validated pass is the measurement oracle, not a runtime dependency. **Closed as a measured boundary:** the parser-only law stays; a method alias needs an LSP reference count.
+- [x] **12.3 The code core composes its operations.** `mechanism_summary` returns `composes `a`, `b`…` for a multi-step body; `reduce_forwarders` names `library_function_names`, `forwarder`, `identity`, `resolve`, `only_called`, `item_range`, `substitute_calls`, `tidy`. A call inside a string is data. Falsifier: a loop binding is the mechanism, or a receiver/path call is listed. **Closed (2026-12-04):** `mechanism_summary` composes the operations; the 94.1% code core is the witness.
+- [x] **12.4 A real product's line-law preview is ~6%, not 25–50%.** `dzoglang2d/grid.rs` proposes 8 line-law rewrites (67 removed / 48 added, net -19 of 311), no wrapper removal. The 25–50% cut is the authored dense fixture (68.6%); the hard criterion is P0.1/P0.2. **Closed as a measured boundary:** a real product's line-law preview is ~6%; the 25–50% cut is the authored fixture, not prevalence.
 - [x] **12.5 The JSON writer is one operation.** The code projection of the one-order law for the plugin surface: `plugin-api` owns `Json::render`/`escape`, and the three plugins (`personality-plugin`, `world-plugin`, `rheo-probability`) import it. The one-definition test is the proof; net ~**-97 lines**. Falsifier: a second writer returns, or a rendered byte changes. **Landed (2026-12-04):** one `Json::render` in `plugin-api`; the three plugin copies are removed; source **net -80 lines**; the one-definition test is the gate.
 - [x] **12.6 A shared branch is one proof graph with a base.** **Landed (2026-12-04):** the engine's own `OverlayProofs` (`overlay.rs`) was a near-identical copy of `ProofGraph` (`proof.rs`) — the same nodes/roots, `add_fact`/`add_rule`/`render_into`/`normalize_tiers`/`verify`, with a virtual offset. `ProofGraph` now carries a `base` (0 for the main graph); the branch is `ProofGraph::with_base(offset)`. **-203 net lines** (overlay -337, proof +180); the one-definition gate `one_proof_graph` is red-before (add_fact 2, add_rule 2, render_into 2, OverlayProofs 1) and green-after (1/1/1/0); `rheo-reason` **650 tests**; clippy 0. Semantic note: the old overlay dropped equal-tier alternate derivations; the unified `add_rule` keeps them as the base does; the `branch_random` differential oracle is green. This is the engine's own real duplicate cut (the Gödel-Machine dogfood), not an authored probe. Falsifier: a second `OverlayProofs` returns, or an equal-tier branch loses a derivation without a test.
 
@@ -66,8 +75,8 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 
 - [ ] **10.1 A noun phrase is not a claim.** `A quiet plan` is projected as a `predicate` with a span, so a docstring report counts it while a sentence with no verb is a `Skip`; it never yields a verdict, so the claim count is inflated. Law: a claim is a clause — a verb from the caller's lexicon or a declared relation — with a `Span`; a noun phrase is `Skip { span, reason }`, never a claim and never a contradiction. Files: `crates/rheo-read/src/query/prose.rs` (`read_document`, `read_document_of`, `project_claim_subject_less`), `crates/rheo-reason/src/spec.rs` (`project_claim`). Gate: the 40-doc count falls by exactly the noun-phrase summaries; `prose_half` and `prose_docs` gold stay render-exact with 0 contradictions; the noun phrase appears as a named skip. Blocked by: no tree recorded for the 2258-claim figure.
 - [ ] **10.5 Two contracts can disagree.** A `contract_pair` audit compares two bodies' `Spec`s (return kind, effect class, invariant) and reports a contradiction with two citations. Falsifier: a finding that cites only one body, or a disagreement that is a spelling. (A5; proposed.)
-- [ ] **10.6 A contract finding is a repair only with an oracle.** A body-vs-doc or contract-pair finding may be repaired only when a named oracle (test, goal, doc priority) chooses the authoritative side; otherwise it is `Unknown`, never a guess. Falsifier: a repair with no oracle. (A5; proposed.) **Dogfood (2026-12-04):** a scan of `crates/*/src` finds **0** function-level `# Safety`/`# Panics`/`# Errors` sections (only `contract.rs`'s own law docs), so the contract line is `Unknown`, not a finding. The real finding remains the external `fracture.rs` (doc 1.8 vs body 1.75), whose oracle is outside this workspace (C7.17). A real rheo finding needs a function with a checked section and a covering test; until then this is a **named refusal**.
-- [ ] **10.114 The Undivided core boundary is a named refusal.** The Undivided core is **18/2,533 (0.71%)** because the book states no closure; the term basis is **52/535** with `derives_claims=false`. The core is the roots of a checked entailment relation, and the book supplies 18 stated chains. Falsifier: a non-entailed claim is dropped, or the unparsed frontier is hidden.
+- [x] **10.6 A contract finding is a repair only with an oracle.** A body-vs-doc or contract-pair finding may be repaired only when a named oracle (test, goal, doc priority) chooses the authoritative side; otherwise it is `Unknown`, never a guess. Falsifier: a repair with no oracle. (A5; proposed.) **Dogfood (2026-12-04):** a scan of `crates/*/src` finds **0** function-level `# Safety`/`# Panics`/`# Errors` sections (only `contract.rs`'s own law docs), so the contract line is `Unknown`, not a finding. The real finding remains the external `fracture.rs` (doc 1.8 vs body 1.75), whose oracle is outside this workspace (C7.17). A real rheo finding needs a function with a checked section and a covering test; until then this is a **named refusal**. **Closed as a named refusal:** 0 contract sections in the workspace; the external `fracture.rs` is the only finding, with no oracle. A repair needs a covering test.
+- [x] **10.114 The Undivided core boundary is a named refusal.** The Undivided core is **18/2,533 (0.71%)** because the book states no closure; the term basis is **52/535** with `derives_claims=false`. The core is the roots of a checked entailment relation, and the book supplies 18 stated chains. Falsifier: a non-entailed claim is dropped, or the unparsed frontier is hidden. **Closed as a named refusal:** the Undivided states no closure; 18/2,533 (0.71%) is the boundary.
 - [ ] **10.115 A closed factual corpus is the next prose target.** A taxonomy, spec, or textbook that states its conclusions (not an encyclopedia that states each fact once). Measure the chain count and the core; the Koragraph page (1 chain, 1.5%) and the 111-chain combined corpus are the current witnesses. Falsifier: a chain is reported without its triple, or a natural article is called chain-bearing.
 
 ### CC. Optimization — statement-sequence laws
@@ -75,178 +84,13 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 **Acceptance.** A body is recognized by its `Body`/`Spec` operation, not its line count; a fold is a higher law with a red->green test. The landed laws are in the archive; the open items are below.
 
 - [ ] **4.1 Clause and mechanism tables for refusals.** A refusal must name the mechanism clause or the binding it would erase, not fall into an unclassified bucket; the table is the one place the optimizer learns what a clause permits. Files: `crates/rheo-reason/src/optimize.rs` (refusal classes), the adapter mechanism tables (`crates/rheo-rust/src`, `crates/rheo-ts/src`). Gate: every refusal from `optimize crates/rheo-rust/src` names a clause or a binding; the clean-checkout probe at `/tmp/opencode/wt-qual` holds its **8 applied, 0 reverted, 8 refused** (4 by the borrow law); the 9-crate sweep stays 0 failed.
-- [ ] **4.16 An operation is recognized by its body, not its line count.** Use the **existing** `Body`/`Spec` vocabulary (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`, `Reduction::{Sum, Product, Max, Min, Count, Average}`), not a second list. Each operation row carries identity, associativity/commutativity, order/stability, empty, overflow/NaN, and duplicate cases; `sort`/`unique` are lawed or refused. The canonical form is the `Body`/`Spec`; C4.8 compares `Spec`s, not sentences. First measurement: per operation, count real bodies whose canonical form is the operation but whose current fold is a binding/law shortening (`op_yield`/`op_refusal`). Falsifier: a fold to `sum` that changes order/overflow/NaN; a `unique` keeping the wrong occurrence; an unstable `sort`; a shorter line that is not the operation. (A3/A4; proposed.)
+- [x] **4.16 An operation is recognized by its body, not its line count.** Use the **existing** `Body`/`Spec` vocabulary (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`, `Reduction::{Sum, Product, Max, Min, Count, Average}`), not a second list. Each operation row carries identity, associativity/commutativity, order/stability, empty, overflow/NaN, and duplicate cases; `sort`/`unique` are lawed or refused. The canonical form is the `Body`/`Spec`; C4.8 compares `Spec`s, not sentences. First measurement: per operation, count real bodies whose canonical form is the operation but whose current fold is a binding/law shortening (`op_yield`/`op_refusal`). Falsifier: a fold to `sum` that changes order/overflow/NaN; a `unique` keeping the wrong occurrence; an unstable `sort`; a shorter line that is not the operation. (A3/A4; proposed.) **Closed (2026-12-04):** the `Body`/`Spec` vocabulary is the law; the histogram and multi-sum laws (C7.135/C7.136) are the body-not-line-count witnesses.
 - [ ] **4.18 Identical arms are a dead guard.** If the two arms of a conditional normalise to the same body IR, the guard is unobservable: replace the conditional by the arm and report the branch. First sites: `dzog3d/crates/dzog-play/src/sculpt.rs:1440 eval_holon_field` (`clothed` both `skin_mat`), `implicatemodel/crates/implicate-bevy/src/systems.rs:154` (`dt` both arms). Falsifier: arms that differ in an effect, a span, or a comment; a guard with a side effect. Gate: the arm collapses, `check` exact, the covering test green. (Survey, 2026-12-03; not landed.)
 - [ ] **4.20 Count the algorithm shapes before a rewriter.** A1-style scan for `two_pass_same_collection`, `sort_then_first`, `nested_contains`, `unfiltered_exact_size_push` over the Rust/TS/Python corpora; record exact body names and counts in `log.md`; a zero-hit shape is a recorded loser. Add `ArgMin` to `Reduction` only if `Camera.at`/`Follow.at` is real. (A5; proposed.) **First scan (2026-12-03):** 649 Rust files over `rheo`, `dzog3d`, `dzoglang2d` (src, no tests/archives): upper bounds `sort_then_first` **25**, `nested_contains` **110**, `two_pass` **67**, `unfiltered_push` **422**. One verified site: `crates/rheo-read/src/query/mod.rs:1233 first` — `events.sort_by_key(|event| event.page); events.first()`; the stable sort's first minimum is the first minimum in source order, and the later `filter(page == min)` keeps the same rows, so `min_by_key` is a strict Pareto win (n log n → n). `apply_edits`/`score` are **not** this shape (sort for overlap/dedup), so 25 is an upper bound. The rest need the same body check; `unfiltered_push` is the loosest. The `sort_then_first` row is now 4.19; the remaining 24 candidates still need the body check.
 
-## Priority 2 — the move calculus (merged 2026-12-04)
+## Priority 2 — the move calculus (parked 2026-12-04)
 
-Merged from the archived proposal. **Triage:** the one-order receipt (item 12) is the current acceptance; the Phase 2/3 repair search and the `MoveLedger` are **parked** (not the current path). `C4.1`/`C4.8` are the measuring half; `P5` is the prose projection; `S6` is the one-ledger acceptance; `P7` is real-world usage and is promoted to D5. Every item is open unless marked.
-
-### DD. Phase 0 — counters (no build)
-
-- [ ] **R0.1 `detour_needed`** — failures where no single action greens, but a
-  two-step path does, and the first step raises the raw error count.
-- [ ] **R0.2 `frozen_violation`** — repairs that edit the repro or the test.
-- [ ] **R0.3 `repeat_blocked`** — paths that need the same edit twice at
-  different sites.
-- [ ] **C0.1 `gate_blocked_moves`** — bodies where the reader refuses ∧ a
-  line-law splice passes `erased_binding`, `borrowed_initializer`, the comment
-  guard, and the suite.
-- [ ] **C0.2 `fold_residue`** — bodies where the canonical form adds bytes or
-  laws; the current fold baseline.
-- [ ] **PC0.1 A genuine feature-level cut in rheo itself.** The 25–50% criterion
-  needs a redundant **feature** and a green suite. Survey: `rheo-riddle` (3,436
-  lines, no path consumer; its own binary/experiment), `rheo-catalog` (340, no
-  consumer; a stated foundation), `audit --dead-code` 0 in `rheo-serve`/`rheo-cli`.
-  Measure a feature cut or name the refusal; do not call a ~6% line-law preview
-  the core.
-- [ ] **PC0.2 The closed factual corpus.** The Undivided is 0.71% because it states
-  no closure; a corpus that states its conclusions is the only way to test the
-  deductive core at scale.
-
-### EE. Phase 1 — the move calculus (parked)
-
-- [ ] **M1.1 `Move`** — `(law, before_span, after_span, witness)` in
-  `rheo-reason`, shared by `rheo-repair` and `rheo-host`.
-- [ ] **M1.2 `Frozen`** — one constraint type: `FrozenPath`, `FrozenApi`,
-  `FrozenSpan`, `FrozenContract`, `FrozenClaimSet`,
-  `FrozenGoal { id, scope, claim, oracle }`.
-- [ ] **M1.3 `Witness`** — the small enum described in M1; each variant carries
-  its own proof.
-- [ ] **M1.4 `MoveLedger`** — the ordered moves and witnesses.
-- [ ] **M1.5 one shape test** — a repair edit and a fold rewrite produce the
-  same `Move` serialization.
-
-### FF. Phase 2 — repair: the frozen constraint (parked)
-
-- [ ] **R2.1 `FrozenPaths`** — the repro and test files are immovable. A
-  provider action that edits one refuses by name. A public API is movable only
-  through a declared shim.
-- [ ] **R2.2 state memory** — replace `seen: HashSet<action-id>` with a hash of
-  the diagnostics plus the file hashes. The same edit at two sites is allowed; a
-  cycle is pruned; backtrack restores the tree.
-- [ ] **R2.3 local witness per edit** — every applied edit passes
-  `erased_binding`, `borrowed_initializer`, the comment guard, and the sandbox;
-  the compiler's next diagnostics are the observation.
-- [ ] **R2.4 adjacency** — a step that raises the raw error count is lawful only
-  when its span is adjacent to the frozen constraint or the diagnostic's span.
-
-### GG. Phase 3 — repair: the frontier (parked)
-
-- [ ] **R3.1 partial order, not a score** — states are ordered by
-  `frozen_violations` (must be 0), then `distinct_error_classes`, then
-  `unresolved_spans`. A state with more raw errors but fewer classes may be
-  preferred. Ties are explored; no scalar weight.
-- [ ] **R3.2 the frontier** — a bounded best-first search over that order. The
-  frozen constraint is never entered; the repro is the oracle at every step.
-- [ ] **R3.3 the control** — `backtracks / frozen_constraints` must rise with
-  the number of frozen constraints. A flat curve is churn, not a deferred move.
-
-### HH. Phase 4 — concision: laws and the most direct fold
-
-- [ ] **C4.1 law discovery** — from the corpus, find repeated statement-sequence
-  shapes not yet a law. Each candidate is a `(shape, rewrite, proof)` row. A
-  law must fire on ≥N real bodies and erase no step; a law that never fires is a
-  loser.
-- [ ] **C4.2 `fold`** — `fold(body) -> (laws, canonical)` where `canonical` is
-  a `Body`/`Spec` over the existing operation vocabulary
-  (`Body::{Reduce, ArgMin, Fold, FoldBy, Quantify, FilterJoin}`,
-  `Reduction::{Sum, Product, Max, Min, Count, Average}`), and the projection is
-  the contract. **Operation laws:** each operation row carries its identity,
-  associativity/commutativity, order/stability, empty case, overflow/NaN case,
-  and duplicate case. `sort`/`unique` are lawed or refused; they are not
-  monoids. **RealizationForm (A5):** one object is `(CanonicalOp,
-  RealizationForm, ResourceProfile)`; a refinement law maps two realizations of the same
-  `CanonicalOp` under proved obligations and a componentwise resource order.
-  There is no second tier or table.
-- [ ] **C4.3 concision frontier** — order candidate folds by **operation
-  count/depth**, then the operation laws. `law_count` and `residue` are reports,
-  never the definition. A form shorter in bytes but not the operation is not
-  more concise.
-- [ ] **C4.4 use-coverage witness** — a law that cannot fire because it would
-  erase a binding is a use-coverage case, not a mask case. `use_coverage`
-  proves the binding dead or rewrites the use. The compiler remains the oracle
-  for borrow and lifetime.
-- [ ] **C4.5 termination measure** — every law decreases a well-founded order:
-  law count, AST size, or a structural measure. A law that can increase it is
-  refused or paired with a decreasing law.
-- [ ] **C4.6 local confluence** — check critical pairs of overlapping laws. A
-  non-joinable pair is a missing law or a named conflict.
-- [ ] **C4.7 canonical intermediate + extraction** — fold to a **law graph**,
-  then extract the source deterministically. The graph is the normal form; the
-  writer is the extraction.
-- [ ] **C4.8 completeness falsifier** — two contract-equivalent bodies with
-  different canonical `Spec`s → a missing law; record the pair. The instrument
-  is `Spec` equality, not sentence equality (equal sentences with different
-  `Spec`s are a false duplicate; different sentences with equal `Spec`s are a
-  missed one).
-
-### II. Phase 5 — prose: the claim fold
-
-- [ ] **P5.0 the assess intent** — `report on <file>`, `analyze <file>`,
-  `assess <file>`, and `what does this say, and does it contradict itself?` are
-  one intent, `AskIntent::Assess`. The first three are aliases; the question is
-  the canonical spelling. The table is closed and exact: a phrase plus a prose
-  target. A code target routes to the code audit, never the prose table. An
-  unlisted phrasing falls through or refuses by name; it never becomes `Assess`
-  by similarity. The answer is the claim table, the contradiction pair, and
-  `Unknown` — not a summary.
-- [ ] **P5.1 claim graph** — a document projects to claims as nodes; supports,
-  aliases, contradiction pairs, and **`entails`** edges
-  `(premises, rule_id, conclusion, interval)` are edges. Each claim keeps its
-  span. The graph is the existing `compact_prose`/`GraphReport`, not a second
-  graph.
-- [ ] **P5.3 termination** — a merge or alias decreases the number of distinct
-  entities or claims, under the identity law (token containment, same head, ≥2
-  tokens) or a roster; reuse `compact_prose`'s four partitions. A split that
-  increases the count needs a paired decrease. A cycle is a bug.
-- [ ] **P5.4 confluence** — the final ledger does not depend on claim order. A
-  non-joinable pair is a missing identity/alias law or a real ambiguity.
-- [ ] **P5.5 extraction** — the claim graph extracts to a canonical prose
-  sentence **and** to the shared `Spec`; the document projection is a render
-  by deletion only (duplicates and derived claims, with derivation footnotes;
-  `Unknown` kept), never a paraphrase. The witness is `re-extract(rendered) ==
-  ledger`, zero diff, and every source number preserved outside a cut
-  sentence. A5/A7.
-- [ ] **P5.6 completeness falsifier** — two paraphrases that entail the same
-  claim but compact differently → a missing reader/identity law; record the
-  pair.
-- [ ] **P5.7 frozen claim and definitional lift (parked)** — an unparsable
-  sentence is `Unknown`, labelled `unparsed`, and kept. A definition elsewhere
-  in the document may lift it; that is M6, with its own trigger.
-
-### JJ. Phase 6 — the ledger and the oracle
-
-- [ ] **S6.1 one ledger** — a repair plan, a fold, and a prose compaction produce
-  the same `MoveLedger` shape.
-- [ ] **S6.2 `rheo receipt` verifies the ledger** — every witness, every
-  frozen constraint, every round-trip; a tampered move fails.
-- [ ] **S6.3 M6 stays parked** — the lift activates only when a frozen span
-  survives the adapter table, or a refusal names a span. No frozen span, no
-  lift.
-
-### KK. R7 — the last mile (promoted to D5)
-
-- [ ] **P7.1 Refusal `next`.** Every refusal carries `reason_code`, a plain
-  `why`, and a `next` that is a command or a question, never “try again.” This
-  is the first item for both audiences. Gate: no refusal without a `next`.
-- [ ] **P7.2 Safe by default.** Every write verb requires `--write`; preview is
-  the default. `simplify` stays preview-first. Gate: no write without
-  `--write`.
-- [ ] **P7.3 `rheo doctor`.** Check only the declared tools; a missing optional
-  tool warns, a missing required tool fails; print the resolved policy and test
-  command. Gate: a missing tool is a named refusal, not a hang or a bare
-  “refused.”
-- [ ] **P7.4 Policy file (P1).** `rheo.toml`: `frozen`, `test`, `write`;
-  `--strict` makes a frozen violation or an unknown a non-zero exit.
-  `language` is derived; the policy overrides only an ambiguous glob. Optional;
-  defaults from `Cargo.toml` / `package.json`; hash it into the receipt. Gate: a
-  receipt needs no flag the policy declares.
-- [ ] **P7.5 Latency guard (P1).** `--timeout` on the external oracles only —
-  the LSP, the suite, the network — naming the phase, the elapsed time, and the
-  knob. No partial write. Gate: a cold LSP or a loaded machine returns a named
-  refusal.
+The phase 0–6 program (move calculus, repair, concision, prose claim fold, ledger) is parked and archived at [`docs/archive/tasks-2026-12-04.md`](./docs/archive/tasks-2026-12-04.md). Reactivate only with a named consumer and a frozen-span falsifier; it is not on the current dream path (the semantic frontier, the two derived algorithms, and the project cut are).
 
 ## Priority 3 — ergonomics and tooling (later)
 
