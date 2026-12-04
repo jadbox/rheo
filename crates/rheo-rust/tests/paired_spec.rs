@@ -93,6 +93,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "accumulator_count",
+        sentence: "returns the count of `values`",
+        source: "pub fn count_values(values: &[i64]) -> i64 {\n    let mut n = 0;\n    for value in values {\n        n += 1;\n    }\n    n\n}\n",
+        render: false,
+    },
+    Row {
         name: "guard_chain",
         sentence: "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",

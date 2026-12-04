@@ -1122,7 +1122,9 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     // The owner name is no longer stated in the return effect; the claim carries it.
     if let Some((prefix, (_name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold
     {
-        let identity = !fallible && value.trim_start_matches('*').trim() == var;
+        let identity = !fallible
+            && (value.trim_start_matches('*').trim() == var
+                || (op == "count" && value.trim() == "1"));
         let mut looped = false;
         let bind_of = |subject: String, relation: String, declaration: String| Effect {
             form: String::new(),
@@ -4685,11 +4687,13 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
             }
             let after = after_in.get(comma + ", adds ".len()..)?;
             let to = after.to_lowercase().find(" to ")?;
+            let value = clean(&after[..to]);
+            let op = if value == "1" { "count" } else { "sum" };
             return Some((
                 clean(&after_in[..comma]),
-                clean(&after[..to]),
+                value,
                 clean(&after[to + " to ".len()..]),
-                "sum",
+                op,
             ));
         }
         let comma = after_in.find(", multiplies ")?;
@@ -4782,7 +4786,10 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
     };
     // An index loop already names the element (`xs[i]`): it is the identity
     // fold over the collection, not a map. A fallible element is a map.
-    let identity = !fallible && (indexed || element.trim_start_matches('*').trim() == var);
+    let identity = !fallible
+        && (indexed
+            || element.trim_start_matches('*').trim() == var
+            || (op == "count" && element.trim() == "1"));
     // A fallible fold returns `Ok(total)`: the writer's `Ok(…?)` is the
     // function's tail. An infallible fold returns the accumulator itself.
     let tail_ok = fallible && tail == format!("Ok({acc})");
