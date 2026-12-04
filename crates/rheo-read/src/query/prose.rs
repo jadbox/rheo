@@ -357,6 +357,17 @@ fn seam_line(
     Some((object_line, true))
 }
 
+/// The one Complex of a document's signed claims: each predicate scoped by
+/// its guard, so a conditional and an unconditional claim are different
+/// assertions. A spec that states no predicate claim adds nothing.
+pub fn claim_pack(document: &Document) -> rheo_reason::project_complex::ComplexProgram {
+    let mut program = rheo_reason::project_complex::ComplexProgram::new();
+    for spec in &document.specs {
+        program.add_signed_spec(spec);
+    }
+    program
+}
+
 /// A subject-less sentence inherits the enclosing declaration's name: a
 /// docstring's `Returns a tuple.` is `\`parse\` returns a tuple.`. Only the
 /// first word can be the verb, so a sentence with a subject is untouched.

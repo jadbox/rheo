@@ -1972,6 +1972,22 @@ review rules for every change.
     brackets splits, a guard is counted as a claim, or a guard is dropped so a
     conditional claim reads as unconditional.
 
+179. **A document claim enters the pack with its condition.** `signed_claim`
+    normalizes a `Spec` into `(bare subject, value, polarity, modality,
+    condition)`: the leading article/quantifier is the quantifier, a negation
+    left on the object (`is` + `not off`) moves to the polarity, and the guard
+    is the `condition` (`unconditional` when absent). `add_signed_spec` mints
+    the citation `source:line:order`; `claim_pack` in the reader projects a
+    whole `Document`; `contradictions()` evaluates the pack once and returns
+    each proven opposite pair. Measured on the Undivided Universe: **5060
+    signed atoms, 229 guarded, 0 false pairs**; `The door is open.` + `The door
+    is not open.` proves one pair; a conditional and an unconditional claim do
+    not contradict. `prose_docs`, `prose_half`, `consistency_gold`,
+    `consistency`, `compact_render` 39, `rheo-reason` 518, clippy 0. Falsifier:
+    a conditional claim contradicts an unconditional one, a bare quantifier
+    becomes an empty subject, or a negation stays on the value so an opposite
+    pair is missed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1,0 +1,86 @@
+//! The doc-to-pack projection: a document's signed claims enter ONE complex,
+//! each scoped by its guard.
+
+use rheo_read::query::prose::{claim_pack, read_document};
+
+fn is(word: &str) -> bool {
+    matches!(word, "is" | "are")
+}
+
+#[test]
+fn a_condition_scopes_the_contradiction_in_a_document() {
+    let text = "When the tank is full, the pump is off.\nWhen the tank is full, the pump is not off.\nThe pump is off.\n";
+    let document = read_document("doc", text, &is);
+    assert_eq!(document.specs.len(), 3, "{:?}", document.skipped);
+    let pack = claim_pack(&document);
+    assert_eq!(pack.signed_claims(), 3, "three signed claims");
+    // The same condition: opposite polarity is proven; the unconditional claim
+    // is a different assertion.
+    assert_eq!(
+        pack.contradictions(),
+        vec![("doc:1:0".to_string(), "doc:2:1".to_string())]
+    );
+}
+
+#[test]
+fn a_known_opposite_pair_is_the_packs_contradiction() {
+    let text = "The door is open.\nThe door is not open.\n";
+    let document = read_document("gate", text, &is);
+    assert_eq!(document.specs.len(), 2, "{:?}", document.skipped);
+    let pack = claim_pack(&document);
+    assert_eq!(pack.signed_claims(), 2);
+    assert_eq!(
+        pack.contradictions(),
+        vec![("gate:1:0".to_string(), "gate:2:1".to_string())]
+    );
+}
+
+#[test]
+fn the_undivided_claims_enter_the_pack_without_a_false_pair() {
+    let path = std::path::Path::new(
+        "/home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md",
+    );
+    if !path.exists() {
+        assert!(
+            std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
+            "RHEO_REQUIRE_INPUTS=1 set, but the Undivided book is missing"
+        );
+        return;
+    }
+    let text = std::fs::read_to_string(path).expect("book");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    let wordnet = rheo_read::wordnet::WordNet::load_cached(
+        &dir,
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
+    let verbs = wordnet.verb_forms();
+    let document = read_document("book", &text, &|word| verbs.contains(word));
+    let guarded = document
+        .specs
+        .iter()
+        .filter(|spec| spec.effects.iter().any(|effect| effect.kind == "guard"))
+        .count();
+    let pack = claim_pack(&document);
+    println!(
+        "undivided: specs={} guarded={} signed={} pairs={}",
+        document.specs.len(),
+        guarded,
+        pack.signed_claims(),
+        pack.contradictions().len()
+    );
+    assert!(guarded >= 200, "guarded claims: {guarded}");
+    assert_eq!(
+        pack.signed_claims(),
+        document.specs.len(),
+        "every projected claim is a signed atom"
+    );
+    // The condition scoping is sound: claims of different conditions are not a
+    // contradiction, and the corpus yields no false pair.
+    assert!(
+        pack.contradictions().is_empty(),
+        "{:?}",
+        pack.contradictions()
+    );
+}

@@ -124,6 +124,39 @@ pub fn signed_law(subject: &str, relation: &str, object: &str, span: Span) -> Co
     }
 }
 
+/// The bare subject of a signed claim: the leading article or quantifier is
+/// the claim's *quantifier*, not part of the entity, so `All men` and `No men`
+/// share the subject `men`. A trailing punctuation mark is not the entity.
+pub fn signed_subject(subject: &str) -> String {
+    let text = subject
+        .trim()
+        .trim_matches('`')
+        .trim_end_matches(['.', ',', ';'])
+        .to_ascii_lowercase();
+    let mut words = text.split_whitespace();
+    let first = words.next().unwrap_or("");
+    if matches!(
+        first,
+        "a" | "an" | "the" | "all" | "every" | "each" | "some" | "no" | "none" | "any"
+    ) {
+        let tail = words.collect::<Vec<_>>().join(" ");
+        // A bare quantifier is the whole subject (`Each is ...`): stripping it
+        // would mint an empty entity, so the word stands as the subject.
+        if tail.is_empty() { text } else { tail }
+    } else {
+        text
+    }
+}
+
+/// The predicate of a signed claim: the value the clause states, lowercased.
+pub fn signed_predicate(object: &str) -> String {
+    object
+        .trim()
+        .trim_matches('`')
+        .trim_end_matches(['.', ',', ';'])
+        .to_ascii_lowercase()
+}
+
 pub fn signed_quantifier(subject: &str) -> String {
     let lower = subject.trim().to_ascii_lowercase();
     if lower.starts_with("all ") || lower.starts_with("every ") {

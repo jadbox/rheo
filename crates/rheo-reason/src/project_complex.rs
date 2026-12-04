@@ -18,11 +18,69 @@
 //! This is a slice, not the whole S0.2: it lowers the `Law` contract and a
 //! definitional claim, not the whole call graph or effect set.
 
-use crate::core_ir::{Atom, CoreIR, Node, laws_from_spec};
+use crate::core_ir::{
+    Atom, CoreIR, Node, laws_from_spec, signed_modality, signed_polarity, signed_predicate,
+    signed_subject,
+};
 use crate::reason::Knowledge;
-use crate::spec::Spec;
+use crate::spec::{Spec, claim_effect, condition_key};
 use crate::{evaluate, parse_program};
 use std::collections::BTreeSet;
+
+/// One signed claim, normalized: the bare subject, the value, the sign, the
+/// modality, and the condition that scopes it. The reader may leave the
+/// negation on the object (`is` + `not off`), so the sign is read from either
+/// side and the value is the bare object.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SignedClaim {
+    pub claim: String,
+    pub subject: String,
+    pub predicate: String,
+    pub polarity: &'static str,
+    pub modality: String,
+    pub condition: String,
+}
+
+/// The signed claim a `Spec` states, or `None` when it carries no predicate
+/// or has no nameable subject/value. `condition` is
+/// [`ComplexProgram::UNCONDITIONAL`] when the spec has no guard.
+pub fn signed_claim(spec: &Spec) -> Option<SignedClaim> {
+    let claim = claim_effect(spec)?;
+    if claim.kind != "predicate" {
+        return None;
+    }
+    let subject = signed_subject(&claim.subject);
+    let (object, object_negative) = match claim.object.strip_prefix("not ") {
+        Some(rest) => (rest, true),
+        None => (claim.object.as_str(), false),
+    };
+    let predicate = signed_predicate(object);
+    if subject.is_empty() || predicate.is_empty() {
+        return None;
+    }
+    let condition = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "guard")
+        .map(|guard| condition_key(&guard.subject))
+        .unwrap_or_else(|| ComplexProgram::UNCONDITIONAL.to_string());
+    Some(SignedClaim {
+        claim: format!("{}:{}", claim.span.source, claim.span.line),
+        subject,
+        predicate,
+        polarity: if object_negative {
+            "negative"
+        } else {
+            signed_polarity(&claim.subject, &claim.relation)
+        },
+        modality: signed_modality(&claim.relation),
+        condition,
+    })
+}
+
+/// The identity two claims must share to contradict: the bare subject, the
+/// value, and the condition that scopes them.
+type ClaimKey<'a> = (&'a str, &'a str, &'a str);
 
 /// A `.rhl` program built from real specs. Facts are deduplicated and sorted,
 /// so the program text is deterministic.
@@ -35,6 +93,11 @@ pub struct ComplexProgram {
     /// Calls read from a real body, resolved in program(): a method or an
     /// unknown target is multi_target, a known bare callee is one call.
     raw_calls: Vec<RawCall>,
+    /// The next claim citation. A claim id is its source line and its order in
+    /// the document, so two claims on one line stay two atoms.
+    next_claim: usize,
+    /// The signed claims added from `Spec`s, with their final citations.
+    signed: Vec<SignedClaim>,
 }
 
 struct RawCall {
@@ -94,7 +157,7 @@ impl ComplexProgram {
         spec: &Spec,
         is_noun: &dyn Fn(&str) -> bool,
     ) -> bool {
-        let Some(effect) = spec.effects.first() else {
+        let Some(effect) = claim_effect(spec) else {
             return false;
         };
         if effect.kind != "predicate" || !matches!(effect.relation.as_str(), "is" | "are") {
@@ -190,6 +253,70 @@ impl ComplexProgram {
             "signed",
             &[claim, subject, predicate, polarity, modality, condition],
         ));
+    }
+
+    /// Add the signed claim a `Spec` states. `false` when the spec states no
+    /// predicate claim or has no nameable subject/value.
+    pub fn add_signed_spec(&mut self, spec: &Spec) -> bool {
+        let Some(mut claim) = signed_claim(spec) else {
+            return false;
+        };
+        claim.claim = format!("{}:{}", claim.claim, self.next_claim);
+        self.next_claim += 1;
+        self.add_signed_claim_in(
+            &claim.claim,
+            &claim.subject,
+            &claim.predicate,
+            claim.polarity,
+            &claim.modality,
+            &claim.condition,
+        );
+        self.signed.push(claim);
+        true
+    }
+
+    /// The contradicting pairs the pack proves: every positive/negative pair
+    /// of the same subject, value, and condition. The pack is evaluated once,
+    /// so a pair is `Proven`, never a guess; a pair under different conditions
+    /// or a different value is not a contradiction.
+    pub fn contradictions(&self) -> Vec<(String, String)> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        let mut groups: std::collections::BTreeMap<ClaimKey, Vec<&SignedClaim>> =
+            std::collections::BTreeMap::new();
+        for claim in &self.signed {
+            groups
+                .entry((&claim.subject, &claim.predicate, &claim.condition))
+                .or_default()
+                .push(claim);
+        }
+        let mut out = Vec::new();
+        for group in groups.values() {
+            for a in group.iter().filter(|claim| claim.polarity != "negative") {
+                for b in group.iter().filter(|claim| claim.polarity == "negative") {
+                    if matches!(
+                        knowledge.answer(&crate::GroundAtom::new(
+                            "contradicts",
+                            vec![a.claim.clone(), b.claim.clone()]
+                        )),
+                        crate::Answer::Proven { .. }
+                    ) {
+                        out.push((a.claim.clone(), b.claim.clone()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The signed claims in the pack, each with its condition: the count a
+    /// document projects, not a guess.
+    pub fn signed_claims(&self) -> usize {
+        self.facts
+            .iter()
+            .filter(|fact| fact.contains(" signed("))
+            .count()
     }
 
     /// One direct call. The caller has a single known target.
@@ -526,6 +653,45 @@ mod tests {
             quiet.answer(&crate::GroundAtom::new("panics", vec!["quiet".to_string()])),
             crate::Answer::Unknown { .. }
         ));
+    }
+
+    #[test]
+    fn a_spec_enters_the_pack_with_its_condition() {
+        let spec = crate::spec::project_claim(
+            "doc",
+            "When the tank is full, the pump is off.",
+            1,
+            &|word| matches!(word, "is" | "are"),
+        )
+        .expect("guarded claim");
+        let opposite = crate::spec::project_claim(
+            "doc",
+            "When the tank is full, the pump is not off.",
+            2,
+            &|word| matches!(word, "is" | "are"),
+        )
+        .expect("guarded negative");
+        let elsewhere = crate::spec::project_claim(
+            "doc",
+            "When the tank is empty, the pump is not off.",
+            3,
+            &|word| matches!(word, "is" | "are"),
+        )
+        .expect("another condition");
+        let mut program = ComplexProgram::new();
+        assert!(program.add_signed_spec(&spec));
+        assert!(program.add_signed_spec(&opposite));
+        assert!(program.add_signed_spec(&elsewhere));
+        // The same guard: opposite polarity is the one proven contradiction.
+        assert_eq!(
+            program.contradictions(),
+            vec![("doc:1:0".to_string(), "doc:2:1".to_string())]
+        );
+        // The claim is the matrix clause, not `When the tank`.
+        let signed = signed_claim(&spec).expect("signed");
+        assert_eq!(signed.subject, "pump");
+        assert_eq!(signed.predicate, "off");
+        assert_eq!(signed.condition, condition_key("the tank is full"));
     }
 
     #[test]
