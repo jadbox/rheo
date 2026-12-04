@@ -1338,6 +1338,20 @@ review rules for every change.
     `an_example_paragraph_is_not_a_factual_premise`. Falsifier: an example claim
     is admitted as a premise, or a factual paragraph is excluded.
 
+127. **One order, two projections: the recent laws have code projections.**
+    The whitepaper's shared-IR section states the code projection of each recent
+    prose law: definition -> contract; chain/closure -> contract composition;
+    transitive reduction -> a wrapper or duplicate operation; cue definition ->
+    `type`/`use ... as` naming (0-cell); assertion context -> a doc-comment
+    fenced example or test fixture (shown, not the contract); closure answer -> a
+    contract question from the callees' contracts. The adapter is a lexer, block
+    splitter, and statement table; the mechanism lives in the engine. A **paired
+    fixture** is the proof (rule 20): a prose sentence and its adapter body are
+    the same operation iff `Body::key()` / `Spec` is equal. A second code
+    optimizer is not the design. Next: a paired fixture for the example-context
+    law; the C7.101 wrapper cut is the first code reduction. Falsifier: a code
+    projection needs a second law, or a paired fixture's `Spec` differs.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

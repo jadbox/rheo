@@ -2081,6 +2081,18 @@ PDF** labels are not paragraph-initial, so its `poodle -> dog via beagle`
 remains a **named layout limitation**. The class/dense corpora are unchanged
 (146/66/80; 16/10/5).
 
+**C7.105 one order, two projections: the recent laws have code projections
+(landed 2026-12-04).** The whitepaper's shared-IR section states the code
+projection of each recent prose law: definition -> contract; chain/closure ->
+contract composition; transitive reduction -> a wrapper or duplicate operation;
+cue definition -> `type`/`use ... as` naming (0-cell); assertion context -> a
+doc-comment fenced example or test fixture (shown, not the contract); closure
+answer -> a contract question from the callees' contracts. The adapter is a
+lexer, block splitter, and statement table; the mechanism lives in the engine. A
+**paired fixture** is the proof (rule 20): a prose sentence and its adapter body
+are the same operation iff `Body::key()` / `Spec` is equal. A second code
+optimizer is not the design.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
