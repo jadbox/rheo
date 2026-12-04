@@ -1682,6 +1682,15 @@ review rules for every change.
     claim finding stays a named semantic gap. Falsifier: a body with no guard is
     called a law, or a body law is counted as a claim law.
 
+153. **The project ledger joins the guide citation and the body law.**
+    `condense <dir>` prints one row per guide anchor: the guide path:line, the
+    body file:name, the status (claim law/finding, body law/gap), and the
+    claim/guard. The guide claim is the **paragraph** around the anchor; a table
+    row, heading, or fence is not a claim. Measured: `rheo ./` **19 body laws,
+    17 body gaps, 1 claim finding, 0 claim laws**; the guide is silent on the
+    procedures, so the body is the contract. Falsifier: a ledger row has one
+    citation, or a table row is called a guide claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
