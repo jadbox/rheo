@@ -6746,7 +6746,10 @@ fn low_high(clause: &str) -> Option<(String, String, String)> {
 /// `every second` -> `1s`; `every 2 seconds` -> `2s`.
 fn period(text: &str) -> Option<String> {
     let at = find_phrase(text, "every")?;
-    let rest = &text[at + "every ".len()..];
+    // `find_phrase` may return an index whose phrase runs past the end (a
+    // multi-byte lowercase expansion makes the offsets disagree); a slice at a
+    // bad boundary is not a period, it is a refusal.
+    let rest = text.get(at + "every ".len()..)?;
     let words: Vec<&str> = rest.split_whitespace().collect();
     match words.as_slice() {
         ["second", ..] => Some("1s".to_string()),

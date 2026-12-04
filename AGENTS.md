@@ -2124,6 +2124,18 @@ review rules for every change.
     states. Falsifier: a cue word admits a claim the reader refuses, or a
     parsed guide sentence is not counted.
 
+190. **A guide example is a claim when it opens with the anchor and the reader
+    parses it.** `condense` also reads a backticked example sentence in the
+    guide, but only when its first word is the anchor (a list that merely
+    mentions the name is not a claim) and an ellipsis is read as the omitted
+    arms of one shape and removed before projecting. This is a guide
+    convention, not engine grammar: a source sentence is never granted an
+    ellipsis. Measured: `kind_rank` [whitepaper:3600] is a composition law
+    (`case`, `default`); **1 law, 12 gaps of 13**, the rest named by class. The
+    `period` reader also stopped panicking on an out-of-range slice: a bad
+    boundary is a refusal. Falsifier: a list line becomes a claim, or an
+    ellipsis is accepted in a source sentence.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

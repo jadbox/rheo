@@ -482,7 +482,12 @@ fn report(dir: &Path) -> Result<(), String> {
     // A gap names the missing class, or the reason the guide states nothing.
     let mut composition_gaps: Vec<(&str, Option<&'static str>)> = Vec::new();
     for (anchor, path, line, fact, _, _, kinds) in &derived {
-        let stated = guide_operation_kinds(path, *line, anchor);
+        let mut stated = guide_operation_kinds(path, *line, anchor);
+        for kind in guide_example_kinds(path, anchor) {
+            if !stated.contains(&kind) {
+                stated.push(kind);
+            }
+        }
         let missing = kinds.iter().find(|kind| !stated.contains(kind));
         if missing.is_none() {
             composition_laws += 1;
@@ -668,6 +673,45 @@ fn statement_kinds(text: &str) -> Vec<&'static str> {
             continue;
         }
         let Ok(spec) = rheo_reason::spec::project_prose("claim", sentence) else {
+            continue;
+        };
+        for effect in &spec.effects {
+            if is_operation_kind(effect.kind) && !kinds.contains(&effect.kind) {
+                kinds.push(effect.kind);
+            }
+        }
+    }
+    kinds
+}
+
+/// The guide's example sentence for `anchor`: a backticked sentence in the
+/// guide that names the function. An ellipsis in an example stands for the
+/// omitted arms of one shape, so it is removed before the sentence projects;
+/// the sentence still states the shape. A code fence that does not project is
+/// not a claim.
+fn guide_example_kinds(path: &std::path::Path, anchor: &str) -> Vec<&'static str> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut kinds = Vec::new();
+    for line in text.lines() {
+        if !line.contains(anchor) || !line.contains('`') {
+            continue;
+        }
+        let sentence = line.replace('`', "");
+        let sentence = sentence
+            .replace("…;", "")
+            .replace("…,", "")
+            .replace('…', "")
+            .trim()
+            .trim_matches(['(', ')', ' '])
+            .to_string();
+        // The example is a sentence *about* the anchor: it must open with the
+        // name. A list that merely mentions it is not a claim.
+        if sentence.split_whitespace().next() != Some(anchor) {
+            continue;
+        }
+        let Ok(spec) = rheo_reason::spec::project_prose("example", &sentence) else {
             continue;
         };
         for effect in &spec.effects {
@@ -917,6 +961,23 @@ mod tests {
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");
         assert_eq!(discover(&make).map(|profile| profile.name), Some("make"));
         let _ = fs::remove_dir_all(&make);
+    }
+
+    #[test]
+    fn the_composition_claim_reads_an_abbreviated_example() {
+        use super::guide_example_kinds;
+        let dir = std::env::temp_dir().join(format!("rheo-example-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("guide.md");
+        std::fs::write(
+            &path,
+            "(`kind_rank` returns `0` when `kind` is `\"definition\"`; …; otherwise `5`. )\n\ncovered functions are `kind_rank`, `kind_name`.\n",
+        )
+        .expect("write");
+        let kinds = guide_example_kinds(&path, "kind_rank");
+        assert!(kinds.contains(&"case"), "{kinds:?}");
+        assert!(kinds.contains(&"default"), "{kinds:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
