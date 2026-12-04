@@ -1838,6 +1838,16 @@ duplicates are removed: **5 insertions / 19 deletions (net -14 lines)**. The
 `rheo-cli` and `rheo-code` are green; clippy clean. This is a thin-adapter
 duplicate cut, not a 25-50% feature rewrite.
 
+**C7.84 canonical public crates have no duplicate module (measured refusal,
+2026-12-04).** Scanned `zoxide` (112 functions), `tealdeer` (89), `semver` (88),
+`heck` (112 + 16 tests), `sd` (46 library), and `human-panic` (16): **0 dead
+production functions and 0 duplicate function bodies**. The audit now excludes
+`main`/`#[test]` (C7.77), so the 0 is a production count. The engine's own
+duplicate cuts are the real wins: C7.74 (FNV, net -9), C7.75 (identifier, net
+-21), C7.83 (prose path, net -14), **total net -44 source lines**. A 25-50%
+feature deletion needs a product with a genuinely redundant feature; canonical
+public crates do not carry one.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

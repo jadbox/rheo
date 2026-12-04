@@ -1040,6 +1040,17 @@ review rules for every change.
     duplicate cut, not a 25-50% feature rewrite. Falsifier: a second prose-path
     predicate returns, or a real prose extension is missed.
 
+106. **Canonical public crates have no duplicate module.**
+    Scanned `zoxide` (112 functions), `tealdeer` (89), `semver` (88), `heck`
+    (112 + 16 tests), `sd` (46 library), and `human-panic` (16): **0 dead
+    production functions and 0 duplicate function bodies**. The audit now
+    excludes `main`/`#[test]` (C7.77), so the 0 is a production count. The
+    engine's own duplicate cuts are the real wins: C7.74 (FNV, net -9), C7.75
+    (identifier, net -21), C7.83 (prose path, net -14), **total net -44 source
+    lines**. A 25-50% feature deletion needs a product with a genuinely redundant
+    feature; canonical public crates do not carry one. Falsifier: a public crate
+    with a duplicate production module or function and a green suite is found.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
