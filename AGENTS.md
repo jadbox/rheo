@@ -1480,10 +1480,16 @@ review rules for every change.
     and the quotient is **3/3, 0.00%/0.00%**. The second is `tmpagent/invoice`:
     `total_amount`/`total`, **4/3, 25.00%/24.18%**; the dead `total_amount` is
     cut, the crate tests 4+1 green, and the quotient is **3/3, 0.00%/0.00%**.
-    These probes are authored; the 60% prevalence remains a named refusal (no
-    non-authored Denominator B). Falsifier: a collection's copies are called one
-    artifact's 60%, a type-blind key merges two owners, or a duplicate cut changes
-    behavior without its test.
+    These probes are authored. **The real Denominator B is measured:** `dzog3d`
+    is **1982 accepted, 6 operations (0.30%), 6/6 keys, R_dist 0.00%**, `loop`
+    544, `quote` 678. With `rheo-reason` 0.00%, canonical crates 0%, `dzoglang2d`
+    ~6%, and the Undivided 0.71%, the D7 falsifier (>=5 real corpora below 25%)
+    is **met: the >60% lossless prevalence is falsified**. The 68.6% fixture and
+    the 68.5% collection are authored overcomplexity/copies. The next step is the
+    **super-compiler** (behavioral re-synthesis from the spec), not another
+    compaction. Falsifier: a collection's copies are called one artifact's 60%,
+    a type-blind key merges two owners, or a duplicate cut changes behavior
+    without its test.
 
 ## Working method
 
