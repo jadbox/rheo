@@ -1573,6 +1573,20 @@ review rules for every change.
     a new top-level verb for a project report, or a guide that must be named by
     hand.
 
+144. **A per-class rescan is one histogram; the engine derives it.**
+    `rescan_to_histogram` recognizes the `mean_iou` shape — `sum = 0.0`,
+    `used = 0`, `for class in 0..classes`, two `a.iter().zip(b.iter())` scans
+    filtered by `== class && == class` / `== class || == class`, and the
+    `intersection as f64 / union as f64` mean — and rewrites it to one pass over
+    an intersection/union histogram. The guard refuses a different predicate,
+    collection, or accumulator. The output is the C7.129 histogram; the dzog3d
+    differential grid proves that histogram bit-identical (2/2 mutants).
+    End-to-end: `simplify` on the old fixture **1 rewritten, 0 refused**, the
+    independent grid green, `check` exact. This is the first **algorithmic**
+    reduction the engine derives, not one an author supplied. Falsifier: a
+    near-miss predicate is rewritten, or a derived histogram disagrees with the
+    grid.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

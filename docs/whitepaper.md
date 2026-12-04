@@ -1182,6 +1182,7 @@ plus a separate code optimizer; each is the same order projected onto code:
 | cue definition | `we call X Y` → `X is Y`; a bare naming is a 0-cell | `type X = Y` / `use ... as` is a naming, not a body |
 | assertion context | an example/section is shown, not asserted | a doc-comment fenced example is shown, not the contract; a test fixture is an example |
 | closure answer | a class question with a two-premise proof | a contract question answered from the callees' contracts |
+| algorithmic reduction | a per-class rescan of the same pairs | one histogram pass (`O(classes * n)` → `O(n + classes)`) |
 
 The adapter is a lexer, a block splitter, and a statement table; the mechanism
 (definition, chain, reduction, example) lives in the engine. A paired fixture is
@@ -1196,6 +1197,16 @@ nearest manifest or `.git`. `optimize ./` keeps the per-file projection. The
 guide is not a corpus to summarize; it is the acceptance spec the code is
 checked against. The report is read-only; a rewrite is still one law at a time
 with its covering test and `check`.
+
+**An algorithmic reduction is derived, not authored.** The rescan → histogram
+law reads a per-class rescan of two zipped masks — an intersection and a union
+count for each class, then a mean — as one pass over an intersection/union
+histogram. The guard is the whole shape: the seed accumulators, the class
+variable, the same zipped pair, the `&&`/`||` predicates, and the mean
+accumulation; a near miss refuses. The differential grid is the oracle: the
+derived body must reproduce the independent per-class reference over the mask
+grid, and the out-of-range labels are the same. The measure is the operation's
+cost, not the line count.
 
 **The reduction scan is measured.** The code projection of the transitive
 reduction is `code_source::reduce_forwarders`: a private free function whose
