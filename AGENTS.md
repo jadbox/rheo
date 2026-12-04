@@ -523,6 +523,16 @@ review rules for every change.
     escaped quote splits an arm, or the dogfood assess refuses a function it
     previously explained.
 
+56. **A page-local code example is not a document-wide subject.** The Rust book
+    reported "this code will compile" (p102) against "this code won't compile"
+    (p145); the referent is one example on one page. Deictic sentences (`this
+    code`, `this example`, `the program`, ...) now require the same page. The
+    Rust book reports **0 contradictions, 10 revisions**, sound over 7909
+    sentences. `CompactReport::illogicality_receipts` returns every duplicate
+    receipt; the Go book yields 5 two-citation duplicate receipts with a sound
+    render. Falsifier: a deictic code example is compared across pages, or a
+    duplicate receipt cites one side.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

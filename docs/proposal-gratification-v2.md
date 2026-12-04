@@ -1371,14 +1371,23 @@ ended a string at an escaped quote and then split on the comma inside it.
 **52/52**, and the dogfood test `rheo_explains_its_own_separator_key` asserts
 `receipt --assess` reports no refusal.
 
-**C7.32 next law (P0): a true positive in a larger real corpus, or an essential
-rewrite beyond the set cut.** The self-reader gap is closed and the receipt has
-both paths. The next evidence is a two-citation true positive found in a larger
-real document, or a prose/code rewrite that removes more than the single
-doc-036 -> doc-010 sentence. Falsifier: a true positive with one citation, or a
-rewrite without a derivation.
+**C7.32 page-local code examples are not contradictions; multi-cut receipts
+(landed 2026-12-03).** The Rust book reported "this code will compile" (p102)
+against "this code won't compile" (p145); the referent is a page-local code
+example, not a document-wide subject. Deictic sentences (`this code`, `this
+example`, `the program`, ...) now require the same page. The Rust book reports
+**0 contradictions, 10 revisions**, sound over **7909 sentences**.
+`CompactReport::illogicality_receipts` returns every duplicate receipt; the Go
+book yields **5** two-citation duplicate receipts with a sound render.
 
-**C7.10 (after C7.32).** A precision-gated relation admission **per clause**:
+**C7.33 next law (P0): a true positive in a larger real corpus, or an essential
+rewrite beyond the set cut.** The false-positive classes are now filtered; the
+next evidence is a two-citation true positive found in a larger real document,
+or a prose/code rewrite that removes more than the single doc-036 -> doc-010
+sentence. Falsifier: a true positive with one citation, or a rewrite without a
+derivation.
+
+**C7.10 (after C7.33).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

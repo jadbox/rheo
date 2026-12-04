@@ -794,6 +794,12 @@ value may contain an escaped quote and a comma; splitting there invents an arm
 without `=>`. The syntax reader tracks the escape, and rheo explains its own
 `separator_key` arm rather than refusing it.
 
+**A page-local code example is not a document-wide subject.** "This code
+compiles" and "this code does not compile" may describe two examples on two
+pages; the deictic referent is local. A contradiction over a deictic sentence
+requires the same page. Multiple duplicate cuts are each stored as their own
+two-citation receipt.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the
