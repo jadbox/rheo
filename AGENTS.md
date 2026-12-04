@@ -1506,6 +1506,22 @@ review rules for every change.
     `OverlayProofs` returns, or an equal-tier branch loses a derivation without a
     test.
 
+139. **The super-compiler is a 4-tuple, and a weak oracle refuses.**
+    The honest target is (1) an algorithmic resource reduction (strict Pareto on
+    passes/comparisons/allocs/space + a measured workload at N=10,000), (2)
+    one-order IR identity (`Body::key(before) == Body::key(after)`), (3) a **live
+    mutant-kill oracle** (100% of seeded behavioral mutants die, else
+    `UnknownWeakOracle`), and (4) an honest corpus denominator. `dzog3d`'s basic
+    tests are **vacuous**: `mean_iou`'s only test passes a constant stub;
+    `clear_at`/`field_chart_order` have 0 tests. The `mean_side -> Average` is a
+    **canonical read** (the same `sum/len`; `check` exact), not a code rewrite.
+    The first real law is the engine IR **`SortThenFirst -> Body::ArgMin`** on the
+    live `choose_action`/`first` dogfood, with `dzog3d::mean_iou` as the shadow
+    oracle. The 544 `dzog3d` loops are a **loser** (0.30% -> ~1.5%, zero
+    rewrites); the census excludes `archive` (40 loops; 1982 -> 1865 accepted).
+    Falsifier: a rewrite is accepted with a surviving mutant, `Body::key`
+    changes, or a collection's order is observed after `.first()`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

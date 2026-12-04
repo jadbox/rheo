@@ -260,7 +260,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
                 .is_some_and(|name| {
                     matches!(
                         name,
-                        "target" | ".git" | "tests" | "templates" | "examples" | "benches"
+                        "target" | ".git" | "tests" | "templates" | "examples" | "benches" | "archive"
                     )
                 });
             if !skip {
