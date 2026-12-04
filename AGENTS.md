@@ -1219,6 +1219,24 @@ review rules for every change.
     45.2%**, property **25/56 = 44.6%**, cue **20/61 = 32.8%**, combined
     **111/265 = 41.9%**. Falsifier: a clean triple in the page is missed.
 
+119. **The definitional closure is a read-only projection with witnesses.**
+    A design review (`docs/brainstorming/2026-12-04-closure.md`,
+    Carmack/Hiley/Data) decided the closure is a **definitional** projection,
+    not a class proof: counts are not proof, so each derived link carries its
+    two-premise middle; `roots` was renamed `top`; a class term is bounded at 8
+    words. `class_closure` reports `direct`, `derived`, `covered`, `top`, and
+    `pairs`. Fixture: 3 direct -> **3 derived** (`alpha -> gamma via beta`,
+    `alpha -> delta via gamma`, `beta -> delta via gamma`), covered 6, top 1,
+    sound. Combined corpus: direct 207, **derived 26**, covered 233, top 90, 26
+    clean pairs (`bats -> animal via mammal`). The Undivided: direct 66,
+    **derived 0**, covered 66, top 64 — its 66 class definitions are a flat
+    list, not an order; the initial 1 derived pair was a long OCR artifact,
+    removed by the term bound. The closure is read-only: no new claim rows, no
+    cut, the stated core/render unchanged. Test:
+    `the_closure_derives_unstated_class_links`. Falsifier: a derived pair with no
+    middle, a long OCR term as a distinction, or a closure that changes the
+    stated entailments/render.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

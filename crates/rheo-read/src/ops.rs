@@ -1818,6 +1818,20 @@ pub struct Condensation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosureReport {
+    /// Stated universal class definitions (the distinctions).
+    pub direct: usize,
+    /// Closure edges not stated (the rest the distinctions entail).
+    pub derived: usize,
+    /// Closure edges (direct + derived).
+    pub covered: usize,
+    /// Classes with no incoming edge (the top of the order).
+    pub top: usize,
+    /// Each derived link with its two-premise middle: `a -> c via b`.
+    pub pairs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompactReport {
     pub scope_label: Option<String>,
     pub page_range: Option<(usize, usize)>,
@@ -1837,6 +1851,9 @@ pub struct CompactReport {
     pub entailments: Vec<Entailment>,
     pub entailed_count: usize,
     pub entailed_sentence_count: usize,
+    /// The transitive class closure: stated distinctions and the rest they
+    /// entail, whether or not the text states the rest.
+    pub closure: ClosureReport,
     pub candidate_count: usize,
     /// Every unparsed sentence's coverage cause, with characters.
     pub coverage: Vec<CoverageCount>,
@@ -2046,6 +2063,13 @@ impl CompactReport {
                         .iter()
                         .filter(|claim| claim.status == "admitted")
                         .count(),
+                },
+                "closure": {
+                    "direct": self.closure.direct,
+                    "derived": self.closure.derived,
+                    "covered": self.closure.covered,
+                    "top": self.closure.top,
+                    "pairs": self.closure.pairs,
                 },
                 "unparsed_frontier": self.unparsed_count,
                 "term_basis": self
@@ -3712,6 +3736,81 @@ fn slice_document(
     })
 }
 
+/// The transitive closure of the admitted universal class definitions. The
+/// direct edges are the distinctions the text states; the derived edges are the
+/// rest those distinctions entail, whether or not the text states them.
+pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> ClosureReport {
+    let lemma = |term: &str| {
+        let base = normalize_claim_term(term);
+        wordnet.lemmatize(&base)
+    };
+    let mut direct: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for claim in claims {
+        if claim.status != "admitted" || claim.pattern != "definition" {
+            continue;
+        }
+        if !matches!(claim.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        // A class term is a short noun phrase; a 30-word OCR clause is not a
+        // distinction. This is the closure's precision bound, not the chain's.
+        if claim.subject.split_whitespace().count() > 8
+            || claim.object.split_whitespace().count() > 8
+        {
+            continue;
+        }
+        direct
+            .entry(lemma(&claim.subject))
+            .or_default()
+            .insert(lemma(&claim.object));
+    }
+    let nodes: BTreeSet<String> = direct
+        .keys()
+        .chain(direct.values().flatten())
+        .cloned()
+        .collect();
+    let mut closure: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut pairs = Vec::new();
+    for start in &nodes {
+        let mut seen = BTreeSet::new();
+        let mut via: BTreeMap<String, String> = BTreeMap::new();
+        let mut stack = vec![start.clone()];
+        while let Some(node) = stack.pop() {
+            if let Some(targets) = direct.get(&node) {
+                for target in targets {
+                    if seen.insert(target.clone()) {
+                        via.insert(target.clone(), node.clone());
+                        stack.push(target.clone());
+                    }
+                }
+            }
+        }
+        let direct_targets = direct.get(start).cloned().unwrap_or_default();
+        for target in &seen {
+            if !direct_targets.contains(target) {
+                let middle = via.get(target).cloned().unwrap_or_default();
+                pairs.push(format!("{start} -> {target} via {middle}"));
+            }
+        }
+        closure.insert(start.clone(), seen);
+    }
+    pairs.sort();
+    let direct_count: usize = direct.values().map(BTreeSet::len).sum();
+    let covered: usize = closure.values().map(BTreeSet::len).sum();
+    let incoming: BTreeSet<String> = direct.values().flatten().cloned().collect();
+    let top = nodes
+        .iter()
+        .filter(|node| !incoming.contains(*node))
+        .count();
+    ClosureReport {
+        direct: direct_count,
+        derived: covered.saturating_sub(direct_count),
+        covered,
+        top,
+        pairs,
+    }
+}
+
 /// Classify sentences in `text` (or a chapter/page slice) into `essential`,
 /// `duplicate`, `scaffolding`, and `unparsed`, run the integrated consistency
 /// and numeric/dimensional weed, and optionally emit compacted prose gated by
@@ -4779,6 +4878,7 @@ pub fn compact_prose(
             .or_default() += 1;
     }
 
+    let closure = class_closure(&slice_graph.claims, wordnet);
     Ok(CompactReport {
         scope_label,
         page_range,
@@ -4793,6 +4893,7 @@ pub fn compact_prose(
         weed_findings,
         entailed_count: entailments.len(),
         entailed_sentence_count,
+        closure,
         candidate_count,
         coverage,
         entailments,

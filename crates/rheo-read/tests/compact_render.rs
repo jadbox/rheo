@@ -1365,6 +1365,32 @@ fn the_combined_closed_corpus_has_a_quarter_core() {
 }
 
 #[test]
+fn the_closure_derives_unstated_class_links() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("closure corpus");
+    assert_eq!(report.closure.direct, 3, "{:?}", report.closure);
+    assert_eq!(report.closure.derived, 3, "{:?}", report.closure);
+    assert_eq!(report.closure.covered, 6, "{:?}", report.closure);
+    assert_eq!(report.closure.top, 1, "{:?}", report.closure);
+    assert_eq!(report.closure.pairs.len(), 3, "{:?}", report.closure);
+    assert!(
+        report
+            .closure
+            .pairs
+            .iter()
+            .any(|pair| pair == "alpha -> gamma via beta"),
+        "{:?}",
+        report.closure.pairs
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("closure: {} pairs", report.closure.pairs.len());
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
