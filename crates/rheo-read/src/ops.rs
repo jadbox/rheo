@@ -1330,6 +1330,9 @@ pub enum CoverageCause {
     ClaimShapeMiss,
     ClaimSeamMiss,
     ClaimIndexMiss,
+    /// The sentence is led by a subordinating conjunction: a complex
+    /// sentence, not a simple claim.
+    SubordinateClause,
     Other,
 }
 
@@ -1354,6 +1357,7 @@ impl CoverageCause {
             CoverageCause::ClaimShapeMiss => "claim_shape_miss",
             CoverageCause::ClaimSeamMiss => "claim_seam_miss",
             CoverageCause::ClaimIndexMiss => "claim_index_miss",
+            CoverageCause::SubordinateClause => "subordinate_clause",
             CoverageCause::Other => "other",
         }
     }
@@ -1378,6 +1382,7 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::ClaimShapeMiss,
     CoverageCause::ClaimSeamMiss,
     CoverageCause::ClaimIndexMiss,
+    CoverageCause::SubordinateClause,
     CoverageCause::Other,
 ];
 
@@ -1394,6 +1399,7 @@ fn coverage_cause(reason: &str) -> CoverageCause {
         "table row" => CoverageCause::Table,
         "heading" | "horizontal rule" => CoverageCause::Heading,
         "no claim in the declared verb lexicon" => CoverageCause::NoVerb,
+        "subordinate clause, not a simple claim" => CoverageCause::SubordinateClause,
         "no terminal period" => CoverageCause::NoTerminal,
         "not a declarative claim" => CoverageCause::NotDeclarative,
         _ => CoverageCause::Other,

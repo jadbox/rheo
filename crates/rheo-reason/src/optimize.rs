@@ -2348,6 +2348,10 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
             .iter()
             .filter(|other| mentions_word(other, &coll))
             .count();
+        // The facts the law observes at this site, not flags: an unobserved
+        // order or a second reader refuses the certificate.
+        let mut one_later_use = true;
+        let mut order_unobserved = uses == 0;
         if filtered {
             if uses != 1 {
                 out.push(line.to_string());
@@ -2365,14 +2369,14 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join("\n");
-            if !chain.contains("filter(")
-                || !chain.contains(&format!("== {pat}"))
-                || order_sensitive(&chain)
-            {
+            let sensitive = order_sensitive(&chain);
+            if !chain.contains("filter(") || !chain.contains(&format!("== {pat}")) || sensitive {
                 out.push(line.to_string());
                 at += 1;
                 continue;
             }
+            one_later_use = uses == 1;
+            order_unobserved = !sensitive;
         } else if uses != 0 {
             out.push(line.to_string());
             at += 1;
@@ -2381,7 +2385,13 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
         // The refinement certificate is load-bearing: the law emits only a
         // move whose obligations are proved and whose profile strictly
         // dominates. The first row is the 4.19 `sort_then_first` move.
-        if !crate::refine::sort_first_certificate(&coll, &key).accepted() {
+        let facts = crate::refine::SortFacts {
+            stable_sort: !line.contains("unstable"),
+            pure_key: pure_key(&key),
+            one_later_use,
+            order_unobserved,
+        };
+        if !crate::refine::sort_first_certificate(&coll, &key, facts).accepted() {
             out.push(line.to_string());
             at += 1;
             continue;

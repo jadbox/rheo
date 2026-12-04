@@ -1943,6 +1943,32 @@ review rules for every change.
     not. Falsifier: a noun phrase is a law, or a different predicate
     contradicts.
 
+177. **A certificate proves the facts its site observed, not a constant.** The
+    `sort_then_first` certificate carried four `Proved` rows regardless of the
+    source. `refine::SortFacts` now carries `stable_sort`, `pure_key`,
+    `one_later_use`, and `order_unobserved`, and each false fact is a
+    `Refused(name)` row, so `accepted()` cannot fire. `optimize::sort_then_first`
+    derives the four from the line it reads (`!line.contains("unstable")`,
+    `pure_key(&key)`, the later-use count, and the order-sensitive chain) and
+    passes them. Measured: the real `candidates.sort_by_key` + `first` still
+    rewrites; `sort_unstable_by_key`, a call key, `take(1)`, `windows(2)`, and a
+    second use all refuse; `refine` 6 tests. Falsifier: a certificate row is
+    `Proved` while the site's fact is false, or a refused fact still rewrites.
+
+178. **A subordinate-led sentence is a complex sentence, not a simple claim.**
+    `project_claim` read `When x is empty, all men are mortal.` as one predicate
+    with subject `When x`, minting a fragment subject and a bogus `the`
+    quantifier. `spec::claim_refusal` names the cue
+    (`when/whenever/if/unless/while/whereas/because/although/though/since/after/
+    before/until/once`); the reader records a `subordinate_clause` skip instead
+    of a claim. Measured: the cue cases refuse, `The door is open.` and a
+    `Given ...` lead are unaffected; the 40-doc `prose_docs`, `prose_half`,
+    `consistency_gold`, `consistency`, and the 39 `compact_render` tests over the
+    Undivided Universe are green; the 40 gold docs lose 5 subordinate-led
+    pseudo-claims. The guard split (`When C, S` as guard + claim) is a named
+    gap, not a reader law yet. Falsifier: a fragment subject is admitted as a
+    claim, or a simple declarative is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

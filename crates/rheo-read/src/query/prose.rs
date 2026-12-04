@@ -6,7 +6,7 @@
 //! named, not read as prose.
 
 use rheo_reason::spec::is_noun_phrase;
-use rheo_reason::spec::{Span, Spec, project_claim};
+use rheo_reason::spec::{Span, Spec, claim_refusal, project_claim};
 
 /// One document sentence that yielded no claim, with the reason it refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +217,14 @@ fn flush(
             document.skipped.push(Skip {
                 span,
                 reason: "noun phrase, not a clause".to_string(),
+                sentence: sentence.to_string(),
+            });
+            continue;
+        }
+        if let Some(reason) = claim_refusal(sentence) {
+            document.skipped.push(Skip {
+                span,
+                reason: reason.to_string(),
                 sentence: sentence.to_string(),
             });
             continue;

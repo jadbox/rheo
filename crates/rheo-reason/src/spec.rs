@@ -2142,12 +2142,33 @@ pub fn state_guards(spec: &Spec) -> Vec<String> {
         .collect()
 }
 
+/// A sentence led by a subordinating conjunction is a complex sentence: the
+/// matrix clause follows the comma, and the leading clause is a condition, not
+/// the claim's subject. Until the clause split lands, the sentence is refused
+/// by name rather than admitted with a fragment subject (`When x`).
+pub fn claim_refusal(sentence: &str) -> Option<&'static str> {
+    let first = sentence
+        .split_whitespace()
+        .next()?
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_ascii_lowercase();
+    const CUES: [&str; 14] = [
+        "when", "whenever", "if", "unless", "while", "whereas", "because", "although", "though",
+        "since", "after", "before", "until", "once",
+    ];
+    CUES.contains(&first.as_str())
+        .then_some("subordinate clause, not a simple claim")
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
     line: usize,
     is_verb: &dyn Fn(&str) -> bool,
 ) -> Option<Spec> {
+    if claim_refusal(sentence).is_some() {
+        return None;
+    }
     let sentence = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = sentence.strip_suffix('.')?;
     let (subject, relation, object) = claim_frame_with(body, is_verb)?;
@@ -7747,6 +7768,33 @@ mod reduction_binder_tests {
         let prose = "`f` returns the sum of `xs` with binders `not a name` and `x`.";
         let spec = project_prose("t", prose).expect("prose");
         assert_eq!(spec.effects[0].binders, "");
+    }
+}
+
+#[cfg(test)]
+mod claim_refusal_tests {
+    use super::*;
+
+    #[test]
+    fn a_subordinate_clause_is_refused_by_name() {
+        for sentence in [
+            "When x is empty, all men are mortal.",
+            "If the door is open, the room is warm.",
+            "While the pump runs, the tank is full.",
+        ] {
+            assert_eq!(
+                claim_refusal(sentence),
+                Some("subordinate clause, not a simple claim"),
+                "{sentence}"
+            );
+            assert!(
+                project_claim("doc", sentence, 1, &|word| matches!(word, "is" | "are")).is_none(),
+                "{sentence}"
+            );
+        }
+        for sentence in ["The door is open.", "Given the setup, the result holds."] {
+            assert_eq!(claim_refusal(sentence), None, "{sentence}");
+        }
     }
 }
 

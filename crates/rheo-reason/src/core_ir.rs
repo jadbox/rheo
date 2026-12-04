@@ -372,12 +372,21 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
                 ));
             }
             "predicate" => {
-                laws.push(signed_law(
+                let mut law = signed_law(
                     &effect.subject,
                     &value_key(&effect.relation),
                     &effect.object,
                     effect.span.clone(),
-                ));
+                );
+                // A When/If clause scopes the claim: the guard is part of the
+                // Law, so two claims under different conditions are not the
+                // same assertion.
+                if let Some(condition) = pending_guard.take()
+                    && let Node::Law(inner) = &mut law.node
+                {
+                    inner.guard = Some(Box::new(CoreIR::lit(condition)));
+                }
+                laws.push(law);
             }
             _ => {}
         }
@@ -1346,6 +1355,48 @@ mod tests {
         };
         assert_eq!(fold.step, "argmin");
         assert_eq!(fold.params.len(), 6);
+    }
+
+    #[test]
+    fn a_guarded_predicate_claim_carries_its_condition() {
+        let span = Span {
+            source: "doc".to_string(),
+            line: 1,
+        };
+        let spec = crate::spec::Spec {
+            claim: "When x is empty, all men are mortal.".to_string(),
+            effects: vec![
+                crate::spec::Effect {
+                    kind: "guard",
+                    subject: "x is empty".to_string(),
+                    relation: "when".to_string(),
+                    object: String::new(),
+                    declaration: String::new(),
+                    form: String::new(),
+                    binders: String::new(),
+                    span: span.clone(),
+                },
+                crate::spec::Effect {
+                    kind: "predicate",
+                    subject: "All men".to_string(),
+                    relation: "are".to_string(),
+                    object: "mortal".to_string(),
+                    declaration: String::new(),
+                    form: String::new(),
+                    binders: String::new(),
+                    span,
+                },
+            ],
+        };
+        let laws = laws_from_spec(&spec);
+        let Node::Law(law) = &laws[0].node else {
+            panic!("a guarded predicate is not a law");
+        };
+        assert_eq!(law.quantifiers, vec!["all"]);
+        assert!(
+            matches!(law.guard.as_deref().map(|guard| &guard.node), Some(Node::Atom(Atom::Lit(text))) if text.contains("empty")),
+            "the guard is not in the Law: {law:?}"
+        );
     }
 
     #[test]

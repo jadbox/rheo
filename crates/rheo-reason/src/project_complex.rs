@@ -148,6 +148,11 @@ impl ComplexProgram {
     }
 
     /// The one `.rhl` pack: five sorts, four predicates, two rules, then the
+    /// The scope of a claim with no When/If guard. A guard is a term like any
+    /// other, so an unconditional claim needs a distinguished constant rather
+    /// than an empty one; an empty quoted constant is a parse refusal.
+    pub const UNCONDITIONAL: &'static str = "unconditional";
+
     /// A signed claim: quantifier, predicate, polarity, and modality. Two
     /// claims of the same subject and predicate with opposite polarity
     /// contradict.
@@ -159,10 +164,31 @@ impl ComplexProgram {
         polarity: &str,
         modality: &str,
     ) {
+        self.add_signed_claim_in(
+            claim,
+            subject,
+            predicate,
+            polarity,
+            modality,
+            Self::UNCONDITIONAL,
+        );
+    }
+
+    /// A signed claim scoped by a When/If condition. Two opposite claims
+    /// contradict only under the same condition.
+    pub fn add_signed_claim_in(
+        &mut self,
+        claim: &str,
+        subject: &str,
+        predicate: &str,
+        polarity: &str,
+        modality: &str,
+        condition: &str,
+    ) {
         self.facts.insert(fact(
             claim,
             "signed",
-            &[claim, subject, predicate, polarity, modality],
+            &[claim, subject, predicate, polarity, modality, condition],
         ));
     }
 
@@ -220,14 +246,14 @@ impl ComplexProgram {
              pred direct_panics(function).\n\
              pred multi_target(function).\n\
              pred panics(function).\n\
-             pred signed(claim, entity, entity, value, value).\n\
+             pred signed(claim, entity, entity, value, value, value).\n\
              pred contradicts(claim, claim).\n\
              closed multi_target/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
              rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n\
              rule @src(\"panics-direct\") panics(?f) :- direct_panics(?f).\n\
              rule @src(\"panics-callee\") panics(?f) :- calls(?f, ?g), panics(?g), !multi_target(?f).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m), signed(?b, ?s, ?p, \"negative\", ?m).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n",
         );
         let mut facts = self.facts.clone();
         for call in &self.raw_calls {
@@ -498,6 +524,29 @@ mod tests {
         let quiet = quiet.evaluate().expect("one complex");
         assert!(matches!(
             quiet.answer(&crate::GroundAtom::new("panics", vec!["quiet".to_string()])),
+            crate::Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn a_condition_scopes_the_signed_contradiction() {
+        let mut program = ComplexProgram::new();
+        program.add_signed_claim_in("doc:1", "men", "mortal", "positive", "is", "x is empty");
+        program.add_signed_claim_in("doc:2", "men", "mortal", "negative", "is", "x is empty");
+        program.add_signed_claim_in("doc:3", "men", "mortal", "negative", "is", "x is full");
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "contradicts",
+                vec!["doc:1".to_string(), "doc:2".to_string()]
+            )),
+            crate::Answer::Proven { .. }
+        ));
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "contradicts",
+                vec!["doc:1".to_string(), "doc:3".to_string()]
+            )),
             crate::Answer::Unknown { .. }
         ));
     }
