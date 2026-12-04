@@ -652,7 +652,10 @@ fn the_undivided_universe_has_a_law_core() {
         !core.text.contains("Nor is this sort of theory"),
         "{core:?}"
     );
-    assert!(!core.text.contains("2.5"), "{core:?}");
+    assert!(
+        !core.text.contains("conclusions inevitable"),
+        "the section heading is not a law: {core:?}"
+    );
     // A real invariant survives.
     assert!(core.text.contains("gauge invariant"), "{core:?}");
     println!(
@@ -669,6 +672,33 @@ fn compact_key(text: &str) -> String {
         .filter(|ch| ch.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+fn equation_ref(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    for start in 0..chars.len() {
+        if chars[start] != '(' {
+            continue;
+        }
+        let mut seen_dot = false;
+        let mut end = start + 1;
+        while end < chars.len() && end < start + 8 {
+            if chars[end] == ')' {
+                if seen_dot {
+                    return Some(chars[start..=end].iter().collect());
+                }
+                break;
+            }
+            if chars[end] == '.' {
+                seen_dot = true;
+            }
+            if !chars[end].is_ascii_digit() && chars[end] != '.' {
+                break;
+            }
+            end += 1;
+        }
+    }
+    None
 }
 
 #[test]
@@ -717,6 +747,15 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
         .as_ref()
         .map(|c| compact_key(&c.text))
         .unwrap_or_default();
+    let basis_raw = report
+        .condensation
+        .as_ref()
+        .map(|c| c.text.clone())
+        .unwrap_or_default();
+    assert!(
+        value["condensation"]["law_spans"].as_u64().unwrap_or(0) >= 3,
+        "the core keeps the OCR equation law spans: {value}"
+    );
     let gold_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/undivided-core.tsv");
     let gold = fs::read_to_string(gold_path).expect("undivided core gold");
     let mut laws = 0usize;
@@ -743,6 +782,14 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
                     "artifact survived into the term basis: {}",
                     columns[2]
                 );
+            }
+            "unparsed_law" => {
+                if let Some(reference) = equation_ref(columns[2]) {
+                    assert!(
+                        basis_raw.contains(&reference),
+                        "equation law {reference} is missing from the core"
+                    );
+                }
             }
             _ => {}
         }

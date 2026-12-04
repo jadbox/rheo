@@ -1797,6 +1797,8 @@ pub struct Condensation {
     pub core: bool,
     /// Antecedent sentences carried so a deictic opener has a referent.
     pub antecedents: usize,
+    /// OCR equation law spans kept in the core (unparsed but law-bearing).
+    pub law_spans: usize,
     pub kept_sentences: usize,
     pub kept_chars: usize,
     pub before_chars: usize,
@@ -2041,6 +2043,11 @@ impl CompactReport {
                     .as_ref()
                     .filter(|c| c.core)
                     .map(|c| c.kept_sentences),
+                "law_spans": self
+                    .condensation
+                    .as_ref()
+                    .map(|c| c.law_spans)
+                    .unwrap_or(0),
                 "note": if self.entailed_count > 0 && self.invariance.sound {
                     "only entailed claims are dropped; the closure is the admitted ledger"
                 } else {
@@ -2055,6 +2062,7 @@ impl CompactReport {
                 "derives_claims": false,
                 "kept_sentences": c.kept_sentences,
                 "antecedents": c.antecedents,
+                "law_spans": c.law_spans,
                 "kept_chars": c.kept_chars,
                 "before_chars": c.before_chars,
                 "after_chars": c.after_chars,
@@ -2934,6 +2942,23 @@ fn has_law_cue(text: &str) -> bool {
 /// A condensation is a reading render, not the byte-preserving witness: join
 /// the kept sentences, heal a PDF hyphen at a wrap, and collapse the page's
 /// layout. A kept citation stays in `CompactSentence` (page/line).
+/// An OCR equation law: a span with `=` or an `(N.N)` reference. The reader
+/// may not parse it, but it is a law-bearing span, not prose to drop.
+fn equation_law(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.chars().count() < 20 || crate::prose_filters::is_page_furniture(trimmed) {
+        return false;
+    }
+    if trimmed.contains('=') {
+        return true;
+    }
+    trimmed.match_indices('(').any(|(at, _)| {
+        let rest = &trimmed[at + 1..];
+        let window: String = rest.chars().take(8).collect();
+        rest.chars().next().is_some_and(|ch| ch.is_ascii_digit()) && window.contains('.')
+    })
+}
+
 /// A numbered section heading (`2.1 Classical ontology`) is structure, not a
 /// claim: short, no terminal, opens with a section number. It is kept in the
 /// reading render and never counted as an essential claim.
@@ -3824,13 +3849,29 @@ pub fn compact_prose(
             })
             .map(|claim| claim.sentence.as_str())
             .collect();
+        let equations: BTreeSet<usize> = if opts.core {
+            sentences
+                .iter()
+                .enumerate()
+                .filter(|(_, sentence)| {
+                    sentence.class == SentenceClass::Unparsed
+                        && !toc_pages.contains(&sentence.page)
+                        && equation_law(&sentence.sentence)
+                })
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let core_keep: Vec<bool> = sentences
             .iter()
-            .map(|sentence| {
+            .enumerate()
+            .map(|(index, sentence)| {
                 !opts.core
                     || (sentence.class == SentenceClass::Essential
                         && (definitions.contains(sentence.sentence.as_str())
                             || has_law_cue(&sentence.sentence)))
+                    || equations.contains(&index)
             })
             .collect();
         let starts_deictic = |sentence: &str| {
@@ -3868,17 +3909,19 @@ pub fn compact_prose(
                 .iter()
                 .enumerate()
                 .filter(|(index, sentence)| {
-                    sentence.class == SentenceClass::Essential
+                    (sentence.class == SentenceClass::Essential || equations.contains(index))
                         && core_keep.get(*index).copied().unwrap_or(false)
                         && !toc_pages.contains(&sentence.page)
                 })
                 .map(|(index, sentence)| {
                     let rank = if definitions.contains(sentence.sentence.as_str()) {
                         0
-                    } else if invariant(&sentence.sentence) {
+                    } else if equations.contains(&index) {
                         1
-                    } else {
+                    } else if invariant(&sentence.sentence) {
                         2
+                    } else {
+                        3
                     };
                     (rank, sentence.page, index)
                 })
@@ -3994,7 +4037,7 @@ pub fn compact_prose(
             .iter()
             .enumerate()
             .filter(|(index, sentence)| {
-                sentence.class == SentenceClass::Essential
+                (sentence.class == SentenceClass::Essential || equations.contains(index))
                     && core_keep.get(*index).copied().unwrap_or(false)
                     && !toc_pages.contains(&sentence.page)
             })
@@ -4004,7 +4047,7 @@ pub fn compact_prose(
             .iter()
             .enumerate()
             .filter(|(index, sentence)| {
-                sentence.class == SentenceClass::Essential
+                (sentence.class == SentenceClass::Essential || equations.contains(index))
                     && core_keep.get(*index).copied().unwrap_or(false)
                     && !toc_pages.contains(&sentence.page)
             })
@@ -4051,6 +4094,7 @@ pub fn compact_prose(
             lossy: true,
             core: opts.core,
             antecedents,
+            law_spans: equations.len(),
             kept_sentences,
             kept_chars,
             before_chars,

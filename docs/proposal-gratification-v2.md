@@ -1529,11 +1529,18 @@ imports it: **5 insertions / 16 deletions (net -11 lines)**, `rheo-reason` +
 `rheo-rust` green. The one-definition oracle is
 `crates/rheo-rust/tests/one_identifier.rs`.
 
-**C7.49 next law (P0): equation law spans in the core.** The book's laws are
-equations, and the reader drops them as unparsed. Keep an OCR equation span
-(`=` or `(N.N)`) in the core with its page citation, even when it is not
-parsed; gate on the 3 `unparsed_law` gold rows. Falsifier: an equation law is
-absent while a copular fragment is present.
+**C7.49 the core keeps OCR equation law spans (landed 2026-12-03).** An
+unparsed span with `=` or an `(N.N)` reference is kept in the core with its
+page citation, ranked after definitions. Measured: Undivided **415 sentences /
+57,835 chars (93.7%)**, **379 law spans**; the gold `(3.1)`, `(4.1)`, `(8.2)`
+are present and term-basis recall rises **4/10 -> 9/10**, 3/3 artifacts
+excluded. The equation is kept as an OCR span, not parsed.
+
+**C7.51 next law (P0): a feature-level code deletion with its covering test.**
+The 25–50% code claim needs a redundant feature, branch, or wrapper chain
+removed, with the crate suite green and a contract check; a fold or peephole is
+not enough. Falsifier: a feature is deleted without its covering test, or a
+fold is sold as the core.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a

@@ -694,6 +694,15 @@ review rules for every change.
     operation cut, not a 25–50% essential rewrite. Falsifier: a second
     predicate returns, or the adapter reaches past the thin API.
 
+72. **The core keeps OCR equation law spans.** An unparsed span with `=` or an
+    `(N.N)` reference is a law-bearing span, not prose to drop. It is kept in
+    the core with its page citation, ranked after definitions. Measured on the
+    Undivided Universe: **415 sentences / 57,835 chars (93.7%)**, **379 law
+    spans**; the gold `(3.1)`, `(4.1)`, `(8.2)` are present and term-basis
+    recall rises **4/10 -> 9/10**, 3/3 artifacts excluded. The equation is kept
+    as an OCR span, not parsed into a checked law. Falsifier: a gold equation
+    law is absent, or a copular fragment is kept while an equation is dropped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
