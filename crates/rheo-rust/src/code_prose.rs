@@ -1803,9 +1803,16 @@ fn split_arms(content: &str) -> Vec<&str> {
     let mut depth = 0usize;
     let mut start = 0usize;
     let mut quote = None;
+    let mut escaped = false;
     for (index, ch) in content.char_indices() {
         if let Some(open) = quote {
-            if ch == open {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
                 quote = None;
             }
             continue;
@@ -4205,5 +4212,14 @@ mod tests {
             explain_function("fn f() { if x { a } }").expect("a lone guard is a body"),
             "f when x [then a]."
         );
+    }
+
+    #[test]
+    fn an_escaped_quote_does_not_split_a_match_arm() {
+        let arms =
+            split_arms(r#""comma" => "\", \"".to_string(), "space" => "\" \"".to_string(),"#);
+        assert_eq!(arms.len(), 2, "{arms:?}");
+        assert!(arms[0].contains("comma"));
+        assert!(arms[1].contains("space"));
     }
 }
