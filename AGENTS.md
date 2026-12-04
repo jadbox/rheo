@@ -1477,10 +1477,13 @@ review rules for every change.
     44.44% falsely merged five `new` constructors of different types). The real
     per-artifact duplicate is `tmpagent/ledger`: `credits`/`positive_total`,
     **4/3, 25.00%/23.76%**; the dead `credits` is cut, the crate tests 2+1 green,
-    and the quotient is **3/3, 0.00%/0.00%**. The 60% prevalence remains a named
-    refusal (no non-authored Denominator B). Falsifier: a collection's copies are
-    called one artifact's 60%, a type-blind key merges two owners, or a duplicate
-    cut changes behavior without its test.
+    and the quotient is **3/3, 0.00%/0.00%**. The second is `tmpagent/invoice`:
+    `total_amount`/`total`, **4/3, 25.00%/24.18%**; the dead `total_amount` is
+    cut, the crate tests 4+1 green, and the quotient is **3/3, 0.00%/0.00%**.
+    These probes are authored; the 60% prevalence remains a named refusal (no
+    non-authored Denominator B). Falsifier: a collection's copies are called one
+    artifact's 60%, a type-blind key merges two owners, or a duplicate cut changes
+    behavior without its test.
 
 ## Working method
 
