@@ -3724,11 +3724,11 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 mod tests {
     use super::{check_file, edit_clause, optimize_function, reads_back, squeezed};
 
-    /// The engine's own `choose_action`: the source reads back, the
-    /// `sort_by_key` + `first` -> reference-return `min_by_key` move does not.
-    /// The gate is red on the unreadable rewrite and green on the source.
+    /// The engine's own `choose_action`: the source reads back, and after the
+    /// whole-body guard (C7.132) the reference-return `min_by_key` sequence
+    /// reads back too. A labeled loop is the negative the gate still refuses.
     #[test]
-    fn a_reference_return_argmin_body_does_not_read_back() {
+    fn a_reference_return_argmin_sequence_reads_back() {
         let source = r#"fn choose_action<'a>(
     diagnostic: &Diagnostic,
     actions: &'a [plugin_lsp::CodeAction],
@@ -3777,7 +3777,14 @@ mod tests {
                 "        if let Some((action, _)) = candidates.iter().min_by_key(|(_, length)| *length) {",
             );
         assert!(reads_back(source), "the source must read back");
-        assert!(!reads_back(&rewritten), "the rewrite must be refused");
+        assert!(
+            reads_back(&rewritten),
+            "the guarded reference-return sequence reads back"
+        );
+        assert!(
+            !reads_back("fn p(x: i32) -> i32 { 'a: loop { break 'a x; } }"),
+            "a labeled loop is not read back"
+        );
     }
 
     #[test]
