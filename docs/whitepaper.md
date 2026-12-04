@@ -1201,6 +1201,18 @@ with its covering test and `check`. A naked transformation verb is the local
 project (`simplify` is `simplify .`); a proposal is a unified diff and is
 read-only until `--write`/`--yes` or `and save` names the effect.
 
+**The crawl is the guide, the entry points, then the source.** A project is
+read as a human reads it: the README and the whitepaper, the root prose, then
+each member's guide and entry point (`main`, `lib`, `index`, `app`,
+`__init__`, `mod`), then the rest of the source. A member is a directory with a
+manifest; the language is the adapter's, and Cargo's `[workspace] members`,
+npm's `workspaces`, a flat `crates/`/`packages/`/`apps/`/`modules/` monorepo, or
+a package root all name the same relation. Vendored and generated trees
+(`node_modules`, `vendor`, `third_party`, `build`, `dist`, `out`, `target`) are
+never proposed; they may be read for an interface, not rewritten. An attached
+code document is previewed by its adapter as a unified diff; only a named
+workspace file is written, and only with `--write`/`--yes`.
+
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
 count for each class, then a mean — as one pass over an intersection/union
