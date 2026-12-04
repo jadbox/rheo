@@ -69,7 +69,9 @@ fn main() {
             let mut rows: Vec<String> = facts
                 .iter()
                 .filter_map(|fact| match &fact.class {
-                    Class::NonOperation(reason) if matches!(*reason, "quote" | "restate") => {
+                    Class::NonOperation(reason)
+                        if matches!(*reason, "quote" | "restate" | "loop") =>
+                    {
                         Some(format!("{reason}\t{}:{}", fact.file.display(), fact.name))
                     }
                     _ => None,
