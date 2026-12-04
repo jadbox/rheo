@@ -29,6 +29,13 @@ fn every_accepted_body_is_classified() {
             println!("{tree}: absent");
             continue;
         }
+        // `tmpagent` is a scratch corpus: a clean checkout carries a few
+        // tracked fixtures, not the whole tree. The floor is measured on the
+        // full corpus, so a partial tree is printed and not asserted.
+        if tree == "tmpagent" && !root.join("daily-ts2-opt").exists() {
+            println!("{tree}: partial corpus, floor not asserted");
+            continue;
+        }
         let facts = bodies(&root);
         let summary = summarize(&facts);
         assert!(summary.accepted > 0, "{tree}: no accepted bodies");
