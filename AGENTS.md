@@ -867,9 +867,12 @@ review rules for every change.
     page from 0 to **2** chains, but Dune prompt accuracy falls **0.90 (27/30)
     -> 0.87 (26/30)**: event questions become `unknown`/`refused` because the
     split separates a reporting verb from its report. The discourse strip alone
-    is neutral and has no consumer, so both are reverted. A colon split must be
-    a lead-in cue (`following:`, `as follows:`) with no quote or reporting verb.
-    Falsifier: a colon split loses a reported event.
+    is neutral and has no consumer, so both are reverted. Refusing quoted speech
+    and a reporting/cognition verb list (`said`, `thought`, `wondering`, ...)
+    still leaves **0.87**: the corpus has **1,518** colon candidates, led by
+    dialogue/thought frames and narrative explanations. A colon split must be a
+    cataphoric lead-in cue (`following:`, `as follows:`), not a general boundary.
+    Falsifier: a colon split loses a reported or narrated event.
 
 ## Working method
 

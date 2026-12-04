@@ -1694,8 +1694,11 @@ stripping a leading `therefore/thus/hence` from the subject, raises the Decision
 Lab page from 0 to **2** chains, but the Dune prompt gold falls from **0.90
 (27/30)** to **0.87 (26/30)**. The lost rows are event questions; the split
 separates a reporting verb from its report. The discourse strip alone is neutral
-and has no consumer, so both are reverted. A colon split must be a lead-in cue
-with no quote or reporting verb.
+and has no consumer, so both are reverted. Refusing quoted speech and a
+reporting/cognition verb list (`said`, `thought`, `wondering`, ...) still leaves
+**0.87**: the corpus has **1,518** colon candidates, led by dialogue/thought
+frames and narrative explanations. A colon split must be a cataphoric lead-in
+cue, not a general boundary.
 
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
