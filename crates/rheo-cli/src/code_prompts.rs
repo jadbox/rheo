@@ -2110,6 +2110,30 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
 /// File-scope prompts in the one question surface:
 /// `audit|review|code review <path>` (the inventory) and
 /// `optimize <path>` (the canonical rewrite pass).
+/// The local project is the current directory when it holds a manifest or a
+/// code file; a naked `simplify` means `simplify ./` only there.
+fn local_project() -> Option<String> {
+    let here = Path::new(".");
+    let manifest = [
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "go.mod",
+        "Makefile",
+    ]
+    .iter()
+    .any(|name| here.join(name).is_file());
+    let code = std::fs::read_dir(here).ok().is_some_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|ext| matches!(ext.to_str(), Some("rs" | "ts" | "tsx" | "py")))
+        })
+    });
+    (manifest || code).then(|| ".".to_string())
+}
+
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
     // `--write` / `--yes` before the prompt means apply, not preview.
@@ -2131,6 +2155,21 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             ));
         }
         let lower = trimmed.to_lowercase();
+        // A naked transformation verb is the local project: `ask "simplify"`
+        // means `ask "simplify ./"` when the working directory is a code
+        // project. A service passes its attached files instead.
+        if matches!(
+            lower.trim(),
+            "simplify" | "optimize" | "optimise" | "improve" | "reduce" | "tidy" | "clean up"
+        ) && let Some(project) = local_project()
+        {
+            let mode = if write {
+                SimplifyMode::Overwrite
+            } else {
+                SimplifyMode::Preview
+            };
+            return Ok(Some(simplify_target(&project, mode)?));
+        }
         // A3: one formatter per language, no LSP; absent is a named refusal.
         if lower.starts_with("format ") {
             let target = trimmed["format ".len()..].trim();

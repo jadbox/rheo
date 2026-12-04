@@ -83,7 +83,13 @@ pub(crate) fn maybe_condense(args: &[String]) -> Result<Option<ExitCode>, String
     ) {
         return Ok(None);
     }
-    let Some(dir) = directory_in(&prompt) else {
+    let dir = directory_in(&prompt).or_else(|| {
+        prompt
+            .trim()
+            .eq_ignore_ascii_case("condense")
+            .then(|| PathBuf::from("."))
+    });
+    let Some(dir) = dir else {
         return Ok(None);
     };
     report(&dir)?;
