@@ -1222,8 +1222,10 @@ quoted/sequence/control body is a two-citation finding (guide path:line, body
 file:name/class); one that reaches no body is a missing law. A prose word, a
 type, a number, and a hash are not operations. The first measurement finds the
 guide names functions the reader quotes or classifies, not the operation basis;
-the next law is the reader admission or the claim-to-contract map. A matched
-name is a review item, not a verdict.
+the finding classes (sequence, loop, quote, control, restate) are the next
+law's partition, and the largest is the sequence composition. The next law is
+the reader admission or the claim-to-contract map. A matched name is a review
+item, not a verdict.
 
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
