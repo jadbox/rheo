@@ -510,8 +510,10 @@ review rules for every change.
     spurious `call` event (`agent=best_adapted_screenplay_nomin`) that the
     render removed. The event projection skips code-like sentences; claims are
     unchanged, so Go ch2 stays **P=39/54 (72%), R=56/66 (85%), F1=78%**. The
-    full Go book is sound: 7157 sentences, 2381 essential, 4237 claims, 222
-    numbers, zero claim/event/number diff. Test: `the_go_book_is_sound`.
+    full Go book is sound: 7157 sentences, 2381 essential, 4237 claims, zero
+    claim/event/number diff. The number ledger held **222** before C7.36 and
+    **181** after: the 41 difference is table rows, now data outside the prose
+    ledger (they are still kept in the render). Test: `the_go_book_is_sound`.
     Falsifier: a code block yields an event, or a real prose claim is dropped by
     the code filter.
 
