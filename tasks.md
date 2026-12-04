@@ -47,7 +47,7 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 
 - [x] **P1.1 The body guard is the contract when the doc is silent.** A glue procedure with no doc/guide state claim is a **body law** when its body has a guard (`retif`/`if_value`/`guard`); the guard is the state contract, not a claim law. A body with no guard is a **body gap** (`no claim; body has no guard`). The condition key normalizes `is_none()`/`has no`/`no`/`or`/`and`; a domain function (`is_ident`) is not a spelling, so the one claim finding stays a named semantic gap. Measured: `rheo ./` **0 claim laws, 1 claim finding, 19 body laws, 17 body gaps**; `dzog3d` **0/0/0/1**. Falsifier: a body with no guard is called a law, or a body law is counted as a claim law.
 
-### 12. The super-compiler acceptance (merged 2026-12-04)
+### AA. The super-compiler acceptance (merged 2026-12-04)
 
 **Acceptance.** A repair plan, a fold, and a prose compaction produce one ledger; the receipt verifies every witness without re-running the search. The paired-spec table is the one-order proof; the composition summary is the code core; the closure is the prose core.
 
@@ -60,7 +60,7 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 - [x] **12.5 The JSON writer is one operation.** The code projection of the one-order law for the plugin surface: `plugin-api` owns `Json::render`/`escape`, and the three plugins (`personality-plugin`, `world-plugin`, `rheo-probability`) import it. The one-definition test is the proof; net ~**-97 lines**. Falsifier: a second writer returns, or a rendered byte changes. **Landed (2026-12-04):** one `Json::render` in `plugin-api`; the three plugin copies are removed; source **net -80 lines**; the one-definition test is the gate.
 - [x] **12.6 A shared branch is one proof graph with a base.** **Landed (2026-12-04):** the engine's own `OverlayProofs` (`overlay.rs`) was a near-identical copy of `ProofGraph` (`proof.rs`) — the same nodes/roots, `add_fact`/`add_rule`/`render_into`/`normalize_tiers`/`verify`, with a virtual offset. `ProofGraph` now carries a `base` (0 for the main graph); the branch is `ProofGraph::with_base(offset)`. **-203 net lines** (overlay -337, proof +180); the one-definition gate `one_proof_graph` is red-before (add_fact 2, add_rule 2, render_into 2, OverlayProofs 1) and green-after (1/1/1/0); `rheo-reason` **650 tests**; clippy 0. Semantic note: the old overlay dropped equal-tier alternate derivations; the unified `add_rule` keeps them as the base does; the `branch_random` differential oracle is green. This is the engine's own real duplicate cut (the Gödel-Machine dogfood), not an authored probe. Falsifier: a second `OverlayProofs` returns, or an equal-tier branch loses a derivation without a test.
 
-### 10. The prose half — one grammar, judged
+### BB. The prose half — one grammar, judged
 
 **Acceptance.** A claim is `(subject, relation, object, span)` in the same `Spec`/`Effect` the code path uses; `claim -> Spec -> sentence` is byte-stable; a seeded-contradiction gold gives `wrong 0` at recall >= 0.9. Falsifier: a finding a reader cannot check, or a claim that projects back differently. The landed reader laws are in the archive; the open items are below.
 
@@ -70,7 +70,7 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 - [ ] **10.114 The Undivided core boundary is a named refusal.** The Undivided core is **18/2,533 (0.71%)** because the book states no closure; the term basis is **52/535** with `derives_claims=false`. The core is the roots of a checked entailment relation, and the book supplies 18 stated chains. Falsifier: a non-entailed claim is dropped, or the unparsed frontier is hidden.
 - [ ] **10.115 A closed factual corpus is the next prose target.** A taxonomy, spec, or textbook that states its conclusions (not an encyclopedia that states each fact once). Measure the chain count and the core; the Koragraph page (1 chain, 1.5%) and the 111-chain combined corpus are the current witnesses. Falsifier: a chain is reported without its triple, or a natural article is called chain-bearing.
 
-### 4. Optimization — statement-sequence laws
+### CC. Optimization — statement-sequence laws
 
 **Acceptance.** A body is recognized by its `Body`/`Spec` operation, not its line count; a fold is a higher law with a red->green test. The landed laws are in the archive; the open items are below.
 
@@ -83,7 +83,7 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 
 Merged from the archived proposal. **Triage:** the one-order receipt (item 12) is the current acceptance; the Phase 2/3 repair search and the `MoveLedger` are **parked** (not the current path). `C4.1`/`C4.8` are the measuring half; `P5` is the prose projection; `S6` is the one-ledger acceptance; `P7` is real-world usage and is promoted to D5. Every item is open unless marked.
 
-### 11.1 Phase 0 — counters (no build)
+### DD. Phase 0 — counters (no build)
 
 - [ ] **R0.1 `detour_needed`** — failures where no single action greens, but a
   two-step path does, and the first step raises the raw error count.
@@ -105,7 +105,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
   no closure; a corpus that states its conclusions is the only way to test the
   deductive core at scale.
 
-### 11.2 Phase 1 — the move calculus (parked)
+### EE. Phase 1 — the move calculus (parked)
 
 - [ ] **M1.1 `Move`** — `(law, before_span, after_span, witness)` in
   `rheo-reason`, shared by `rheo-repair` and `rheo-host`.
@@ -118,7 +118,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
 - [ ] **M1.5 one shape test** — a repair edit and a fold rewrite produce the
   same `Move` serialization.
 
-### 11.3 Phase 2 — repair: the frozen constraint (parked)
+### FF. Phase 2 — repair: the frozen constraint (parked)
 
 - [ ] **R2.1 `FrozenPaths`** — the repro and test files are immovable. A
   provider action that edits one refuses by name. A public API is movable only
@@ -132,7 +132,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
 - [ ] **R2.4 adjacency** — a step that raises the raw error count is lawful only
   when its span is adjacent to the frozen constraint or the diagnostic's span.
 
-### 11.4 Phase 3 — repair: the frontier (parked)
+### GG. Phase 3 — repair: the frontier (parked)
 
 - [ ] **R3.1 partial order, not a score** — states are ordered by
   `frozen_violations` (must be 0), then `distinct_error_classes`, then
@@ -143,7 +143,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
 - [ ] **R3.3 the control** — `backtracks / frozen_constraints` must rise with
   the number of frozen constraints. A flat curve is churn, not a deferred move.
 
-### 11.5 Phase 4 — concision: laws and the most direct fold
+### HH. Phase 4 — concision: laws and the most direct fold
 
 - [ ] **C4.1 law discovery** — from the corpus, find repeated statement-sequence
   shapes not yet a law. Each candidate is a `(shape, rewrite, proof)` row. A
@@ -182,7 +182,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
   `Spec`s are a false duplicate; different sentences with equal `Spec`s are a
   missed one).
 
-### 11.6 Phase 5 — prose: the claim fold
+### II. Phase 5 — prose: the claim fold
 
 - [ ] **P5.0 the assess intent** — `report on <file>`, `analyze <file>`,
   `assess <file>`, and `what does this say, and does it contradict itself?` are
@@ -216,7 +216,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
   sentence is `Unknown`, labelled `unparsed`, and kept. A definition elsewhere
   in the document may lift it; that is M6, with its own trigger.
 
-### 11.7 Phase 6 — the ledger and the oracle
+### JJ. Phase 6 — the ledger and the oracle
 
 - [ ] **S6.1 one ledger** — a repair plan, a fold, and a prose compaction produce
   the same `MoveLedger` shape.
@@ -226,7 +226,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
   survives the adapter table, or a refusal names a span. No frozen span, no
   lift.
 
-### 11.8 R7 — the last mile (promoted to D5)
+### KK. R7 — the last mile (promoted to D5)
 
 - [ ] **P7.1 Refusal `next`.** Every refusal carries `reason_code`, a plain
   `why`, and a `next` that is a command or a question, never “try again.” This
@@ -250,7 +250,7 @@ Merged from the archived proposal. **Triage:** the one-order receipt (item 12) i
 
 ## Priority 3 — ergonomics and tooling (later)
 
-### 8. Ergonomics — one request, one envelope, one artifact
+### LL. Ergonomics — one request, one envelope, one artifact
 
 The real-world usage surface. These are lower priority than the dream acceptance; they run after P0/P1. Landed items are in the archive.
 
@@ -280,7 +280,7 @@ The real-world usage surface. These are lower priority than the dream acceptance
 - [ ] **8-R3 Replace with just text.** `replace '<anchor>' view counter with just '<text>'` removes the display, prunes, and sets the anchor text; the generic text `replace` stays text-only; the effect-kind replace wins. Files: `crates/rheo-cli/src/agent.rs`, `crates/rheo-code/src/transform`. Gate: "Replace Hello World view counter with just Hello World" leaves exactly that; no orphan state/handler; `check` is exact. Depends: R2.
 - [ ] **8-R4 Report, diff, undo, ambiguity.** Report what was removed (display, state, handler, test); `--diff` shows the source patch; `--write` applies with a backup; `--undo` / `rheo undo` restores; the service returns the patch and never writes; several counters refuse with anchors; a shared counter is reported. Files: `crates/rheo-cli/src/ask.rs`, `crates/rheo-cli/src/undo.rs`, `crates/rheo-serve/src/lib.rs`. Gate: report, diff, apply, undo; ambiguous and missing selectors refuse with candidates. Depends: R1–R3.
 
-### 9. Plantools — third-party harness (after the phases)
+### MM. Plantools — third-party harness (after the phases)
 
 - [ ] **9.0 Shared seams.** Consume A1–A4, F1–F3, C1–C3, R1–R3; add `Intent::Transform` and a `plan`/`certificate` envelope variant in that one request model. Files: `crates/rheo-effect` (envelope), `crates/rheo-code/src/transform` (intent). Gate: the same transform request has one parser and one envelope on CLI and service; no second router. Depends: item 11.
 - [ ] **9.1 Catalog and explicit calls.** Parse the full `tools[]`, exact names, explicit `{tool,args}`, schema check; separate `tools/list` from `resources/list`; reuse the shared request/envelope. Files: `crates/rheo-serve/src/catalog.rs`, `crates/rheo-serve/src/plan.rs`. Gate: every OpenCode schema accepted; an unknown tool refuses; no name mangling. Depends: 9.0.
@@ -291,15 +291,15 @@ The real-world usage surface. These are lower priority than the dream acceptance
 - [ ] **9.6 End-to-end.** OpenCode download, transform and MCP prompts; strict workspace gate and clippy; a measured report in `tasks.md`. Files: `crates/rheo-serve/tests/tooling/`. Gate: the claims in §12 of `docs/plantools.md` hold and every falsifier (an out-of-grammar prompt calls no tool; an undeclared tool is never called; a path cannot escape the root; a private URL is never fetched) is exercised. Depends: 9.1–9.5.
 - [ ] **9.7 Rheo CLI refactor to openai-service harness.** Refactor the "Rheo Ask" ClI to use the same logic as the openai-service and expose tools/call and tools/list to the Rheo model. The result should be simplifying rheo cli to dogfood the same logic pathways as the openai-api service uses (including tool calls)
 
-### 5. The translator — held-out sentences
+### NN. The translator — held-out sentences
 
 - [ ] **5.1 A fresh held-out set.** The 40/41 set is dev-tuned after a post-fix run and is no longer a clean held-out (whitepaper, "Code → spec"); freeze a fresh set before tuning it, then report mapping, refusals and `wrong` against the frozen list. Files: `crates/rheo-reason/tests/code_phrase_holdout.rs`, `crates/rheo-reason/tests/code_phrase_holdout.txt`. Gate: the fresh set maps at least as many with **0 wrong programs**; every refusal names its missing cue; the frozen list is committed before the fix.
 
-### 6. A prose plan is effects
+### OO. A prose plan is effects
 
 - [ ] **6.1 Run the falsifier.** Demonstrate that `code_source::mentions` is the one dependency test for both the plan merge and the optimizer: add one plan law or port one, and show it needs no plan-only predicate or test. Files: `crates/rheo-reason/src/code_source.rs`, `crates/rheo-reason/src/prose_plan.rs`, `crates/rheo-reason/src/optimize.rs`. Gate: `mentions_is_the_one_dependency_test` still passes and a second predicate fails it; a merge refusal names its blocker; no new plan law carries a private dependency test. Blocked by: no recorded run of the falsifier.
 
-### 7. The crate split
+### PP. The crate split
 
 - [ ] **7.1 Remove the second tree.** `Block::from_body(body_from_spec(spec))` routes through `Body`, which duplicates the same statements; add `synth_body::from_spec_block` returning a `Block` directly, re-point one emitter at a time (Rust, then TypeScript, then Python) with the corpus unchanged, and keep `Body` for an expression row only. Files: `crates/rheo-reason/src/synth_body.rs`, `crates/rheo-reason/src/block.rs`, `crates/rheo-rust/src/spec_rust.rs`, `crates/rheo-ts/src/lib.rs`, `crates/rheo-py/src/lib.rs`. Gate: after each emitter the Rust corpus keeps every guardrail 0 and an unchanged exact count; `form_ratchet.rs` and `adapter_ratchet.rs` stay green. Falsifier: an emitter still sends a statement through `Body`.
 
