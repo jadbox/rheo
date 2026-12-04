@@ -2639,6 +2639,75 @@ fn prove_fold() -> Option<FoldCertificate> {
     })
 }
 
+/// The sum-run's live certificate: the emitted loop, compiled and compared
+/// with the separate sums over a grid. A law whose loop does not compile,
+/// disagrees on one value, or lets a mutant live is not this law.
+#[derive(Debug, Clone, Copy)]
+pub struct SumCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn fused_sums_certificate() -> Option<SumCertificate> {
+    static CERT: std::sync::OnceLock<Option<SumCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_sums)
+}
+
+fn prove_sums() -> Option<SumCertificate> {
+    const FIXTURE: &str = "let sf: f64 = x.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = x.iter().map(|(_, r)| *r).sum();\nlet sff: f64 = x.iter().map(|(f, _)| *f * *f).sum();";
+    let (emitted, count) = rewrite_sums(FIXTURE, &|| {
+        Some(SumCertificate {
+            cases: 0,
+            mutants: 0,
+        })
+    });
+    if count != 1 {
+        return None;
+    }
+    let candidate = format!("{emitted}\n(sf, sr, sff)");
+    let reference = "(x.iter().map(|(f, _)| *f).sum(), x.iter().map(|(_, r)| *r).sum(), x.iter().map(|(f, _)| *f * *f).sum())";
+    let cases: Vec<String> = vec![
+        "&[]".to_string(),
+        "&[(1.0, 2.0)]".to_string(),
+        "&[(-1.5, 0.5), (3.0, -2.0)]".to_string(),
+        "&[(0.1, 0.2), (0.3, 0.4), (0.5, 0.6)]".to_string(),
+    ];
+    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference,
+        candidate: &candidate,
+        input: "&[(f64, f64)]",
+        output: "(f64, f64, f64)",
+        cases: &cases,
+    });
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mut mutants = 0usize;
+    for mutant in [
+        emitted.replace("sr += *r;", "sr += *f;"),
+        emitted.replace("sff += *f * *f;", "sff += *f;"),
+    ] {
+        let candidate = format!("{mutant}\n(sf, sr, sff)");
+        if matches!(
+            crate::text_oracle::differential(&crate::text_oracle::Differential {
+                reference,
+                candidate: &candidate,
+                input: "&[(f64, f64)]",
+                output: "(f64, f64, f64)",
+                cases: &cases,
+            }),
+            crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+        ) {
+            mutants += 1;
+        }
+    }
+    (mutants >= 2).then_some(SumCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
 /// A later op that observes the removed sort's order.
 fn order_sensitive(chain: &str) -> bool {
     [
@@ -2966,6 +3035,19 @@ fn histogram_at(window: &[&str]) -> Option<(usize, String)> {
 /// and a pure arithmetic expression (deref, `+ - * /`, parentheses, `.abs()`).
 /// A different collection, a name conflict, or a side effect refuses.
 pub fn fused_sums(text: &str) -> (String, usize) {
+    fused_sums_with(text, fused_sums_certificate)
+}
+
+/// The same law with an injected certificate. The no-bypass test passes
+/// `|| None`: a sum run that cannot be proved must not fuse.
+pub fn fused_sums_with(
+    text: &str,
+    certify: impl Fn() -> Option<SumCertificate>,
+) -> (String, usize) {
+    rewrite_sums(text, &certify)
+}
+
+fn rewrite_sums(text: &str, certify: &dyn Fn() -> Option<SumCertificate>) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut rewritten = 0usize;
@@ -2988,7 +3070,7 @@ pub fn fused_sums(text: &str) -> (String, usize) {
             run.push(sum);
             next += 1;
         }
-        if run.len() < 2 {
+        if run.len() < 2 || certify().is_none() {
             out.push(lines[at].to_string());
             at += 1;
             continue;
@@ -5156,6 +5238,20 @@ mod fold_tests {
         let (out, n) = super::fused_sums(source);
         assert_eq!(n, 1);
         assert_eq!(out, expected);
+    }
+
+    #[test]
+    #[test]
+    fn a_disabled_sum_certificate_refuses_the_fusion() {
+        let source = concat!(
+            "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\n",
+            "let sr: f64 = pairs.iter().map(|(_, r)| *r).sum();",
+        );
+        let (out, count) = super::fused_sums_with(source, || None);
+        assert_eq!(count, 0, "{out}");
+        assert!(out.contains("let sf"), "{out}");
+        let (_, count) = super::fused_sums(source);
+        assert_eq!(count, 1);
     }
 
     #[test]

@@ -2217,6 +2217,17 @@ review rules for every change.
     guarded claim and its asserted condition exist in the same document and no
     derivation is reported.
 
+197. **A sum run is gated by its oracle and lands on the real example.**
+    `fused_sums_with` compiles the emitted six-sum loop against the separate
+    sums over four `f64` grids and kills two mutants (the reference column in
+    the mean sum, a missing square); `|| None` refuses the fusion. The real
+    site is `dzog3d/crates/rheo-dzog-render/examples/combined_gate.rs`: the six
+    sums were extracted into `pair_sums` with a naming example test
+    (`pair_sums_are_the_six_totals`), and the product write fused them into one
+    loop — **6 traversals -> 1** — with the example test green. Falsifier: a
+    sum run rewrites without the certificate, or the fused loop disagrees on a
+    grid value.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
