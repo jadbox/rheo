@@ -1198,6 +1198,16 @@ review rules for every change.
     reported without the `X is Y` premise, or a conclusion is cut when its
     sentence carries another claim.
 
+117. **A 111-chain combined closed corpus is a 41.9% core.**
+    `crates/rheo-read/tests/gold/claim-combined.md` concatenates the class (66),
+    property (25), and cue (20) corpora. Measured: **265 admitted, 111 chains (86
+    class + 25 property), 151 roots, 114 entailed, 111 removed, UDR 0, 41.9%,
+    sound**. This is the combined closed spec: all three forms in one corpus,
+    111 chains. The Undivided is unchanged **18/2,533**; the natural Wikipedia
+    page fires 2 chains. Test: `the_combined_closed_corpus_has_a_quarter_core`.
+    Falsifier: a chain is reported without its premise, or a conclusion is cut
+    when its sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

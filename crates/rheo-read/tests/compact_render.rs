@@ -1328,6 +1328,43 @@ fn the_cue_definition_corpus_has_a_quarter_core() {
 }
 
 #[test]
+fn the_combined_closed_corpus_has_a_quarter_core() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-combined.md");
+    let text = fs::read_to_string(path).expect("combined corpus");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact combined corpus");
+    let chains = report
+        .entailments
+        .iter()
+        .filter(|edge| {
+            matches!(
+                edge.rule_id.as_str(),
+                "definitional-chain" | "property-inheritance"
+            )
+        })
+        .count();
+    let admitted = report
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .count();
+    assert!(chains >= 100, "at least 100 chains: {chains}");
+    assert!(
+        chains * 4 >= admitted,
+        "the combined core covers a quarter: {chains}/{admitted}"
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "combined corpus: {chains} chains / {admitted} admitted = {:.1}% core, {} removed",
+        100.0 * chains as f64 / admitted as f64,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
