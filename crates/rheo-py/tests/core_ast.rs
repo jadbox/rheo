@@ -27,9 +27,11 @@ fn the_prose_and_the_python_ast_share_one_key() {
     let ast = rheo_py::core_ast::body_from_ast(SUM, "total").expect("ast");
     assert_eq!(ast.key(), body.key(), "one sum, two projections");
 
-    let prose =
-        project_prose("body", "`doubled` maps each `value` in `values` to `value * 2`.")
-            .expect("prose");
+    let prose = project_prose(
+        "body",
+        "`doubled` maps each `value` in `values` to `value * 2`.",
+    )
+    .expect("prose");
     let body = body_from_spec(&prose).expect("body");
     let ast = rheo_py::core_ast::body_from_ast(MAP, "doubled").expect("ast");
     assert_eq!(ast.key(), body.key(), "one map, two projections");
