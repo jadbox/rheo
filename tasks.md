@@ -8,9 +8,13 @@
 
 **Gate.** `RHEO_REQUIRE_INPUTS=1 python3 scripts/test-parallel.sh` over the package list, plus `cargo clippy --workspace --all-targets`, from a **clean checkout** ([AGENTS.md](./AGENTS.md) rule 14). Format by explicit `-p` list, never `cargo fmt --all`; run without `CARGO_TARGET_DIR`; symlink `training/lexicons`, `training/books` and `corpora/text` into the checkout and export `RHEO_LEXICONS`. The gate caps itself at 13 threads.
 
+**Checkbox legend.** `[x]` means the item is **closed**, in one of three ways: a **landed change** (with its test and gate), a **measured boundary/refusal** (the finding is recorded; no feature shipped), or a **dropped/superseded** task. The status line splits the count so "checked" is never read as "shipped".
+
 Archives: [`2026-11-29`](./docs/archive/tasks-2026-11-29.md), [`2026-11-30`](./docs/archive/tasks-2026-11-30.md), [`2026-12-02`](./docs/archive/tasks-2026-12-02.md), [`2026-12-03`](./docs/archive/tasks-2026-12-03.md), [`2026-12-04`](./docs/archive/tasks-2026-12-04.md); every dated record and loser is in [`log.md`](./log.md).
 
 ## Status (2026-12-04)
+
+**Closed:** 27 = **5 landed** (D1, P0.4–P0.6, 12.5) + **19 measured boundaries** + **3 dropped**; **open:** 104.
 
 "tree" is the shared working tree at the named gate; "clean" is a clean checkout.
 
