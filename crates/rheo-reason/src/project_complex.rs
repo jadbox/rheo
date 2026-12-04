@@ -36,7 +36,7 @@ pub struct SignedClaim {
     pub claim: String,
     pub subject: String,
     pub predicate: String,
-    pub polarity: &'static str,
+    pub polarity: String,
     pub modality: String,
     pub condition: String,
 }
@@ -72,7 +72,8 @@ pub fn signed_claim(spec: &Spec) -> Option<SignedClaim> {
             "negative"
         } else {
             signed_polarity(&claim.subject, &claim.relation)
-        },
+        }
+        .to_string(),
         modality: signed_modality(&claim.relation),
         condition,
     })
@@ -253,6 +254,16 @@ impl ComplexProgram {
             "signed",
             &[claim, subject, predicate, polarity, modality, condition],
         ));
+        // One register: a signed claim added at any level is visible to
+        // `contradictions()`, not only to a direct query.
+        self.signed.push(SignedClaim {
+            claim: claim.to_string(),
+            subject: subject.to_string(),
+            predicate: predicate.to_string(),
+            polarity: polarity.to_string(),
+            modality: modality.to_string(),
+            condition: condition.to_string(),
+        });
     }
 
     /// Add the signed claim a `Spec` states. `false` when the spec states no
@@ -267,11 +278,10 @@ impl ComplexProgram {
             &claim.claim,
             &claim.subject,
             &claim.predicate,
-            claim.polarity,
+            &claim.polarity,
             &claim.modality,
             &claim.condition,
         );
-        self.signed.push(claim);
         true
     }
 
@@ -313,10 +323,7 @@ impl ComplexProgram {
     /// The signed claims in the pack, each with its condition: the count a
     /// document projects, not a guess.
     pub fn signed_claims(&self) -> usize {
-        self.facts
-            .iter()
-            .filter(|fact| fact.contains(" signed("))
-            .count()
+        self.signed.len()
     }
 
     /// One direct call. The caller has a single known target.
