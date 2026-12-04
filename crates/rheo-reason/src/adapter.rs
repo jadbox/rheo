@@ -45,7 +45,7 @@ pub fn declared_return(header: &str) -> Option<String> {
 }
 pub use crate::core_ir::CoreIR;
 pub use crate::synth_body::{
-    ArgTarget, Body, FoldBy, KeyDomain, KeyOrder, NoWinner, Reduction, StateRelation, Tie,
+    ArgTarget, Body, Filter, FoldBy, KeyDomain, KeyOrder, NoWinner, Reduction, StateRelation, Tie,
     Transform, Type, body_from_spec, from_spec, signature,
 };
 pub use crate::term::SpannedTerm;

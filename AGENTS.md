@@ -1790,10 +1790,13 @@ review rules for every change.
     `let acc = init; for (const x of xs) { acc = acc + e } return acc` as the
     engine's `Reduce`; the sentence reader still says `loop`. The lens handles
     `for_of` and `for_in ... of`, one assignment or augmented assignment, and
-    refuses every other body by name. Measured: `tmpagent/inbox/src/inbox.ts:
-    totalScore` lifts `loop -> reduce`, and its `CoreIR` key equals the prose
-    mapped-sum key (`wrong == 0`). Falsifier: the lens admits a body the
-    sentence would refuse with a different operation, or a non-accumulator
+    refuses every other body by name. It also reads the build loop
+    (`const out = []; for (const x of xs) { [if (c)] out.push(e) } return out`)
+    as the engine's `Transform` (map and/or filter). Measured on the
+    26-function TS sample: `subjects`, `unreadEntries`, and `totalScore` lift
+    `loop -> operation` (11 -> 14 operations, 5 -> 2 loops), and each `CoreIR`
+    key equals its prose key (`wrong == 0`). Falsifier: the lens admits a body
+    the sentence would refuse with a different operation, or a non-accumulator
     body.
 
 ## Working method

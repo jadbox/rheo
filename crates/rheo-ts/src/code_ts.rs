@@ -504,9 +504,13 @@ pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::adapter::CoreIR,
         return Err("an accumulator loop is a block body".to_string());
     }
     let statements = named_children(body);
-    accumulator_reduce(source, &statements)
-        .map(|body| body.lower())
-        .ok_or_else(|| "not an accumulator loop".to_string())
+    if let Some(body) = accumulator_reduce(source, &statements) {
+        return Ok(body.lower());
+    }
+    if let Some(body) = build_transform(source, &statements) {
+        return Ok(body.lower());
+    }
+    Err("not an accumulator or build loop".to_string())
 }
 
 fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
@@ -518,6 +522,31 @@ fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
 
 fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
     &source[node.byte_range()]
+}
+
+/// The engine's condition is the expression, not the `if` syntax's parentheses.
+fn strip_outer_parens(text: &str) -> &str {
+    let text = text.trim();
+    let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return text;
+    };
+    let mut depth = 0i32;
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && at + ch.len_utf8() < text.len() {
+                    return text;
+                }
+            }
+            _ => {}
+        }
+    }
+    inner.trim()
 }
 
 fn has_token(source: &str, node: tree_sitter::Node, token: &str) -> bool {
@@ -636,6 +665,106 @@ fn accumulator_mutation(source: &str, node: tree_sitter::Node) -> Option<AccMuta
         reduction,
         value: value.to_string(),
     })
+}
+
+/// `const out = []; for (const x of xs) { [if (c)] out.push(e) } return out`
+/// is the engine's `Transform`: a map when `e` is not the element, a filter
+/// when `c` is present, both when both. A `for … in` is iteration only when it
+/// says `of`.
+fn build_transform(
+    source: &str,
+    statements: &[tree_sitter::Node],
+) -> Option<rheo_reason::adapter::Body> {
+    if statements.len() != 3 {
+        return None;
+    }
+    let (out, init) = let_binding(source, statements[0])?;
+    if init != "[]" {
+        return None;
+    }
+    let loop_node = statements[1];
+    if !matches!(loop_node.kind(), "for_of_statement" | "for_in_statement") {
+        return None;
+    }
+    if loop_node.kind() == "for_in_statement" && !has_token(source, loop_node, "of") {
+        return None;
+    }
+    let left = loop_node.child_by_field_name("left")?;
+    let iter = loop_node.child_by_field_name("right")?;
+    let pattern = if left.kind() == "identifier" {
+        text(source, left).trim().to_string()
+    } else {
+        let_binding(source, left)?.0
+    };
+    let body = loop_node.child_by_field_name("body")?;
+    let inner = named_children(body);
+    if inner.len() != 1 {
+        return None;
+    }
+    let (condition, statement) = if inner[0].kind() == "if_statement" {
+        let condition = inner[0].child_by_field_name("condition")?;
+        let consequence = inner[0].child_by_field_name("consequence")?;
+        let body = named_children(consequence);
+        if body.len() != 1 {
+            return None;
+        }
+        (
+            Some(strip_outer_parens(text(source, condition)).to_string()),
+            body[0],
+        )
+    } else {
+        (None, inner[0])
+    };
+    let expression = if statement.kind() == "expression_statement" {
+        named_children(statement).into_iter().next()?
+    } else {
+        statement
+    };
+    if expression.kind() != "call_expression" {
+        return None;
+    }
+    let function = expression.child_by_field_name("function")?;
+    if function.kind() != "member_expression" {
+        return None;
+    }
+    let receiver = function.child_by_field_name("object")?;
+    let property = function.child_by_field_name("property")?;
+    if text(source, receiver).trim() != out || text(source, property).trim() != "push" {
+        return None;
+    }
+    let arguments = expression.child_by_field_name("arguments")?;
+    let values = named_children(arguments);
+    if values.len() != 1 {
+        return None;
+    }
+    let value = text(source, values[0]).trim().to_string();
+    let returned = statements[2];
+    if returned.kind() != "return_statement" {
+        return None;
+    }
+    let returned = returned
+        .child_by_field_name("argument")
+        .or_else(|| named_children(returned).into_iter().next())?;
+    if text(source, returned).trim() != out {
+        return None;
+    }
+    let iter = text(source, iter).trim().to_string();
+    let map = (value != pattern).then(|| (pattern.clone(), value));
+    let filter = condition
+        .map(|condition| rheo_reason::adapter::Filter::Expr(condition, Some(pattern.clone())));
+    Some(rheo_reason::adapter::Body::Transform(
+        rheo_reason::adapter::Transform {
+            collection: iter,
+            filter,
+            map,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        },
+    ))
 }
 
 fn accumulator_reduce(
