@@ -691,7 +691,7 @@ mod tests {
         let signed = signed_claim(&spec).expect("signed");
         assert_eq!(signed.subject, "pump");
         assert_eq!(signed.predicate, "off");
-        assert_eq!(signed.condition, condition_key("the tank is full"));
+        assert_eq!(signed.condition, condition_key("When the tank is full"));
     }
 
     #[test]
