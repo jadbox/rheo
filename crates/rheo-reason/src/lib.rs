@@ -65,6 +65,7 @@ pub mod table;
 pub mod template;
 pub mod term;
 pub mod test_contract;
+pub mod text_oracle;
 pub mod trace;
 pub mod translator;
 pub mod typo;

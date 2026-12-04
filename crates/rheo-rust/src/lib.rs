@@ -8,6 +8,5 @@ pub mod core_ast;
 pub mod lexicon;
 pub mod reader_seq;
 pub mod spec_rust;
-pub mod text_oracle;
 pub use lexicon::*;
 pub use spec_rust::*;

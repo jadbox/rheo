@@ -2480,6 +2480,83 @@ pub fn sort_then_first_with(
     (out.join("\n"), rewritten, certificate_at)
 }
 
+/// The count fusion's live certificate: the law's own emitted body, compiled
+/// and compared with the two-pass reference over every pair vector. A law
+/// whose output does not compile, disagrees on one case, or lets a seeded
+/// mutant live is not this law.
+#[derive(Debug, Clone, Copy)]
+pub struct CountCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn count_certificate() -> Option<CountCertificate> {
+    static CERT: std::sync::OnceLock<Option<CountCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_counts)
+}
+
+fn prove_counts() -> Option<CountCertificate> {
+    const SOURCE: &str = "let field = x.iter().filter(|row| row[0] != 0).count();\nlet stale = x.iter().filter(|row| row[1] != 0).count();";
+    let (emitted, count) = rewrite_counts(SOURCE, &|| {
+        Some(CountCertificate {
+            cases: 0,
+            mutants: 0,
+        })
+    });
+    if count != 1 {
+        return None;
+    }
+    let candidate = format!("{emitted}\n(field, stale)");
+    let reference =
+        "(x.iter().filter(|row| row[0] != 0).count(), x.iter().filter(|row| row[1] != 0).count())";
+    let mut cases = Vec::new();
+    for len in 0..=3usize {
+        for code in 0..4usize.pow(len as u32) {
+            let rows: Vec<String> = (0..len)
+                .map(|i| {
+                    let pair = (code >> (2 * i)) & 3;
+                    format!("[{}, {}]", pair & 1, (pair >> 1) & 1)
+                })
+                .collect();
+            cases.push(format!("&[{}]", rows.join(", ")));
+        }
+    }
+    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference,
+        candidate: &candidate,
+        input: "&[[i32; 2]]",
+        output: "(usize, usize)",
+        cases: &cases,
+    });
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mut mutants = 0usize;
+    for mutant in [
+        emitted.replace("stale += 1;", "stale += 2;"),
+        emitted.replace("row[1] != 0", "row[0] != 0"),
+    ] {
+        let candidate = format!("{mutant}\n(field, stale)");
+        if matches!(
+            crate::text_oracle::differential(&crate::text_oracle::Differential {
+                reference,
+                candidate: &candidate,
+                input: "&[[i32; 2]]",
+                output: "(usize, usize)",
+                cases: &cases,
+            }),
+            crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+        ) {
+            mutants += 1;
+        }
+    }
+    (mutants >= 2).then_some(CountCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
 /// A later op that observes the removed sort's order.
 fn order_sensitive(chain: &str) -> bool {
     [
@@ -2958,6 +3035,19 @@ fn pure_sum_expr(expr: &str) -> bool {
 /// parameter, a simple predicate (no call, assignment, or block), and a run of
 /// at least two.
 pub fn two_pass_counts(text: &str) -> (String, usize) {
+    rewrite_counts(text, &count_certificate)
+}
+
+/// The same law with an injected certificate. The no-bypass test passes
+/// `|| None`: a run that cannot be proved must not rewrite.
+pub fn two_pass_counts_with(
+    text: &str,
+    certify: impl Fn() -> Option<CountCertificate>,
+) -> (String, usize) {
+    rewrite_counts(text, &certify)
+}
+
+fn rewrite_counts(text: &str, certify: &dyn Fn() -> Option<CountCertificate>) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut rewritten = 0usize;
@@ -2986,6 +3076,7 @@ pub fn two_pass_counts(text: &str) -> (String, usize) {
                 .iter()
                 .enumerate()
                 .any(|(i, scan)| run.iter().skip(i + 1).any(|other| other.name == scan.name))
+            || certify().is_none()
         {
             for line in &lines[at..next] {
                 out.push(line.to_string());
@@ -5035,6 +5126,21 @@ mod fold_tests {
                 assert_eq!((field, stale), (fused_field, fused_stale));
             }
         }
+    }
+
+    #[test]
+    fn a_disabled_count_certificate_refuses_the_fusion() {
+        let source = concat!(
+            "let accepted = rows.iter().filter(|row| row.status == \"accepted\").count();\n",
+            "let rejected = rows.iter().filter(|row| row.status == \"rejected\").count();",
+        );
+        // No certificate, no fusion: the live oracle is load-bearing.
+        let (out, count) = super::two_pass_counts_with(source, || None);
+        assert_eq!(count, 0, "{out}");
+        assert!(out.contains("let accepted"), "{out}");
+        // The production certificate fuses.
+        let (_, count) = super::two_pass_counts(source);
+        assert_eq!(count, 1);
     }
 
     #[test]

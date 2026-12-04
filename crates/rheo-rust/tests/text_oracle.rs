@@ -1,7 +1,7 @@
 //! The emitted count fusion, compiled and run: the two-pass reference and the
 //! law's own output over every small bit vector.
 
-use rheo_rust::text_oracle::{Differential, Verdict, differential};
+use rheo_reason::text_oracle::{Differential, Verdict, differential};
 
 fn cases() -> Vec<String> {
     // Every independent pair (a, b) for each row: 4^len vectors, so a mutant

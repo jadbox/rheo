@@ -2152,6 +2152,17 @@ review rules for every change.
     Falsifier: a rewrite survives a disabled prover, or the certificate names
     the fixture rather than the site.
 
+192. **A text law is gated by its oracle, not only tested by it.** The
+    differential harness moved to `rheo_reason::text_oracle` (the engine owns
+    the proof runner; it shells out to `rustc`, no crate dependency).
+    `two_pass_counts_with` runs the law's own emitted body over every pair
+    vector (85 cases) and kills two seeded mutants before a single run may
+    rewrite; `two_pass_counts` uses that certificate, `|| None` refuses every
+    run. Measured: `/tmp/opencode/countcrate` rewrites to one loop,
+    `counts_field_and_stale` green; the no-bypass test gets 0 with no
+    certificate. Falsifier: a run rewrites without the certificate, or the
+    certificate survives a mutated counter/column.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
