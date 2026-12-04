@@ -1471,10 +1471,17 @@ Undivided **921,801 -> 331,801 chars (64.0%)**, 2,434 sentences; the core
 term-roster definition relation and a framing filter reduce the Undivided core
 to **36 sentences / 5,359 chars (99.4%)**, but a spot check still finds
 copular fragments and classifications. A term-frequency order is a recorded
-loser: it puts common terms first, not fundamental ones. The next law is a
-derivation graph and a hand-labelled gold
-(`docs/brainstorming/2026-12-03-prose-core.md`). Falsifier: a real term
-definition is dropped, or a copular classification is counted as a law.
+loser: it puts common terms first, not fundamental ones. The shipped object is a
+**definitional term basis** (`kind: term_basis`, `derives_claims: false`); the
+deductive core is `Unknown` until a checked derivation relation `R` exists
+(Neon verdict, `docs/brainstorming/2026-12-03-prose-core-neon-reply.md`). The
+next law is `R` plus a hand-labelled gold. Falsifier: a real term definition is
+dropped, or a copular classification is counted as a law.
+
+**C7.43 next law (P0): a deductive core with a checked derivation relation.**
+Build `R` over admitted claims (definitional support, entailment), compute the
+roots and the closure, and gate it with `UDR == 0`, reported closure coverage,
+and the unparsed/OCR law frontier. Until then the core is a named `Unknown`.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a

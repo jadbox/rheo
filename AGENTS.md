@@ -611,9 +611,11 @@ review rules for every change.
     artifacts (`nor`, `important`, `first`, `2.5`), and a named "principle" is
     a term, not a law. A term-frequency order is a recorded loser (it puts
     common terms, not fundamental ones, first). A real law core needs a
-    derivation graph; until it is measured, the core is `Unknown`.
-    Falsifier: a core drops a real term definition, or a copular
-    classification is counted as a law and the result is called sound.
+    derivation graph; until it is measured, the core is `Unknown`. The shipped
+    projection is a **definitional term basis** (`kind: term_basis`,
+    `derives_claims: false`), never a deductive core. Falsifier: a core drops a
+    real term definition, or a copular classification is counted as a law and
+    the result is called sound.
 
 64. **A code core is the assessed contract and mechanism, not the body.**
     `rheo receipt --assess FILE --core` projects each function to its contract

@@ -843,9 +843,11 @@ normative sentences (`must`, `invariant`, `contract`, `guarantee`, `law`,
 `principle`), drops the rest, and carries the same per-class drop receipt. It
 is a distillation, not a proof: a law without a cue is a named loss, and a
 rhetorical "in principle" may survive. The core is a second projection and is
-never `sound`; its selection is a **candidate**, not a proof: the broad
+never `sound`; its selection is a **definitional term basis**
+(`kind: term_basis`, `derives_claims: false`), not a proof: the broad
 `definition` pattern can admit a copular classification, and a named
-"principle" is a term, not a law.
+"principle" is a term, not a law. A **deductive core** — the roots of a checked
+derivation relation — is `Unknown` until that relation exists.
 
 **A condensation is a reading render, not a byte dump.** It joins only the kept
 sentences, heals a hyphen at a wrap, collapses the page's layout, and drops a

@@ -2013,6 +2013,8 @@ impl CompactReport {
                 "lossy": c.lossy,
                 "core": c.core,
                 "candidate": c.core,
+                "kind": if c.core { "term_basis" } else { "condensation" },
+                "derives_claims": false,
                 "kept_sentences": c.kept_sentences,
                 "kept_chars": c.kept_chars,
                 "before_chars": c.before_chars,
@@ -2129,7 +2131,7 @@ impl CompactReport {
         }
         if let Some(condensation) = &self.condensation {
             out.push_str(&format!(
-                "\n--- condensed (lossy={}, core={}, kept {} sentence(s) / {} chars; {} -> {} chars, {:.1}%) ---\n",
+                "\n--- condensed (lossy={}, core={} term_basis, derives_claims=false, kept {} sentence(s) / {} chars; {} -> {} chars, {:.1}%) ---\n",
                 condensation.lossy,
                 condensation.core,
                 condensation.kept_sentences,

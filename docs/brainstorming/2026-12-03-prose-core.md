@@ -90,8 +90,26 @@ The term-coverage candidate does not beat the lexical candidate on the gold
 (precision/recall), or a real law is dropped. Then the core is a named refusal:
 `a core requires a derivation graph`.
 
+## Neon second opinion (2026-12-03)
+Neon's verdict sharpens the decision:
+- A top-K term-coverage graph is **not** a core; it ranks by magnitude, and a
+  definition covers terms (0-cells), not derivations (1-cells).
+- Split the object: a **Deductive Core** is `Unknown` until a checked derivation
+  relation `R` exists; a **Definitional Term Basis** is computable today, but it
+  must be labelled `kind: term_basis`, `derives_claims: false`, `lossy: true`.
+- Gates: unwitnessed drop rate `0`, closure coverage reported against the
+  admitted denominator, artifact rate `0`, support completeness `1`, and the
+  unparsed/OCR law frontier surfaced, never silently dropped.
+- Falsifiers: a `core` label with `UDR > 0`; a selector that changes when a
+  decoy paragraph is duplicated (magnitude, not form); an OCR law disappearing
+  without a frontier; a copular artifact surviving into the basis.
+
+Decision amended: `--core` ships as a **term basis candidate**, never a
+deductive core. The core itself is a named `Unknown` until `R` is measured.
+
 ## Sources
 `crates/rheo-read/src/ops.rs` (`--core`, `definitional_relation`, `is_framing`),
 `tmpagent/undivided.core.md`, `tmpagent/undivided.condensed.md`,
 `tmpagent/rheo-read-ops.core.txt`, `docs/whitepaper.md`,
-`docs/brainstorming/2026-12-03-prose-core-neon-prompt.md`.
+`docs/brainstorming/2026-12-03-prose-core-neon-prompt.md`,
+`docs/brainstorming/2026-12-03-prose-core-neon-reply.md`.
