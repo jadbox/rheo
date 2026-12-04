@@ -1244,6 +1244,17 @@ claim is a description or does not project. A one-effect description is never a
 finding. The body states are read; the claim grammar — a pre/post state
 sentence in the doc — is the next law.
 
+When the doc/guide is silent, the body's guard is the contract: `condense`
+reports a **body law** (the body states the pre-condition), not a claim law; a
+body with no guard is a body gap. The condition key normalizes `is_none()` /
+`has no` / `no` / `or` / `and`; a domain function is not a spelling, so a
+differing claim remains a named semantic gap.
+
+The glue procedure is the code projection of the prose state claim: the body's
+guard is the pre-condition, the body's binds and returns are the post-state. A
+claim law needs both sides to state the same guard; a body law needs only the
+body, because the guide's silence is not a contradiction.
+
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
 count for each class, then a mean — as one pass over an intersection/union
