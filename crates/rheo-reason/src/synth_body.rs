@@ -475,7 +475,23 @@ impl Body {
                 }
                 return Err("sequence");
             }
-            Body::LoopThen { .. } => return Err("loop"),
+            Body::LoopThen {
+                seed,
+                pattern,
+                value,
+                steps,
+                tail,
+                ..
+            } => {
+                if steps.is_empty()
+                    && tail.trim() == seed.trim()
+                    && value.trim() != pattern.trim()
+                    && crate::code_source::is_expression(value)
+                {
+                    return Ok("reduce");
+                }
+                return Err("loop");
+            }
         })
     }
 
@@ -550,11 +566,48 @@ impl Body {
                 }
             }
             Body::LoopThen {
+                seed,
+                init,
                 pattern,
+                iter,
+                sum,
                 value,
+                steps,
                 tail,
-                ..
             } => {
+                // A bare mapped accumulation is the reduce with a map; a
+                // continuation (steps or a transformed tail) stays a loop.
+                if steps.is_empty()
+                    && tail.trim() == seed.trim()
+                    && value.trim() != pattern.trim()
+                    && crate::code_source::is_expression(value)
+                {
+                    let reduction = if *sum {
+                        Reduction::Sum
+                    } else {
+                        Reduction::Product
+                    };
+                    let identity = exact_integer(init, if *sum { "0" } else { "1" })
+                        .unwrap_or_else(|| init.clone());
+                    *self = Body::Reduce {
+                        collection: iter.clone(),
+                        reduction,
+                        transform: Transform {
+                            collection: iter.clone(),
+                            filter: None,
+                            map: Some((pattern.clone(), value.clone())),
+                            map_ref: false,
+                            fallible: false,
+                            copied: false,
+                            cloned: false,
+                            prefix: Vec::new(),
+                            binders: None,
+                        },
+                        identity: Some(identity),
+                    };
+                    self.clear_spelling();
+                    return;
+                }
                 *value = rename_binder(value, pattern, "_0");
                 *tail = rename_binder(tail, pattern, "_0");
                 *pattern = "_0".to_string();

@@ -111,6 +111,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "mapped_sum_loop",
+        sentence: "maps each `item` in `items` to `item.cents` and returns the sum of them",
+        source: "pub fn total_cents(items: &[Item]) -> i64 {\n    let mut total = 0i64;\n    for item in items {\n        total += item.cents;\n    }\n    total\n}\n",
+        render: false,
+    },
+    Row {
         name: "guard_chain",
         sentence: "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",

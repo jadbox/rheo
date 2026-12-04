@@ -1459,6 +1459,15 @@ review rules for every change.
     (`LoopThen` vs `Reduce{Map}`) is the next slice. Falsifier: a guard is
     dropped, a float/multi-accumulator is admitted, or the emitted loop changes.
 
+136. **A mapped accumulation is a map followed by a reduce.**
+    A bare `LoopThen { sum/product, tail == seed, value != pattern }` is
+    `Reduce { Sum/Product, Transform { map: Some((pattern, value)) } }` in the
+    key/operation; the emitted loop is unchanged. The real `total_cents`
+    (`items -> item.cents`) row is one operation; the paired table is **16
+    equal, 0 named gaps**. A continuation (steps or a transformed tail) stays a
+    loop. Falsifier: a mapped accumulation is called a loop, or a continuation
+    is folded into a reduce.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
