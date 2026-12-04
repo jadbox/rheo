@@ -104,6 +104,68 @@ pub struct Law {
     pub span: Option<Span>,
 }
 
+/// A signed clause: a quantifier (all/some/none/the), a modality
+/// (is/must/may/must-not/is-not), and a body. Decision: a noun phrase is not
+/// a clause, so the caller skips it before this constructor.
+pub fn signed_law(subject: &str, relation: &str, object: &str, span: Span) -> CoreIR {
+    let quantifier = signed_quantifier(subject);
+    let modality = signed_modality(relation);
+    let body = CoreIR::lit(format!("{subject} {relation} {object}"));
+    CoreIR {
+        node: Node::Law(Law {
+            quantifiers: vec![quantifier],
+            guard: None,
+            body: Box::new(body),
+            modality,
+            interval: Some((span.line, span.line)),
+            span: Some(span),
+        }),
+        span: None,
+    }
+}
+
+pub fn signed_quantifier(subject: &str) -> String {
+    let lower = subject.trim().to_ascii_lowercase();
+    if lower.starts_with("all ") || lower.starts_with("every ") {
+        "all".to_string()
+    } else if lower.starts_with("some ") {
+        "some".to_string()
+    } else if lower.starts_with("no ") || lower.starts_with("none ") {
+        "none".to_string()
+    } else {
+        "the".to_string()
+    }
+}
+
+pub fn signed_modality(relation: &str) -> String {
+    let lower = relation.trim().to_ascii_lowercase();
+    if lower.contains("must not") {
+        "must-not".to_string()
+    } else if lower.contains("must") {
+        "must".to_string()
+    } else if lower.contains("may") {
+        "may".to_string()
+    } else if lower.contains("is not") || lower.contains("are not") {
+        "is-not".to_string()
+    } else {
+        "is".to_string()
+    }
+}
+
+pub fn signed_polarity(subject: &str, relation: &str) -> &'static str {
+    let lower = subject.trim().to_ascii_lowercase();
+    let relation = relation.trim().to_ascii_lowercase();
+    if lower.starts_with("no ")
+        || lower.starts_with("none ")
+        || relation.contains("not")
+        || relation.contains("never")
+    {
+        "negative"
+    } else {
+        "positive"
+    }
+}
+
 impl CoreIR {
     pub fn atom(atom: Atom) -> Self {
         Self {
@@ -310,15 +372,11 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
                 ));
             }
             "predicate" => {
-                laws.push(law_node(
-                    None,
-                    format!(
-                        "{} {} {}",
-                        effect.subject,
-                        value_key(&effect.relation),
-                        effect.object
-                    ),
-                    &effect.span,
+                laws.push(signed_law(
+                    &effect.subject,
+                    &value_key(&effect.relation),
+                    &effect.object,
+                    effect.span.clone(),
                 ));
             }
             _ => {}
@@ -1288,6 +1346,62 @@ mod tests {
         };
         assert_eq!(fold.step, "argmin");
         assert_eq!(fold.params.len(), 6);
+    }
+
+    #[test]
+    fn a_predicate_claim_is_signed() {
+        let spec = crate::spec::project_claim("claim", "All men are mortal.", 1, &|word| {
+            matches!(word, "is" | "are")
+        })
+        .expect("predicate");
+        let laws = laws_from_spec(&spec);
+        let Node::Law(law) = &laws.first().expect("one law").node else {
+            panic!("a predicate is not a law");
+        };
+        assert_eq!(law.quantifiers, vec!["all"]);
+        assert_eq!(law.modality, "is");
+        assert!(law.interval.is_some());
+        let negative = crate::spec::project_claim("claim", "No men are mortal.", 2, &|word| {
+            matches!(word, "is" | "are")
+        })
+        .expect("predicate");
+        let laws = laws_from_spec(&negative);
+        let Node::Law(law) = &laws[0].node else {
+            panic!("a negative predicate is not a law");
+        };
+        assert_eq!(law.quantifiers, vec!["none"]);
+        assert_eq!(
+            signed_polarity("No men", "are"),
+            "negative",
+            "a universal negative is signed"
+        );
+    }
+
+    #[test]
+    fn a_signed_clause_is_a_law() {
+        let span = Span {
+            source: "doc".to_string(),
+            line: 3,
+        };
+        for (subject, relation, object, quantifier, modality) in [
+            ("All men", "are", "mortal", "all", "is"),
+            ("Every man", "is", "mortal", "all", "is"),
+            ("Some men", "are", "mortal", "some", "is"),
+            ("No men", "are", "mortal", "none", "is"),
+            ("A man", "must not", "lie", "the", "must-not"),
+            ("A man", "may", "lie", "the", "may"),
+            ("A man", "is not", "mortal", "the", "is-not"),
+        ] {
+            let law = signed_law(subject, relation, object, span.clone());
+            let Node::Law(law) = &law.node else {
+                panic!("a signed clause is not a law: {law:?}");
+            };
+            assert_eq!(law.quantifiers, vec![quantifier], "{subject}");
+            assert_eq!(law.modality, modality, "{subject}");
+            assert!(law.interval.is_some());
+        }
+        // The noun-phrase skip is the reader's, not the law's invention.
+        assert!(crate::spec::is_noun_phrase("A quiet plan.", &|_| false));
     }
 
     #[test]

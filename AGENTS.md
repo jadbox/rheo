@@ -1929,6 +1929,20 @@ review rules for every change.
     `Unknown`. Falsifier: a cross-file callee is called `multi_target`, or a
     quiet callee propagates.
 
+176. **A signed clause is a Law, and opposite signs contradict.**
+    `CoreIR::signed_law` projects a quantifier (all/some/none/the), a modality
+    (is/must/may/must-not/is-not), a polarity, and an interval into `Law`;
+    `laws_from_spec` uses it for a predicate claim; a noun phrase is skipped
+    before it. `ComplexProgram::add_signed_claim` emits
+    `signed(claim, subject, predicate, polarity, modality)` and the rule
+    `contradicts(?a,?b) :- signed(?a,?s,?p,"positive",?m),
+    signed(?b,?s,?p,"negative",?m)`. Measured: All/Some/No and
+    must-not/may/is-not are `Law` quantifier/modality; `prose_docs`,
+    `prose_half`, and `consistency_gold` (0 false contradictions) stay green;
+    two same-predicate opposite claims contradict, a different predicate does
+    not. Falsifier: a noun phrase is a law, or a different predicate
+    contradicts.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
