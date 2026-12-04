@@ -841,6 +841,16 @@ review rules for every change.
     reported without the triple, or a conclusion is cut when its sentence
     carries another claim.
 
+90. **A property syllogism is not a kind-of chain; a plural copula is unparsed.**
+    Wikipedia **Syllogism** (45,852 chars) gives 130 admitted / **0** kind-of
+    chains: its example is a property syllogism ("All men are mortal"), and the
+    HTML extraction glues citation brackets and `therefore` to the subject. A
+    clean "Mammals are animals." is `claim_copula_miss`; the plural bridge never
+    enters the graph, so a plural/singular lemma comparison has no consumer and
+    was reverted. The singular-bridge taxonomy remains 31 chains / 43.1%.
+    Falsifier: a property chain is admitted as kind-of, or a plural bridge is
+    silently dropped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

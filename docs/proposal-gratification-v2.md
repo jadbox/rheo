@@ -1668,6 +1668,16 @@ explicit chains. Measured: **72 admitted, 31 chains, 41 roots, 43.1% coverage,
 range; the Undivided book still has 0 chains (0.7%). The corpus is a closed
 authored taxonomy, not encyclopedic prose.
 
+**C7.68 a property syllogism is not a kind-of chain; a plural copula is
+unparsed (measured boundary, 2026-12-04).** Wikipedia **Syllogism** (45,852
+chars) gives 130 admitted / 0 kind-of chains: its example is a property
+syllogism ("All men are mortal"), and the HTML extraction glues citation
+brackets and `therefore` to the subject. A clean "Mammals are animals." is
+`claim_copula_miss`; the plural bridge never enters the graph, so a
+plural/singular lemma comparison has no consumer and was reverted. The
+singular-bridge taxonomy remains 31 chains / 43.1%. Next law: admit a plural
+generic copula.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
