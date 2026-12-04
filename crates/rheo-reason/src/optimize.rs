@@ -2548,6 +2548,174 @@ fn argmin_at(window: &[&str]) -> Option<(usize, String)> {
     Some((9, line))
 }
 
+/// A per-class rescan of two zipped masks is one histogram: the two
+/// `a.iter().zip(b.iter()).filter(...).count()` scans for `class`, then a
+/// mean over the classes, become one pass that increments an intersection and
+/// a union slot. The rewrite is the same operation — the counts, the sum order,
+/// and the out-of-range labels are unchanged — and it is `O(n + classes)`
+/// instead of `O(classes * n)`.
+///
+/// The guard is the whole shape: the body must declare `sum = 0.0` and
+/// `used = 0`, loop `class in 0..classes`, compute the intersection with
+/// `== class && == class` and the union with `== class || == class` over the
+/// same zipped pair, and accumulate `intersection as f64 / union as f64` when
+/// `union > 0`. A different predicate, collection, or accumulator refuses.
+pub fn rescan_to_histogram(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((consumed, block)) = histogram_at(&lines[at..]) {
+            out.push(block);
+            rewritten += 1;
+            at += consumed;
+        } else {
+            out.push(lines[at].to_string());
+            at += 1;
+        }
+    }
+    (out.join("\n"), rewritten)
+}
+
+/// One 18-line window: the two seed bindings and the class loop.
+fn histogram_at(window: &[&str]) -> Option<(usize, String)> {
+    let line = window.first()?;
+    let indent = &line[..line.len() - line.trim_start().len()];
+    let sum = window
+        .first()?
+        .trim()
+        .strip_prefix("let mut ")?
+        .strip_suffix(" = 0.0;")?;
+    let used = window
+        .get(1)?
+        .trim()
+        .strip_prefix("let mut ")?
+        .strip_suffix(" = 0;")?;
+    let for_line = window.get(2)?.trim().strip_prefix("for ")?;
+    let (class, rest) = for_line.split_once(" in 0..")?;
+    let classes = rest.strip_suffix(" {")?;
+    let (inter, first) = window
+        .get(3)?
+        .trim()
+        .strip_prefix("let ")?
+        .split_once(" = ")?;
+    if window.get(4)?.trim() != ".iter()" {
+        return None;
+    }
+    let arr_b = window
+        .get(5)?
+        .trim()
+        .strip_prefix(".zip(")?
+        .strip_suffix(".iter())")?;
+    let (p1, after) = window
+        .get(6)?
+        .trim()
+        .strip_prefix(".filter(|(")?
+        .split_once(", ")?;
+    let (p2, tail) = after.split_once(")| ")?;
+    if tail.trim() != format!("**{p1} == {class} && **{p2} == {class})") {
+        return None;
+    }
+    if window.get(7)?.trim() != ".count();" {
+        return None;
+    }
+    let (union, second) = window
+        .get(8)?
+        .trim()
+        .strip_prefix("let ")?
+        .split_once(" = ")?;
+    if window.get(9)?.trim() != ".iter()"
+        || window.get(10)?.trim() != format!(".zip({arr_b}.iter())")
+        || window.get(11)?.trim()
+            != format!(".filter(|({p1}, {p2})| **{p1} == {class} || **{p2} == {class})")
+        || window.get(12)?.trim() != ".count();"
+    {
+        return None;
+    }
+    if first != second {
+        return None;
+    }
+    let arr_a = first;
+    if window.get(13)?.trim() != format!("if {union} > 0 {{") {
+        return None;
+    }
+    if window.get(14)?.trim() != format!("{sum} += {inter} as f64 / {union} as f64;")
+        || window.get(15)?.trim() != format!("{used} += 1;")
+        || window.get(16)?.trim() != "}"
+        || window.get(17)?.trim() != "}"
+    {
+        return None;
+    }
+    let names = [sum, used, inter, union, class, classes, arr_a, arr_b];
+    if !names.iter().all(|name| identifier(name))
+        || !names
+            .iter()
+            .enumerate()
+            .all(|(i, name)| names.iter().skip(i + 1).all(|other| other != name))
+        || arr_a == "left"
+        || arr_b == "right"
+    {
+        return None;
+    }
+    let mut block = String::new();
+    for (depth, text) in [
+        (
+            0,
+            format!("let mut {inter} = vec![0usize; {classes} as usize];"),
+        ),
+        (
+            0,
+            format!("let mut {union} = vec![0usize; {classes} as usize];"),
+        ),
+        (
+            0,
+            format!("for (left, right) in {arr_a}.iter().zip({arr_b}.iter()) {{"),
+        ),
+        (
+            1,
+            format!("if let Some(slot) = {union}.get_mut(*left as usize) {{"),
+        ),
+        (2, "*slot += 1;".to_string()),
+        (1, "}".to_string()),
+        (1, "if right != left {".to_string()),
+        (
+            2,
+            format!("if let Some(slot) = {union}.get_mut(*right as usize) {{"),
+        ),
+        (3, "*slot += 1;".to_string()),
+        (2, "}".to_string()),
+        (1, "}".to_string()),
+        (1, "if left == right {".to_string()),
+        (
+            2,
+            format!("if let Some(slot) = {inter}.get_mut(*left as usize) {{"),
+        ),
+        (3, "*slot += 1;".to_string()),
+        (2, "}".to_string()),
+        (1, "}".to_string()),
+        (0, "}".to_string()),
+        (0, format!("let mut {sum} = 0.0;")),
+        (0, format!("let mut {used} = 0;")),
+        (0, format!("for {class} in 0..{classes} as usize {{")),
+        (1, format!("if {union}[{class}] > 0 {{")),
+        (
+            2,
+            format!("{sum} += {inter}[{class}] as f64 / {union}[{class}] as f64;"),
+        ),
+        (2, format!("{used} += 1;")),
+        (1, "}".to_string()),
+        (0, "}".to_string()),
+    ] {
+        block.push_str(indent);
+        block.push_str(&"    ".repeat(depth));
+        block.push_str(&text);
+        block.push('\n');
+    }
+    block.pop();
+    Some((18, block))
+}
+
 /// A key that is only arithmetic, a field path, and a pure method call: no
 /// assignment, borrow, index, closure, or statement can hide in it.
 fn pure_argmin_key(key: &str) -> bool {
@@ -4230,6 +4398,88 @@ mod fold_tests {
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    /// The law's output is the C7.129 histogram, whose bit-identical result the
+    /// dzog3d differential grid proves. The guard is exact: a different
+    /// predicate or accumulator refuses.
+    #[test]
+    fn a_per_class_rescan_is_one_histogram() {
+        let source = concat!(
+            "    let mut sum = 0.0;\n",
+            "    let mut used = 0;\n",
+            "    for class in 0..classes {\n",
+            "        let intersection = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class && **b == class)\n",
+            "            .count();\n",
+            "        let union = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class || **b == class)\n",
+            "            .count();\n",
+            "        if union > 0 {\n",
+            "            sum += intersection as f64 / union as f64;\n",
+            "            used += 1;\n",
+            "        }\n",
+            "    }",
+        );
+        let expected = concat!(
+            "    let mut intersection = vec![0usize; classes as usize];\n",
+            "    let mut union = vec![0usize; classes as usize];\n",
+            "    for (left, right) in a.iter().zip(b.iter()) {\n",
+            "        if let Some(slot) = union.get_mut(*left as usize) {\n",
+            "            *slot += 1;\n",
+            "        }\n",
+            "        if right != left {\n",
+            "            if let Some(slot) = union.get_mut(*right as usize) {\n",
+            "                *slot += 1;\n",
+            "            }\n",
+            "        }\n",
+            "        if left == right {\n",
+            "            if let Some(slot) = intersection.get_mut(*left as usize) {\n",
+            "                *slot += 1;\n",
+            "            }\n",
+            "        }\n",
+            "    }\n",
+            "    let mut sum = 0.0;\n",
+            "    let mut used = 0;\n",
+            "    for class in 0..classes as usize {\n",
+            "        if union[class] > 0 {\n",
+            "            sum += intersection[class] as f64 / union[class] as f64;\n",
+            "            used += 1;\n",
+            "        }\n",
+            "    }",
+        );
+        let (out, n) = super::rescan_to_histogram(source);
+        assert_eq!(n, 1);
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn a_rescan_with_a_different_predicate_is_refused() {
+        let source = concat!(
+            "    let mut sum = 0.0;\n",
+            "    let mut used = 0;\n",
+            "    for class in 0..classes {\n",
+            "        let intersection = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class || **b == class)\n",
+            "            .count();\n",
+            "        let union = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class || **b == class)\n",
+            "            .count();\n",
+            "        if union > 0 {\n",
+            "            sum += intersection as f64 / union as f64;\n",
+            "            used += 1;\n",
+            "        }\n",
+            "    }",
+        );
+        assert_eq!(super::rescan_to_histogram(source).1, 0);
     }
 
     #[test]
