@@ -1183,6 +1183,11 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::agent::maybe_run(args)? {
         return Ok(code);
     }
+    // `condense ./` is the project report, not a document question; `optimize
+    // ./` keeps the per-file simplify pass. One `ask` verb, no project verb.
+    if let Some(code) = crate::project::maybe_condense(args)? {
+        return Ok(code);
+    }
     if let Some(code) = maybe_route_target(args)? {
         return Ok(code);
     }

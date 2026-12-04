@@ -1188,6 +1188,15 @@ The adapter is a lexer, a block splitter, and a statement table; the mechanism
 the proof: a prose sentence and its adapter body are the same operation iff
 `Body::key()` / `Spec` is equal. A second code optimizer is not the design.
 
+**The project is the same fold at the directory altitude.** A directory prompt
+is not a new verb: `ask -p "condense ./"` reads the project's own guide
+(`README.md`, the whitepaper in the root or `docs/`) and prints the operation
+basis and the duplicate groups; a code root (`./crates`) finds the guide at the
+nearest manifest or `.git`. `optimize ./` keeps the per-file projection. The
+guide is not a corpus to summarize; it is the acceptance spec the code is
+checked against. The report is read-only; a rewrite is still one law at a time
+with its covering test and `check`.
+
 **The reduction scan is measured.** The code projection of the transitive
 reduction is `code_source::reduce_forwarders`: a private free function whose
 whole body forwards its own parameters to another local function is a stated

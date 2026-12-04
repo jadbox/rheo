@@ -1563,6 +1563,16 @@ review rules for every change.
     substring match was. The law left `mut candidates`, dropped. Falsifier: a
     mid-body chain is read as the whole body, or a whole-body chain is refused.
 
+143. **The project report is an `ask` prompt, not a verb.** `ask -p "condense
+    ./"` auto-discovers `README.md` and the whitepaper (root or `docs/`) and
+    prints the operation basis and the duplicate groups; a code root
+    (`./crates`) finds the guide at the nearest manifest or `.git`. `optimize
+    ./` keeps the per-file simplify. There is no `rheo project` subcommand.
+    Measured: `./crates` **4367 accepted, 30 operations, 30 distinct, no
+    duplicates**; `./` 5284/155/70 with the local `tmpagent` copies. Falsifier:
+    a new top-level verb for a project report, or a guide that must be named by
+    hand.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

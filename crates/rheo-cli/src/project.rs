@@ -1,7 +1,8 @@
 //! Project profiles: one table for reproduction, check, and diagnostics.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 pub(crate) struct ProjectProfile {
     pub name: &'static str,
@@ -70,6 +71,128 @@ pub(crate) fn discover(root: &Path) -> Option<&'static ProjectProfile> {
     })
 }
 
+/// `condense <dir>`: the project report, read-only, with the guide picked up
+/// from the root `README.md` and the whitepaper in the root or `docs/`.
+pub(crate) fn maybe_condense(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(prompt) = crate::agent::prompt(args) else {
+        return Ok(None);
+    };
+    if !matches!(
+        rheo_simplify::classify_intent(&prompt),
+        rheo_simplify::AskIntent::Compact
+    ) {
+        return Ok(None);
+    }
+    let Some(dir) = directory_in(&prompt) else {
+        return Ok(None);
+    };
+    report(&dir)?;
+    Ok(Some(ExitCode::SUCCESS))
+}
+
+/// A path token in the prompt that names an existing directory. `.`/`./` and a
+/// token with a separator count; a bare word does not, so `condense the
+/// document` is not a directory.
+fn directory_in(prompt: &str) -> Option<PathBuf> {
+    prompt.split_whitespace().find_map(|token| {
+        let token = token.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | ':'));
+        let path = Path::new(token);
+        let pathish = token == "."
+            || token.starts_with("./")
+            || token.starts_with("../")
+            || token.contains('/');
+        (pathish && path.is_dir()).then(|| path.to_path_buf())
+    })
+}
+
+/// The project guide: the root README and the whitepaper, in either place.
+/// A code root (`./crates`) finds the guide at the nearest ancestor with a
+/// manifest or `.git`, so the project's own guide is not lost.
+fn guide(dir: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![dir.to_path_buf()];
+    let mut at = dir.to_path_buf();
+    while let Some(parent) = at.parent() {
+        if parent.as_os_str().is_empty() {
+            break;
+        }
+        if parent.join("Cargo.toml").is_file() || parent.join(".git").exists() {
+            roots.push(parent.to_path_buf());
+            break;
+        }
+        at = parent.to_path_buf();
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        for name in [
+            "README.md",
+            "docs/README.md",
+            "whitepaper.md",
+            "docs/whitepaper.md",
+        ] {
+            let path = root.join(name);
+            if path.is_file() && !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// The smallest project report: the guide, the operation basis, and the
+/// duplicate groups. It is a projection, not a rewrite.
+fn report(dir: &Path) -> Result<(), String> {
+    let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    println!("project: {}", root.display());
+    let guides = guide(dir);
+    if guides.is_empty() {
+        println!("guide: none (no README.md or whitepaper.md)");
+    } else {
+        for path in &guides {
+            let relative = path.strip_prefix(dir).unwrap_or(path);
+            println!("guide: {}", relative.display());
+        }
+    }
+    let facts = rheo_rust::census::bodies(dir);
+    let summary = rheo_rust::census::summarize(&facts);
+    println!(
+        "bodies: {} accepted, {} operations ({:.2}%), {} distinct",
+        summary.accepted,
+        summary.operation_count(),
+        summary.coverage_bps() as f64 / 100.0,
+        summary.distinct_keys(),
+    );
+    let mut groups: std::collections::BTreeMap<(String, String, String), Vec<String>> =
+        std::collections::BTreeMap::new();
+    for fact in &facts {
+        if let Some(key) = &fact.key {
+            groups
+                .entry((
+                    key.clone(),
+                    fact.ret.clone().unwrap_or_default(),
+                    fact.owner.clone().unwrap_or_default(),
+                ))
+                .or_default()
+                .push(format!("{}:{}", fact.file.display(), fact.name));
+        }
+    }
+    let groups: Vec<&Vec<String>> = groups.values().filter(|names| names.len() > 1).collect();
+    if groups.is_empty() {
+        println!("duplicates: none");
+    } else {
+        let redundant: usize = groups.iter().map(|names| names.len() - 1).sum();
+        println!("duplicates: {} groups, {redundant} redundant", groups.len());
+        for names in groups {
+            let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+            if names.len() > 3 {
+                println!("  {shown} (+{} more)", names.len() - 3);
+            } else {
+                println!("  {shown}");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::discover;
@@ -109,6 +232,57 @@ mod tests {
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");
         assert_eq!(discover(&make).map(|profile| profile.name), Some("make"));
         let _ = fs::remove_dir_all(&make);
+    }
+
+    #[test]
+    fn a_directory_token_is_recognized() {
+        assert_eq!(
+            super::directory_in("condense ./"),
+            Some(PathBuf::from("./"))
+        );
+        assert_eq!(super::directory_in("condense ."), Some(PathBuf::from(".")));
+        assert!(super::directory_in("condense ./src").is_some());
+        assert_eq!(super::directory_in("condense the document"), None);
+    }
+
+    #[test]
+    fn the_guide_is_auto_discovered() {
+        let dir = root("guide");
+        fs::write(dir.join("README.md"), "# x\n").expect("readme");
+        fs::create_dir_all(dir.join("docs")).expect("docs");
+        fs::write(dir.join("docs/whitepaper.md"), "# y\n").expect("whitepaper");
+        let found: Vec<String> = super::guide(&dir)
+            .iter()
+            .map(|path| {
+                path.strip_prefix(&dir)
+                    .expect("relative")
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(found, vec!["README.md", "docs/whitepaper.md"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_code_root_finds_the_guide_above_it() {
+        let root = root("guide-up");
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").expect("manifest");
+        fs::write(root.join("README.md"), "# x\n").expect("readme");
+        fs::create_dir_all(root.join("docs")).expect("docs");
+        fs::write(root.join("docs/whitepaper.md"), "# y\n").expect("whitepaper");
+        fs::create_dir_all(root.join("crates/a")).expect("code root");
+        let found: Vec<String> = super::guide(&root.join("crates/a"))
+            .iter()
+            .map(|path| {
+                path.strip_prefix(&root)
+                    .expect("relative")
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(found, vec!["README.md", "docs/whitepaper.md"]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
