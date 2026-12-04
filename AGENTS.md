@@ -1208,6 +1208,17 @@ review rules for every change.
     Falsifier: a chain is reported without its premise, or a conclusion is cut
     when its sentence carries another claim.
 
+118. **A 20-example natural page yields 0 chains.**
+    `intellspot.com/deductive-reasoning-examples/` (20 examples, 21,031 chars):
+    **115 admitted, 0 class/property/negative chains, sound**. The examples are
+    premise/conclusion labels (`Premise 1:`, `Conclusion:`), if/then rules, and
+    term-mismatched (`A robin is a type of bird`, not `a robin is a bird`), so no
+    clean `A is B`/`B is C`/`A is C` or `B has P` triple. This is the
+    natural-corpus boundary: lesson prose states premises, not the closure. The
+    authored closed specs are the chain-bearing corpora: class **66/146 =
+    45.2%**, property **25/56 = 44.6%**, cue **20/61 = 32.8%**, combined
+    **111/265 = 41.9%**. Falsifier: a clean triple in the page is missed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

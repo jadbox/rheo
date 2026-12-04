@@ -1975,6 +1975,16 @@ chains (86 class + 25 property), 151 roots, 114 entailed, 111 removed, UDR 0,
 111 chains. The Undivided is unchanged **18/2,533**; the natural Wikipedia page
 fires 2 chains. Test: `the_combined_closed_corpus_has_a_quarter_core`.
 
+**C7.96 a 20-example natural page yields 0 chains (measured refusal,
+2026-12-04).** `intellspot.com/deductive-reasoning-examples/` (20 examples,
+21,031 chars): **115 admitted, 0 class/property/negative chains, sound**. The
+examples are premise/conclusion labels (`Premise 1:`, `Conclusion:`), if/then
+rules, and term-mismatched (`A robin is a type of bird`, not `a robin is a
+bird`), so no clean `A is B`/`B is C`/`A is C` or `B has P` triple. This is the
+natural-corpus boundary: lesson prose states premises, not the closure. The
+authored closed specs are the chain-bearing corpora: class **66/146 = 45.2%**,
+property **25/56 = 44.6%**, cue **20/61 = 32.8%**, combined **111/265 = 41.9%**.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
