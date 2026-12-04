@@ -36,3 +36,16 @@ fn the_ast_reads_the_nested_filter_map() {
     assert!(key.contains("filter_map"), "{key}");
     assert!(key.contains("flat_map"), "{key}");
 }
+#[test]
+fn the_prose_and_ast_filter_map_share_one_key() {
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rheo-read/src/exclusive.rs");
+    let source = std::fs::read_to_string(path).expect("exclusive.rs");
+    let ast = rheo_rust::core_ast::body_from_ast(&source, "discover").expect("ast");
+    let sentence = "keeps each \u{60}sentence\u{60} in \u{60}reader::pages(text).flat_map(|page| reader::sentences(&page.text))\u{60} when \u{60}from_sentence(&sentence)\u{60} is present, mapping it to \u{60}from_sentence(&sentence)\u{60}";
+    let spec = project_prose("body", sentence).expect("prose");
+    let prose = body_from_spec(&spec).expect("body");
+    eprintln!("ast:   {}", ast.key());
+    eprintln!("prose: {}", prose.key());
+    assert_eq!(ast.key(), prose.key(), "one operation, two projections");
+}

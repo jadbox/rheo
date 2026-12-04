@@ -1304,6 +1304,19 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     } else {
         spec
     };
+    // A filter_map is one operation (decision 0182), not a filter+map pair.
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "filter_map")
+        && spec.effects.len() == 1
+    {
+        return Ok(Body::FilterMap {
+            collection: effect.subject.trim_matches('\u{60}').to_string(),
+            param: effect.relation.trim_matches('\u{60}').to_string(),
+            value: effect.object.trim_matches('\u{60}').to_string(),
+        });
+    }
     // A value mechanism may be the tail of a clause sequence: the body binds
     // a local and returns a filter or a map (`binds term to …; keeps each …`).
     // The prefix is part of the body; an emitter that spells the mechanism must

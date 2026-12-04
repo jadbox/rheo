@@ -903,6 +903,23 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A filter then a map: `keeps the xs when x > 0 and maps each x to x * 2`.
+    // A filter_map: keeps each x in xs when f(x) is present, mapping it to
+    // f(x). One operation (decision 0182), not a filter+map pair.
+    if let Some((collection, binder, value)) = filter_map_clause(text) {
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "filter_map",
+                subject: collection_slot(&collection),
+                relation: binder_slot(&binder),
+                object: value,
+                span: span.clone(),
+            }],
+        });
+    }
     if let Some((iter, relation, threshold, var, expr)) = filter_map(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -3417,6 +3434,50 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
 
 /// `keeps the xs when x > 0 and maps each x to x * 2`: filter then map over
 /// the same set, with no reduction. The three-stage form is not this law.
+/// The filter_map cue: keeps each BINDER in COLLECTION when VALUE is present,
+/// mapping it to VALUE. The original text is sliced so the mixed-case code
+/// survives; the lower copy is only for the cue positions.
+fn filter_map_clause(text: &str) -> Option<(String, String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find("keeps each ")? + "keeps each ".len();
+    let in_at = lower[start..].find(" in ")? + start;
+    let when_at = lower[in_at + 4..].find(" when ")? + in_at + 4;
+    let present_at = lower[when_at + 6..].find(" is present")? + when_at + 6;
+    let mapping = ", mapping it to ";
+    let after = present_at + " is present".len();
+    let map_at = lower[after..].find(mapping)? + after + mapping.len();
+    let binder = text[start..in_at].trim().trim_matches('\u{60}').trim();
+    let collection = text[in_at + 4..when_at]
+        .trim()
+        .trim_matches('\u{60}')
+        .trim();
+    let value = text[when_at + 6..present_at]
+        .trim()
+        .trim_matches('\u{60}')
+        .trim();
+    let again = text[map_at..]
+        .trim()
+        .trim_end_matches('.')
+        .trim()
+        .trim_matches('\u{60}')
+        .trim();
+    if binder.is_empty()
+        || collection.is_empty()
+        || value.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        || value != again
+    {
+        return None;
+    }
+    Some((
+        collection.to_string(),
+        binder.to_string(),
+        value.to_string(),
+    ))
+}
+
 fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)> {
     // `maps each x in xs to x * 2 when x > 0`: the binder comes first, so the
     // predicate never names a free variable.

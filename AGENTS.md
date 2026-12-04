@@ -1908,6 +1908,17 @@ review rules for every change.
     the lens admits a guarded push whose binder differs, or the prose pair is
     claimed without the `is present, mapping it to` cue.
 
+174. **The prose filter_map cue pairs with the AST.**
+    `project_sentence` reads
+    `keeps each BINDER in COLLECTION when VALUE is present, mapping it to VALUE`
+    as one `filter_map` effect; the original text is sliced (the lower copy is
+    only for cue positions), so mixed-case code survives, and `body_from_spec`
+    builds `Body::FilterMap`. Measured: the authored sentence and the real
+    `exclusive::discover` AST share one key,
+    `fold(-,$"reader::pages(text).flat_map(|page| reader::sentences(&page.text))","filter_map",?"_0",lit:"from_sentence(&_0)")`.
+    Falsifier: the prose value is lowercased, or a filter+map pair is read as a
+    filter_map.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
