@@ -1419,7 +1419,8 @@ review rules for every change.
     `sets reduced over &names`). `ops.rs` is **94.1%** (204,388 -> 11,965
     chars) with **21** composition summaries; a pure accumulator keeps `sets`,
     a value chain keeps `a value chain`, and receiver/path/macro calls
-    (`x.insert`, `Type::new`, `matches!`) are not composed operations. A loop
+    (`x.insert`, `Type::new`, `matches!`, `"#[cfg(test)]"`) are not composed
+    operations. A loop
     variable is never the mechanism. Falsifier: a core mechanism names a local
     variable/loop rather than the composed operations, or a receiver/path call
     is listed as a composed operation.

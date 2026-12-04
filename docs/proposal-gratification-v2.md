@@ -2161,7 +2161,9 @@ crates/rheo-reason/src/code_source.rs:reduce_forwarders --core` now reports
 `only_called`, `item_range`, `substitute_calls`, `tidy``; `ops.rs` is **94.1%**
 (204,388 -> 11,965 chars) with **21** composition summaries. A pure accumulator
 keeps `sets`, a value chain keeps `a value chain`, and receiver/path/macro
-calls (`x.insert`, `Type::new`, `matches!`) are not composed operations.
+calls (`x.insert`, `Type::new`, `matches!`) and a call inside a string
+(`"#[cfg(test)]"`) are not composed operations; `find_pattern_in_files` is
+`a loop over paths`, not `composes cfg, pattern_matches`.
 
 **C7.111 the code core's mechanism names a step, not the operation (measured
 dogfood gap, 2026-12-04; fixed in C7.112).** `rheo receipt --assess
