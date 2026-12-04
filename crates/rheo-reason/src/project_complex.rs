@@ -1,0 +1,321 @@
+//! Lower a prose claim and a code body into ONE relational complex.
+//!
+//! The two projections share one `Knowledge` and one `.rhl` pack, with the
+//! domains kept disjoint by **sorts**, not by convention:
+//!
+//! | predicate | meaning | projection |
+//! |---|---|---|
+//! | `claim_law(claim, condition, value)` | a prose claim's `Law` | prose |
+//! | `body_law(body, condition, value)` | a body's `Law` | code |
+//! | `supported(claim, body)` | the claim's guard and return are the body's | both |
+//! | `is_a(entity, entity)` | a definitional claim | prose |
+//!
+//! The contract rule joins a `claim` with a `body`; the definitional rule joins
+//! an `entity` with an `entity`. The sorts (`claim`, `body`, `condition`,
+//! `value`, `entity`) make a cross-domain match a parse error, not a guess: a
+//! prose claim cannot enter `body_law`, and an entity cannot enter `supported`.
+//!
+//! This is a slice, not the whole S0.2: it lowers the `Law` contract and a
+//! definitional claim, not the whole call graph or effect set.
+
+use crate::core_ir::{Atom, CoreIR, Node, laws_from_spec};
+use crate::reason::Knowledge;
+use crate::spec::Spec;
+use crate::{evaluate, parse_program};
+use std::collections::BTreeSet;
+
+/// A `.rhl` program built from real specs. Facts are deduplicated and sorted,
+/// so the program text is deterministic.
+#[derive(Default)]
+pub struct ComplexProgram {
+    facts: BTreeSet<String>,
+}
+
+impl ComplexProgram {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add the contract projection: every guarded `Law` the claim states and
+    /// every guarded `Law` the body states. A `Law` with no guard is a tail
+    /// return, not a contract, so it is not a `supported` premise.
+    pub fn add_contract(
+        &mut self,
+        claim_label: &str,
+        claim: &Spec,
+        body_label: &str,
+        body: &Spec,
+    ) -> usize {
+        let mut added = 0;
+        for law in laws_from_spec(claim) {
+            if let Some((condition, value)) = law_parts(&law) {
+                self.facts.insert(fact(
+                    claim_label,
+                    "claim_law",
+                    &[claim_label, &condition, &value],
+                ));
+                added += 1;
+            }
+        }
+        for law in laws_from_spec(body) {
+            if let Some((condition, value)) = law_parts(&law) {
+                self.facts.insert(fact(
+                    body_label,
+                    "body_law",
+                    &[body_label, &condition, &value],
+                ));
+                added += 1;
+            }
+        }
+        added
+    }
+
+    /// Add the definitional projection of one `Spec`: a `predicate` claim whose
+    /// relation is `is`/`are` gives `is_a(subject, object)`. The object's head
+    /// must be a noun; the test is the caller's lexicon, so the engine never
+    /// invents one. A property (`The door is open`) is refused, never admitted
+    /// as a definition.
+    pub fn add_definition(
+        &mut self,
+        label: &str,
+        spec: &Spec,
+        is_noun: &dyn Fn(&str) -> bool,
+    ) -> bool {
+        let Some(effect) = spec.effects.first() else {
+            return false;
+        };
+        if effect.kind != "predicate" || !matches!(effect.relation.as_str(), "is" | "are") {
+            return false;
+        }
+        let object_head = effect
+            .object
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase();
+        if object_head.is_empty() || !is_noun(&object_head) {
+            return false;
+        }
+        let subject = entity_key(&effect.subject);
+        let object = entity_key(&effect.object);
+        if subject.is_empty() || object.is_empty() {
+            return false;
+        }
+        self.facts.insert(fact(label, "is_a", &[&subject, &object]));
+        true
+    }
+
+    /// Whether the body states every guarded `Law` the claim states. This is
+    /// the engine path: the claim and the body lower into one `Complex`, and
+    /// each claimed `(condition, value)` must prove `supported`.
+    pub fn supports(claim_label: &str, claim: &Spec, body_label: &str, body: &Spec) -> bool {
+        let mut program = Self::new();
+        program.add_contract(claim_label, claim, body_label, body);
+        let Ok(knowledge) = program.evaluate() else {
+            return false;
+        };
+        let claimed: Vec<(String, String)> =
+            laws_from_spec(claim).iter().filter_map(law_parts).collect();
+        !claimed.is_empty()
+            && claimed.iter().all(|(condition, value)| {
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new(
+                        "supported",
+                        vec![
+                            claim_label.to_string(),
+                            body_label.to_string(),
+                            condition.clone(),
+                            value.clone(),
+                        ],
+                    )),
+                    crate::Answer::Proven { .. }
+                )
+            })
+    }
+
+    /// The one `.rhl` pack: five sorts, four predicates, two rules, then the
+    /// facts. The sorts are the domain boundary.
+    pub fn program(&self) -> String {
+        let mut out = String::from(
+            "sort claim.\nsort body.\nsort condition.\nsort value.\nsort entity.\n\
+             pred claim_law(claim, condition, value).\n\
+             pred body_law(body, condition, value).\n\
+             pred supported(claim, body, condition, value).\n\
+             pred is_a(entity, entity).\n\
+             rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
+             rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n",
+        );
+        for fact in &self.facts {
+            out.push_str(fact);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Parse and evaluate the pack. One `Knowledge` holds both projections.
+    pub fn evaluate(&self) -> Result<Knowledge, String> {
+        let program = parse_program(&self.program()).map_err(|error| error.to_string())?;
+        evaluate(&program).map_err(|error| error.to_string())
+    }
+}
+
+/// The guarded `Law`'s `(condition, value)`. A law with no guard is a tail
+/// return; it is not a contract premise.
+fn law_parts(law: &CoreIR) -> Option<(String, String)> {
+    let Node::Law(law) = &law.node else {
+        return None;
+    };
+    let guard = law.guard.as_ref()?;
+    Some((atom_text(&guard.node), atom_text(&law.body.node)))
+}
+
+fn atom_text(node: &Node) -> String {
+    match node {
+        Node::Atom(Atom::Lit(text)) => text.clone(),
+        Node::App { op, args } => format!(
+            "{op}({})",
+            args.iter()
+                .map(|arg| atom_text(&arg.node))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        _ => String::new(),
+    }
+}
+
+/// A definitional entity key: lowercase, no leading article, no fence or
+/// trailing punctuation. `A dog` and `the dog` are the same entity.
+fn entity_key(text: &str) -> String {
+    let text = text
+        .trim()
+        .trim_matches('`')
+        .trim_end_matches(['.', ',', ';'])
+        .to_ascii_lowercase();
+    let mut words = text.split_whitespace();
+    let first = words.next().unwrap_or("");
+    if matches!(first, "a" | "an" | "the") {
+        words.collect::<Vec<_>>().join(" ")
+    } else {
+        std::iter::once(first)
+            .chain(words)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+fn fact(source: &str, pred: &str, args: &[&str]) -> String {
+    let args = args
+        .iter()
+        .map(|arg| format!("{arg:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("fact @src({:?}) {pred}({args}).", source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::{Effect, Span, project_state_claim};
+
+    fn retif(condition: &str, value: &str) -> Spec {
+        Spec {
+            claim: String::new(),
+            effects: vec![Effect {
+                kind: "retif",
+                subject: condition.to_string(),
+                relation: "then".to_string(),
+                object: value.to_string(),
+                declaration: String::new(),
+                form: String::new(),
+                binders: String::new(),
+                span: Span {
+                    source: "body.rs".to_string(),
+                    line: 2,
+                },
+            }],
+        }
+    }
+
+    #[test]
+    fn one_pack_holds_a_contract_and_a_chain() {
+        let claim = project_state_claim("claim", "returns `None` when `x` is empty").unwrap();
+        let body = retif("x.is_empty()", "None");
+        let mut program = ComplexProgram::new();
+        assert_eq!(
+            program.add_contract("doc:1", &claim, "lib.rs:first", &body),
+            2
+        );
+        let dog =
+            crate::spec::project_claim("doc:2", "A dog is a mammal.", 2, &|word| word == "is")
+                .unwrap();
+        let mammal =
+            crate::spec::project_claim("doc:3", "A mammal is an animal.", 3, &|word| word == "is")
+                .unwrap();
+        let noun = |word: &str| matches!(word, "mammal" | "animal");
+        assert!(program.add_definition("doc:2", &dog, &noun));
+        assert!(program.add_definition("doc:3", &mammal, &noun));
+        let knowledge = program.evaluate().expect("one complex");
+
+        let supported = crate::GroundAtom::new(
+            "supported",
+            vec![
+                "doc:1".to_string(),
+                "lib.rs:first".to_string(),
+                "xempty".to_string(),
+                "None".to_string(),
+            ],
+        );
+        assert!(
+            matches!(knowledge.answer(&supported), crate::Answer::Proven { .. }),
+            "the claim and the body are one contract"
+        );
+        let chain = crate::GroundAtom::new("is_a", vec!["dog".to_string(), "animal".to_string()]);
+        assert!(matches!(
+            knowledge.answer(&chain),
+            crate::Answer::Proven { .. }
+        ));
+        // A cross-domain ask is not derived: no `body_law` names an entity.
+        let leak = crate::GroundAtom::new(
+            "supported",
+            vec![
+                "doc:1".to_string(),
+                "animal".to_string(),
+                "xempty".to_string(),
+                "None".to_string(),
+            ],
+        );
+        assert!(matches!(
+            knowledge.answer(&leak),
+            crate::Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn supports_requires_every_claimed_law() {
+        let claim = project_state_claim("claim", "returns `None` when `x` is empty").unwrap();
+        let body = retif("x.is_empty()", "None");
+        assert!(ComplexProgram::supports("claim", &claim, "body", &body));
+        let wrong = retif("x.is_empty()", "0");
+        assert!(!ComplexProgram::supports("claim", &claim, "body", &wrong));
+        let other_guard = retif("x.is_full()", "None");
+        assert!(!ComplexProgram::supports(
+            "claim",
+            &claim,
+            "body",
+            &other_guard
+        ));
+    }
+
+    #[test]
+    fn a_property_is_not_a_definition() {
+        let door = crate::spec::project_claim("doc", "The door is open.", 1, &|word| word == "is")
+            .unwrap();
+        let mut program = ComplexProgram::new();
+        assert!(!program.add_definition("doc", &door, &|_| false));
+        assert!(!program.program().contains("fact @src(\"doc\") is_a("));
+        let noun = |word: &str| word == "open";
+        assert!(program.add_definition("doc", &door, &noun));
+        assert!(program.program().contains("is_a(\"door\", \"open\")"));
+    }
+}

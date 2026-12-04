@@ -1761,6 +1761,20 @@ review rules for every change.
     key, and a wrong return value is a finding. Falsifier: a claim with the
     right guard and a wrong return is a law, or a finding cites one side.
 
+161. **Two projections, one Complex and one pack.**
+    `project_complex::ComplexProgram` lowers a prose claim (`claim_law`) and a
+    code body (`body_law`) into one `.rhl` program. The contract rule
+    `supported(?c,?b,?g,?v) :- claim_law(?c,?g,?v), body_law(?b,?g,?v)` proves
+    the claim; the definitional rule `is_a(?x,?z) :- is_a(?x,?y), is_a(?y,?z)`
+    proves the chain. Sorts `claim/body/condition/value/entity` keep the
+    domains disjoint: an entity cannot enter `supported`. `condense`'s contract
+    comparison **is** this pack, not a `BTreeSet`. Measured: the real
+    `lib.rs:first` body and `returns None when x is empty` prove `supported`;
+    `dog`/`mammal`/`animal` proves the chain; both cross-domain asks are
+    `Unknown`; `condense ./` stays 0 claim laws / 1 finding. Falsifier: a
+    cross-domain match needs a predicate outside the pack, or the claim's law
+    set is not required in full.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

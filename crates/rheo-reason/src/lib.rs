@@ -39,6 +39,7 @@ pub mod optimize;
 mod overlay;
 pub mod plan;
 pub mod program_plan;
+pub mod project_complex;
 pub mod proof;
 pub mod prose;
 pub mod prose_plan;

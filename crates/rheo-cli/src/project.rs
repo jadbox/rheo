@@ -676,15 +676,11 @@ fn claim_contract(
 }
 
 /// A claim's laws are a subset of the body's laws: the guard and the returned
-/// value must both be stated by the body, not the guard alone.
+/// value must both be stated by the body, not the guard alone. The comparison
+/// is one `Complex`: the claim and the body lower to facts, and the `supported`
+/// rule joins them.
 fn laws_match(prose: &rheo_reason::spec::Spec, body: &rheo_reason::spec::Spec) -> bool {
-    use std::collections::BTreeSet;
-    let body_keys: BTreeSet<String> = rheo_reason::core_ir::laws_from_spec(body)
-        .iter()
-        .map(rheo_reason::core_ir::CoreIR::key)
-        .collect();
-    let claimed = rheo_reason::core_ir::laws_from_spec(prose);
-    !claimed.is_empty() && claimed.iter().all(|law| body_keys.contains(&law.key()))
+    rheo_reason::project_complex::ComplexProgram::supports("claim", prose, "body", body)
 }
 
 /// The first sentence of a doc/guide text that is a state claim.
