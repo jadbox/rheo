@@ -3745,6 +3745,79 @@ fn slice_document(
     })
 }
 
+/// Stated definitions implied by a path of other stated definitions: the
+/// transitive-reduction cuts. The proof is the path's last edge plus the path
+/// witness; the conclusion is the redundant direct claim.
+pub fn reduction_entailments(
+    claims: &[crate::graph::ClaimRow],
+    wordnet: &WordNet,
+) -> Vec<Entailment> {
+    let lemma = |term: &str| wordnet.noun_lemma(&normalize_claim_term(term));
+    let mut direct: BTreeMap<(String, String), &crate::graph::ClaimRow> = BTreeMap::new();
+    let mut adjacency: BTreeMap<String, Vec<(String, &crate::graph::ClaimRow)>> = BTreeMap::new();
+    for claim in claims {
+        if claim.status != "admitted"
+            || claim.pattern != "definition"
+            || !matches!(claim.verb.as_str(), "is" | "are")
+        {
+            continue;
+        }
+        if claim.subject.split_whitespace().count() > 8
+            || claim.object.split_whitespace().count() > 8
+        {
+            continue;
+        }
+        let subject = lemma(&claim.subject);
+        let object = lemma(&claim.object);
+        direct.insert((subject.clone(), object.clone()), claim);
+        adjacency.entry(subject).or_default().push((object, claim));
+    }
+    let mut out = Vec::new();
+    for ((subject, object), conclusion) in &direct {
+        let mut seen = BTreeSet::new();
+        let mut parent: BTreeMap<String, (&crate::graph::ClaimRow, String)> = BTreeMap::new();
+        let mut stack: Vec<String> = adjacency
+            .get(subject)
+            .map(|edges| {
+                edges
+                    .iter()
+                    .filter(|(target, _)| target != object)
+                    .map(|(target, _)| target.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        while let Some(node) = stack.pop() {
+            if !seen.insert(node.clone()) {
+                continue;
+            }
+            if let Some(edges) = adjacency.get(&node) {
+                for (target, claim) in edges {
+                    if !seen.contains(target) {
+                        parent
+                            .entry(target.clone())
+                            .or_insert((claim, node.clone()));
+                        if target != object {
+                            stack.push(target.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let Some((last, via)) = parent.get(object) else {
+            continue;
+        };
+        out.push(Entailment {
+            premise: last.id.clone(),
+            rule_id: "transitive-reduction".to_string(),
+            conclusion: conclusion.id.clone(),
+            page: conclusion.page,
+            interval: format!("p{}-p{}", conclusion.page, last.page),
+            witness: format!("{subject} -> {object} via {via}"),
+        });
+    }
+    out
+}
+
 /// The transitive closure of the admitted universal class definitions. The
 /// direct edges are the distinctions the text states; the derived edges are the
 /// rest those distinctions entail, whether or not the text states them.
@@ -3924,7 +3997,8 @@ pub fn compact_prose(
         full_index
     };
     let slice_graph = graph::build(&slice_text, &slice_index, wordnet);
-    let entailments = entailments_with_wordnet(&slice_graph, wordnet);
+    let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
+    entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
     let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();
     for edge in &entailments {
         if matches!(
@@ -3939,6 +4013,7 @@ pub fn compact_prose(
                 | "festino"
                 | "baroco"
                 | "dimatis"
+                | "transitive-reduction"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
@@ -4976,7 +5051,7 @@ pub fn compact_prose(
         cuts,
         law_coverage,
         weed_findings,
-        entailed_count: entailments.len(),
+        entailed_count: entailed_claims.len(),
         entailed_sentence_count,
         closure,
         candidate_count,

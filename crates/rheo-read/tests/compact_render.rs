@@ -899,7 +899,14 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
         .filter(|edge| edge.rule_id == "definitional-chain")
         .collect();
     assert_eq!(chains.len(), 5, "{:?}", report.entailments);
-    assert!(report.entailed_count >= 6, "{:?}", report.entailments);
+    // The unique entailed claims are the five chains; the old sixth count was
+    // an identity duplicate, not a semantic entailment.
+    assert_eq!(
+        report.entailed_count,
+        chains.len(),
+        "{:?}",
+        report.entailments
+    );
     assert!(report.entailed_sentence_count >= 5);
     assert!(report.invariance.sound, "{:?}", report.invariance);
     for subject in ["robin", "salmon", "sparrow", "dog"] {
@@ -1465,6 +1472,40 @@ fn the_reduction_measures_the_smallest_distinctions() {
         "reduction: {} of {}",
         report.closure.reduction, report.closure.direct
     );
+}
+
+#[test]
+fn the_reduction_cuts_a_deeper_redundant_premise() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n\n\
+                Delta is an epsilon.\n\nAlpha is an epsilon.\n";
+    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+        .expect("deep reduction corpus");
+    let reduction: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "transitive-reduction")
+        .collect();
+    assert_eq!(reduction.len(), 1, "{:?}", report.entailments);
+    assert!(
+        reduction[0].witness.contains("via delta"),
+        "{:?}",
+        reduction
+    );
+    assert_eq!(report.entailed_count, 1);
+    assert_eq!(report.entailed_sentence_count, 1);
+    let conclusion = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("Alpha is an epsilon"))
+        .expect("deep conclusion");
+    assert_eq!(conclusion.class.label(), "entailed");
+    assert_eq!(report.closure.reduction, 4, "{:?}", report.closure);
+    assert_eq!(report.closure.redundant, 1, "{:?}", report.closure);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("deep reduction: {}", reduction[0].witness);
 }
 
 #[test]

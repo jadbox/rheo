@@ -2022,6 +2022,19 @@ corpus is **reduction 80 / redundant 66** (45.2%); the combined is **121 / 86**
 chain, so it was reverted. The dream's >60% is **not confirmed** on these
 corpora; a deeper order would be needed.
 
+**C7.100 a deeper hierarchy proves the reduction cut; the core roots equal the
+reduction (landed 2026-12-04).** The 4-level fixture
+`alpha->beta->gamma->delta->epsilon` + `alpha->epsilon` has no 2-step bridge for
+the shortcut; the `transitive-reduction` cut removes `Alpha is an epsilon` via
+the 4-step path: **1 removed, roots 4 = reduction 4**, sound. The class corpus
+is **146 admitted, 66 entailed, roots 80 = reduction 80**, redundant 66, removed
+66, sound: the core is exactly the smallest distinctions. The combined is 265
+admitted / 111 entailed / roots 154 (121 reduction + 33 non-definition claims) /
+redundant 86, sound. The 2-level class/combined redundancies are a second proof
+(the chain cuts them); the 4-level is the new consumer. `entailed_count` is the
+**unique** entailed claims; the small chain gate is 5 chains / 5 entailed (the
+old 6th was an identity duplicate).
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
