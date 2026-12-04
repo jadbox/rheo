@@ -1720,6 +1720,16 @@ review rules for every change.
     Falsifier: a quote is called an operation, or an empty body is called a
     quote.
 
+157. **A run of counts is one pass; the engine derives it.** `two_pass_counts`
+    folds adjacent `let n = coll.iter().filter(|x| p).count();` runs over the
+    same collection into one loop with one counter per count. Each counter
+    increments in source order, so every count is identical, and the collection
+    is traversed once instead of once per count. The guard refuses a different
+    collection/param, a method-call predicate, and a duplicate name. Real site:
+    `crates/rheo-read/src/review.rs:counts` (**3 passes -> 1**), covering test
+    `counts(&rows)` green, `check` exact. Falsifier: a different collection or a
+    side-effecting predicate is fused, or a count differs.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
