@@ -1649,6 +1649,16 @@ review rules for every change.
     named non-operation is called a checked law, or an undeclared operation is
     called a proof.
 
+150. **A sequence is a composition, not a distinction.** A guide-named
+    non-operation is read through its body's composed prose into the one `Spec`;
+    its operation clauses are the distinctions and the sequence is their
+    derivation. Measured: `rheo ./` **14 derived compositions, 89 operation
+    clauses**, 6 single, 37 glue (300 clauses), 17 unprojectable (16
+    quote/empty, 1 slice); `dzog3d` **2 derived, 46 clauses**, 1 single, 1 glue,
+    2 unprojectable. The guide's named functions are compositions of the
+    operation basis, not new distinctions. Falsifier: a glue procedure is called
+    a derived law, or an operation clause is counted from a quote.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
