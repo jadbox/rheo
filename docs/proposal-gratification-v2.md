@@ -2010,6 +2010,18 @@ returns `None`. `WordNet::noun_lemma` prefers a noun lemma over a verb exception
 (`rose` is a flower, not the past of `rise`), so singular and plural agree; the
 class chain rules use it.
 
+**C7.99 the transitive reduction measures the smallest distinctions (landed
+2026-12-04).** `class_closure` reports `reduction` (the minimal direct edges
+whose closure equals the full closure) and `redundant` (stated direct edges
+implied by a path), with `redundant_pairs`. Fixture (`alpha->beta`,
+`beta->gamma`, `gamma->delta`, `alpha->gamma`): direct 4, derived 2,
+**reduction 3, redundant 1** (`alpha -> gamma via beta`), sound. The class
+corpus is **reduction 80 / redundant 66** (45.2%); the combined is **121 / 86**
+(41.5%); the Undivided is **66 / 0** (flat definitions). A
+`transitive-reduction` sentence cut was attempted; it adds no cut beyond the
+chain, so it was reverted. The dream's >60% is **not confirmed** on these
+corpora; a deeper order would be needed.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -1829,6 +1829,12 @@ pub struct ClosureReport {
     pub top: usize,
     /// Each derived link with its two-premise middle: `a -> c via b`.
     pub pairs: Vec<String>,
+    /// The minimal direct edges whose closure equals the full closure.
+    pub reduction: usize,
+    /// Stated direct edges implied by a path of other direct edges.
+    pub redundant: usize,
+    /// Each redundant direct edge with its path's last middle.
+    pub redundant_pairs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2070,6 +2076,9 @@ impl CompactReport {
                     "covered": self.closure.covered,
                     "top": self.closure.top,
                     "pairs": self.closure.pairs,
+                    "reduction": self.closure.reduction,
+                    "redundant": self.closure.redundant,
+                    "redundant_pairs": self.closure.redundant_pairs,
                 },
                 "unparsed_frontier": self.unparsed_count,
                 "term_basis": self
@@ -3797,6 +3806,41 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
     pairs.sort();
     let direct_count: usize = direct.values().map(BTreeSet::len).sum();
     let covered: usize = closure.values().map(BTreeSet::len).sum();
+    // A direct edge is redundant when the other direct edges already reach its
+    // object from its subject; the minimal edge set is the transitive
+    // reduction (the smallest distinctions).
+    let mut redundant_pairs = Vec::new();
+    for (subject, targets) in &direct {
+        for object in targets {
+            let mut seen = BTreeSet::new();
+            let mut parent: BTreeMap<String, String> = BTreeMap::new();
+            let mut stack: Vec<String> = targets
+                .iter()
+                .filter(|target| *target != object)
+                .cloned()
+                .collect();
+            while let Some(node) = stack.pop() {
+                if !seen.insert(node.clone()) {
+                    continue;
+                }
+                if let Some(next) = direct.get(&node) {
+                    for target in next {
+                        if !seen.contains(target) {
+                            parent.entry(target.clone()).or_insert(node.clone());
+                            if target != object {
+                                stack.push(target.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(via) = parent.get(object) {
+                redundant_pairs.push(format!("{subject} -> {object} via {via}"));
+            }
+        }
+    }
+    redundant_pairs.sort();
+    let redundant = redundant_pairs.len();
     let incoming: BTreeSet<String> = direct.values().flatten().cloned().collect();
     let top = nodes
         .iter()
@@ -3808,6 +3852,9 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         covered,
         top,
         pairs,
+        reduction: direct_count.saturating_sub(redundant),
+        redundant,
+        redundant_pairs,
     }
 }
 

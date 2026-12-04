@@ -1253,6 +1253,22 @@ review rules for every change.
     a middle, a stated link reported as derived, or a class term normalized to a
     verb exception.
 
+121. **The transitive reduction measures the smallest distinctions.**
+    `class_closure` now reports `reduction` (the minimal direct edges whose
+    closure equals the full closure) and `redundant` (stated direct edges implied
+    by a path), with `redundant_pairs`. Fixture (`alpha->beta`, `beta->gamma`,
+    `gamma->delta`, `alpha->gamma`): direct 4, derived 2, **reduction 3,
+    redundant 1** (`alpha -> gamma via beta`), sound. The class corpus is
+    **reduction 80 / redundant 66** (45.2% of the direct edges are implied by a
+    path); the combined is **121 / 86** (41.5%); the Undivided is **66 / 0**
+    (flat definitions). A `transitive-reduction` sentence cut was attempted; it
+    adds no cut beyond the chain (the chain already composes the admitted
+    definitions), so it was reverted; the reduction is a read-only measure. The
+    dream's >60% is **not confirmed** on these corpora. Test:
+    `the_reduction_measures_the_smallest_distinctions`. Falsifier: a redundant
+    premise that is not a chain conclusion (which would add a cut), or a
+    reduction that changes the closure.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1439,6 +1439,35 @@ fn the_undivided_closure_derives_nothing() {
 }
 
 #[test]
+fn the_reduction_measures_the_smallest_distinctions() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n\n\
+                Alpha is a gamma.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("reduction corpus");
+    assert_eq!(report.closure.direct, 4, "{:?}", report.closure);
+    assert_eq!(report.closure.derived, 2, "{:?}", report.closure);
+    assert_eq!(report.closure.reduction, 3, "{:?}", report.closure);
+    assert_eq!(report.closure.redundant, 1, "{:?}", report.closure);
+    assert!(
+        report
+            .closure
+            .redundant_pairs
+            .iter()
+            .any(|pair| pair == "alpha -> gamma via beta"),
+        "{:?}",
+        report.closure.redundant_pairs
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "reduction: {} of {}",
+        report.closure.reduction, report.closure.direct
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
