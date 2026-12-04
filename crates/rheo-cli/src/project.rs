@@ -268,10 +268,12 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut contract_laws = 0usize;
     let mut contract_findings = 0usize;
     let mut body_laws = 0usize;
+    let mut post_states = 0usize;
     let mut body_gaps = 0usize;
     let mut body_gap_reasons: std::collections::BTreeMap<&'static str, usize> =
         std::collections::BTreeMap::new();
     let mut contract_examples: Vec<String> = Vec::new();
+    let mut post_state_examples: Vec<String> = Vec::new();
     let mut ledger: Vec<String> = Vec::new();
     let mut state_examples: Vec<String> = Vec::new();
     let mut gap_reasons: std::collections::BTreeMap<String, usize> =
@@ -307,6 +309,7 @@ fn report(dir: &Path) -> Result<(), String> {
                     Claim::Law { claim, .. } => ("claim law", format!(" — {claim}")),
                     Claim::Finding { claim } => ("claim finding", format!(" — {claim}")),
                     Claim::BodyLaw { guard } => ("body law", format!(" — guard {guard}")),
+                    Claim::PostState { binds } => ("post-state", format!(" — binds {binds}")),
                     Claim::Gap(reason) => ("body gap", format!(" — {reason}")),
                 };
                 ledger.push(format!(
@@ -342,6 +345,16 @@ fn report(dir: &Path) -> Result<(), String> {
                             ));
                         }
                     }
+                    Claim::PostState { binds } => {
+                        post_states += 1;
+                        if post_state_examples.len() < 3 {
+                            post_state_examples.push(format!(
+                                "post-state `{anchor}`: {binds} [{}:{}]",
+                                fact.file.display(),
+                                fact.name
+                            ));
+                        }
+                    }
                     Claim::Gap(reason) => {
                         body_gaps += 1;
                         *body_gap_reasons.entry(reason).or_default() += 1;
@@ -365,7 +378,7 @@ fn report(dir: &Path) -> Result<(), String> {
         gaps
     );
     println!(
-        "  glue contracts: {contract_laws} claim laws, {contract_findings} claim findings, {body_laws} body laws, {body_gaps} body gaps"
+        "  glue contracts: {contract_laws} claim laws, {contract_findings} claim findings, {body_laws} body laws, {post_states} post-state laws, {body_gaps} body gaps"
     );
     if !body_gap_reasons.is_empty() {
         println!(
@@ -388,6 +401,9 @@ fn report(dir: &Path) -> Result<(), String> {
         if ledger.len() > 12 {
             println!("    (+{} more)", ledger.len() - 12);
         }
+    }
+    for example in &post_state_examples {
+        println!("    {example}");
     }
     for example in &state_examples {
         println!("    {example}");
@@ -534,6 +550,10 @@ enum Claim {
     BodyLaw {
         guard: String,
     },
+    /// The body has no guard; its binds are the post-state contract.
+    PostState {
+        binds: String,
+    },
     Gap(&'static str),
 }
 
@@ -569,13 +589,23 @@ fn claim_contract(
             Claim::Finding { claim }
         };
     }
-    if body_guards.is_empty() {
-        Claim::Gap("no claim; body has no guard")
-    } else {
-        Claim::BodyLaw {
+    if !body_guards.is_empty() {
+        return Claim::BodyLaw {
             guard: body_guards.join(", "),
-        }
+        };
     }
+    let binds: Vec<String> = body
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "bind")
+        .map(|effect| format!("{} = {}", effect.subject, effect.relation))
+        .collect();
+    if !binds.is_empty() {
+        return Claim::PostState {
+            binds: binds.join(", "),
+        };
+    }
+    Claim::Gap("no claim; body has no guard or bind")
 }
 
 /// The first sentence of a doc/guide text that is a state claim.
