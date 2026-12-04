@@ -1185,6 +1185,19 @@ review rules for every change.
     Falsifier: a bare naming is admitted as a claim, or a cue definition with a
     definiens is refused.
 
+116. **A 20-chain cue-definition corpus is a 32.8% core.**
+    `crates/rheo-read/tests/gold/claim-cue.md` has 20 explicit `We call X Y` +
+    `Y is a Z` + `X is a Z` triples with coined terms (holomovement, enfoldment,
+    soma, quantum potential, ...). Measured: **61 admitted, 20 cue chains, 38
+    roots, 23 entailed, 20 removed, UDR 0, 32.8%, sound**. This is the
+    claim-level cue analogue of the class/property corpora: the cue definition is
+    a premise, not a 0-cell. The term-basis *projection* flag remains
+    `derives_claims=false`; the **cue-definition graph** derives 20 claims. The
+    Undivided still has 0 cue chains (its cues are namings). Test:
+    `the_cue_definition_corpus_has_a_quarter_core`. Falsifier: a cue chain is
+    reported without the `X is Y` premise, or a conclusion is cut when its
+    sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

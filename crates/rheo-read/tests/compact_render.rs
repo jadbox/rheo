@@ -1296,6 +1296,38 @@ fn cue_definition_entails_the_conclusion() {
 }
 
 #[test]
+fn the_cue_definition_corpus_has_a_quarter_core() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-cue.md");
+    let text = fs::read_to_string(path).expect("cue corpus");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact cue corpus");
+    let chains = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .count();
+    let admitted = report
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .count();
+    assert!(chains >= 20, "at least 20 cue chains: {chains}");
+    assert!(
+        chains * 4 >= admitted,
+        "the cue core covers a quarter: {chains}/{admitted}"
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "cue corpus: {chains} chains / {admitted} admitted = {:.1}% core, {} removed",
+        100.0 * chains as f64 / admitted as f64,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

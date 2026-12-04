@@ -1956,6 +1956,17 @@ process.` — **1 definitional-chain, 1 removed, sound**. The Undivided still ha
 term-basis *projection* remains 52/535 and `derives_claims=false`, but a cue with
 a definiens is now a claim-level premise in the graph.
 
+**C7.94 a 20-chain cue-definition corpus is a 32.8% core (landed
+2026-12-04).** `crates/rheo-read/tests/gold/claim-cue.md` has 20 explicit `We
+call X Y` + `Y is a Z` + `X is a Z` triples with coined terms (holomovement,
+enfoldment, soma, quantum potential, ...). Measured: **61 admitted, 20 cue
+chains, 38 roots, 23 entailed, 20 removed, UDR 0, 32.8%, sound**. This is the
+claim-level cue analogue of the class/property corpora: the cue definition is a
+premise, not a 0-cell. The term-basis *projection* flag remains
+`derives_claims=false`; the **cue-definition graph** derives 20 claims. The
+Undivided still has 0 cue chains (its cues are namings). Test:
+`the_cue_definition_corpus_has_a_quarter_core`.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
