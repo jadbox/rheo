@@ -1958,6 +1958,12 @@ fn dead_candidate(line: &str) -> Option<(String, String)> {
     let rest = rest.trim_end().strip_suffix(';')?;
     let (name, value) = rest.split_once(" = ")?;
     let name = name.trim();
+    // `let _ = value;` is a deliberate discard, not a dead store: dropping it
+    // makes the value's binding unused and, for a computation, leaves the work
+    // with no reader.
+    if name == "_" {
+        return None;
+    }
     let value = value.trim();
     let named = !name.is_empty()
         && name
@@ -4703,6 +4709,25 @@ mod inline_soundness_tests {
             replace_word("let x = verb;", "verb", "any").as_deref(),
             Some("let x = any;")
         );
+    }
+}
+
+#[cfg(test)]
+mod dead_store_tests {
+    #[test]
+    fn a_deliberate_discard_is_not_a_dead_store() {
+        let source = "    let largest = windows.iter().max_by_key(|w| w.area).copied();\n    let _ = largest;\n    return 0;\n";
+        let (out, count) = super::drop_dead_stores(source);
+        assert_eq!(count, 0, "{out}");
+        assert!(out.contains("let _ = largest;"), "{out}");
+    }
+
+    #[test]
+    fn a_shadowed_binding_is_still_a_dead_store() {
+        let source = "    let width = 1;\n    let width = 2;\n    return width;\n";
+        let (out, count) = super::drop_dead_stores(source);
+        assert_eq!(count, 1, "{out}");
+        assert_eq!(out.lines().filter(|line| line.contains("let width")).count(), 1, "{out}");
     }
 }
 
