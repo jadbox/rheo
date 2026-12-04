@@ -982,7 +982,10 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 index += 1;
             }
             "--condense" => {
+                // The user-facing path: a condensation is the default
+                // product, and the lossless render is its witness.
                 options.condense_mode = true;
+                options.compact_mode = true;
                 index += 1;
             }
             "--substitute" => {
@@ -2847,6 +2850,7 @@ fn print_help() {
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
          --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
          [--scenes <scenes.tsv>]\n\
+         or:    rheo-read --condense --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
          [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
