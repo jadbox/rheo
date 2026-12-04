@@ -2228,6 +2228,16 @@ review rules for every change.
     sum run rewrites without the certificate, or the fused loop disagrees on a
     grid value.
 
+198. **The rescan is gated too, but it has no tested site.** `rescan_with`
+    compiles the emitted histogram against the per-class loop over a label grid
+    (4 cases) and kills two mutants (a doubled union slot, the union condition
+    inverted); `|| None` refuses. The survey finds no per-class rescan in
+    `crates` or `tmpagent`, and `dzog3d::mean_iou` was hand-rewritten before
+    this law existed. All five text laws now have an oracle; four have a real
+    tested site, the rescan does not. Falsifier: a rescan with a naming test is
+    rewritten without the certificate, or the histogram disagrees on a label
+    grid.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

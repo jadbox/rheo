@@ -2708,6 +2708,74 @@ fn prove_sums() -> Option<SumCertificate> {
     })
 }
 
+/// The rescan's live certificate: the emitted histogram, compiled and compared
+/// with the per-class loop over a label grid, on the `(sum, used)` pair.
+#[derive(Debug, Clone, Copy)]
+pub struct RescanCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn rescan_certificate() -> Option<RescanCertificate> {
+    static CERT: std::sync::OnceLock<Option<RescanCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_rescan)
+}
+
+fn prove_rescan() -> Option<RescanCertificate> {
+    const FIXTURE: &str = "let (a, b, classes) = x;\nlet mut sum = 0.0;\nlet mut used = 0;\nfor class in 0..classes {\n    let intersection = a\n        .iter()\n        .zip(b.iter())\n        .filter(|(a, b)| **a == class && **b == class)\n        .count();\n    let union = a\n        .iter()\n        .zip(b.iter())\n        .filter(|(a, b)| **a == class || **b == class)\n        .count();\n    if union > 0 {\n        sum += intersection as f64 / union as f64;\n        used += 1;\n    }\n}";
+    let (emitted, count) = rewrite_rescan(FIXTURE, &|| {
+        Some(RescanCertificate {
+            cases: 0,
+            mutants: 0,
+        })
+    });
+    if count != 1 {
+        return None;
+    }
+    let reference = format!("{FIXTURE}\n(sum, used)");
+    let candidate = format!("{emitted}\n(sum, used)");
+    let cases: Vec<String> = vec![
+        "(&[], &[], 1usize)".to_string(),
+        "(&[0usize], &[0usize], 2usize)".to_string(),
+        "(&[0, 1, 1], &[0, 0, 1], 3usize)".to_string(),
+        "(&[0, 1, 2, 1], &[1, 1, 2, 0], 3usize)".to_string(),
+    ];
+    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference: &reference,
+        candidate: &candidate,
+        input: "(&[usize], &[usize], usize)",
+        output: "(f64, i32)",
+        cases: &cases,
+    });
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mut mutants = 0usize;
+    for mutant in [
+        emitted.replacen("*slot += 1;", "*slot += 2;", 1),
+        emitted.replace("if right != left {", "if right == left {"),
+    ] {
+        let candidate = format!("{mutant}\n(sum, used)");
+        if matches!(
+            crate::text_oracle::differential(&crate::text_oracle::Differential {
+                reference: &reference,
+                candidate: &candidate,
+                input: "(&[usize], &[usize], usize)",
+                output: "(f64, i32)",
+                cases: &cases,
+            }),
+            crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+        ) {
+            mutants += 1;
+        }
+    }
+    (mutants >= 2).then_some(RescanCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
 /// A later op that observes the removed sort's order.
 fn order_sensitive(chain: &str) -> bool {
     [
@@ -2872,12 +2940,23 @@ fn argmin_at(window: &[&str]) -> Option<(usize, String)> {
 /// same zipped pair, and accumulate `intersection as f64 / union as f64` when
 /// `union > 0`. A different predicate, collection, or accumulator refuses.
 pub fn rescan_to_histogram(text: &str) -> (String, usize) {
+    rescan_with(text, rescan_certificate)
+}
+
+/// The same law with an injected certificate. The no-bypass test passes
+/// `|| None`: a rescan that cannot be proved must not rewrite.
+pub fn rescan_with(text: &str, certify: impl Fn() -> Option<RescanCertificate>) -> (String, usize) {
+    rewrite_rescan(text, &certify)
+}
+
+fn rewrite_rescan(text: &str, certify: &dyn Fn() -> Option<RescanCertificate>) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut rewritten = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some((consumed, block)) = histogram_at(&lines[at..]) {
+        if let Some((consumed, block)) = histogram_at(&lines[at..]).filter(|_| certify().is_some())
+        {
             out.push(block);
             rewritten += 1;
             at += consumed;
@@ -5346,6 +5425,35 @@ mod fold_tests {
             "let b = ys.iter().filter(|y| *y < 0).count();",
         );
         assert_eq!(super::two_pass_counts(source).1, 0);
+    }
+
+    #[test]
+    fn a_disabled_rescan_certificate_refuses_the_histogram() {
+        let source = concat!(
+            "    let mut sum = 0.0;\n",
+            "    let mut used = 0;\n",
+            "    for class in 0..classes {\n",
+            "        let intersection = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class && **b == class)\n",
+            "            .count();\n",
+            "        let union = a\n",
+            "            .iter()\n",
+            "            .zip(b.iter())\n",
+            "            .filter(|(a, b)| **a == class || **b == class)\n",
+            "            .count();\n",
+            "        if union > 0 {\n",
+            "            sum += intersection as f64 / union as f64;\n",
+            "            used += 1;\n",
+            "        }\n",
+            "    }",
+        );
+        let (out, count) = super::rescan_with(source, || None);
+        assert_eq!(count, 0, "{out}");
+        assert!(out.contains("for class in 0..classes"), "{out}");
+        let (_, count) = super::rescan_to_histogram(source);
+        assert_eq!(count, 1);
     }
 
     #[test]
