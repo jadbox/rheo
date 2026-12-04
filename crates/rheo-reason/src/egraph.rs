@@ -1,0 +1,445 @@
+//! A minimal proof-producing relational e-graph over `CoreIR`.
+//!
+//! One congruence closure, one Horn-guarded axiom, one checkable proof:
+//!
+//! - `add` hash-conses a `CoreIR` term into an e-class;
+//! - `rebuild` canonicalizes every `App`'s arguments and unions congruent
+//!   applications (`Step::Congruence`);
+//! - `apply_argmin` fires `first(sort_by(xs, k)) = argmin(xs, k)` only when
+//!   the stable-sort, pure-key, and order-unobserved obligations hold
+//!   (`Step::Rewrite`);
+//! - `verify` replays the proof list against the nodes and checks every shape
+//!   and obligation without re-running saturation.
+//!
+//! This is the S1.1 slice: deterministic union-find and congruence over
+//! `CoreIR`, with one axiom. AC-canonicalization and the full axiom library
+//! are later slices.
+
+use crate::core_ir::{Atom, CoreIR, Node as CoreNode};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum ENode {
+    Leaf(String),
+    App { op: String, args: Vec<usize> },
+}
+
+/// The obligations a Horn-guarded rewrite must discharge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guards {
+    pub stable_sort: bool,
+    pub pure_key: bool,
+    pub order_unobserved: bool,
+}
+
+impl Guards {
+    pub fn all(self) -> bool {
+        self.stable_sort && self.pure_key && self.order_unobserved
+    }
+}
+
+/// One recorded equality. `a` and `b` are the node ids the step joined.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Congruence { op: String, args: Vec<usize> },
+    Rewrite { rule: String, guards: Guards },
+}
+
+#[derive(Debug, Clone)]
+struct Proof {
+    a: usize,
+    b: usize,
+    step: Step,
+}
+
+/// A deterministic e-graph. Ids are allocation order; unions always attach the
+/// larger root to the smaller, so the closure is order-independent.
+pub struct EGraph {
+    nodes: Vec<ENode>,
+    parent: Vec<usize>,
+    hashcons: BTreeMap<ENode, usize>,
+    proofs: Vec<Proof>,
+}
+
+impl Default for EGraph {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EGraph {
+    pub fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            parent: Vec::new(),
+            hashcons: BTreeMap::new(),
+            proofs: Vec::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The e-class id of a term.
+    pub fn add(&mut self, term: &CoreIR) -> usize {
+        match &term.node {
+            CoreNode::App { op, args } => {
+                let args: Vec<usize> = args.iter().map(|arg| self.add(arg)).collect();
+                self.intern(ENode::App {
+                    op: op.clone(),
+                    args,
+                })
+            }
+            CoreNode::Atom(Atom::Place(name)) => self.intern(ENode::Leaf(format!("${name}"))),
+            CoreNode::Atom(Atom::Var(name)) => self.intern(ENode::Leaf(format!("?{name}"))),
+            CoreNode::Atom(Atom::Lit(text)) => self.intern(ENode::Leaf(text.clone())),
+            // A non-App node is opaque to the congruence; its key is its
+            // canonical identity, so two equal folds are one leaf.
+            _ => self.intern(ENode::Leaf(term.key())),
+        }
+    }
+
+    fn intern(&mut self, node: ENode) -> usize {
+        if let Some(&id) = self.hashcons.get(&node) {
+            return id;
+        }
+        let id = self.nodes.len();
+        self.nodes.push(node.clone());
+        self.parent.push(id);
+        self.hashcons.insert(node, id);
+        id
+    }
+
+    pub fn find(&mut self, mut id: usize) -> usize {
+        while self.parent[id] != id {
+            self.parent[id] = self.parent[self.parent[id]];
+            id = self.parent[id];
+        }
+        id
+    }
+
+    fn union(&mut self, a: usize, b: usize, step: Step) -> bool {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra == rb {
+            return false;
+        }
+        let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+        self.parent[hi] = lo;
+        self.proofs.push(Proof { a, b, step });
+        true
+    }
+
+    /// Canonicalize every application's arguments; a duplicate canonical
+    /// application is a congruence union. Returns whether anything changed.
+    pub fn rebuild(&mut self) -> bool {
+        let mut changed = false;
+        let mut seen: BTreeMap<ENode, usize> = BTreeMap::new();
+        for id in 0..self.nodes.len() {
+            if self.find(id) != id {
+                continue;
+            }
+            let node = match self.nodes[id].clone() {
+                ENode::App { op, args } => {
+                    let args: Vec<usize> = args.iter().map(|arg| self.find(*arg)).collect();
+                    ENode::App { op, args }
+                }
+                other => other,
+            };
+            if let Some(&other) = seen.get(&node) {
+                let (op, args) = match &node {
+                    ENode::App { op, args } => (op.clone(), args.clone()),
+                    _ => (String::new(), Vec::new()),
+                };
+                if self.union(id, other, Step::Congruence { op, args }) {
+                    changed = true;
+                }
+            } else {
+                seen.insert(node.clone(), id);
+            }
+            self.nodes[id] = node;
+        }
+        changed
+    }
+
+    /// Fire `first(sort_by(xs, k)) = argmin(xs, k)` under its obligations.
+    pub fn apply_argmin(&mut self, guards: Guards) -> usize {
+        if !guards.all() {
+            return 0;
+        }
+        let ids: Vec<usize> = (0..self.nodes.len())
+            .filter(|id| self.find(*id) == *id)
+            .collect();
+        let mut applications = 0;
+        for id in ids {
+            let ENode::App { op, args } = self.nodes[id].clone() else {
+                continue;
+            };
+            if op != "first" || args.len() != 1 {
+                continue;
+            }
+            let sort = self.find(args[0]);
+            let ENode::App {
+                op: sort_op,
+                args: sort_args,
+            } = self.nodes[sort].clone()
+            else {
+                continue;
+            };
+            if sort_op != "sort_by" || sort_args.len() != 2 {
+                continue;
+            }
+            let argmin = self.intern(ENode::App {
+                op: "argmin".to_string(),
+                args: sort_args,
+            });
+            if self.union(
+                id,
+                argmin,
+                Step::Rewrite {
+                    rule: "sort_then_first".to_string(),
+                    guards,
+                },
+            ) {
+                applications += 1;
+            }
+        }
+        applications
+    }
+
+    /// Rebuild and rewrite until a fixpoint (or the fuel cap).
+    pub fn saturate(&mut self, guards: Guards, max_iters: usize) -> usize {
+        let mut rewrites = 0;
+        for _ in 0..max_iters {
+            let mut changed = self.rebuild();
+            let applied = self.apply_argmin(guards);
+            rewrites += applied;
+            changed |= applied > 0;
+            if !changed {
+                break;
+            }
+        }
+        rewrites
+    }
+
+    /// Replay the proof without re-running saturation. Every step's shape and
+    /// obligation is checked; the final classes must agree.
+    pub fn verify(&self, a: usize, b: usize) -> Result<(), String> {
+        let mut union = UnionFind::new(self.nodes.len());
+        for proof in &self.proofs {
+            match &proof.step {
+                Step::Rewrite { rule, guards } => {
+                    if rule != "sort_then_first" {
+                        return Err(format!("unknown rule `{rule}`"));
+                    }
+                    if !guards.all() {
+                        return Err("a rewrite fired without its obligations".to_string());
+                    }
+                    let (
+                        ENode::App { op, args },
+                        ENode::App {
+                            op: right_op,
+                            args: right_args,
+                        },
+                    ) = (&self.nodes[proof.a], &self.nodes[proof.b])
+                    else {
+                        return Err("a rewrite joins a non-application".to_string());
+                    };
+                    if op != "first"
+                        || args.len() != 1
+                        || right_op != "argmin"
+                        || right_args.len() != 2
+                    {
+                        return Err("a rewrite's shapes are wrong".to_string());
+                    }
+                    let sort = &self.nodes[args[0]];
+                    let ENode::App {
+                        op: sort_op,
+                        args: sort_args,
+                    } = sort
+                    else {
+                        return Err("the first's argument is not a sort".to_string());
+                    };
+                    if sort_op != "sort_by" || sort_args != right_args {
+                        return Err("the rewrite's key or collection differs".to_string());
+                    }
+                }
+                Step::Congruence { op, args } => {
+                    let (
+                        ENode::App {
+                            op: left_op,
+                            args: left_args,
+                        },
+                        ENode::App {
+                            op: right_op,
+                            args: right_args,
+                        },
+                    ) = (&self.nodes[proof.a], &self.nodes[proof.b])
+                    else {
+                        return Err("a congruence joins a non-application".to_string());
+                    };
+                    if left_op != op
+                        || right_op != op
+                        || left_args.len() != args.len()
+                        || right_args.len() != args.len()
+                    {
+                        return Err("a congruence's operator or arity is wrong".to_string());
+                    }
+                    for (left, right) in left_args.iter().zip(right_args) {
+                        if union.find(*left) != union.find(*right) {
+                            return Err("a congruence's arguments are not congruent".to_string());
+                        }
+                    }
+                }
+            }
+            union.union(proof.a, proof.b);
+        }
+        if union.find(a) == union.find(b) {
+            Ok(())
+        } else {
+            Err("the terms are not congruent".to_string())
+        }
+    }
+
+    /// The recorded proof, for a receipt.
+    pub fn proof_len(&self) -> usize {
+        self.proofs.len()
+    }
+}
+
+struct UnionFind {
+    parent: Vec<usize>,
+}
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        Self {
+            parent: (0..n).collect(),
+        }
+    }
+
+    fn find(&mut self, mut id: usize) -> usize {
+        while self.parent[id] != id {
+            self.parent[id] = self.parent[self.parent[id]];
+            id = self.parent[id];
+        }
+        id
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra != rb {
+            let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+            self.parent[hi] = lo;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn first_sort() -> CoreIR {
+        CoreIR::app(
+            "first",
+            vec![CoreIR::app(
+                "sort_by",
+                vec![
+                    CoreIR::place("candidates"),
+                    CoreIR::lit("|(_, length)| *length"),
+                ],
+            )],
+        )
+    }
+
+    fn argmin() -> CoreIR {
+        CoreIR::app(
+            "argmin",
+            vec![
+                CoreIR::place("candidates"),
+                CoreIR::lit("|(_, length)| *length"),
+            ],
+        )
+    }
+
+    fn guards() -> Guards {
+        Guards {
+            stable_sort: true,
+            pure_key: true,
+            order_unobserved: true,
+        }
+    }
+
+    #[test]
+    fn the_argmin_axiom_proves_the_two_shapes() {
+        let mut graph = EGraph::new();
+        let left = graph.add(&first_sort());
+        let right = graph.add(&argmin());
+        let applied = graph.saturate(guards(), 8);
+        assert_eq!(applied, 1);
+        assert_eq!(graph.find(left), graph.find(right));
+        graph.verify(left, right).expect("the proof checks");
+        assert!(graph.proof_len() >= 1);
+    }
+
+    #[test]
+    fn a_failed_obligation_does_not_fire() {
+        let mut graph = EGraph::new();
+        let left = graph.add(&first_sort());
+        let right = graph.add(&argmin());
+        let refused = Guards {
+            stable_sort: false,
+            ..guards()
+        };
+        assert_eq!(graph.saturate(refused, 8), 0);
+        assert_ne!(graph.find(left), graph.find(right));
+        assert!(graph.verify(left, right).is_err());
+    }
+
+    #[test]
+    fn congruence_carries_the_equality_into_a_wrapper() {
+        let mut graph = EGraph::new();
+        let left = graph.add(&CoreIR::app("map", vec![first_sort(), CoreIR::lit("f")]));
+        let right = graph.add(&CoreIR::app("map", vec![argmin(), CoreIR::lit("f")]));
+        graph.saturate(guards(), 8);
+        assert_eq!(graph.find(left), graph.find(right));
+        graph
+            .verify(left, right)
+            .expect("the congruence proof checks");
+    }
+
+    #[test]
+    fn a_tampered_proof_fails() {
+        let mut graph = EGraph::new();
+        let left = graph.add(&first_sort());
+        let right = graph.add(&argmin());
+        graph.saturate(guards(), 8);
+        graph.proofs[0].b = 0;
+        assert!(
+            graph.verify(left, right).is_err(),
+            "a tampered union must fail"
+        );
+    }
+
+    #[test]
+    fn the_real_sort_fixture_is_the_same_law() {
+        let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
+        let (out, n) = crate::optimize::sort_then_first(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(out.contains("min_by_key"), "{out}");
+        let mut graph = EGraph::new();
+        let left = graph.add(&first_sort());
+        let right = graph.add(&argmin());
+        graph.saturate(guards(), 8);
+        assert_eq!(graph.find(left), graph.find(right));
+        graph
+            .verify(left, right)
+            .expect("the fixture's algebraic law");
+    }
+}

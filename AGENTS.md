@@ -1825,6 +1825,17 @@ review rules for every change.
     prose_compact 3.3 -> 2.3s. Falsifier: a test reloads the corpus per
     assertion, or the gate skips a corpus test while reporting green.
 
+166. **An e-graph proof is replayed, not trusted.**
+    `egraph.rs` hash-conses `CoreIR`, canonicalizes `App` arguments
+    (congruence), fires `first(sort_by(xs,k)) = argmin(xs,k)` only under the
+    stable-sort, pure-key, and order-unobserved obligations, and records each
+    union. `verify` replays the proof against the nodes and shapes without
+    re-running saturation; a tampered step fails. Measured: the real
+    `candidates.sort_by_key` fixture and its `min_by_key` terms prove one law;
+    a failed obligation leaves them distinct; a wrapped `map` carries the
+    equality by congruence. Falsifier: a proof step verifies without its shape
+    or obligation, or a failed guard still unions.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
