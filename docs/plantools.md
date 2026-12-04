@@ -23,7 +23,7 @@ part of the contract, not a temporary gap.
 (`replace …`, `rename …`, `find … and update …`). The transform intent parser
 is shared in `rheo-code`; the service and the CLI use one grammar.
 
-### 1.1 Relationship to `tasks-erg.md`
+### 1.1 Relationship to `archive/tasks-erg.md`
 
 This plan runs **after** the ergonomics/artifact seams, and reuses them:
 
@@ -473,7 +473,7 @@ transform intent/plan.
 
 ### Phase 0 — shared seams
 
-- Consume `tasks-erg.md` A1–A4, F1–F3, C1–C3, R1–R3.
+- Consume `archive/tasks-erg.md` A1–A4, F1–F3, C1–C3, R1–R3.
 - Add `Intent::Transform` and a `plan|certificate` envelope variant there.
 - Gate: the same transform request has one parser and one envelope on CLI and
   service; no second router.
@@ -503,7 +503,7 @@ transform intent/plan.
 
 - `rheo-code::transform` intent/plan/certificate; local apply.
 - `rheo ask` operation keywords; service binds the same intent.
-- This phase provides the shared source-edit IR consumed by `tasks-erg.md`
+- This phase provides the shared source-edit IR consumed by `archive/tasks-erg.md`
   B4/R1–R3; land it before or with them, not as a parallel implementation.
 - Gate: exact `*.md` matches; `dog`/`Dogs`/`hotdogs` excluded; patch only
   spans; certificate valid; stale/truncated/binary refusal.

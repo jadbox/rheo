@@ -1425,6 +1425,17 @@ review rules for every change.
     variable/loop rather than the composed operations, or a receiver/path call
     is listed as a composed operation.
 
+133. **An integer literal on the left of a name is the same addition in the key.**
+    The paired table's last gap was `sign + 2` vs `2 + sign`. `Body::clear_spelling`
+    now normalizes an integer literal added on the left of a bare name to the
+    name-plus-literal form **in the key only**; the emitted body keeps the source
+    order, so `round_trip` is unchanged. A float literal, a string, a call, or a
+    longer expression is not reordered: a general commutative law is unsound.
+    The positive and the float/call negatives are
+    `an_integer_literal_added_to_a_name_is_one_key`; `paired_spec` is **11
+    equal, 0 named gaps**. Falsifier: a float or call is reordered, or the
+    emitted body changes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

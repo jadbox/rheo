@@ -109,9 +109,7 @@ static ROWS: &[Row] = &[
         name: "guard_chain",
         sentence: "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",
-        expect: Expect::Gap(
-            "addition is not normalized; `sign + 2` and `2 + sign` are different spellings, and a general commutative law is unsound",
-        ),
+        expect: Expect::Same,
         render: false,
     },
 ];

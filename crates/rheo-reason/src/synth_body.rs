@@ -6,8 +6,8 @@
 //! parameter and return types from the shape, so an emitter never invents
 //! them.
 
-use crate::spec::Spec;
 use crate::block::identifier;
+use crate::spec::Spec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reduction {
@@ -395,10 +395,71 @@ impl Body {
                     *acc = "_0".to_string();
                 }
             }
+            Body::Guards { arms, otherwise } => {
+                for (_, outcome) in arms.iter_mut() {
+                    *outcome = numeric_spelling(outcome);
+                }
+                *otherwise = numeric_spelling(otherwise);
+            }
+            Body::ValueReturn { arms, default } => {
+                for (_, value) in arms.iter_mut() {
+                    *value = numeric_spelling(value);
+                }
+                *default = numeric_spelling(default);
+            }
             // A sequence's statements own binders the key does not yet
             // alpha-normalise; a named gap, never a silent merge.
             _ => {}
         }
+    }
+}
+
+/// A key-only spelling law: an integer literal added on the left of a bare
+/// name is the same addition as the name plus the literal (`2 + sign` and
+/// `sign + 2`). The emitted body keeps the source order; this is the identity
+/// the paired fixture compares, not a rewrite. A float literal, a string, a
+/// call, or a longer expression is not normalized, because a general
+/// commutative law is unsound.
+fn numeric_spelling(text: &str) -> String {
+    let text = text.trim();
+    let mut depth = 0i32;
+    let mut plus = None;
+    let mut quote: Option<char> = None;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '+' if depth == 0 => {
+                if plus.is_some() {
+                    return text.to_string();
+                }
+                plus = Some(index);
+            }
+            _ => {}
+        }
+    }
+    let Some(index) = plus else {
+        return text.to_string();
+    };
+    let left = text[..index].trim();
+    let right = text[index + 1..].trim();
+    let integer = |part: &str| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit());
+    let name = |part: &str| {
+        let mut chars = part.chars();
+        matches!(chars.next(), Some(ch) if ch.is_ascii_alphabetic() || ch == '_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+    };
+    if integer(left) && name(right) {
+        format!("{right} + {left}")
+    } else {
+        text.to_string()
     }
 }
 
@@ -3564,6 +3625,39 @@ mod tests {
         let body = from_spec(&spec).expect("body");
         assert!(matches!(body, Body::Transform(_)));
         assert_eq!(signature("kept", &body).ret, Type::IntSlice);
+    }
+
+    #[test]
+    fn an_integer_literal_added_to_a_name_is_one_key() {
+        let source_order = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "2 + sign".to_string())],
+            otherwise: "1 + sign".to_string(),
+        };
+        let prose_order = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "sign + 2".to_string())],
+            otherwise: "sign + 1".to_string(),
+        };
+        assert_eq!(source_order.key(), prose_order.key());
+
+        // A float literal or a call is not a commutative integer spelling.
+        let float_left = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "2.0 + sign".to_string())],
+            otherwise: "1.0 + sign".to_string(),
+        };
+        let float_right = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "sign + 2.0".to_string())],
+            otherwise: "sign + 1.0".to_string(),
+        };
+        assert_ne!(float_left.key(), float_right.key());
+        let call_left = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "2 + sign.abs()".to_string())],
+            otherwise: "1 + sign.abs()".to_string(),
+        };
+        let call_right = Body::Guards {
+            arms: vec![("k >= 10".to_string(), "sign.abs() + 2".to_string())],
+            otherwise: "sign.abs() + 1".to_string(),
+        };
+        assert_ne!(call_left.key(), call_right.key());
     }
 }
 

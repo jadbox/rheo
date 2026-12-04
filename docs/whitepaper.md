@@ -1204,6 +1204,13 @@ mechanism but needs the receiver's type: the parser-only law refuses it, because
 `x.get()` may name another type's method. An LSP-validated reference count is
 the measurement oracle, not a runtime dependency.
 
+**A key is a spelling-erased identity, not a rewrite.** An integer literal
+added on the left of a name (`2 + sign`) is the same addition as the name plus
+the literal (`sign + 2`) for the key; the emitted body keeps the source order.
+A float literal, a string, a call, or a longer expression is not reordered: a
+general commutative law is unsound. This is the paired table's last gap; the
+table is 11 equal, 0 named gaps.
+
 A line-law preview on a real product is a few percent, not a 25–50% cut: local
 folds and guards remove lines, not features. A 25–50% rewrite needs a redundant
 **feature** and a covering test that names it; without that target the engine

@@ -1,6 +1,6 @@
 # Proposal v2 — The Move Calculus: repair, fold, and prose under one witness
 
-> **Archived 2026-12-04.** The open tasks are merged into [`tasks.md`](../tasks.md); this file is the design record (the move calculus, the amendments, the best-bang table). Do not add new tasks here. The live checklist is `tasks.md`.
+> **Archived 2026-12-04.** The open tasks are merged into [`tasks.md`](../../tasks.md); this file is the design record (the move calculus, the amendments, the best-bang table). Do not add new tasks here. The live checklist is `tasks.md`.
 
 **Status:** proposed. Phase 0 counters first; R1 ships only the slices a counter
 names. No code before G0. **Amendment A6 (2026-12-03):** the measured slices
@@ -2256,7 +2256,7 @@ Placement (the manager has added item 11 and the cross-references; this section
 is the record):
 
 - Program row **11 — The move calculus (repair, fold, prose)** records state
-  "proposed; Phase 0 counters first (`docs/proposal-gratification-v2.md`)";
+  "proposed; Phase 0 counters first (`docs/archive/proposal-gratification-v2-archived.md`)";
   acceptance: "a repair plan, a fold, and a prose compaction produce one
   `MoveLedger`; `rheo receipt` verifies all three."
 - Next work item 1 (the refusal tails) records: "The writer-side class

@@ -1,5 +1,7 @@
 # Ergonomics and artifact tasks — `ask` CLI, service, and effects
 
+> **Archived 2026-12-04.** The live checklist is [`tasks.md`](../../tasks.md); the ergonomics rows are merged into items 8/9. This file is the plan record.
+
 Status: **in progress** (updated 2026-12-02; reviewed 2026-12-01).
 Completion is recorded on this line. The plan is complete only when every
 A/E/B/C/R row is checked and the definition of done below holds; then this line
