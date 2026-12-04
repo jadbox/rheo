@@ -1157,6 +1157,21 @@ review rules for every change.
     is reported without the triple, or a conclusion is cut when its sentence
     carries another claim.
 
+114. **No feature-level redundant command in the scanned public CLIs.**
+    `zoxide` has distinct `add`, `edit`, `import` (atuin/autojump/fasd/z/
+    z.lua/zsh-z), `init`, `query`, `remove`. `tealdeer` has distinct `--list`,
+    `--edit-page`, `--edit-patch`, `--render`, `--platform`, `--language`,
+    `--update`, `--no-auto-update`, `--clear-cache`, `--config-path`,
+    `--override`, `--pager`, `--raw`, `--quiet`, `--show-paths`, `--seed-config`,
+    `--color`. `bat`'s `--plain` is an intentional alias for `--style=plain`
+    (and `--style=plain --paging=never`), not redundant code; its duplicate-body
+    scan found only trait signatures/parser artifacts. The dead/duplicate audits
+    are 0 across zoxide (112 functions), tealdeer (89), semver (88), heck (112
+    + 16 tests), sd (46), and human-panic (16). The engine's own cuts are net
+    -44. A 25-50% feature cut needs a product with a genuinely redundant
+    feature; none is in the scanned set. Falsifier: a public CLI with two
+    commands of the same effect and a green suite.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1932,6 +1932,20 @@ corpus in the 25-50% range; the natural Wikipedia page fires 2 chains (C7.90);
 the Undivided is unchanged **18/2,533**. Test:
 `the_large_chain_taxonomy_has_a_quarter_core` (66/146).
 
+**C7.92 no feature-level redundant command in the scanned public CLIs
+(measured refusal, 2026-12-04).** `zoxide` has distinct `add`, `edit`, `import`
+(atuin/autojump/fasd/z/z.lua/zsh-z), `init`, `query`, `remove`. `tealdeer` has
+distinct `--list`, `--edit-page`, `--edit-patch`, `--render`, `--platform`,
+`--language`, `--update`, `--no-auto-update`, `--clear-cache`, `--config-path`,
+`--override`, `--pager`, `--raw`, `--quiet`, `--show-paths`, `--seed-config`,
+`--color`. `bat`'s `--plain` is an intentional alias for `--style=plain` (and
+`--style=plain --paging=never`), not redundant code; its duplicate-body scan
+found only trait signatures/parser artifacts. The dead/duplicate audits are 0
+across zoxide (112 functions), tealdeer (89), semver (88), heck (112 + 16 tests),
+sd (46), and human-panic (16). The engine's own cuts are net -44. A 25-50%
+feature cut needs a product with a genuinely redundant feature; none is in the
+scanned set.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
