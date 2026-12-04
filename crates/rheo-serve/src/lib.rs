@@ -2301,7 +2301,55 @@ impl Server {
         fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let mut paths = Vec::new();
         for (index, document) in documents.iter().enumerate() {
-            let path = dir.join(format!("{index}.txt"));
+            let extension = Path::new(&document.name)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .filter(|extension| extension.len() <= 5)
+                .unwrap_or("txt");
+            // A code upload is previewed by its adapter, so it needs a scratch
+            // manifest above it: a crate for Rust, a package for TS/Python.
+            let path = match extension {
+                "rs" => {
+                    let manifest = dir.join("Cargo.toml");
+                    if !manifest.exists() {
+                        fs::write(
+                            &manifest,
+                            "[package]\nname = \"rheo-upload\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
+                        )
+                        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+                    }
+                    let src = dir.join("src");
+                    fs::create_dir_all(&src)
+                        .map_err(|error| format!("{}: {error}", src.display()))?;
+                    src.join(format!("doc{index}.{extension}"))
+                }
+                "ts" | "tsx" => {
+                    let manifest = dir.join("package.json");
+                    if !manifest.exists() {
+                        fs::write(
+                            &manifest,
+                            "{\"name\":\"rheo-upload\",\"type\":\"module\"}\n",
+                        )
+                        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+                    }
+                    let src = dir.join("src");
+                    fs::create_dir_all(&src)
+                        .map_err(|error| format!("{}: {error}", src.display()))?;
+                    src.join(format!("doc{index}.{extension}"))
+                }
+                "py" => {
+                    let manifest = dir.join("pyproject.toml");
+                    if !manifest.exists() {
+                        fs::write(
+                            &manifest,
+                            "[project]\nname = \"rheo-upload\"\nversion = \"0.0.0\"\n",
+                        )
+                        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+                    }
+                    dir.join(format!("doc{index}.{extension}"))
+                }
+                _ => dir.join(format!("doc{index}.{extension}")),
+            };
             fs::write(&path, &document.text)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             paths.push(path);
@@ -3428,6 +3476,27 @@ fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
     })
 }
 
+/// A full-body unified diff for the service: the old body as `-`, the new as
+/// `+`. The proposal is read-only; a write is named by `code_simplify`.
+fn unified_diff(path: &Path, before: &str, after: &str) -> String {
+    let old: Vec<&str> = before.trim_matches('\n').lines().collect();
+    let new: Vec<&str> = after.trim_matches('\n').lines().collect();
+    let name = path.display().to_string();
+    let name = name.strip_prefix("/").unwrap_or(&name);
+    let mut out = format!(
+        "--- a/{name}\n+++ b/{name}\n@@ -1,{} +1,{} @@\n",
+        old.len(),
+        new.len()
+    );
+    for line in &old {
+        out.push_str(&format!("-{line}\n"));
+    }
+    for line in &new {
+        out.push_str(&format!("+{line}\n"));
+    }
+    out
+}
+
 struct SimplifyOutcome {
     text: String,
     compacted: String,
@@ -3614,6 +3683,7 @@ impl Server {
         // 1. Look for a `.rhl` or prose file token in the prompt (workspace-relative or absolute).
         let mut rhl_path: Option<PathBuf> = None;
         let mut prose_path: Option<PathBuf> = None;
+        let mut code_path: Option<(PathBuf, bool)> = None;
         for tok in &tokens {
             if tok.starts_with('-') {
                 continue;
@@ -3635,6 +3705,11 @@ impl Server {
             if ext == "rhl" {
                 rhl_path = Some(resolved);
                 break;
+            } else if rheo_code::code_reader::adapter_for(&resolved).is_some() {
+                let workspace =
+                    candidate.is_absolute() || self.host.root().join(candidate).is_file();
+                code_path = Some((resolved, workspace));
+                break;
             } else if matches!(ext.as_str(), "txt" | "md" | "pdf") {
                 prose_path = Some(resolved);
                 break;
@@ -3647,6 +3722,9 @@ impl Server {
         }
         if let Some(program) = system_program {
             return Some(simplify_rhl_file(None, Some(program.to_string()), prompt));
+        }
+        if let Some((path, workspace)) = code_path {
+            return Some(self.code_simplify(&path, workspace, prompt));
         }
 
         // 3. Prose file or uploaded document.
@@ -3661,6 +3739,9 @@ impl Server {
             None
         };
         if let Some((path, is_workspace_file)) = doc_target {
+            if rheo_code::code_reader::adapter_for(&path).is_some() {
+                return Some(self.code_simplify(&path, is_workspace_file, prompt));
+            }
             if path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -3695,6 +3776,50 @@ impl Server {
             return Some(result);
         }
         None
+    }
+
+    /// A code document or a named code file: the optimizer's unified diff,
+    /// read-only by default. A workspace file is written only with `--write`,
+    /// `--yes`, or an overwrite/save word; an uploaded code document has no
+    /// persistent path, so its diff is the answer.
+    fn code_simplify(
+        &self,
+        path: &Path,
+        workspace: bool,
+        prompt: &str,
+    ) -> Result<SimplifyOutcome, String> {
+        let low = prompt.to_ascii_lowercase();
+        let write = low.contains("overwrite")
+            || low.contains("--write")
+            || low.contains("--yes")
+            || prompt
+                .split_whitespace()
+                .any(|token| matches!(token, "--write" | "--yes" | "-y"));
+        let report = if write && workspace {
+            rheo_host::update::optimize_file(path)?
+        } else {
+            rheo_host::update::preview_file(path)?
+        };
+        let mut text = format!(
+            "{}: {} rewrite{} proposed, {} refused\n",
+            path.display(),
+            report.edits.len(),
+            if report.edits.len() == 1 { "" } else { "s" },
+            report.refused.len()
+        );
+        for edit in &report.edits {
+            text.push_str(&format!("  {}\n", edit.name));
+            text.push_str(&unified_diff(path, &edit.before, &edit.after));
+        }
+        for (name, reason) in &report.refused {
+            text.push_str(&format!("  {name:<24} refused: {reason}\n"));
+        }
+        Ok(SimplifyOutcome {
+            text,
+            compacted: String::new(),
+            orig_path: None,
+            sound: true,
+        })
     }
 
     fn compact_prose_for_chat(

@@ -185,7 +185,8 @@ impl Service {
         let value = if body.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(body).expect("json response")
+            serde_json::from_str(body)
+                .unwrap_or_else(|error| panic!("json response: {error}: {body:?}"))
         };
         (status, value)
     }
@@ -1122,4 +1123,22 @@ fn a_named_document_inherits_the_last_attachment() {
             .any(|document| document["name"] == "resume.md"),
         "{content}"
     );
+}
+
+#[test]
+fn an_uploaded_code_document_is_a_read_only_diff() {
+    let source = "pub fn inc(x: i32) -> i32 {\n    let y = x + 1;\n    y\n}\n";
+    let service = Service::start_carrying("code-doc", &[("lib.rs", source)]);
+    wait_for_health(&service);
+    let chat = json!({
+        "model": "rheo-llm",
+        "messages": [{"role": "user", "content": "simplify lib.rs"}]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(chat));
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("--- a/"), "{content}");
+    assert!(content.contains("-    let y = x + 1;"), "{content}");
 }
