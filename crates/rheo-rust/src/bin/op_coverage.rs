@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{bodies, summarize};
+use rheo_rust::census::{Class, bodies, summarize};
 
 fn main() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -18,6 +18,7 @@ fn main() {
     ];
     let mut explicit = Vec::new();
     let mut detail = false;
+    let mut nonops = false;
     for arg in std::env::args().skip(1) {
         if let Some(spec) = arg.strip_prefix("--root=") {
             if let Some((name, path)) = spec.split_once('=') {
@@ -25,6 +26,8 @@ fn main() {
             }
         } else if arg == "--detail" {
             detail = true;
+        } else if arg == "--nonops" {
+            nonops = true;
         }
     }
     if !explicit.is_empty() {
@@ -42,7 +45,8 @@ fn main() {
             println!("| {tree} | absent | | | | | | | | | | | | |");
             continue;
         }
-        let summary = summarize(&bodies(root));
+        let facts = bodies(root);
+        let summary = summarize(&facts);
         let n = |key: &str| summary.non_operations.get(key).copied().unwrap_or(0);
         let unbuilt: usize = summary.unbuilt.values().sum();
         println!(
@@ -61,6 +65,21 @@ fn main() {
             unbuilt,
             summary.refused.values().sum::<usize>(),
         );
+        if nonops {
+            let mut rows: Vec<String> = facts
+                .iter()
+                .filter_map(|fact| match &fact.class {
+                    Class::NonOperation(reason) if matches!(*reason, "quote" | "restate") => {
+                        Some(format!("{reason}\t{}:{}", fact.file.display(), fact.name))
+                    }
+                    _ => None,
+                })
+                .collect();
+            rows.sort();
+            for row in rows {
+                println!("{row}");
+            }
+        }
         if detail {
             let mut operations: Vec<_> = summary.operations.iter().collect();
             operations.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
