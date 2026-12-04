@@ -509,11 +509,18 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
         push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
         start = *line_start + line.len();
     }
-    for (line_start, line) in lines {
+    let mut index = 0usize;
+    while index < lines.len() {
+        let (line_start, line) = lines[index];
+        index += 1;
         if line_start < start {
             continue;
         }
-        if heading_line(line) {
+        let next = lines[index..]
+            .iter()
+            .find(|(_, line)| !line.trim().is_empty())
+            .map(|(_, line)| *line);
+        if heading_line(line) || title_line(line, next) {
             scan_terminators(text, start, line_start, &mut out);
             push_trimmed_span(&mut out, text, line_start, line_start + line.len());
             start = line_start + line.len();
@@ -547,6 +554,85 @@ fn heading_line(line: &str) -> bool {
             .chars()
             .next()
             .is_none_or(char::is_whitespace)
+}
+
+/// A numbered title line (`1. Running TypeScript in Node.js`) is a heading,
+/// not the opening of the next sentence. Left in place it becomes the claim's
+/// subject (`running typescript`), so two sections about different subjects
+/// look like one contradiction. A wrapped list item is protected: its last
+/// word is a function word or its next line starts lowercase.
+fn title_line(line: &str, next: Option<&str>) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+        || trimmed.ends_with(['.', '!', '?', ':', ';', ',', '"', '”', ')'])
+        || !numbered_title(trimmed)
+    {
+        return false;
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() > 9 {
+        return false;
+    }
+    let last = words
+        .last()
+        .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '.'))
+        .unwrap_or("");
+    if last.is_empty() || stopword(&last.to_ascii_lowercase()) {
+        return false;
+    }
+    let next = next.map(str::trim).unwrap_or("");
+    if !next.chars().next().is_some_and(char::is_uppercase) {
+        return false;
+    }
+    // The heading may supply the topic for a subject-less follow-up
+    // (`2.1 Classical ontology\nThis is ...`); splitting there loses the
+    // claim. Split only when the next sentence names its own subject.
+    let first = next
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|ch: char| !ch.is_alphanumeric())
+        .to_ascii_lowercase();
+    !matches!(
+        first.as_str(),
+        "this"
+            | "that"
+            | "these"
+            | "those"
+            | "it"
+            | "its"
+            | "they"
+            | "them"
+            | "their"
+            | "we"
+            | "our"
+            | "us"
+            | "you"
+            | "your"
+            | "i"
+            | "here"
+            | "there"
+    )
+}
+
+/// A leading `1.`, `2.3.`, or `4)` list marker.
+fn numbered_title(line: &str) -> bool {
+    let mut rest = line.trim_start();
+    loop {
+        let digits = rest.chars().take_while(|ch| ch.is_ascii_digit()).count();
+        if digits == 0 {
+            return false;
+        }
+        rest = &rest[digits..];
+        if let Some(tail) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+            return !tail.trim().is_empty();
+        }
+        if let Some(tail) = rest.strip_prefix('.').or_else(|| rest.strip_prefix(')')) {
+            rest = tail;
+            continue;
+        }
+        return rest.starts_with(char::is_whitespace) && !rest.trim().is_empty();
+    }
 }
 
 /// A short line with no sentence terminator: a folio and a chapter label.
@@ -717,6 +803,40 @@ pub(crate) fn stopword(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_numbered_title_is_not_the_next_sentence() {
+        let text =
+            "1. Running TypeScript in Node.js\nNode.js does not support TypeScript natively.";
+        let spans = sentence_spans(text);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &text[*start..*end])
+            .collect();
+        assert_eq!(
+            sentences,
+            vec![
+                "1. Running TypeScript in Node.js",
+                "Node.js does not support TypeScript natively."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wrapped_list_item_is_not_a_title() {
+        let text = "2. Modify the getNdirs function so that it checks for\n       N exceeding the number of directories.";
+        let spans = sentence_spans(text);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &text[*start..*end])
+            .collect();
+        // The list marker is its own span; the wrapped body stays one sentence.
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+        assert!(
+            sentences[1].contains("checks for") && sentences[1].contains("N exceeding"),
+            "the wrap is not a title boundary: {sentences:?}"
+        );
+    }
 
     #[test]
     fn words_follow_script_boundaries() {

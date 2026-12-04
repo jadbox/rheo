@@ -1414,15 +1414,27 @@ while a bare folio stays a safe cut. Measured: the Bash book is sound with
 **491** folio cuts and **160** retained cuts, zero claim/event/number diff; the
 Rust and Go books stay sound.
 
-**C7.37 next law (P0): a two-citation true positive in a larger document.**
-All four real corpora now compact soundly. The next evidence is a genuine
-positive/negative pair (not a page-local example, a quote, a script branch, or a
-cross-page state change) found in a larger document, with two citations and a
-derivation. Do not manufacture one by loosening a filter. Falsifier: a true
-positive with one citation, or a contradiction declared where the pair has
-different subjects/predicates.
+**C7.37 a numbered title is not the next claim's subject (landed 2026-12-03).**
+Bun reported "Node.js does not support TypeScript natively" against "Bun
+natively supports TypeScript" because the numbered title `1. Running TypeScript
+in Node.js` was glued to the assertion and became its subject (`running
+typescript`). A numbered title line with no terminator, ending in a noun,
+followed by a subject-bearing sentence, is its own passage. Bun reports **0
+contradictions** over 6427 sentences; the Undivided Universe, Rust, Go, and Bash
+stay sound. The Go book's five duplicate cuts were heading-glued code rows and
+are now kept; Rust still yields 14.
 
-**C7.10 (after C7.37).** A precision-gated relation admission **per clause**:
+**C7.38 next law (P0): the labelled condensation projection.** The lossless
+compaction is now sound on every real corpus, but it removes only proven
+redundancy (Undivided: 0.75% of sentence chars). The dream needs a second,
+explicitly **lossy** projection: render the admitted claim/event/number ledger
+(the law core) and drop candidates/unparsed/meta with a `CondensationReceipt`
+(counts by class, citations, `lossy: true`). It must never set `sound=true`.
+Measured ceiling: the Undivided essential ledger is **37.4%** of prose chars, so
+a ~63% condensation is available; 50% is well inside it. Falsifier: a
+condensation claims soundness, or a kept claim loses its citation.
+
+**C7.10 (after C7.38).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

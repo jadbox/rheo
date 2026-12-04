@@ -498,6 +498,37 @@ fn the_bash_book_compacts_soundly_by_keeping_unproven_cuts() {
 }
 
 #[test]
+fn the_bun_book_reports_no_cross_section_contradiction() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        return;
+    };
+    let path = Path::new("/mnt/storage/opencode/rheo-llm/bun/bun-typescript-learning.txt");
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = rheo_read::ops::compact_prose(
+        &text,
+        &wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .expect("compact Bun book");
+    assert!(
+        report
+            .weed_findings
+            .iter()
+            .all(|finding| finding.kind != "contradiction"),
+        "the Bun book reports a cross-section contradiction: {:?}",
+        report.weed_findings
+    );
+    println!(
+        "Bun book: {} sentence(s), 0 contradictions",
+        report.total_sentences
+    );
+}
+
+#[test]
 fn the_whitepaper_reports_no_false_contradiction() {
     let Some(wordnet_dir) = wordnet_dir() else {
         return;

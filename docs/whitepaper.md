@@ -820,6 +820,14 @@ not, a duplicate, a meta-discourse sentence, or a table header is retained and
 marked `kept: its cut changes the ledger`; a bare folio stays a safe cut. The
 render keeps the duplicate rather than take a rewrite that changes a claim.
 
+**A numbered title is not the next claim's subject.** A title line with no
+terminator, ending in a noun, followed by a sentence that names its own subject,
+is its own passage. Glued to the assertion it becomes the subject
+(`1. Running TypeScript in Node.js` -> `running typescript`), and two sections
+about different subjects look like one contradiction. A heading that supplies
+the topic for a subject-less follow-up (`2.1 Classical ontology\nThis is ...`)
+is not split, because splitting it would lose the claim.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

@@ -531,9 +531,12 @@ review rules for every change.
     code`, `this example`, `the program`, ...) now require the same page. The
     Rust book reports **0 contradictions, 10 revisions**, sound over 7909
     sentences. `CompactReport::illogicality_receipts` returns every duplicate
-    receipt; the Go book yields 5 two-citation duplicate receipts with a sound
-    render. Falsifier: a deictic code example is compared across pages, or a
-    duplicate receipt cites one side.
+    receipt; the Rust book yields 14 two-citation duplicate receipts with a
+    sound render. The Go book's five earlier duplicate receipts were
+    heading-glued code-output rows; the title-line boundary (rule 61) keeps
+    them, so the Go book now has zero duplicate cuts and the Rust book is the
+    multi-cut witness. Falsifier: a deictic code example is compared across
+    pages, or a duplicate receipt cites one side.
 
 57. **A fragment subject is not a contradiction; shell code is data.** The Bash
     book's "you own the file" / "you do not own the file" came from two branches
@@ -574,6 +577,17 @@ review rules for every change.
     number diff; the Rust and Go books stay sound. Falsifier: a page is reflowed
     to its kept sentences, a header cut reflows a table into a new claim, or an
     unsound render drops a cut instead of naming the diff.
+
+61. **A numbered title is not the next claim's subject.** Bun reported
+    "Node.js does not support TypeScript natively" against "Bun natively
+    supports TypeScript" because the numbered title `1. Running TypeScript in
+    Node.js` was glued to the assertion and became its subject (`running
+    typescript`). A numbered title line with no terminator, ending in a noun,
+    followed by a subject-bearing sentence, is its own passage. Bun reports
+    **0 contradictions** over 6427 sentences; the Undivided Universe, Rust,
+    Go, and Bash stay sound. The Go book's five duplicate cuts were
+    heading-glued code rows and are now kept. Falsifier: a title becomes the
+    claim's subject, or a wrapped list item is split.
 
 ## Working method
 

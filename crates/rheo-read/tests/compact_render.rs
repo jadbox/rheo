@@ -554,10 +554,9 @@ fn the_go_book_is_sound() {
         .into_iter()
         .filter(|receipt| receipt.kind == "duplicate")
         .collect();
-    assert!(
-        receipts.len() >= 2,
-        "the Go book has multiple duplicate cuts: {receipts:?}"
-    );
+    // Duplicate cuts in the Go book are heading-glued code-output rows; the
+    // title-line boundary keeps those rows, so the multi-cut evidence is the
+    // Rust book. Any duplicate receipt that remains must still be proven.
     for receipt in &receipts {
         assert!(receipt.left.is_some(), "{receipt:?}");
         assert!(receipt.right.is_some(), "{receipt:?}");
