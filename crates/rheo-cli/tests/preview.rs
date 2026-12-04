@@ -53,9 +53,9 @@ fn a_preview_prints_the_diff_and_writes_nothing() {
 
     let (ok, stdout, stderr) = run(&format!("simplify {}", file.display()));
     assert!(ok, "{stderr}");
-    assert!(stdout.contains("-     let mut sum = 0;"), "{stdout}");
+    assert!(stdout.contains("-    let mut sum = 0;"), "{stdout}");
     assert!(
-        stdout.contains("+     values.iter().copied().sum()"),
+        stdout.contains("+    values.iter().copied().sum()"),
         "{stdout}"
     );
     assert!(stdout.contains("`and save`"), "{stdout}");
@@ -131,7 +131,7 @@ fn a_law_witnessed_rewrite_is_shown_and_eligible() {
     let (ok, stdout, _) = run(&format!("simplify {}", file.display()));
     assert!(ok);
     assert!(
-        stdout.contains("+     values.iter().copied().sum()"),
+        stdout.contains("+    values.iter().copied().sum()"),
         "{stdout}"
     );
     assert!(!stdout.contains("no covering test"), "{stdout}");
@@ -155,7 +155,7 @@ fn a_typescript_preview_is_a_diff_not_a_write() {
 
     let (ok, stdout, stderr) = run(&format!("simplify {}", file.display()));
     assert!(ok, "{stderr}");
-    assert!(stdout.contains("+   return { n: count(xs) };"), "{stdout}");
+    assert!(stdout.contains("+  return { n: count(xs) };"), "{stdout}");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
     let _ = fs::remove_dir_all(&root);
 }
@@ -174,7 +174,7 @@ fn a_python_preview_runs_no_test_and_writes_nothing() {
 
     let (ok, stdout, stderr) = run(&format!("simplify {}", file.display()));
     assert!(ok, "{stderr}");
-    assert!(stdout.contains("+     return sum(values)"), "{stdout}");
+    assert!(stdout.contains("+    return sum(values)"), "{stdout}");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
     assert!(
         !root.join("__pycache__").exists(),

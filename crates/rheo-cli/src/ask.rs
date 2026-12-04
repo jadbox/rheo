@@ -1184,7 +1184,8 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     // `condense ./` is the project report, not a document question; `optimize
-    // ./` keeps the per-file simplify pass. One `ask` verb, no project verb.
+    // ./` and `simplify ./` are the optimizer, read-only until `--write` (or
+    // `and save`/`and overwrite`). One `ask` verb, no project verb.
     if let Some(code) = crate::project::maybe_condense(args)? {
         return Ok(code);
     }

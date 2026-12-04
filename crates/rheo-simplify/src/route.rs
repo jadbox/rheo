@@ -353,7 +353,10 @@ fn finish_code_report(
         || req.rest.iter().any(|arg| arg == "--overwrite");
     let apply = (overwrite
         || crate::intent::wants_apply(req.prompt)
-        || req.rest.iter().any(|arg| arg == "--apply"))
+        || req
+            .rest
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--apply" | "--write" | "--yes" | "-y")))
         && report.compile_errors.is_empty();
 
     if req.json {

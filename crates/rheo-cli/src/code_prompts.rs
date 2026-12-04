@@ -1058,9 +1058,10 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
     }
 }
 
-/// One proposed body: the unchanged head and tail are context, the old middle
-/// is `-`, the new middle is `+`. A reader's diff, not a byte diff.
-fn print_body_diff(before: &str, after: &str) {
+/// One proposed body as a unified diff: the unchanged head and tail are
+/// context, the old middle is `-`, the new middle is `+`. The hunk header is
+/// `@@ -start,count +start,count @@`, so the proposal reads like `git diff`.
+fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &str) {
     let old: Vec<&str> = before.trim_matches('\n').lines().collect();
     let new: Vec<&str> = after.trim_matches('\n').lines().collect();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
@@ -1071,23 +1072,26 @@ fn print_body_diff(before: &str, after: &str) {
     }
     const CONTEXT: usize = 2;
     let shown = head.min(CONTEXT);
+    let tail_shown = tail.min(CONTEXT);
+    let old_count = shown + (old.len() - head - tail) + tail_shown;
+    let new_count = shown + (new.len() - head - tail) + tail_shown;
+    let hunk = start + head - shown;
+    let displayed = path.display().to_string();
+    let displayed = displayed.strip_prefix('/').unwrap_or(&displayed);
+    println!("--- a/{displayed}");
+    println!("+++ b/{displayed}");
+    println!("@@ -{hunk},{old_count} +{hunk},{new_count} @@");
     for line in &old[head - shown..head] {
-        println!("    {line}");
-    }
-    if shown < head {
-        println!("    ...");
+        println!(" {line}");
     }
     for line in &old[head..old.len() - tail] {
-        println!("  - {line}");
+        println!("-{line}");
     }
     for line in &new[head..new.len() - tail] {
-        println!("  + {line}");
+        println!("+{line}");
     }
-    if tail > CONTEXT {
-        println!("    ...");
-    }
-    for line in &old[old.len() - tail.min(CONTEXT)..] {
-        println!("    {line}");
+    for line in &old[old.len() - tail_shown..] {
+        println!(" {line}");
     }
 }
 
@@ -1103,6 +1107,7 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
             if report.edits.len() == 1 { "" } else { "s" },
             report.refused.len()
         );
+        let source = fs::read_to_string(file).unwrap_or_default();
         for edit in &report.edits {
             let note = if edit.applies {
                 ""
@@ -1110,7 +1115,11 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
                 " (no covering test: `and overwrite` would skip it)"
             };
             println!("  {}{note}", edit.name);
-            print_body_diff(&edit.before, &edit.after);
+            let start = source
+                .find(&edit.before)
+                .map(|at| source[..at].lines().count() + 1)
+                .unwrap_or(1);
+            print_body_diff(file, start, &edit.before, &edit.after);
         }
     }
     for (name, reason) in &report.refused {
@@ -1119,7 +1128,9 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
     if !report.edits.is_empty() {
         let copy = rheo_simplify::save::condensed_output_path(file);
         println!("  save:  `and save` writes {}", copy.display());
-        println!("  apply: `and overwrite` writes in place (backup + covering tests)");
+        println!(
+            "  apply: `and overwrite`, `--write`, or `--yes` writes in place (backup + covering tests)"
+        );
     }
 }
 
@@ -2101,6 +2112,10 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
 /// `optimize <path>` (the canonical rewrite pass).
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
+    // `--write` / `--yes` before the prompt means apply, not preview.
+    let write = args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--write" | "--yes" | "-y"));
     for arg in args {
         let trimmed = arg.trim();
         // A2: a code path with a prose question is ambiguous; the parser never
@@ -2311,7 +2326,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         for verb in ["optimize ", "optimise ", "improve "] {
             if lower.starts_with(verb) {
                 let raw = trimmed[verb.len()..].trim().trim_matches('"').trim();
-                let (target, mode) = split_simplify_mode(raw);
+                let (target, mut mode) = split_simplify_mode(raw);
+                if write && mode == SimplifyMode::Preview {
+                    mode = SimplifyMode::Overwrite;
+                }
                 if !target.is_empty() {
                     return Ok(Some(simplify_target(&target, mode)?));
                 }
@@ -2323,7 +2341,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         for verb in ["simplify ", "clean up ", "reduce ", "tidy "] {
             if let Some(rest) = lower.strip_prefix(verb) {
                 let raw = trimmed[verb.len()..].trim().trim_matches('"').trim();
-                let (target, mode) = split_simplify_mode(raw);
+                let (target, mut mode) = split_simplify_mode(raw);
+                if write && mode == SimplifyMode::Preview {
+                    mode = SimplifyMode::Overwrite;
+                }
                 if !target.is_empty() && resolve_target(&target).is_ok() {
                     return Ok(Some(simplify_target(&target, mode)?));
                 }
@@ -2532,6 +2553,9 @@ fn split_simplify_mode(text: &str) -> (String, SimplifyMode) {
     for (suffix, mode) in [
         (" and overwrite", SimplifyMode::Overwrite),
         (" --apply", SimplifyMode::Overwrite),
+        (" --write", SimplifyMode::Overwrite),
+        (" --yes", SimplifyMode::Overwrite),
+        (" -y", SimplifyMode::Overwrite),
         (" and save", SimplifyMode::Save),
     ] {
         if text.len() >= suffix.len()
