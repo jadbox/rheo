@@ -43,6 +43,7 @@ pub use crate::spec::{
 pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
+pub use crate::core_ir::CoreIR;
 pub use crate::synth_body::{
     ArgTarget, Body, FoldBy, KeyDomain, KeyOrder, NoWinner, Reduction, StateRelation, Tie,
     Transform, Type, body_from_spec, from_spec, signature,

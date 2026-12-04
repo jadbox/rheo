@@ -493,7 +493,7 @@ pub fn name_collisions(source: &str) -> Vec<(String, String)> {
 /// (`total = total + entry.score` is not `+=`); the adapter's tree keeps it.
 /// Every other body refuses by name; this is one thin syntax table, not a
 /// second reader.
-pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::core_ir::CoreIR, String> {
+pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::adapter::CoreIR, String> {
     let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let binding = binding_for(&tree, source, name)?;
     let body = binding
@@ -563,7 +563,7 @@ fn let_binding(source: &str, node: tree_sitter::Node) -> Option<(String, String)
 
 struct AccMutation {
     acc: String,
-    reduction: rheo_reason::synth_body::Reduction,
+    reduction: rheo_reason::adapter::Reduction,
     value: String,
 }
 
@@ -599,12 +599,12 @@ fn accumulator_mutation(source: &str, node: tree_sitter::Node) -> Option<AccMuta
     let reduction = match operator.as_str() {
         "+=" => {
             if value == "1" {
-                rheo_reason::synth_body::Reduction::Count
+                rheo_reason::adapter::Reduction::Count
             } else {
-                rheo_reason::synth_body::Reduction::Sum
+                rheo_reason::adapter::Reduction::Sum
             }
         }
-        "*=" => rheo_reason::synth_body::Reduction::Product,
+        "*=" => rheo_reason::adapter::Reduction::Product,
         "=" => {
             // `acc = acc + e` / `acc = acc * e`.
             if right.kind() != "binary_expression" {
@@ -618,9 +618,9 @@ fn accumulator_mutation(source: &str, node: tree_sitter::Node) -> Option<AccMuta
             let inner = text(source, inner_right).trim().to_string();
             let op = operator_text(source, right);
             let reduction = match op.as_str() {
-                "+" if inner == "1" => rheo_reason::synth_body::Reduction::Count,
-                "+" => rheo_reason::synth_body::Reduction::Sum,
-                "*" => rheo_reason::synth_body::Reduction::Product,
+                "+" if inner == "1" => rheo_reason::adapter::Reduction::Count,
+                "+" => rheo_reason::adapter::Reduction::Sum,
+                "*" => rheo_reason::adapter::Reduction::Product,
                 _ => return None,
             };
             return Some(AccMutation {
@@ -641,7 +641,7 @@ fn accumulator_mutation(source: &str, node: tree_sitter::Node) -> Option<AccMuta
 fn accumulator_reduce(
     source: &str,
     statements: &[tree_sitter::Node],
-) -> Option<rheo_reason::synth_body::Body> {
+) -> Option<rheo_reason::adapter::Body> {
     if statements.len() != 3 {
         return None;
     }
@@ -683,10 +683,10 @@ fn accumulator_reduce(
     let iter = text(source, iter).trim().to_string();
     let map = (mutation.value.trim() != pattern.trim())
         .then(|| (pattern.clone(), mutation.value.clone()));
-    Some(rheo_reason::synth_body::Body::Reduce {
+    Some(rheo_reason::adapter::Body::Reduce {
         collection: iter.clone(),
         reduction: mutation.reduction,
-        transform: rheo_reason::synth_body::Transform {
+        transform: rheo_reason::adapter::Transform {
             collection: iter,
             filter: None,
             map,

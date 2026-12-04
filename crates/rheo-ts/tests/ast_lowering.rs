@@ -4,20 +4,16 @@
 //! sees a loop. The adapter's tree sees the reduction. The two projections
 //! must be one `CoreIR`.
 
-use std::path::PathBuf;
-
 use rheo_reason::adapter::project_prose;
 use rheo_reason::synth_body::body_from_spec;
 
-fn repo() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+/// The real `tmpagent/inbox/src/inbox.ts` witness, inlined so the clean
+/// checkout runs the same test.
+const TOTAL_SCORE: &str = "import { Entry } from \"./model\";\n\nexport function totalScore(entries: Entry[]): number {\n  let total = 0;\n  for (const entry of entries) {\n    total = total + entry.score;\n  }\n  return total;\n}\n";
 
 #[test]
 fn the_ast_reads_the_accumulator_the_sentence_loses() {
-    let source =
-        std::fs::read_to_string(repo().join("tmpagent/inbox/src/inbox.ts")).expect("inbox corpus");
-    let ast = rheo_ts::code_ts::core_ir(&source, "totalScore").expect("an accumulator loop");
+    let ast = rheo_ts::code_ts::core_ir(TOTAL_SCORE, "totalScore").expect("an accumulator loop");
     let prose = body_from_spec(
         &project_prose(
             "body",
@@ -35,9 +31,7 @@ fn the_ast_reads_the_accumulator_the_sentence_loses() {
 /// `reduce`. One body on the 26-function TS sample.
 #[test]
 fn the_lens_reads_a_loop_the_sentence_loses() {
-    let source =
-        std::fs::read_to_string(repo().join("tmpagent/inbox/src/inbox.ts")).expect("inbox corpus");
-    let sentence = rheo_ts::code_ts::explain_function(&source, "totalScore").expect("sentence");
+    let sentence = rheo_ts::code_ts::explain_function(TOTAL_SCORE, "totalScore").expect("sentence");
     let body = body_from_spec(&project_prose("body", &sentence).expect("prose")).expect("body");
     assert_eq!(
         body.operation(),
@@ -45,7 +39,7 @@ fn the_lens_reads_a_loop_the_sentence_loses() {
         "the sentence projection loses it"
     );
     assert!(
-        rheo_ts::code_ts::core_ir(&source, "totalScore")
+        rheo_ts::code_ts::core_ir(TOTAL_SCORE, "totalScore")
             .expect("ast")
             .key()
             .contains("sum"),
