@@ -494,6 +494,12 @@ pub fn name_collisions(source: &str) -> Vec<(String, String)> {
 /// Every other body refuses by name; this is one thin syntax table, not a
 /// second reader.
 pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::adapter::CoreIR, String> {
+    body_from_ast(source, name).map(|body| body.lower())
+}
+
+/// The neutral `Body` the tree states, before lowering. The census classifies
+/// it with the engine's `operation()`; `core_ir` is the same body lowered.
+pub fn body_from_ast(source: &str, name: &str) -> Result<rheo_reason::adapter::Body, String> {
     let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let binding = binding_for(&tree, source, name)?;
     let body = binding
@@ -505,10 +511,10 @@ pub fn core_ir(source: &str, name: &str) -> Result<rheo_reason::adapter::CoreIR,
     }
     let statements = named_children(body);
     if let Some(body) = accumulator_reduce(source, &statements) {
-        return Ok(body.lower());
+        return Ok(body);
     }
     if let Some(body) = build_transform(source, &statements) {
-        return Ok(body.lower());
+        return Ok(body);
     }
     Err("not an accumulator or build loop".to_string())
 }
@@ -807,6 +813,15 @@ fn accumulator_reduce(
         .child_by_field_name("argument")
         .or_else(|| named_children(returned).into_iter().next())?;
     if text(source, value).trim() != acc {
+        return None;
+    }
+    // The accumulator's identity is typed: `0`/`1` is a number; `""` is text
+    // and is not this reduction. A string `+=` is a render, not a sum.
+    let want = match mutation.reduction {
+        rheo_reason::adapter::Reduction::Product => "1",
+        _ => "0",
+    };
+    if init.trim() != want {
         return None;
     }
     let iter = text(source, iter).trim().to_string();
