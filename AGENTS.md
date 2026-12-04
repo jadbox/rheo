@@ -1599,6 +1599,14 @@ review rules for every change.
     green, `check` exact. Falsifier: a sum over a different collection or with a
     side-effecting method is fused, or an accumulator disagrees.
 
+146. **One verb; a naked transformation is the local project.** `ask -p
+    "simplify"` is `simplify .` when the working directory holds a manifest or a
+    code file; `ask -p "condense"` is the project report for `.`. The proposal
+    is a **unified diff** (`--- a/path`, `+++ b/path`, `@@ -n,c +n,c @@`) and is
+    read-only; `--write`, `--yes`, `-y`, `and overwrite`, and `and save` apply.
+    A service uses its attached files instead. Falsifier: a preview writes, a
+    naked verb falls to the document reader, or a diff is not a unified diff.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

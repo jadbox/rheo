@@ -1197,7 +1197,9 @@ basis and the duplicate groups; a code root (`./crates`) finds the guide at the
 nearest manifest or `.git`. `optimize ./` keeps the per-file projection. The
 guide is not a corpus to summarize; it is the acceptance spec the code is
 checked against. The report is read-only; a rewrite is still one law at a time
-with its covering test and `check`.
+with its covering test and `check`. A naked transformation verb is the local
+project (`simplify` is `simplify .`); a proposal is a unified diff and is
+read-only until `--write`/`--yes` or `and save` names the effect.
 
 **An algorithmic reduction is derived, not authored.** The rescan → histogram
 law reads a per-class rescan of two zipped masks — an intersection and a union
