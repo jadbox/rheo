@@ -1590,6 +1590,14 @@ receipt. Measured: defined terms **41 -> 51**, supported claims **334 -> 554 /
 gold **9/10**, 3/3 artifacts. Falsifier: a cue names a non-term and it is
 admitted, or a real cue definition is dropped.
 
+**C7.58 a cue definition widens the term basis, not the deductive core
+(measured boundary, 2026-12-03).** The cue reader raises defined terms to 51
+and supported claims to **554 / 2,579 (21.5%)**, but the core stays **18 / 2,579
+(0.7%)**: a cue defines a term (0-cell), not a claim (1-cell). The book's "we
+call the implicate order" yields no premise chain. A deductive core needs
+claim-level entailment, which the text supplies 18 times. Next trigger: a corpus
+with explicit claim entailments, or a user app.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

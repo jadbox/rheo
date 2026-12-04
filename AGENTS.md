@@ -756,6 +756,14 @@ review rules for every change.
     would admit those as laws. The book assumes these terms. Falsifier: a state
     claim is admitted as a definition, or a term definition is dropped.
 
+80. **A cue definition widens the term basis, not the deductive core.** The cue
+    reader raises defined terms to **51** and supported claims to **554 / 2,579
+    (21.5%)**, but the deductive core stays **18 / 2,579 (0.7%)**: a cue defines
+    a term (0-cell), not a claim (1-cell). The book's "we call the implicate
+    order" yields no premise chain. A deductive core needs claim-level
+    entailment, which the text supplies 18 times. Falsifier: a cue definition is
+    counted as an entailment, or the core count rises without a checked premise.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
