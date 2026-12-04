@@ -2128,6 +2128,20 @@ named-function request keeps its target. Dogfood: `crates/rheo-host/src/query.rs
 is already canonical; `code_source.rs`/`ops.rs` propose only the existing line
 laws, no false wrapper.
 
+**C7.109 a single-use helper is a distinction, not a redundancy (measured
+boundary, 2026-12-04).** A read-only survey of 253 source files found **117
+candidate** private single-use one-expression helpers (registry `semver` 1; the
+regex call count is a candidate generator, and `rust-analyzer` references are
+the measurement oracle). The top are lexical predicates: `common_capital` (195
+lines of `matches!`), `term_stopword` (133), `is_intransitive` (46),
+`is_boundary` (46), `expression_shaped` (40), `is_prose_word` (40), `stats_for`
+(34), `is_pronoun` (32). Inlining `is_pronoun(word)` into its one call site
+replaces a name with a 32-line table; the code is longer and less legible. The
+call count is not the criterion; **the body's semantic content** is. The
+forwarder/identity law is the exact boundary: its body names nothing new. A
+single-use helper that states a predicate is kept; the shipped law stays
+parser-only.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

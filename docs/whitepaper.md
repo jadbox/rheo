@@ -1187,6 +1187,13 @@ change a contract the source states. The test that covers the callers is the
 oracle; `simplify` previews the removal and `and overwrite` applies it behind
 the crate suite and the backup.
 
+**Single-use is not the criterion.** A private helper called once is not thereby
+redundant: a named predicate is a distinction, and inlining it into its one call
+site makes the code longer and less legible. Only a body that names nothing new
+— a forwarding call or a bare parameter — is a stated edge implied by its callee
+or its argument. The count of calls is a candidate generator; the body's
+semantic content decides.
+
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
 and `turns` does not match `returns`. A **command subject** is a code-like
 token — backticked in the source and determinerless (`serve stop`, not
