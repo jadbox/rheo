@@ -491,6 +491,20 @@ pub fn lower_body(body: &Body) -> CoreIR {
             }),
             span: None,
         },
+        Body::GroupBy {
+            collection,
+            item,
+            key,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: Some(Box::new(CoreIR::app("empty_map", Vec::new()))),
+                source: Box::new(CoreIR::place(collection.clone())),
+                step: "group_by".to_string(),
+                params: vec![CoreIR::var(item.clone()), CoreIR::lit(key.clone())],
+                guard: None,
+            }),
+            span: None,
+        },
         Body::Transform(transform) => lower_transform(transform),
         Body::FilterMap {
             collection,

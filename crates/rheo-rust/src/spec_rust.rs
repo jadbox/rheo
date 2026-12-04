@@ -220,6 +220,7 @@ pub(crate) fn synth_rust_body(
     match body {
         Body::Leaf(leaf) => synth_rust_leaf(leaf, signature),
         Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
+        Body::GroupBy { .. } => Err("a group-by is not declared for Rust".to_string()),
         Body::ArgMin {
             transform,
             key,

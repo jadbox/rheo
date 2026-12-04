@@ -920,6 +920,23 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A group-by: groups each BINDER in COLLECTION by KEY. One fold; the
+    // sentence is the prose projection of the map each adapter spells.
+    if let Some((binder, collection, key)) = group_by_clause(text) {
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "group_by",
+                subject: collection_slot(&collection),
+                relation: binder_slot(&binder),
+                object: key,
+                span: span.clone(),
+            }],
+        });
+    }
     if let Some((iter, relation, threshold, var, expr)) = filter_map(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -3504,6 +3521,34 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
     // a valid string return into an identifier the writer emitted unquoted.
     let clean = |text: &str| text.trim().trim_matches('`').trim().to_string();
     Some((name, clean(then), clean(condition), clean(otherwise)))
+}
+
+/// `groups each item in items by keyOf(item)`: a partition of the collection
+/// under the key the sentence states. The cue is the whole clause, so a
+/// sentence that hedges or chains another mechanism is not this law.
+fn group_by_clause(text: &str) -> Option<(String, String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find("groups each ")? + "groups each ".len();
+    let in_at = lower[start..].find(" in ")? + start;
+    let by_at = lower[in_at + 4..].find(" by ")? + in_at + 4;
+    let binder = text[start..in_at].trim().trim_matches('`').trim();
+    let collection = text[in_at + 4..by_at].trim().trim_matches('`').trim();
+    let key = text[by_at + 4..]
+        .trim()
+        .trim_end_matches('.')
+        .trim()
+        .trim_matches('`')
+        .trim();
+    if binder.is_empty()
+        || collection.is_empty()
+        || key.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((binder.to_string(), collection.to_string(), key.to_string()))
 }
 
 /// `keeps the xs when x > 0 and maps each x to x * 2`: filter then map over

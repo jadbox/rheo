@@ -2722,6 +2722,9 @@ fn py_source(
         rheo_reason::adapter::Body::FoldBy(_) => {
             Err("a fold with a stated step is not declared for Python".to_string())
         }
+        rheo_reason::adapter::Body::GroupBy { .. } => {
+            Err("a group-by is not declared for Python".to_string())
+        }
         rheo_reason::adapter::Body::ArgMin {
             transform,
             key,

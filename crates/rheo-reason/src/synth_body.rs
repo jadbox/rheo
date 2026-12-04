@@ -408,6 +408,7 @@ impl Body {
             Body::FoldBy(_) => "fold_by",
             Body::Reduce { .. } => "reduce",
             Body::Transform(_) => "transform",
+            Body::GroupBy { .. } => "group_by",
             Body::FilterMap { .. } => "filter_map",
             Body::Quantify { .. } => "quantify",
             Body::First { .. } => "first",
@@ -515,6 +516,10 @@ impl Body {
             Body::FilterMap { param, value, .. } => {
                 *value = rename_binder(value, param, "_0");
                 *param = "_0".to_string();
+            }
+            Body::GroupBy { item, key, .. } => {
+                *key = rename_binder(key, item, "_0");
+                *item = "_0".to_string();
             }
             Body::FoldBy(fold) => {
                 fold.value = rename_binder(&fold.value, &fold.binder_a, "_0");
@@ -806,6 +811,14 @@ pub enum Body {
         /// the reduction is partial: `min`/`max` over an empty collection
         /// returns `None`, not an invented `0`.
         identity: Option<String>,
+    },
+    /// A fold that partitions a collection by a key: the empty map, then each
+    /// item appended under `key(item)`. One operation; the map spelling is
+    /// each language's.
+    GroupBy {
+        collection: String,
+        item: String,
+        key: String,
     },
     Transform(Transform),
     /// A fallible map over a collection: the value is an Option; Some(v) is
@@ -1368,6 +1381,16 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             collection: effect.subject.trim_matches('\u{60}').to_string(),
             param: effect.relation.trim_matches('\u{60}').to_string(),
             value: effect.object.trim_matches('\u{60}').to_string(),
+        });
+    }
+    // A group-by: one fold into buckets, not a loop of stores.
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "group_by")
+        && spec.effects.len() == 1
+    {
+        return Ok(Body::GroupBy {
+            collection: effect.subject.trim_matches('\u{60}').to_string(),
+            item: effect.relation.trim_matches('\u{60}').to_string(),
+            key: effect.object.trim_matches('\u{60}').to_string(),
         });
     }
     // A value mechanism may be the tail of a clause sequence: the body binds
@@ -3505,6 +3528,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         Body::FilterJoin { collection, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
+            ret: Type::String,
+        },
+        Body::GroupBy { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection_param(&collection.clone()), Type::String)],
             ret: Type::String,
         },
         Body::Transform(transform) => Signature {

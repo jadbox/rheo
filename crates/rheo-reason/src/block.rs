@@ -320,6 +320,7 @@ impl Block {
             Body::Render { .. }
             | Body::Join { .. }
             | Body::ListJoin { .. }
+            | Body::GroupBy { .. }
             | Body::Leaf(_)
             | Body::Fallback { .. }
             | Body::FilterJoin { .. }

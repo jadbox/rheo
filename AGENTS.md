@@ -2046,6 +2046,18 @@ review rules for every change.
     accepted (0.67%). Falsifier: the Python body and its prose sentence differ
     in key, or a non-accumulator body is admitted.
 
+184. **A group-by is one fold into buckets.** `Body::GroupBy { collection,
+    item, key }` lowers to `Fold { init: App("empty_map"), source: place(collection), step: "group_by", params: [var(item), lit(key)] }`. The prose
+    cue is `groups each B in C by K`; `clear_spelling` renames the binder in
+    the key, so the sentence and the body share one key. The TypeScript lens
+    reads the real `tmpagent/daily-ts2-opt/src/rank.ts:groupBy` (seed `{}`, a
+    key call, a bucket subscript, `push` in the then arm, `[item]` in the else
+    arm) and refuses any other loop by name. Measured: the target goes from 2
+    to **3 operations (6.38%), ast_lifted=1**; the paired prose/AST key is
+    equal; `rheo-ts` 15 suites, `rheo-reason` 521, `rheo-rust` 35, `rheo-py` 6,
+    round_trip **exact 4912, lossy 15, wrong 0**, clippy 0. Falsifier: a bucket
+    loop reads as a sequence, or the prose and the AST differ in key.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

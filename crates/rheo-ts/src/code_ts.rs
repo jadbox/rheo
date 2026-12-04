@@ -516,7 +516,10 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<rheo_reason::adapter::B
     if let Some(body) = build_transform(source, &statements) {
         return Ok(body);
     }
-    Err("not an accumulator or build loop".to_string())
+    if let Some(body) = group_by(source, &statements) {
+        return Ok(body);
+    }
+    Err("not an accumulator, build loop, or group-by".to_string())
 }
 
 fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
@@ -771,6 +774,153 @@ fn build_transform(
             binders: None,
         },
     ))
+}
+
+/// A partition: `const groups = {}; for (const item of items) { const key =
+/// keyOf(item); const bucket = groups[key]; if (bucket) bucket.push(item);
+/// else groups[key] = [item]; } return groups`. The seed, the key, and the
+/// append are the mechanism; the bucket name is syntax.
+fn group_by(
+    source: &str,
+    statements: &[tree_sitter::Node],
+) -> Option<rheo_reason::adapter::Body> {
+    if statements.len() != 3 {
+        return None;
+    }
+    let (groups, seed) = let_binding(source, statements[0])?;
+    if !seed.trim_start().starts_with('{') {
+        return None;
+    }
+    let loop_node = statements[1];
+    if !matches!(loop_node.kind(), "for_of_statement" | "for_in_statement") {
+        return None;
+    }
+    if loop_node.kind() == "for_in_statement" && !has_token(source, loop_node, "of") {
+        return None;
+    }
+    let left = loop_node.child_by_field_name("left")?;
+    let item = text(source, left).trim().to_string();
+    let iter = loop_node.child_by_field_name("right")?;
+    let collection = text(source, iter).trim().to_string();
+    let body = loop_node.child_by_field_name("body")?;
+    let inner = named_children(body);
+    if inner.len() != 3 {
+        return None;
+    }
+    let (key_name, key_value) = let_binding(source, inner[0])?;
+    if !key_value.contains('(') {
+        return None;
+    }
+    let (bucket, subscript) = let_binding(source, inner[1])?;
+    if subscript.trim() != format!("{groups}[{key_name}]") {
+        return None;
+    }
+    let if_node = inner[2];
+    if if_node.kind() != "if_statement" {
+        return None;
+    }
+    let condition = if_node.child_by_field_name("condition")?;
+    if strip_outer_parens(text(source, condition)).trim() != bucket {
+        return None;
+    }
+    let consequence = if_node.child_by_field_name("consequence")?;
+    if !pushes(source, consequence, &bucket, &item) {
+        return None;
+    }
+    let alternative = if_node.child_by_field_name("alternative")?;
+    if !assigns(source, alternative, &groups, &key_name, &item) {
+        return None;
+    }
+    let returned = statements[2];
+    if returned.kind() != "return_statement" {
+        return None;
+    }
+    let value = returned
+        .child_by_field_name("argument")
+        .or_else(|| named_children(returned).into_iter().next())?;
+    if text(source, value).trim() != groups {
+        return None;
+    }
+    Some(rheo_reason::adapter::Body::GroupBy {
+        collection,
+        item,
+        key: key_value,
+    })
+}
+
+/// The one expression of a block or arm.
+fn one_expression(node: tree_sitter::Node) -> Option<tree_sitter::Node> {
+    let block = if node.kind() == "else_clause" {
+        named_children(node).into_iter().next()?
+    } else {
+        node
+    };
+    if block.kind() != "statement_block" {
+        return None;
+    }
+    let statements = named_children(block);
+    if statements.len() != 1 || statements[0].kind() != "expression_statement" {
+        return None;
+    }
+    named_children(statements[0]).into_iter().next()
+}
+
+fn pushes(source: &str, node: tree_sitter::Node, receiver: &str, value: &str) -> bool {
+    let Some(call) = one_expression(node) else {
+        return false;
+    };
+    if call.kind() != "call_expression" {
+        return false;
+    }
+    let Some(callee) = call.child_by_field_name("function") else {
+        return false;
+    };
+    if callee.kind() != "member_expression" {
+        return false;
+    }
+    let (Some(object), Some(property)) = (
+        callee.child_by_field_name("object"),
+        callee.child_by_field_name("property"),
+    ) else {
+        return false;
+    };
+    if text(source, object).trim() != receiver || text(source, property).trim() != "push" {
+        return false;
+    }
+    let Some(arguments) = call.child_by_field_name("arguments") else {
+        return false;
+    };
+    let values = named_children(arguments);
+    values.len() == 1 && text(source, values[0]).trim() == value
+}
+
+fn assigns(
+    source: &str,
+    node: tree_sitter::Node,
+    groups: &str,
+    key: &str,
+    item: &str,
+) -> bool {
+    let Some(assignment) = one_expression(node) else {
+        return false;
+    };
+    if assignment.kind() != "assignment_expression" {
+        return false;
+    }
+    let (Some(left), Some(right)) = (
+        assignment.child_by_field_name("left"),
+        assignment.child_by_field_name("right"),
+    ) else {
+        return false;
+    };
+    if text(source, left).trim() != format!("{groups}[{key}]") {
+        return false;
+    }
+    if right.kind() != "array" {
+        return false;
+    }
+    let values = named_children(right);
+    values.len() == 1 && text(source, values[0]).trim() == item
 }
 
 fn accumulator_reduce(
@@ -4809,6 +4959,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             Ok(Some(out))
         }
         Body::Leaf(leaf) => ts_leaf_statements(leaf),
+        Body::GroupBy { .. } => Err("a group-by is an expression, not a statement".to_string()),
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
             // if (c) return a; return b;  ==  return c ? a : b;
@@ -5890,6 +6041,9 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             "{collection}.flatMap(({param}) => {{ const found = {value}; return found === null || found === undefined ? [] : [found]; }})"
         )),
         Body::Leaf(leaf) => ts_leaf_expression(leaf),
+        Body::GroupBy { .. } => {
+            Err("a group-by is emitted by its request writer, not the body emitter".to_string())
+        }
         Body::ArgMin {
             transform,
             key,
