@@ -1043,6 +1043,9 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
     for name in &report.law_proven {
         println!("  {name:<24} by law witness (the crate suite is the oracle)");
     }
+    for certificate in &report.certificates {
+        println!("  certificate: {certificate}");
+    }
     if report.gate_refused_with_law > 0 {
         println!(
             "  {} refused bodies still have a law splice: {}",

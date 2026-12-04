@@ -31,6 +31,8 @@ pub struct Guards {
     pub stable_sort: bool,
     pub pure_key: bool,
     pub order_unobserved: bool,
+    /// The map's source is pure, so an identity map copies nothing.
+    pub pure_source: bool,
 }
 
 impl Guards {
@@ -44,6 +46,7 @@ impl Guards {
 pub enum Step {
     Congruence { op: String, args: Vec<usize> },
     Rewrite { rule: String, guards: Guards },
+    IdentityMap { pure_source: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -219,14 +222,52 @@ impl EGraph {
         applications
     }
 
+    /// Fire map(xs, x, x) = xs: the map value is exactly its parameter, so
+    /// the map is a pure identity. A different value, or an impure source,
+    /// refuses.
+    pub fn apply_identity_map(&mut self, pure_source: bool) -> usize {
+        if !pure_source {
+            return 0;
+        }
+        let ids: Vec<usize> = (0..self.nodes.len())
+            .filter(|id| self.find(*id) == *id)
+            .collect();
+        let mut applications = 0;
+        for id in ids {
+            let ENode::App { op, args } = self.nodes[id].clone() else {
+                continue;
+            };
+            if op != "map" || args.len() != 3 {
+                continue;
+            }
+            let (ENode::Leaf(param), ENode::Leaf(value)) =
+                (&self.nodes[args[1]], &self.nodes[args[2]])
+            else {
+                continue;
+            };
+            let Some(name) = param.strip_prefix('?') else {
+                continue;
+            };
+            if name != value {
+                continue;
+            }
+            let source = args[0];
+            if self.union(id, source, Step::IdentityMap { pure_source: true }) {
+                applications += 1;
+            }
+        }
+        applications
+    }
+
     /// Rebuild and rewrite until a fixpoint (or the fuel cap).
     pub fn saturate(&mut self, guards: Guards, max_iters: usize) -> usize {
         let mut rewrites = 0;
         for _ in 0..max_iters {
             let mut changed = self.rebuild();
             let applied = self.apply_argmin(guards);
-            rewrites += applied;
-            changed |= applied > 0;
+            let identities = self.apply_identity_map(guards.pure_source);
+            rewrites += applied + identities;
+            changed |= applied + identities > 0;
             if !changed {
                 break;
             }
@@ -274,6 +315,33 @@ impl EGraph {
                     };
                     if sort_op != "sort_by" || sort_args != right_args {
                         return Err("the rewrite's key or collection differs".to_string());
+                    }
+                }
+                Step::IdentityMap { pure_source } => {
+                    if !pure_source {
+                        return Err("an identity map fired without a pure source".to_string());
+                    }
+                    let (ENode::App { op, args }, ENode::Leaf(_source)) =
+                        (&self.nodes[proof.a], &self.nodes[proof.b])
+                    else {
+                        return Err("an identity map's shapes are wrong".to_string());
+                    };
+                    if op != "map" || args.len() != 3 {
+                        return Err("an identity map is not a map".to_string());
+                    }
+                    let (ENode::Leaf(param), ENode::Leaf(value)) =
+                        (&self.nodes[args[1]], &self.nodes[args[2]])
+                    else {
+                        return Err("an identity map's closure is not a binder".to_string());
+                    };
+                    let Some(name) = param.strip_prefix('?') else {
+                        return Err("an identity map's parameter is not a binder".to_string());
+                    };
+                    if name != value {
+                        return Err("an identity map's value is not its parameter".to_string());
+                    }
+                    if self.nodes[args[0]] != self.nodes[proof.b] {
+                        return Err("an identity map's source differs".to_string());
                     }
                 }
                 Step::Congruence { op, args } => {
@@ -387,6 +455,76 @@ impl EGraph {
     }
 }
 
+/// The certificate a text rewrite carries: the proof it checked, the oracle
+/// grid it passed, and the realization it extracted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Certificate {
+    pub proof_steps: usize,
+    pub checked: usize,
+    pub realization: String,
+}
+
+impl Certificate {
+    pub fn receipt(&self) -> String {
+        format!(
+            "sort_then_first: proof={} oracle={} realization={}",
+            self.proof_steps, self.checked, self.realization
+        )
+    }
+}
+
+fn guards_all() -> Guards {
+    Guards {
+        stable_sort: true,
+        pure_key: true,
+        order_unobserved: true,
+        pure_source: true,
+    }
+}
+
+fn first_sort_term() -> CoreIR {
+    CoreIR::app(
+        "first",
+        vec![CoreIR::app(
+            "sort_by",
+            vec![
+                CoreIR::place("candidates"),
+                CoreIR::lit("|(_, length)| *length"),
+            ],
+        )],
+    )
+}
+
+fn argmin_term() -> CoreIR {
+    CoreIR::app(
+        "argmin",
+        vec![
+            CoreIR::place("candidates"),
+            CoreIR::lit("|(_, length)| *length"),
+        ],
+    )
+}
+
+/// The certificate for the real sort_then_first law: the proof checks, the
+/// Pareto extraction is the argmin, and the live oracle accepts it.
+pub fn sort_then_first_certificate() -> Option<Certificate> {
+    let mut graph = EGraph::new();
+    let left = graph.add(&first_sort_term());
+    let right = graph.add(&argmin_term());
+    graph.saturate(guards_all(), 8);
+    graph.verify(left, right).ok()?;
+    let realization = graph.extract(left)?;
+    let checked = match crate::oracle::oracle(crate::oracle::argmin) {
+        crate::oracle::OracleVerdict::Live { checked } => checked,
+        _ => return None,
+    };
+    Some(Certificate {
+        proof_steps: graph.proof_len(),
+        checked,
+        realization: realization.key(),
+    })
+}
+
 /// The Pareto-minimal realization from a set of (profile, name) pairs. A
 /// dominated term is never chosen; among the non-dominated, the profile rank
 /// then the name decide.
@@ -415,6 +553,12 @@ fn op_profile(op: &str) -> ResourceProfile {
         "first" => ResourceProfile {
             passes: Cost::Const,
             comparisons: Cost::Linear,
+            allocs: Cost::Const,
+            extra_space: Cost::Const,
+        },
+        "map" => ResourceProfile {
+            passes: Cost::Const,
+            comparisons: Cost::Zero,
             allocs: Cost::Const,
             extra_space: Cost::Const,
         },
@@ -471,26 +615,11 @@ mod tests {
     use super::*;
 
     fn first_sort() -> CoreIR {
-        CoreIR::app(
-            "first",
-            vec![CoreIR::app(
-                "sort_by",
-                vec![
-                    CoreIR::place("candidates"),
-                    CoreIR::lit("|(_, length)| *length"),
-                ],
-            )],
-        )
+        first_sort_term()
     }
 
     fn argmin() -> CoreIR {
-        CoreIR::app(
-            "argmin",
-            vec![
-                CoreIR::place("candidates"),
-                CoreIR::lit("|(_, length)| *length"),
-            ],
-        )
+        argmin_term()
     }
 
     fn guards() -> Guards {
@@ -498,6 +627,7 @@ mod tests {
             stable_sort: true,
             pure_key: true,
             order_unobserved: true,
+            pure_source: true,
         }
     }
 
@@ -608,6 +738,65 @@ mod tests {
             graph.extract(left).expect("extract").key()
         };
         assert_eq!(build(), build());
+    }
+
+    fn identity_map() -> CoreIR {
+        CoreIR::app(
+            "map",
+            vec![CoreIR::place("xs"), CoreIR::var("x"), CoreIR::lit("x")],
+        )
+    }
+
+    #[test]
+    fn the_identity_map_axiom_removes_a_no_op() {
+        let mut graph = EGraph::new();
+        let source = graph.add(&CoreIR::place("xs"));
+        let mapped = graph.add(&identity_map());
+        let applied = graph.saturate(guards(), 8);
+        assert_eq!(applied, 1);
+        assert_eq!(graph.find(source), graph.find(mapped));
+        graph
+            .verify(source, mapped)
+            .expect("the identity proof checks");
+        assert_eq!(
+            graph.extract(mapped).expect("extract").key(),
+            CoreIR::place("xs").key(),
+            "the no-pass source wins"
+        );
+    }
+
+    #[test]
+    fn a_real_map_is_not_removed() {
+        let mut graph = EGraph::new();
+        let source = graph.add(&CoreIR::place("xs"));
+        let mapped = graph.add(&CoreIR::app(
+            "map",
+            vec![CoreIR::place("xs"), CoreIR::var("x"), CoreIR::lit("x + 1")],
+        ));
+        assert_eq!(graph.saturate(guards(), 8), 0);
+        assert_ne!(graph.find(source), graph.find(mapped));
+    }
+
+    #[test]
+    fn an_impure_source_refuses_the_identity_map() {
+        let mut graph = EGraph::new();
+        let source = graph.add(&CoreIR::place("xs"));
+        let mapped = graph.add(&identity_map());
+        let impure = Guards {
+            pure_source: false,
+            ..guards()
+        };
+        assert_eq!(graph.saturate(impure, 8), 0);
+        assert_ne!(graph.find(source), graph.find(mapped));
+    }
+
+    #[test]
+    fn the_certificate_carries_the_proof_and_oracle() {
+        let certificate = sort_then_first_certificate().expect("a live certificate");
+        assert!(certificate.proof_steps >= 1);
+        assert_eq!(certificate.checked, 121);
+        assert_eq!(certificate.realization, argmin_term().key());
+        assert!(certificate.receipt().contains("proof="));
     }
 
     #[test]

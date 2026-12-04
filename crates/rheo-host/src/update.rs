@@ -1649,6 +1649,9 @@ pub struct OptimizeReport {
     /// exact substitution or splice), so the crate suite is the oracle. A
     /// sentence-writer rewrite still needs a covering test.
     pub law_proven: Vec<String>,
+    /// A text law that carries a proof: the e-graph step count, the live
+    /// oracle grid, and the extracted realization.
+    pub certificates: Vec<String>,
     /// The deferred-slice probe: bodies the reader refused whose source law
     /// chain still passes every guard. Report only; a reorder needs the trigger.
     pub gate_refused_with_law: usize,
@@ -1669,6 +1672,7 @@ fn empty_report() -> OptimizeReport {
         unchanged: Vec::new(),
         no_test: Vec::new(),
         law_proven: Vec::new(),
+        certificates: Vec::new(),
         gate_refused_with_law: 0,
         gate_refused_with_law_names: Vec::new(),
         refused: Vec::new(),
@@ -1935,7 +1939,7 @@ fn optimize_py_with(
 /// The deferred slice's counter: a body the reader refuses, but whose source
 /// law chain passes every guard. Report only; a reorder would need the trigger.
 fn gate_refused_with_law_rust(body: &str, classes: &rheo_reason::effect::Declared) -> bool {
-    let (lawed, changed) = rust_source_laws(body, classes);
+    let (lawed, changed, _) = rust_source_laws(body, classes);
     changed > 0
         && rheo_reason::optimize::erased_binding_with_locals(
             body,
@@ -1965,7 +1969,10 @@ const TS_LOCALS: &[&str] = &["let", "const", "var"];
 /// The source-law chain for a Rust body: the rewrite and how many laws fired.
 /// The normal path and the gate-refused probe read one chain, so the probe
 /// cannot drift from what a reorder would apply.
-fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
+fn rust_source_laws(
+    slice: &str,
+    classes: &rheo_reason::effect::Declared,
+) -> (String, usize, Option<rheo_reason::egraph::Certificate>) {
     // The algorithm laws run first: the rescan, sum run, argmin, and sort are
     // removed before the line laws see the index/first reads.
     let (text, sums) = rheo_reason::optimize::fused_sums(slice);
@@ -1973,6 +1980,9 @@ fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (St
     let (text, hist) = rheo_reason::optimize::rescan_to_histogram(&text);
     let (text, arg) = rheo_reason::optimize::argmin_loop(&text);
     let (text, sort) = rheo_reason::optimize::sort_then_first(&text);
+    let certificate = (sort > 0)
+        .then(rheo_reason::egraph::sort_then_first_certificate)
+        .flatten();
     let (text, a) = rheo_reason::optimize::inline_returns_with_locals(&text, RUST_LOCALS);
     let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, RUST_LOCALS);
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, RUST_LOCALS);
@@ -1988,6 +1998,7 @@ fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (St
     (
         text,
         hist + sums + counts + arg + sort + a + b + c + d + e + f + g + h + i + j + k,
+        certificate,
     )
 }
 
@@ -2140,7 +2151,7 @@ fn optimize_file_with(
         // sentence must re-explain from the printed source. The sentence gates
         // the whole pass: the body must explain and project before any law.
         let current = &source[open + 1..close];
-        let (lawed, lawed_changed) = rust_source_laws(current, &classes);
+        let (lawed, lawed_changed, certificate) = rust_source_laws(current, &classes);
 
         // When the line laws are silent, the sentence's own writer is the
         // rewrite: a closed round trip (`explain(synth) == explain(source)`)
@@ -2166,6 +2177,11 @@ fn optimize_file_with(
                     "the law's body does not read back".to_string(),
                 ));
                 continue;
+            }
+            if let Some(certificate) = certificate {
+                report
+                    .certificates
+                    .push(format!("{name}: {}", certificate.receipt()));
             }
             candidate
         } else {
@@ -3728,7 +3744,20 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_file, edit_clause, optimize_function, reads_back, squeezed};
+    use super::{
+        check_file, edit_clause, optimize_function, reads_back, rust_source_laws, squeezed,
+    };
+
+    #[test]
+    fn the_sort_law_carries_its_certificate() {
+        let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
+        let classes = rheo_reason::effect::Declared::new();
+        let (text, changed, certificate) = rust_source_laws(source, &classes);
+        assert!(changed > 0, "{text}");
+        assert!(text.contains("min_by_key"), "{text}");
+        let certificate = certificate.expect("the sort law carries a certificate");
+        assert!(certificate.receipt().contains("proof="), "{certificate:?}");
+    }
 
     /// The engine's own `choose_action`: the source reads back, and after the
     /// whole-body guard (C7.132) the reference-return `min_by_key` sequence

@@ -1856,6 +1856,18 @@ review rules for every change.
     seeded mutant survives the grid, or a candidate is accepted without a case
     comparison.
 
+169. **A second axiom is identity-map elimination, and a rewrite carries its certificate.**
+    `map(xs, x, x) = xs` fires under `pure_source`; the map's profile is one
+    pass and the source's is none, so the extraction drops the no-op. A real
+    map (`x + 1`) is not removed. `egraph::Certificate` records the proof
+    steps, the live-oracle grid, and the extracted realization;
+    `rust_source_laws` attaches it when the `sort_then_first` text law fires,
+    and `simplify` prints `certificate: ...`. Measured: the no-op map is
+    removed, a real map is kept, and the certificate is
+    `proof>=1, oracle=121, realization=argmin`. Falsifier: an identity map with
+    a different value is removed, or a text rewrite is reported without its
+    certificate.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
