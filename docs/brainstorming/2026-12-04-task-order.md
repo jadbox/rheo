@@ -110,7 +110,7 @@ measured target once the plugin surface is one operation.
 2. **C7.116 / 12.5**: the JSON writer is one operation in `plugin-api`
    (net ~-97; red-before/green-after one-definition test; three plugin
    consumers). **Next P0.**
-3. **C7.117 / 10.6**: a real doc/body contract finding on a rheo file with a
+3. **C7.117 / 10.6** returned a **named refusal**: rheo has **0** function-level checked doc sections; the external `fracture.rs` finding has no workspace oracle. The next shipping task is now **P0.7** (the one-order coverage law, 29/4284). Original: a real doc/body contract finding on a rheo file with a
    covering test and an oracle; a rewrite only red->green. **P1.**
 4. **10.115 / P0.3**: the closed factual corpus is a **measurement** when a
    real corpus is available; keep the 0.71% boundary named until then.
