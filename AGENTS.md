@@ -1878,6 +1878,16 @@ review rules for every change.
     are `Unknown`. Falsifier: a caller with one quiet target is called
     panicking, or the `.rhl` answer differs from the contract fixpoint.
 
+171. **A nested loop whose body is a guarded push is a nested clause.**
+    `loop_then_tail` emits `for each outer [for each inner [then <guarded push>]]`
+    for a body that is one nested `for` with a single `if [let] { out.push(v) }`;
+    the parser nests the `loop` frames and the `CoreIR` keeps both loops. A
+    multi-statement nested body keeps the old quote (its sentence is not yet
+    exact). Measured: the real `exclusive::discover` explain→project→body has
+    two `loop(` clauses; the workspace `round_trip` stays `wrong == 0` and
+    within the `lossy` ratchet. Falsifier: a multi-statement nested body is
+    nested (lossy), or the inner loop is still a `Store`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

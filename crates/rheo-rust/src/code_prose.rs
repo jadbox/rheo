@@ -1247,6 +1247,39 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
     if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
         return Err("trailing steps after the loop".to_string());
     }
+    // A loop whose body is one nested loop is a composition, not a quoted
+    // statement: emit the inner loop's own clause so the parser nests the
+    // frames and the IR keeps the inner loop.
+    if body.starts_with("for ") {
+        let after = body.strip_prefix("for ").ok_or("not a for loop")?;
+        let in_at = after.find(" in ").ok_or("an inner for needs ` in `")?;
+        let inner_pattern = after[..in_at].trim();
+        let rest = &after[in_at + " in ".len()..];
+        let open = rest.find('{').ok_or("no inner loop body")?;
+        let inner_iter = rest[..open].trim();
+        let close = matching(rest, open)?;
+        let inner_body = rest[open + 1..close].trim();
+        if !rest[close + 1..].trim().is_empty() {
+            return Err("a nested loop is the whole body".to_string());
+        }
+        // The first slice is the guarded push: a body whose whole statement is
+        // `if [let] c { out.push(v); }`. A multi-statement nested body keeps
+        // the old quote; its sentence is not yet exact.
+        let guarded_push = (inner_body.starts_with("if let ") || inner_body.starts_with("if "))
+            && inner_body.contains(".push(");
+        if !guarded_push {
+            return Err("a nested loop is not a guarded push".to_string());
+        }
+        let lead = if prefix.is_empty() {
+            format!("`{name}`")
+        } else {
+            format!("`{name}` {prefix}")
+        };
+        return Ok(format!(
+            "{lead}; for each `{pattern}` in `{iter}` [for each `{inner_pattern}` in `{inner_iter}` [then {}]]; returns `{tail}`.",
+            rheo_reason::adapter::fence(inner_body)
+        ));
+    }
     // A guarded accumulating statement: `if <cond> { <acc> += <e>; }`.
     if let Some(inner) = body.strip_prefix("if ") {
         let inner_open = inner.find('{').ok_or("no guarded body")?;
