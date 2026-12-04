@@ -764,6 +764,14 @@ review rules for every change.
     entailment, which the text supplies 18 times. Falsifier: a cue definition is
     counted as an entailment, or the core count rises without a checked premise.
 
+81. **A definitional chain is a checked entailment, but the book has none.** The
+    relation gains `definitional-chain`: `A is B` and `B is C` (a definition)
+    give `A is C`, with a noun kind-of gate and a single-claim conclusion cut.
+    Fixture: robin/bird/animal -> **1 entailment, 1 removed, sound**. The
+    Undivided Universe supplies **0** chains under the gate, so the core stays
+    **18 / 2,579 (0.7%)**. Falsifier: a property chain is admitted, or the
+    conclusion is cut when its sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

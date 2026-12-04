@@ -843,6 +843,38 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
 }
 
 #[test]
+fn the_definitional_chain_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "A robin is a bird.\n\nA bird is an animal.\n\nA robin is an animal.\n";
+    let report = compact_prose(
+        text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+        },
+    )
+    .expect("chain fixture");
+    assert_eq!(report.entailed_count, 1, "{:?}", report.entailments);
+    assert_eq!(report.entailed_sentence_count, 1);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let conclusion = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("A robin is an animal"))
+        .expect("conclusion sentence");
+    assert_eq!(conclusion.class.label(), "entailed");
+    let premise = report.entailments.first().expect("chain edge");
+    assert_eq!(premise.rule_id, "definitional-chain");
+    println!("chain: {} via `{}`", premise.conclusion, premise.witness);
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

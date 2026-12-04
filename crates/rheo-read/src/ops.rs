@@ -2525,6 +2525,79 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             }
         }
     }
+    // Definitional chain: `A is B` and `B is C` (a definition) give `A is C`.
+    // The middle premise is a definition and is not itself entailed; the first
+    // premise is checked by the retained-claim set in the compaction.
+    let mut concluded: BTreeSet<String> = out.iter().map(|edge| edge.conclusion.clone()).collect();
+    let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
+        BTreeMap::new();
+    let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
+        BTreeMap::new();
+    for claim in &admitted {
+        if claim.pattern == "definition" {
+            definitions_by_subject
+                .entry(normalize_claim_term(&claim.subject))
+                .or_default()
+                .push(claim);
+        }
+        by_subject_object
+            .entry((
+                normalize_claim_term(&claim.subject),
+                normalize_claim_term(&claim.object),
+            ))
+            .or_default()
+            .push(claim);
+    }
+    for premise in &admitted {
+        if !matches!(premise.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        let Some(middle) = definitions_by_subject.get(&normalize_claim_term(&premise.object))
+        else {
+            continue;
+        };
+        for bridge in middle {
+            if bridge.id == premise.id || concluded.contains(&bridge.id) {
+                continue;
+            }
+            // A kind-of chain is a chain of nouns; an adjective object
+            // (`X is invariant`) is a property, not a class.
+            if let Some(wordnet) = wordnet
+                && (!wordnet.is_noun(&normalize_claim_term(&bridge.object))
+                    || !wordnet.is_noun(&normalize_claim_term(&bridge.subject)))
+            {
+                continue;
+            }
+            let target = (
+                normalize_claim_term(&premise.subject),
+                normalize_claim_term(&bridge.object),
+            );
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.id == premise.id
+                    || conclusion.id == bridge.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: premise.id.clone(),
+                    rule_id: "definitional-chain".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}-p{}", premise.page, bridge.page, conclusion.page),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        premise.clause, premise.page, bridge.clause, bridge.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
+            }
+        }
+    }
     out
 }
 
@@ -3318,8 +3391,10 @@ pub fn compact_prose(
     let entailments = entailments_with_wordnet(&slice_graph, wordnet);
     let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();
     for edge in &entailments {
-        if edge.rule_id == "and-elimination"
-            && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
+        if matches!(
+            edge.rule_id.as_str(),
+            "and-elimination" | "definitional-chain"
+        ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
         }

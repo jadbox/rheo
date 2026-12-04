@@ -1598,6 +1598,13 @@ call the implicate order" yields no premise chain. A deductive core needs
 claim-level entailment, which the text supplies 18 times. Next trigger: a corpus
 with explicit claim entailments, or a user app.
 
+**C7.59 a definitional chain is checked, but the book has none (landed
+2026-12-03).** `definitional-chain` derives `A is C` from `A is B` and `B is C`
+(a definition) with a noun kind-of gate; the conclusion is cut only when its
+sentence carries that single claim. Fixture: robin/bird/animal -> **1
+entailment, 1 removed, sound**. The Undivided Universe supplies **0** chains
+under the gate, so the deductive core stays **18 / 2,579 (0.7%)**.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
