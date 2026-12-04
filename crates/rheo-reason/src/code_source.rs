@@ -569,23 +569,26 @@ pub fn reduce_forwarders(source: &str) -> (String, Vec<String>) {
         }
     }
     // A forwarder whose callee is itself a forwarder resolves to the final
-    // callee; a cycle (impossible in a well-formed program) keeps one step.
-    let resolve = |start: &str| -> String {
+    // callee. A cycle has no final callee: inlining it would loop or leave a
+    // dangling call, so every member is refused.
+    let resolve = |start: &str| -> Option<String> {
         let mut current = start.to_string();
         let mut seen = std::collections::BTreeSet::new();
-        while seen.insert(current.clone()) {
+        loop {
+            if !seen.insert(current.clone()) {
+                return None;
+            }
             match forwarders.get(&current) {
                 Some(next) => current = next.clone(),
-                None => break,
+                None => return Some(current),
             }
         }
-        current
     };
     let resolved: std::collections::BTreeMap<String, String> = forwarders
         .keys()
-        .map(|name| (name.clone(), resolve(name)))
+        .filter_map(|name| resolve(name).map(|callee| (name.clone(), callee)))
         .collect();
-    let mut remove: std::collections::BTreeSet<String> = forwarders.keys().cloned().collect();
+    let mut remove: std::collections::BTreeSet<String> = resolved.keys().cloned().collect();
     remove.extend(identities.keys().cloned());
 
     // A forwarder referenced as a value (`let f = wrapper;`) is not a call and

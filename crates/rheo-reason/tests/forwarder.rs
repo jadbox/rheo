@@ -106,3 +106,27 @@ pub fn run() -> i32 {
     assert!(reduced.contains("fn f(x: i32) -> i32"), "{reduced}");
     assert!(reduced.contains("let pointer = f;"), "{reduced}");
 }
+
+#[test]
+fn a_mutual_wrapper_cycle_is_refused() {
+    let source = "fn a(x: i32) -> i32 { b(x) }\n\nfn b(x: i32) -> i32 { a(x) }\n\npub fn run(x: i32) -> i32 { a(x) }\n";
+    let (reduced, removed) = reduce_forwarders(source);
+    assert!(removed.is_empty(), "{removed:?}\n{reduced}");
+    assert!(
+        reduced.contains("fn a(x: i32) -> i32 { b(x) }"),
+        "{reduced}"
+    );
+}
+
+#[test]
+fn a_documented_wrapper_is_refused() {
+    let source =
+        "/// The public name.\nfn f(x: i32) -> i32 { g(x) }\n\nfn g(x: i32) -> i32 { x }\n";
+    assert!(forwarder(source, "f").is_none());
+}
+
+#[test]
+fn a_crate_visible_wrapper_is_refused() {
+    let source = "pub(crate) fn f(x: i32) -> i32 { g(x) }\n\nfn g(x: i32) -> i32 { x }\n";
+    assert!(forwarder(source, "f").is_none());
+}
