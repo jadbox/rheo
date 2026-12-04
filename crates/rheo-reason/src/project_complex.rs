@@ -337,6 +337,14 @@ impl ComplexProgram {
             .insert(fact(function, "direct_panics", &[function]));
     }
 
+    /// A body that writes: an assignment, a mutating receiver call, or an
+    /// unknown call. The positive direction is conservative: a false match
+    /// makes a function impure, never pure.
+    pub fn add_direct_mutation(&mut self, function: &str) {
+        self.facts
+            .insert(fact(function, "direct_mutates", &[function]));
+    }
+
     /// A call with an unknown or method target: it is not evidence for the
     /// caller's panic, so the caller is refused rather than over-claimed.
     pub fn add_multi_target(&mut self, caller: &str) {
@@ -353,6 +361,13 @@ impl ComplexProgram {
             && facts.panic_site
         {
             self.add_direct_panic(name);
+            added += 1;
+        }
+        if let Some(at) = source.find(&format!("fn {name}"))
+            && let Some(body) = crate::contract::body_of(source, at)
+            && body_mutates(body)
+        {
+            self.add_direct_mutation(name);
             added += 1;
         }
         for (callee, method) in callees(source, name) {
@@ -378,18 +393,30 @@ impl ComplexProgram {
              pred is_a(entity, entity).\n\
              pred calls(function, function).\n\
              pred direct_panics(function).\n\
+             pred direct_mutates(function).\n\
              pred multi_target(function).\n\
              pred panics(function).\n\
+             pred function(function).\n\
+             pred impure(function).\n\
+             pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
              pred contradicts(claim, claim).\n\
              closed multi_target/1.\n\
+             closed impure/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
              rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n\
              rule @src(\"panics-direct\") panics(?f) :- direct_panics(?f).\n\
              rule @src(\"panics-callee\") panics(?f) :- calls(?f, ?g), panics(?g), !multi_target(?f).\n\
+             rule @src(\"impure-direct\") impure(?f) :- direct_mutates(?f).\n\
+             rule @src(\"impure-callee\") impure(?f) :- calls(?f, ?g), impure(?g).\n\
+             rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
+             rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
              rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n",
         );
         let mut facts = self.facts.clone();
+        for function in &self.functions {
+            facts.insert(fact(function, "function", &[function]));
+        }
         for call in &self.raw_calls {
             let known = call.source_known || self.functions.contains(&call.callee);
             if call.method || !known {
@@ -458,6 +485,28 @@ fn entity_key(text: &str) -> String {
 
 /// The bare calls in a function body, as (name, is_method_or_path). A macro
 /// is not a call; a keyword is not a callee.
+/// A body that writes: an assignment, a mutating receiver call, or a block
+/// that cannot be read. A false match makes a function impure, which is the
+/// safe direction: `pure` is only claimed when no write is seen.
+fn body_mutates(body: &str) -> bool {
+    const CALLS: [&str; 10] = [
+        ".push(",
+        ".insert(",
+        ".remove(",
+        ".pop(",
+        ".clear(",
+        ".extend(",
+        ".sort_by",
+        ".sort_unstable",
+        ".retain(",
+        ".truncate(",
+    ];
+    body.contains(" = ")
+        || body.contains("+=")
+        || body.contains("-=")
+        || CALLS.iter().any(|call| body.contains(call))
+}
+
 fn callees(source: &str, name: &str) -> Vec<(String, bool)> {
     let Some(at) = source.find(&format!("fn {name}")) else {
         return Vec::new();
@@ -745,6 +794,48 @@ mod tests {
             )),
             crate::Answer::Unknown { .. }
         ));
+    }
+
+    #[test]
+    fn a_pure_callee_makes_its_caller_pure_and_a_write_stops_it() {
+        let leaf = "fn pure_leaf(x: u32) -> u32 {\n    x\n}\n";
+        let half = "fn pure_half(x: u32) -> u32 {\n    pure_leaf(x) / 2\n}\n";
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(leaf, "pure_leaf");
+        program.add_function_facts(half, "pure_half");
+        let knowledge = program.evaluate().expect("one complex");
+        for name in ["pure_leaf", "pure_half"] {
+            assert!(
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new("pure", vec![name.to_string()])),
+                    crate::Answer::Proven { .. }
+                ),
+                "{name} is not pure"
+            );
+        }
+        // A write in a callee makes the caller impure through the call.
+        let writer = "fn writer(x: u32) -> usize {\n    let mut v = Vec::new();\n    v.push(x);\n    v.len()\n}\n";
+        let caller = "fn caller(x: u32) -> usize {\n    writer(x)\n}\n";
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(writer, "writer");
+        program.add_function_facts(caller, "caller");
+        let knowledge = program.evaluate().expect("one complex");
+        for name in ["writer", "caller"] {
+            assert!(
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new("impure", vec![name.to_string()])),
+                    crate::Answer::Proven { .. }
+                ),
+                "{name} is not impure"
+            );
+            assert!(
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new("pure", vec![name.to_string()])),
+                    crate::Answer::Unknown { .. }
+                ),
+                "{name} is claimed pure"
+            );
+        }
     }
 
     #[test]

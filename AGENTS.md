@@ -2023,6 +2023,18 @@ review rules for every change.
     Falsifier: a new leaf needs a new `Body` arm, or a leaf key differs from the
     variant it replaced.
 
+182. **Impurity propagates; purity is the closed refusal.** The one pack
+    derives `impure(f)` from a direct write (`=`/`+=`, `push`, `insert`,
+    `remove`, `pop`, `sort_by`, ...), from `calls(f, g), impure(g)`, and from an
+    unknown or method target (`multi_target`). Purity is the negation over the
+    closed derived set: `pure(?f) :- function(?f), !impure(?f)` with
+    `closed impure/1`. The direction is conservative: a false write match makes
+    a function impure, never pure, and a call the reader cannot resolve refuses
+    purity rather than assuming it. Measured: `pure_leaf`/`pure_half` are
+    `pure`; a `Vec::new`/`push` writer and its caller are `impure` and not
+    `pure`; `rheo-reason` 92 suites, clippy 0. Falsifier: a writing function is
+    claimed pure, or a pure callee makes its caller impure.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
