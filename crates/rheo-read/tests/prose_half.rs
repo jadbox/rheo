@@ -11,6 +11,7 @@ use rheo_reason::spec::{Spec, project_claim, render_prose};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,6 +48,12 @@ fn load_wordnet() -> Option<WordNet> {
     )
 }
 
+/// The 14 MB WordNet artifact is loaded once per test process, not per test.
+fn wordnet() -> Option<&'static WordNet> {
+    static WORDNET: OnceLock<Option<WordNet>> = OnceLock::new();
+    WORDNET.get_or_init(load_wordnet).as_ref()
+}
+
 fn manifest() -> Vec<(String, String, String)> {
     let path = gold_dir().join("manifest.tsv");
     let text = fs::read_to_string(&path).expect("manifest");
@@ -71,7 +78,7 @@ fn effect(spec: &Spec) -> &rheo_reason::spec::Effect {
 
 #[test]
 fn a_document_line_is_a_claim_effect_that_renders_itself() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
@@ -199,7 +206,7 @@ fn the_bracketed_slot_is_part_of_the_object() {
     // The README sentence wraps its subject. The citation is the seam: the
     // line holding the subject's tail, the relation (the auxiliary), and the
     // object's head; the wrap above it is layout, not a skip.
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };

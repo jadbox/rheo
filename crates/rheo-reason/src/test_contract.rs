@@ -32,6 +32,36 @@ pub enum TestVerdict {
 
 /// Judge `name`'s body against the literal-argument assertions in `source`.
 pub fn check(source: &str, name: &str) -> TestVerdict {
+    let consts = module_consts(source);
+    let functions = function_defs(source);
+    let code = code_only(source);
+    check_with(source, name, &consts, &functions, &code)
+}
+
+/// Judge many functions in one file. The module tables and the code mask are
+/// prepared once, not once per name: a 40-name file scans its source once.
+pub fn check_many(source: &str, names: &[String]) -> Vec<(String, TestVerdict)> {
+    let consts = module_consts(source);
+    let functions = function_defs(source);
+    let code = code_only(source);
+    names
+        .iter()
+        .map(|name| {
+            (
+                name.clone(),
+                check_with(source, name, &consts, &functions, &code),
+            )
+        })
+        .collect()
+}
+
+fn check_with(
+    source: &str,
+    name: &str,
+    consts: &BTreeMap<String, Value>,
+    functions: &BTreeMap<String, FnDef>,
+    code: &str,
+) -> TestVerdict {
     let Some(slice) = crate::code_source::function_slice(source, name) else {
         return TestVerdict::Refused(format!("no function `{name}` in the file"));
     };
@@ -40,14 +70,11 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         return TestVerdict::Refused(format!("no body for `{name}`"));
     };
     let body = slice[open + 1..slice.len() - 1].trim();
-    let consts = module_consts(source);
-    let functions = function_defs(source);
     let mut checked = 0usize;
     let mut skipped = 0usize;
     let mut found = 0usize;
     // Assertions are read from code, never from a string or a comment: a test
     // fixture that quotes `assert!` must not judge the function it describes.
-    let code = code_only(source);
     for (line, code_line) in source.lines().zip(code.lines()) {
         if !code_line.contains("assert_eq!(") {
             continue;
@@ -79,7 +106,7 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             continue;
         }
         let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
-        let Ok(outcome) = evaluate_with(body, &args, &consts, &functions) else {
+        let Ok(outcome) = evaluate_with(body, &args, consts, functions) else {
             skipped += 1;
             continue;
         };
@@ -107,7 +134,7 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
                 continue;
             }
             found += 1;
-            match evaluate_with(call, &[], &consts, &functions) {
+            match evaluate_with(call, &[], consts, functions) {
                 Ok(outcome) if outcome.value == Value::Bool(true) => checked += 1,
                 Ok(outcome) => {
                     return TestVerdict::Violates {
@@ -137,7 +164,7 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             continue;
         }
         let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
-        let Ok(outcome) = evaluate_with(body, &args, &consts, &functions) else {
+        let Ok(outcome) = evaluate_with(body, &args, consts, functions) else {
             skipped += 1;
             continue;
         };
@@ -163,8 +190,8 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         }
         found += 1;
         let (Ok(got), Ok(want)) = (
-            operand(left, name, &params, body, &consts, &functions),
-            operand(right, name, &params, body, &consts, &functions),
+            operand(left, name, &params, body, consts, functions),
+            operand(right, name, &params, body, consts, functions),
         ) else {
             skipped += 1;
             continue;
@@ -194,8 +221,8 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         }
         found += 1;
         let (Ok(got), Ok(want)) = (
-            operand(left, name, &params, body, &consts, &functions),
-            operand(right, name, &params, body, &consts, &functions),
+            operand(left, name, &params, body, consts, functions),
+            operand(right, name, &params, body, consts, functions),
         ) else {
             skipped += 1;
             continue;

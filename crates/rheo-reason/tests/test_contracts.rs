@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use rheo_reason::test_contract::{TestVerdict, check};
+use rheo_reason::test_contract::{TestVerdict, check_many};
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -71,10 +71,11 @@ fn workspace_functions_are_judged_against_their_own_tests() {
             let Some(name) = callee(line).filter(|_| is_code) else {
                 continue;
             };
-            if !seen.insert(name.to_string()) {
-                continue;
-            }
-            match check(&source, name) {
+            seen.insert(name.to_string());
+        }
+        let names: Vec<String> = seen.into_iter().collect();
+        for (name, verdict) in check_many(&source, &names) {
+            match verdict {
                 TestVerdict::Satisfies { checked, .. } => {
                     satisfies += 1;
                     if examples.len() < 5 {

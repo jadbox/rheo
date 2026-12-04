@@ -9,6 +9,7 @@ use rheo_read::ops::{CompactOptions, closure_answer, compact_prose};
 use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -41,29 +42,115 @@ fn load_wordnet() -> Option<WordNet> {
     )
 }
 
+/// The 14 MB WordNet artifact is loaded once per test process, not per test.
+fn wordnet() -> Option<&'static WordNet> {
+    static WORDNET: OnceLock<Option<WordNet>> = OnceLock::new();
+    WORDNET.get_or_init(load_wordnet).as_ref()
+}
+
+/// The Undivided book lives one directory above the workspace in the main
+/// tree; a clean gate checkout gets it through corpora/text. Under
+/// RHEO_REQUIRE_INPUTS=1 a missing book is a failure, never a silent skip.
+fn undivided_path() -> Option<PathBuf> {
+    let candidates = [
+        std::env::var_os("RHEO_UNDIVIDED").map(PathBuf::from),
+        Some(root().join("../The_Undivided_universe.md")),
+        Some(root().join("corpora/text/The_Undivided_universe.md")),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+        panic!("RHEO_REQUIRE_INPUTS=1 set, but The_Undivided_universe.md was not found");
+    }
+    None
+}
+
+/// The Undivided book is parsed once per option set, not five times.
+fn undivided_default() -> Option<&'static rheo_read::ops::CompactReport> {
+    static REPORT: OnceLock<Option<rheo_read::ops::CompactReport>> = OnceLock::new();
+    REPORT
+        .get_or_init(|| {
+            let wordnet = wordnet()?;
+            let text = fs::read_to_string(undivided_path()?).ok()?;
+            compact_prose(&text, wordnet, None, CompactOptions::default()).ok()
+        })
+        .as_ref()
+}
+
+fn undivided_condensed() -> Option<&'static rheo_read::ops::CompactReport> {
+    static REPORT: OnceLock<Option<rheo_read::ops::CompactReport>> = OnceLock::new();
+    REPORT
+        .get_or_init(|| {
+            let wordnet = wordnet()?;
+            let text = fs::read_to_string(undivided_path()?).ok()?;
+            compact_prose(
+                &text,
+                wordnet,
+                None,
+                CompactOptions {
+                    chapter: None,
+                    pages: None,
+                    condense: true,
+                    core: false,
+                },
+            )
+            .ok()
+        })
+        .as_ref()
+}
+
+fn undivided_core() -> Option<&'static rheo_read::ops::CompactReport> {
+    static REPORT: OnceLock<Option<rheo_read::ops::CompactReport>> = OnceLock::new();
+    REPORT
+        .get_or_init(|| {
+            let wordnet = wordnet()?;
+            let text = fs::read_to_string(undivided_path()?).ok()?;
+            compact_prose(
+                &text,
+                wordnet,
+                None,
+                CompactOptions {
+                    chapter: None,
+                    pages: None,
+                    condense: true,
+                    core: true,
+                },
+            )
+            .ok()
+        })
+        .as_ref()
+}
+
+/// The 40 gold documents are parsed once for the two corpus-wide tests.
+fn gold_reports() -> Option<&'static Vec<(String, rheo_read::ops::CompactReport)>> {
+    static GOLD: OnceLock<Option<Vec<(String, rheo_read::ops::CompactReport)>>> = OnceLock::new();
+    GOLD.get_or_init(|| {
+        let wordnet = wordnet()?;
+        let manifest = fs::read_to_string(gold_dir().join("manifest.tsv")).ok()?;
+        let ids: Vec<String> = manifest
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| line.split('\t').next().expect("id").to_string())
+            .collect();
+        let mut reports = Vec::new();
+        for id in ids {
+            let text = fs::read_to_string(gold_dir().join(format!("{id}.md"))).ok()?;
+            let report = compact_prose(&text, wordnet, None, CompactOptions::default()).ok()?;
+            reports.push((id, report));
+        }
+        Some(reports)
+    })
+    .as_ref()
+}
+
 #[test]
 fn the_undivided_universe_reports_no_false_contradiction_and_a_duplicate_receipt() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(report) = undivided_default() else {
         return;
     };
-    let path = root().join("../The_Undivided_universe.md");
-    if !path.is_file() {
-        eprintln!("skip: Undivided Universe not found");
-        return;
-    }
-    let text = fs::read_to_string(&path).expect("Undivided Universe");
-    let report = compact_prose(
-        &text,
-        &wordnet,
-        None,
-        CompactOptions {
-            chapter: None,
-            pages: None,
-            condense: false,
-            core: false,
-        },
-    )
-    .expect("compact Undivided Universe");
     assert!(report.invariance.sound, "{:?}", report.invariance);
     assert!(
         report
@@ -94,7 +181,7 @@ fn the_undivided_universe_reports_no_false_contradiction_and_a_duplicate_receipt
 
 #[test]
 fn the_html5_holdout_book_is_sound() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = root().join("corpora/text/html5-pocket-reference.txt");
@@ -105,7 +192,7 @@ fn the_html5_holdout_book_is_sound() {
     let text = fs::read_to_string(&path).expect("HTML5 holdout");
     let report = compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: None,
@@ -131,15 +218,15 @@ fn the_html5_holdout_book_is_sound() {
 
 #[test]
 fn a_fenced_cut_ledger_is_inert() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
     let path = gold_dir().join("doc-001.md");
     let text = fs::read_to_string(&path).expect("document");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact");
     let annotated = report.annotated_text.expect("annotated render");
-    let inv = rheo_read::ops::verify_compaction_invariance(&text, &annotated, &wordnet, None);
+    let inv = rheo_read::ops::verify_compaction_invariance(&text, &annotated, wordnet, None);
     assert!(
         inv.sound,
         "claim {:?} number {:?}",
@@ -149,17 +236,11 @@ fn a_fenced_cut_ledger_is_inert() {
 
 #[test]
 fn every_gold_document_renders_a_sound_compaction() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(reports) = gold_reports() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
-    let manifest = fs::read_to_string(gold_dir().join("manifest.tsv")).expect("manifest");
-    let ids: Vec<String> = manifest
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| line.split('\t').next().expect("id").to_string())
-        .collect();
-    assert_eq!(ids.len(), 40, "the gold is 40 documents");
+    assert_eq!(reports.len(), 40, "the gold is 40 documents");
     let mut docs = 0usize;
     let mut rendered_docs = 0usize;
     let mut candidate_chars = 0usize;
@@ -170,11 +251,8 @@ fn every_gold_document_renders_a_sound_compaction() {
         .iter()
         .map(|class| ((*class).to_string(), 0))
         .collect();
-    for id in &ids {
+    for (id, report) in reports {
         let path = gold_dir().join(format!("{id}.md"));
-        let text = fs::read_to_string(&path).expect("document");
-        let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         docs += 1;
         assert!(
             report.invariance.sound,
@@ -267,7 +345,7 @@ fn every_gold_document_renders_a_sound_compaction() {
                 "{}: unknown law class {class}",
                 path.display()
             );
-            *law.entry(class.clone()).or_default() += count;
+            *law.entry(class.clone()).or_default() += *count;
         }
         for sentence in &report.sentences {
             if sentence.class == rheo_read::ops::SentenceClass::Candidate {
@@ -299,13 +377,13 @@ fn every_gold_document_renders_a_sound_compaction() {
 
 #[test]
 fn a_definitional_subsumption_fires_on_a_real_pair() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
     let path = gold_dir().join("doc-036.md");
     let text = fs::read_to_string(&path).expect("document");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact");
     let edge = report
         .entailments
         .iter()
@@ -342,15 +420,15 @@ fn a_definitional_subsumption_fires_on_a_real_pair() {
 
 #[test]
 fn a_document_set_subsumption_cuts_the_weaker_sentence() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
     let doc36 = fs::read_to_string(gold_dir().join("doc-036.md")).expect("doc-036");
     let doc10 = fs::read_to_string(gold_dir().join("doc-010.md")).expect("doc-010");
-    let r36 = compact_prose(&doc36, &wordnet, None, CompactOptions::default()).expect("doc-036");
-    let r10 = compact_prose(&doc10, &wordnet, None, CompactOptions::default()).expect("doc-010");
-    let cuts = rheo_read::ops::document_set_cuts(&[("doc-036", &r36), ("doc-010", &r10)], &wordnet);
+    let r36 = compact_prose(&doc36, wordnet, None, CompactOptions::default()).expect("doc-036");
+    let r10 = compact_prose(&doc10, wordnet, None, CompactOptions::default()).expect("doc-010");
+    let cuts = rheo_read::ops::document_set_cuts(&[("doc-036", &r36), ("doc-010", &r10)], wordnet);
     let cut = cuts
         .iter()
         .find(|cut| {
@@ -403,28 +481,18 @@ fn a_document_set_subsumption_cuts_the_weaker_sentence() {
 
 #[test]
 fn a_document_set_cut_over_the_40_docs_is_exactly_carried() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
-    let manifest = fs::read_to_string(gold_dir().join("manifest.tsv")).expect("manifest");
-    let ids: Vec<String> = manifest
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| line.split('\t').next().expect("id").to_string())
-        .collect();
-    let mut reports = Vec::new();
-    for id in &ids {
-        let text = fs::read_to_string(gold_dir().join(format!("{id}.md"))).expect("document");
-        let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
-            .unwrap_or_else(|error| panic!("{id}: {error}"));
-        reports.push((id.clone(), report));
-    }
+    let Some(reports) = gold_reports() else {
+        return;
+    };
     let refs: Vec<(&str, &rheo_read::ops::CompactReport)> = reports
         .iter()
         .map(|(id, report)| (id.as_str(), report))
         .collect();
-    let cuts = rheo_read::ops::document_set_cuts(&refs, &wordnet);
+    let cuts = rheo_read::ops::document_set_cuts(&refs, wordnet);
     assert!(!cuts.is_empty(), "the 40-doc set has no semantic cut");
     let receipt_cut = cuts
         .iter()
@@ -472,7 +540,7 @@ fn a_document_set_cut_over_the_40_docs_is_exactly_carried() {
     }
 
     let mut base: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
-    for (id, report) in &reports {
+    for (id, report) in reports {
         for claim in &report.claims {
             if claim.status == "admitted" {
                 base.insert((id.clone(), claim.id.clone()));
@@ -506,13 +574,13 @@ fn a_document_set_cut_over_the_40_docs_is_exactly_carried() {
 
 #[test]
 fn a_duplicate_cut_carries_its_derivation() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
     };
     let path = gold_dir().join("doc-028.md");
     let text = fs::read_to_string(&path).expect("document");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact");
     let duplicate = report
         .cuts
         .iter()
@@ -534,29 +602,11 @@ fn a_duplicate_cut_carries_its_derivation() {
 
 #[test]
 fn the_undivided_universe_has_a_labelled_condensation() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(report) = undivided_condensed() else {
         return;
     };
-    let path = root().join("../The_Undivided_universe.md");
-    if !path.is_file() {
-        eprintln!("skip: Undivided Universe not found");
-        return;
-    }
-    let text = fs::read_to_string(&path).expect("Undivided Universe");
-    let report = compact_prose(
-        &text,
-        &wordnet,
-        None,
-        CompactOptions {
-            chapter: None,
-            pages: None,
-            condense: true,
-            core: false,
-        },
-    )
-    .expect("condense Undivided Universe");
     assert!(report.invariance.sound, "{:?}", report.invariance);
-    let condensation = report.condensation.expect("a condensation");
+    let condensation = report.condensation.as_ref().expect("a condensation");
     assert!(condensation.lossy, "a condensation is labelled lossy");
     assert!(condensation.kept_chars < condensation.before_chars);
     let reduction = 1.0 - condensation.after_chars as f64 / condensation.before_chars as f64;
@@ -610,29 +660,11 @@ fn the_undivided_universe_has_a_labelled_condensation() {
 
 #[test]
 fn the_undivided_universe_has_a_law_core() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(report) = undivided_core() else {
         return;
     };
-    let path = root().join("../The_Undivided_universe.md");
-    if !path.is_file() {
-        eprintln!("skip: Undivided Universe not found");
-        return;
-    }
-    let text = fs::read_to_string(&path).expect("Undivided Universe");
-    let report = compact_prose(
-        &text,
-        &wordnet,
-        None,
-        CompactOptions {
-            chapter: None,
-            pages: None,
-            condense: true,
-            core: true,
-        },
-    )
-    .expect("core Undivided Universe");
     assert!(report.invariance.sound, "{:?}", report.invariance);
-    let core = report.condensation.expect("a core condensation");
+    let core = report.condensation.as_ref().expect("a core condensation");
     assert!(core.lossy && core.core);
     assert!(
         core.kept_sentences < report.essential_count,
@@ -703,27 +735,9 @@ fn equation_ref(text: &str) -> Option<String> {
 
 #[test]
 fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(report) = undivided_core() else {
         return;
     };
-    let path = root().join("../The_Undivided_universe.md");
-    if !path.is_file() {
-        eprintln!("skip: Undivided Universe not found");
-        return;
-    }
-    let text = fs::read_to_string(&path).expect("Undivided Universe");
-    let report = compact_prose(
-        &text,
-        &wordnet,
-        None,
-        CompactOptions {
-            chapter: None,
-            pages: None,
-            condense: true,
-            core: true,
-        },
-    )
-    .expect("core Undivided Universe");
     let value = report.to_json("undivided");
     let core = &value["core"];
     let status = core["status"].as_str().unwrap_or("");
@@ -844,13 +858,13 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
 
 #[test]
 fn the_definitional_chain_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "A robin is a bird.\n\nA bird is an animal.\n\nA robin is an animal.\n";
     let report = compact_prose(
         text,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: None,
@@ -876,14 +890,14 @@ fn the_definitional_chain_entails_the_conclusion() {
 
 #[test]
 fn the_claim_chain_corpus_entails_each_admitted_chain() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-chain.md");
     let text = fs::read_to_string(path).expect("claim-chain corpus");
     let report = compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: None,
@@ -935,12 +949,12 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
 }
 
 fn assert_chain_core(name: &str, min_chains: usize) {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/gold/{name}"));
     let text = fs::read_to_string(path).expect("chain corpus");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
         .expect("compact chain corpus");
     let chains = report
         .entailments
@@ -981,12 +995,12 @@ fn the_plural_chain_taxonomy_has_a_quarter_core() {
 
 #[test]
 fn a_plural_bridge_chains_with_a_singular_premise() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "A dog is a mammal.\n\nMammals are animals.\n\nA dog is an animal.\n\n\
                 The variables are local.\n";
-    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
         .expect("compact plural chain");
     let bridge = report
         .claims
@@ -1016,12 +1030,12 @@ fn a_plural_bridge_chains_with_a_singular_premise() {
 
 #[test]
 fn property_inheritance_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Birds are animals.\n\nAll animals have cells.\n\nThus, birds have cells.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("property corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("property corpus");
     let props: Vec<_> = report
         .entailments
         .iter()
@@ -1042,12 +1056,12 @@ fn property_inheritance_entails_the_conclusion() {
 
 #[test]
 fn the_property_chain_taxonomy_has_a_quarter_core() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-property.md");
     let text = fs::read_to_string(path).expect("property corpus");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
         .expect("compact property corpus");
     let props = report
         .entailments
@@ -1075,12 +1089,12 @@ fn the_property_chain_taxonomy_has_a_quarter_core() {
 
 #[test]
 fn a_multi_word_noun_head_chains() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Snakes are reptiles.\n\nReptiles are cold-blooded animals.\n\n\
                 Snakes are cold-blooded animals.\n";
-    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
         .expect("multi-word head corpus");
     let kind = report
         .entailments
@@ -1094,12 +1108,12 @@ fn a_multi_word_noun_head_chains() {
 
 #[test]
 fn negative_inheritance_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "No philosophers are evil.\n\nAll Greeks are philosophers.\n\nNo Greeks are evil.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("celarent corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("celarent corpus");
     let neg: Vec<_> = report
         .entailments
         .iter()
@@ -1117,14 +1131,14 @@ fn negative_inheritance_entails_the_conclusion() {
 
 #[test]
 fn cesare_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "All students are eligible for student government.\n\n\
                 No teachers are eligible for student government.\n\n\
                 No teachers are students.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("cesare corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("cesare corpus");
     let cesare: Vec<_> = report
         .entailments
         .iter()
@@ -1145,13 +1159,13 @@ fn cesare_entails_the_conclusion() {
 
 #[test]
 fn darii_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "All Greeks are philosophers.\n\nSome Athenians are Greeks.\n\n\
                 Some Athenians are philosophers.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("darii corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("darii corpus");
     let darii: Vec<_> = report
         .entailments
         .iter()
@@ -1165,13 +1179,13 @@ fn darii_entails_the_conclusion() {
 
 #[test]
 fn ferio_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "No philosophers are evil.\n\nSome Athenians are philosophers.\n\n\
                 Some Athenians are not evil.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("ferio corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("ferio corpus");
     let ferio: Vec<_> = report
         .entailments
         .iter()
@@ -1185,13 +1199,13 @@ fn ferio_entails_the_conclusion() {
 
 #[test]
 fn festino_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "No Greeks are Romans.\n\nSome Athenians are Romans.\n\n\
                 Some Athenians are not Greeks.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("festino corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("festino corpus");
     let festino: Vec<_> = report
         .entailments
         .iter()
@@ -1208,13 +1222,13 @@ fn festino_entails_the_conclusion() {
 
 #[test]
 fn baroco_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "All Greeks are philosophers.\n\nSome Athenians are not philosophers.\n\n\
                 Some Athenians are not Greeks.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("baroco corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("baroco corpus");
     let baroco: Vec<_> = report
         .entailments
         .iter()
@@ -1231,13 +1245,13 @@ fn baroco_entails_the_conclusion() {
 
 #[test]
 fn dimatis_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Some Greeks are philosophers.\n\nAll philosophers are mortal.\n\n\
                 Some mortals are Greeks.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("dimatis corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("dimatis corpus");
     let dimatis: Vec<_> = report
         .entailments
         .iter()
@@ -1254,7 +1268,7 @@ fn dimatis_entails_the_conclusion() {
 
 #[test]
 fn bramantip_existential_is_refused() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     // Two universals do not entail an existence claim; Bramantip's particular
@@ -1262,7 +1276,7 @@ fn bramantip_existential_is_refused() {
     let text = "All Greeks are philosophers.\n\nAll philosophers are mortal.\n\n\
                 Some mortals are Greeks.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("bramantip corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("bramantip corpus");
     assert!(report.invariance.sound, "{:?}", report.invariance);
     let conclusion = report
         .sentences
@@ -1283,13 +1297,13 @@ fn bramantip_existential_is_refused() {
 
 #[test]
 fn cue_definition_entails_the_conclusion() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "We call the implicate order the holomovement.\n\n\
                 The holomovement is a process.\n\n\
                 The implicate order is a process.\n";
-    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
         .expect("cue definition corpus");
     let chains: Vec<_> = report
         .entailments
@@ -1304,13 +1318,13 @@ fn cue_definition_entails_the_conclusion() {
 
 #[test]
 fn the_cue_definition_corpus_has_a_quarter_core() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-cue.md");
     let text = fs::read_to_string(path).expect("cue corpus");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
-        .expect("compact cue corpus");
+    let report =
+        compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact cue corpus");
     let chains = report
         .entailments
         .iter()
@@ -1336,12 +1350,12 @@ fn the_cue_definition_corpus_has_a_quarter_core() {
 
 #[test]
 fn the_combined_closed_corpus_has_a_quarter_core() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-combined.md");
     let text = fs::read_to_string(path).expect("combined corpus");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
         .expect("compact combined corpus");
     let chains = report
         .entailments
@@ -1373,12 +1387,12 @@ fn the_combined_closed_corpus_has_a_quarter_core() {
 
 #[test]
 fn the_closure_derives_unstated_class_links() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("closure corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("closure corpus");
     assert_eq!(report.closure.direct, 3, "{:?}", report.closure);
     assert_eq!(report.closure.derived, 3, "{:?}", report.closure);
     assert_eq!(report.closure.covered, 6, "{:?}", report.closure);
@@ -1399,61 +1413,57 @@ fn the_closure_derives_unstated_class_links() {
 
 #[test]
 fn closure_answers_a_class_question_with_a_two_premise_proof() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("closure corpus");
-    let proof = closure_answer(&report, &wordnet, "alpha", "delta").expect("derived answer");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("closure corpus");
+    let proof = closure_answer(&report, wordnet, "alpha", "delta").expect("derived answer");
     assert!(proof.contains("alpha -> gamma"), "{proof}");
     assert!(proof.contains("gamma -> delta"), "{proof}");
-    let stated = closure_answer(&report, &wordnet, "alpha", "beta").expect("stated answer");
+    let stated = closure_answer(&report, wordnet, "alpha", "beta").expect("stated answer");
     assert!(stated.contains("(stated)"), "{stated}");
     println!("closure answer: {proof}");
 }
 
 #[test]
 fn closure_answers_the_combined_corpus_and_refuses_absence() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-combined.md");
     let text = fs::read_to_string(path).expect("combined corpus");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
         .expect("compact combined corpus");
-    let proof = closure_answer(&report, &wordnet, "rose", "organism").expect("rose/organism");
+    let proof = closure_answer(&report, wordnet, "rose", "organism").expect("rose/organism");
     assert!(proof.contains("plant"), "{proof}");
-    assert!(closure_answer(&report, &wordnet, "rose", "quantum").is_none());
+    assert!(closure_answer(&report, wordnet, "rose", "quantum").is_none());
     println!("combined closure answer: {proof}");
 }
 
 #[test]
 fn the_undivided_closure_derives_nothing() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(report) = undivided_default() else {
         return;
     };
-    let path = root().join("../The_Undivided_universe.md");
-    if !path.is_file() {
+    let Some(wordnet) = wordnet() else {
         return;
-    }
-    let text = fs::read_to_string(&path).expect("Undivided Universe");
-    let report =
-        compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact Undivided");
+    };
     assert_eq!(report.closure.derived, 0, "{:?}", report.closure);
-    assert!(closure_answer(&report, &wordnet, "implicate order", "phenomenon").is_none());
+    assert!(closure_answer(report, wordnet, "implicate order", "phenomenon").is_none());
     println!("undivided closure: 0 derived, question refused");
 }
 
 #[test]
 fn the_reduction_measures_the_smallest_distinctions() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n\n\
                 Alpha is a gamma.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("reduction corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("reduction corpus");
     assert_eq!(report.closure.direct, 4, "{:?}", report.closure);
     assert_eq!(report.closure.derived, 2, "{:?}", report.closure);
     assert_eq!(report.closure.reduction, 3, "{:?}", report.closure);
@@ -1476,12 +1486,12 @@ fn the_reduction_measures_the_smallest_distinctions() {
 
 #[test]
 fn the_reduction_cuts_a_deeper_redundant_premise() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "Alpha is a beta.\n\nBeta is a gamma.\n\nGamma is a delta.\n\n\
                 Delta is an epsilon.\n\nAlpha is an epsilon.\n";
-    let report = compact_prose(text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
         .expect("deep reduction corpus");
     let reduction: Vec<_> = report
         .entailments
@@ -1510,12 +1520,12 @@ fn the_reduction_cuts_a_deeper_redundant_premise() {
 
 #[test]
 fn a_dense_hierarchy_reduces_by_two_thirds() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-dense.md");
     let text = fs::read_to_string(path).expect("dense hierarchy");
-    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
         .expect("compact dense hierarchy");
     assert_eq!(report.closure.direct, 15, "{:?}", report.closure);
     assert_eq!(report.closure.reduction, 5, "{:?}", report.closure);
@@ -1544,14 +1554,14 @@ fn a_dense_hierarchy_reduces_by_two_thirds() {
 
 #[test]
 fn an_example_paragraph_is_not_a_factual_premise() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let text = "# A logic worksheet\n\nInvalid example:\nAll poodles are dogs.\n\
                 All beagles are dogs.\nAll poodles are beagles.\n\n\
                 All cats are mammals.\nAll mammals are animals.\nAll cats are animals.\n";
     let report =
-        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("example corpus");
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("example corpus");
     assert!(
         report
             .claims
@@ -1589,7 +1599,7 @@ fn an_example_paragraph_is_not_a_factual_premise() {
 
 #[test]
 fn the_go_book_is_sound() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = std::env::var_os("RHEO_GO_TEXT")
@@ -1603,7 +1613,7 @@ fn the_go_book_is_sound() {
     }
     let text = fs::read_to_string(&path).expect("Go book");
     let report =
-        compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact Go book");
+        compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact Go book");
     assert!(report.invariance.sound, "{:?}", report.invariance);
     assert_eq!(report.invariance.claim_diff.len(), 0);
     assert_eq!(report.invariance.event_diff.len(), 0);

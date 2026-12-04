@@ -10,6 +10,7 @@ use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -51,6 +52,12 @@ fn load_wordnet() -> Option<WordNet> {
     )
 }
 
+/// The 14 MB WordNet artifact is loaded once per test process, not per test.
+fn wordnet() -> Option<&'static WordNet> {
+    static WORDNET: OnceLock<Option<WordNet>> = OnceLock::new();
+    WORDNET.get_or_init(load_wordnet).as_ref()
+}
+
 fn go_text() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RHEO_GO_TEXT") {
         let path = PathBuf::from(path);
@@ -87,7 +94,7 @@ fn undivided_md() -> Option<PathBuf> {
 
 #[test]
 fn compact_classifies_essential_duplicate_scaffolding_unparsed_and_weeds() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let doc = "=== page 1 ===\n\
@@ -102,7 +109,7 @@ The sprint takes 5 weeks + 3 dollars.\n";
 
     let report = compact_prose(
         doc,
-        &wordnet,
+        wordnet,
         None::<&Roster>,
         CompactOptions {
             chapter: None,
@@ -168,7 +175,7 @@ The sprint takes 5 weeks + 3 dollars.\n";
 
 #[test]
 fn falsifier_dropping_essential_claim_fails_invariance_gate() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let doc = "\
@@ -178,7 +185,7 @@ Keywords must not be used as names.
 ";
     let report = compact_prose(
         doc,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: None,
@@ -193,7 +200,7 @@ Keywords must not be used as names.
 
     // Mutate compacted output to drop one essential claim.
     let mutated = compacted.replace("A declaration is a binding of a name.\n", "");
-    let check = verify_compaction_invariance(doc, &mutated, &wordnet, None);
+    let check = verify_compaction_invariance(doc, &mutated, wordnet, None);
     assert!(
         !check.sound,
         "invariance gate must fail when claim is dropped"
@@ -253,7 +260,7 @@ A declaration is a binding of a name.\n",
 
 #[test]
 fn go_ch2_slice_compacts_with_zero_ledger_diff() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let Some(text_path) = go_text() else {
@@ -275,7 +282,7 @@ fn go_ch2_slice_compacts_with_zero_ledger_diff() {
 
     let report = compact_prose(
         &slice,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: None,
@@ -313,7 +320,7 @@ fn go_ch2_slice_compacts_with_zero_ledger_diff() {
 
 #[test]
 fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let Some(md_path) = undivided_md() else {
@@ -329,7 +336,7 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
         let slice: String = text.lines().take(200).collect::<Vec<_>>().join("\n");
         let report = compact_prose(
             &slice,
-            &wordnet,
+            wordnet,
             None,
             CompactOptions {
                 chapter: None,
@@ -344,7 +351,7 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
     }
     let report = compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         CompactOptions {
             chapter: Some(15),
@@ -428,11 +435,11 @@ fn entails_identity_and_conjunction_over_one_graph() {
 
 #[test]
 fn compact_reports_an_entailed_pair_on_a_compound_sentence() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let doc = "=== page 1 ===\nA declaration is a binding of a name and a type.\n\u{000c}=== page 2 ===\nA declaration is a binding of a name.\n";
-    let report = compact_prose(doc, &wordnet, None, CompactOptions::default()).expect("compact");
+    let report = compact_prose(doc, wordnet, None, CompactOptions::default()).expect("compact");
     assert!(report.entailed_count >= 1, "{:?}", report.entailments);
     assert_eq!(
         report.entailed_sentence_count, 1,
@@ -452,11 +459,11 @@ fn compact_reports_an_entailed_pair_on_a_compound_sentence() {
 
 #[test]
 fn a_prose_gap_is_a_review_candidate_not_a_cut() {
-    let Some(wordnet) = load_wordnet() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let doc = "=== page 1 ===\nThe practice is to observe any of the eight categories of precepts of individual emancipation.\n\u{000c}=== page 2 ===\nThe practice is to observe any one of the eight categories of precepts.\nGray, Princeton University Press, 1973, 64.\n";
-    let report = compact_prose(doc, &wordnet, None, CompactOptions::default()).expect("compact");
+    let report = compact_prose(doc, wordnet, None, CompactOptions::default()).expect("compact");
     assert!(report.prose_gap_count >= 1, "{:?}", report.near_duplicates);
     assert!(
         report

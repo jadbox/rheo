@@ -11,6 +11,7 @@ use rheo_read::wordnet::WordNet;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 struct Row {
     document: String,
@@ -22,16 +23,26 @@ struct Row {
     changed: bool,
 }
 
+/// The 14 MB WordNet artifact is loaded once per test process, not per test.
+fn wordnet() -> Option<&'static WordNet> {
+    static WORDNET: OnceLock<Option<WordNet>> = OnceLock::new();
+    WORDNET
+        .get_or_init(|| {
+            let dir = wordnet_dir()?;
+            Some(WordNet::load_ask(&dir, None).expect("wordnet"))
+        })
+        .as_ref()
+}
+
 #[test]
 fn counterfactual_gold_changes_with_a_certificate() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet not found");
         return;
     };
     let gold_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/what-if.tsv");
     let gold = load_gold(&gold_path).expect("what-if gold");
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
 
     let mut by_document: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for row in &gold {
@@ -48,11 +59,11 @@ fn counterfactual_gold_changes_with_a_certificate() {
             eprintln!("skip: {document} not found");
             continue;
         };
-        let report = index::build_filtered(&text, None, Some(&wordnet));
-        let graph = graph::build(&text, &report, &wordnet);
+        let report = index::build_filtered(&text, None, Some(wordnet));
+        let graph = graph::build(&text, &report, wordnet);
         for row in rows {
             let what_if = if row.what_if == "auto" {
-                query::what_if_prompt(&row.question, &report, &graph, &wordnet, None, &text)
+                query::what_if_prompt(&row.question, &report, &graph, wordnet, None, &text)
                     .expect("prompt counterfactual")
                     .expect("counterfactual detected")
             } else {
@@ -60,7 +71,7 @@ fn counterfactual_gold_changes_with_a_certificate() {
                     &row.question,
                     &report,
                     &graph,
-                    &wordnet,
+                    wordnet,
                     None,
                     &text,
                     &row.what_if,
@@ -144,7 +155,7 @@ fn counterfactual_gold_changes_with_a_certificate() {
 
 #[test]
 fn a_bad_assumption_refuses() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet not found");
         return;
     };
@@ -152,9 +163,8 @@ fn a_bad_assumption_refuses() {
         eprintln!("skip: Atiyoga text not found");
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
-    let report = index::build_filtered(&text, None, Some(&wordnet));
-    let graph = graph::build(&text, &report, &wordnet);
+    let report = index::build_filtered(&text, None, Some(wordnet));
+    let graph = graph::build(&text, &report, wordnet);
     for assumption in [
         "not-a-row=false",
         "e_summarize_86cb538da3709617=true",
@@ -164,7 +174,7 @@ fn a_bad_assumption_refuses() {
             "Who summarizes the Dzogpa Chenpo meditation?",
             &report,
             &graph,
-            &wordnet,
+            wordnet,
             None,
             &text,
             assumption,
@@ -175,7 +185,7 @@ fn a_bad_assumption_refuses() {
 
 #[test]
 fn modal_and_trailing_counterfactuals_share_one_grammar() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet not found");
         return;
     };
@@ -183,16 +193,15 @@ fn modal_and_trailing_counterfactuals_share_one_grammar() {
         eprintln!("skip: Dune text not found");
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
-    let report = index::build_filtered(&text, None, Some(&wordnet));
-    let graph = graph::build(&text, &report, &wordnet);
+    let report = index::build_filtered(&text, None, Some(wordnet));
+    let graph = graph::build(&text, &report, wordnet);
 
     // Hypothesis first and hypothesis last are the same shape.
     for prompt in [
         "What if Duncan had not seen Alia, could Jessica see Alia?",
         "Could Jessica see Alia if Duncan had not seen Alia?",
     ] {
-        let what_if = query::what_if_prompt(prompt, &report, &graph, &wordnet, None, &text)
+        let what_if = query::what_if_prompt(prompt, &report, &graph, wordnet, None, &text)
             .expect("prompt")
             .expect("counterfactual detected");
         assert!(
@@ -208,7 +217,7 @@ fn modal_and_trailing_counterfactuals_share_one_grammar() {
         "What if Jessica had not seen Alia, could Jessica see Alia?",
         &report,
         &graph,
-        &wordnet,
+        wordnet,
         None,
         &text,
     )
@@ -223,7 +232,7 @@ fn modal_and_trailing_counterfactuals_share_one_grammar() {
             "Could Jessica see Alia if Paul died?",
             &report,
             &graph,
-            &wordnet,
+            wordnet,
             None,
             &text,
         )
@@ -234,7 +243,7 @@ fn modal_and_trailing_counterfactuals_share_one_grammar() {
         "Could Jessica see Alia if Paul died?",
         &report,
         &graph,
-        &wordnet,
+        wordnet,
         None,
         Some(&text),
     )
@@ -314,15 +323,14 @@ fn dune_text() -> Option<String> {
 
 #[test]
 fn a_claim_and_an_event_are_independent_supports() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let Some(text) = load_document("corpora/text/dzogchen-atiyoga.txt") else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
-    let report = index::build_filtered(&text, None, Some(&wordnet));
-    let graph = graph::build(&text, &report, &wordnet);
+    let report = index::build_filtered(&text, None, Some(wordnet));
+    let graph = graph::build(&text, &report, wordnet);
     let event = graph
         .events
         .iter()
@@ -339,7 +347,7 @@ fn a_claim_and_an_event_are_independent_supports() {
         question,
         &report,
         &graph,
-        &wordnet,
+        wordnet,
         None,
         &text,
         &format!("{}=false", event.id),
@@ -354,7 +362,7 @@ fn a_claim_and_an_event_are_independent_supports() {
         question,
         &report,
         &graph,
-        &wordnet,
+        wordnet,
         None,
         &text,
         &format!("{}=false", claim.id),
@@ -368,15 +376,9 @@ fn a_claim_and_an_event_are_independent_supports() {
     let mut both = graph.clone();
     both.events.retain(|row| row.id != event.id);
     both.claims.retain(|row| row.id != claim.id);
-    let reply = query::reply_with_text(
-        question,
-        &report,
-        &both,
-        &wordnet,
-        None,
-        Some(text.as_str()),
-    )
-    .expect("query the branch");
+    let reply =
+        query::reply_with_text(question, &report, &both, wordnet, None, Some(text.as_str()))
+            .expect("query the branch");
     assert_eq!(
         reply.verdict.status(),
         "unknown",
@@ -386,17 +388,16 @@ fn a_claim_and_an_event_are_independent_supports() {
 
 #[test]
 fn the_rust_book_reports_no_false_contradiction() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new("/mnt/storage/opencode/rheo-llm/rust/rust_book.txt");
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = rheo_read::ops::compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         rheo_read::ops::CompactOptions::default(),
     )
@@ -448,17 +449,16 @@ fn the_rust_book_reports_no_false_contradiction() {
 
 #[test]
 fn the_bash_book_compacts_soundly_by_keeping_unproven_cuts() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new("/mnt/storage/opencode/rheo-llm/bash/bash_book.txt");
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = rheo_read::ops::compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         rheo_read::ops::CompactOptions::default(),
     )
@@ -499,17 +499,16 @@ fn the_bash_book_compacts_soundly_by_keeping_unproven_cuts() {
 
 #[test]
 fn the_bun_book_reports_no_cross_section_contradiction() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new("/mnt/storage/opencode/rheo-llm/bun/bun-typescript-learning.txt");
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = rheo_read::ops::compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         rheo_read::ops::CompactOptions::default(),
     )
@@ -530,17 +529,16 @@ fn the_bun_book_reports_no_cross_section_contradiction() {
 
 #[test]
 fn the_whitepaper_reports_no_false_contradiction() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/whitepaper.md");
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = rheo_read::ops::compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         rheo_read::ops::CompactOptions::default(),
     )
@@ -565,16 +563,15 @@ fn the_whitepaper_reports_no_false_contradiction() {
 
 #[test]
 fn dune_reports_no_quoted_speech_contradiction() {
-    let Some(wordnet_dir) = wordnet_dir() else {
+    let Some(wordnet) = wordnet() else {
         return;
     };
     let Some(text) = load_document("dune") else {
         return;
     };
-    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = rheo_read::ops::compact_prose(
         &text,
-        &wordnet,
+        wordnet,
         None,
         rheo_read::ops::CompactOptions::default(),
     )
