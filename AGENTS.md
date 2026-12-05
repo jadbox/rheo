@@ -3037,6 +3037,27 @@ review rules for every change.
     Falsifier: a label becomes a claim's subject, or a link definition becomes a
     claim.
 
+273. **A stated equivalence is a probed rule schema, not a claim.** S3.2:
+    `rheo_read::schemas::equivalences` reads `… is the same as …` lines with two
+    backticked expressions; `probe` evaluates both over the four boolean
+    assignments, so a parse failure is `Unknown` and a mismatch is `Refuted`
+    with its witness. Measured: boolean.md **4 schemas, 4 Live**; `a < b` vs
+    `a >= b` is Refuted at `a=true b=true`. The schemas are rules, so the
+    boolean **core stays 0 / 17**: extracting a rule is not deriving a claim.
+    `conditionals` reads `If C, then S` (expressions.md **2**); the antecedent
+    is unmodeled, so they are extracted and refused by name, never probed.
+    Falsifier: a malformed expression passes, a refuted equivalence is Live, or
+    a conditional is called evaluated.
+
+274. **A frozen holdout is a digest commitment.** S3.3: `frozen_holdout.rs`
+    pins a never-tuned prose text by its FNV digest, its admitted/entailed/
+    contradiction/candidate counts, and the claim-ledger digest; a drift fails
+    until it is deliberately recorded. Measured: text `295153ca1271d509`,
+    admitted 4, entailed 0, contradictions 1 (the valve pair), candidate 0,
+    ledger `21be1a8c50c1fd43`. Cross-domain and multi-language holdouts remain
+    open. Falsifier: a holdout is edited to fit a reader change, or a drift
+    passes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
