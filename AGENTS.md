@@ -3726,6 +3726,18 @@ review rules for every change.
     prose↔code/manifest pair with a stated contract fails the two-citation
     check.
 
+323. **A satisfied contract is a two-span proof, not silence.** The contract
+    locator exposes `ContractProof { doc, body, law }` for `Verdict::Satisfied`;
+    a proof is not a finding and a refusal is not a proof. Measured:
+    `tmpagent/fracture-site` `src/lib.rs:7` (doc `energy >= 1.8`) vs `:8`
+    (body `energy >= 1.8`), law `guard`, with
+    `cleave_threshold_is_the_documented_one` as the site's covering test and
+    `a_satisfied_pair_cites_both_sides` as the library gate. The real `./crates`
+    is **0 proven / 0 pairs / 4 refusals** (the shared skip removed
+    tests/examples); Clifford is **0/0/0**. The fixture is controlled, not yet
+    a product pair. Falsifier: a satisfied pair cites one side, a refusal is
+    called a proof, or silence is reported as a proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -221,12 +221,15 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     // S4.1: a doc/body contract pair is a finding with two citations. The
     // locator is in rheo-read; the law is the contract checker's.
-    let (contracts, refusals) = rheo_read::contracts::report(dir);
+    let contract_report = rheo_read::contracts::report(dir);
+    let contracts = &contract_report.findings;
+    let refusals = &contract_report.refusals;
+    let proofs = &contract_report.proofs;
     // The pair is proved in the one ComplexProgram: the guards and the
     // contract oracle's weaker fact joined by a rule. The locator only finds
     // the spans.
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
-    for finding in &contracts {
+    for finding in contracts {
         let doc_guard = finding
             .receipt
             .left
@@ -248,12 +251,16 @@ fn report(dir: &Path) -> Result<(), String> {
         );
     }
     let pairs = contract_program.contract_pairs();
-    if !pairs.is_empty() || !refusals.is_empty() {
+    if !pairs.is_empty() || !refusals.is_empty() || !proofs.is_empty() {
         println!(
-            "contracts: {} pairs, {} refusals",
+            "contracts: {} proven, {} pairs, {} refusals",
+            proofs.len(),
             pairs.len(),
             refusals.len()
         );
+        for proof in proofs.iter().take(5) {
+            println!("  proven: {} vs {} ({})", proof.doc, proof.body, proof.law);
+        }
         for (doc, body, law) in pairs.iter().take(5) {
             println!("  {doc} vs {body} ({law})");
         }

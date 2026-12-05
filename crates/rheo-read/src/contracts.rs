@@ -25,21 +25,69 @@ pub struct ContractRefusal {
     pub reason: String,
 }
 
-/// The violating pairs and the refused checks under dir.
-pub fn report(dir: &Path) -> (Vec<ContractFinding>, Vec<ContractRefusal>) {
-    let mut findings = Vec::new();
-    let mut refusals = Vec::new();
+/// A satisfied pair: the doc states a checkable contract and the body meets
+/// it. This is the positive cross-projection receipt; both sides are cited.
+#[derive(Clone, Debug)]
+pub struct ContractProof {
+    pub doc: String,
+    pub body: String,
+    pub law: String,
+}
+
+/// The three contract outcomes under a directory: violations, refusals, and
+/// proven pairs. A proof is not a finding; it is the positive side of the same
+/// checker.
+#[derive(Clone, Debug, Default)]
+pub struct ContractReport {
+    pub findings: Vec<ContractFinding>,
+    pub refusals: Vec<ContractRefusal>,
+    pub proofs: Vec<ContractProof>,
+}
+
+/// The violating pairs, refused checks, and proven pairs under dir.
+pub fn report(dir: &Path) -> ContractReport {
+    let mut report = ContractReport::default();
     for file in rust_files(dir) {
-        scan(&file, &mut findings, &mut refusals);
+        scan(&file, &mut report);
     }
-    findings.sort_by(|a, b| (&a.doc, &a.body).cmp(&(&b.doc, &b.body)));
-    findings.dedup_by(|a, b| a.doc == b.doc && a.body == b.body);
-    (findings, refusals)
+    report
+        .findings
+        .sort_by(|a, b| (&a.doc, &a.body).cmp(&(&b.doc, &b.body)));
+    report
+        .findings
+        .dedup_by(|a, b| a.doc == b.doc && a.body == b.body);
+    report
+        .proofs
+        .sort_by(|a, b| (&a.doc, &a.body).cmp(&(&b.doc, &b.body)));
+    report
+        .proofs
+        .dedup_by(|a, b| a.doc == b.doc && a.body == b.body);
+    report
 }
 
 /// Only the two-span violations: a refused check is not a finding.
 pub fn findings(dir: &Path) -> Vec<ContractFinding> {
-    report(dir).0
+    report(dir).findings
+}
+
+/// Only the positive two-span pairs: the doc states the contract and the body
+/// meets it.
+pub fn proofs(dir: &Path) -> Vec<ContractProof> {
+    report(dir).proofs
+}
+
+/// The law a satisfied doc states: a numeric guard, panics, safety, or errors.
+fn contract_law(doc: &str) -> &'static str {
+    let lower = doc.to_lowercase();
+    if doc.contains(">=") || doc.contains("<=") {
+        "guard"
+    } else if lower.contains("# panics") || lower.contains("panics if") {
+        "panics"
+    } else if lower.contains("# safety") {
+        "safety"
+    } else {
+        "errors"
+    }
 }
 
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
@@ -65,7 +113,7 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn scan(path: &Path, out: &mut Vec<ContractFinding>, refusals: &mut Vec<ContractRefusal>) {
+fn scan(path: &Path, report: &mut ContractReport) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
@@ -126,19 +174,26 @@ fn scan(path: &Path, out: &mut Vec<ContractFinding>, refusals: &mut Vec<Contract
         let law = match &verdict {
             rheo_reason::contract::Verdict::Violated { law, .. } => (*law).to_string(),
             rheo_reason::contract::Verdict::Refused(reason) => {
-                refusals.push(ContractRefusal {
+                report.refusals.push(ContractRefusal {
                     doc: doc_span,
                     body,
                     reason: reason.clone(),
                 });
                 continue;
             }
-            rheo_reason::contract::Verdict::Satisfied => continue,
+            rheo_reason::contract::Verdict::Satisfied => {
+                report.proofs.push(ContractProof {
+                    doc: doc_span.clone(),
+                    body: body.clone(),
+                    law: contract_law(&doc).to_string(),
+                });
+                continue;
+            }
         };
         let Some(receipt) = IllogicalityReceipt::from_contract(&verdict, Some(&doc)) else {
             continue;
         };
-        out.push(ContractFinding {
+        report.findings.push(ContractFinding {
             doc: doc_span,
             body,
             law,
@@ -182,6 +237,24 @@ mod tests {
             &dir,
             "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
         );
+        assert!(findings(&dir).is_empty());
+    }
+
+    /// The positive cross-projection: the doc states the contract and the body
+    /// meets it. Both sides are cited; this is a proof, not a finding.
+    #[test]
+    fn a_satisfied_pair_cites_both_sides() {
+        let dir = std::env::temp_dir().join("rheo-contracts-proof");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+        );
+        let proofs = proofs(&dir);
+        assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert!(proofs[0].doc.contains("lib.rs:"), "{proofs:?}");
+        assert!(proofs[0].body.contains("lib.rs:"), "{proofs:?}");
+        assert_eq!(proofs[0].law, "guard");
         assert!(findings(&dir).is_empty());
     }
 }
