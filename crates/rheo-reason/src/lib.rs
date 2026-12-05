@@ -74,7 +74,9 @@ pub mod translator;
 pub mod typo;
 pub mod whatif_shape;
 
-pub use abduction::{Abduction, abduce};
+pub use abduction::{
+    Abduction, PROBE_SAMPLES, Probe, abduce, abduce_set, probe_associativity,
+};
 pub use aliases::TermAliases;
 pub use canonical::{GroundAtom, fnv1a64, ground};
 pub use compaction::CanonicalRule;

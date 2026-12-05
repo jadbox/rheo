@@ -383,6 +383,78 @@ pub fn claim_pack(document: &Document) -> rheo_reason::project_complex::ComplexP
     program
 }
 
+/// A repeated definition in a document: the defined value and the observed
+/// subjects the law `def(?x, VALUE) :- member(?x)` re-derives.
+#[derive(Clone, Debug)]
+pub struct DocumentFactoring {
+    pub value: String,
+    pub subjects: Vec<String>,
+    pub factorization: rheo_reason::factoring::Factorization,
+}
+
+/// Factor the document's positive predicate claims into one law per defined
+/// value plus the observed subject table. The observed set is not a declared
+/// class: the law ranges only over the subjects the text attests.
+pub fn factor_document(document: &Document) -> Vec<DocumentFactoring> {
+    use rheo_reason::project_complex::signed_claim;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut values: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for spec in &document.specs {
+        let Some(claim) = signed_claim(spec) else {
+            continue;
+        };
+        if claim.polarity != "positive" {
+            continue;
+        }
+        values
+            .entry(claim.predicate.clone())
+            .or_default()
+            .push((claim.subject.clone(), claim.claim.clone()));
+    }
+    let mut out = Vec::new();
+    for (value, subjects) in values {
+        if subjects.len() < 2 {
+            continue;
+        }
+        let member = format!("of_{:x}", rheo_reason::fnv1a64(value.as_bytes()));
+        let mut source =
+            String::from("sort entity.\npred def(entity, entity).\n");
+        source.push_str(&format!("pred {member}(entity).\n"));
+        let mut seen = BTreeSet::new();
+        for (subject, claim) in &subjects {
+            if !seen.insert(subject.clone()) {
+                continue;
+            }
+            source.push_str(&format!("fact @src({claim:?}) {member}({subject:?}).\n"));
+            source.push_str(&format!(
+                "fact @src({claim:?}) def({subject:?}, {value:?}).\n"
+            ));
+        }
+        let Ok(program) = rheo_reason::parse_program(&source) else {
+            continue;
+        };
+        let Ok(knowledge) = rheo_reason::evaluate(&program) else {
+            continue;
+        };
+        let Ok(factorization) = rheo_reason::factor(&knowledge, "def", &value, &member) else {
+            continue;
+        };
+        out.push(DocumentFactoring {
+            value,
+            subjects: subjects.iter().map(|(subject, _)| subject.clone()).collect(),
+            factorization,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.subjects
+            .len()
+            .cmp(&a.subjects.len())
+            .then(a.value.cmp(&b.value))
+    });
+    out
+}
+
 /// A subject-less sentence inherits the enclosing declaration's name: a
 /// docstring's `Returns a tuple.` is `\`parse\` returns a tuple.`. Only the
 /// first word can be the verb, so a sentence with a subject is untouched.

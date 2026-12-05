@@ -1,7 +1,10 @@
-//! S2.4: abduction finds one missing premise in a branch, never mutating the
-//! base and never admitting the assumption.
+//! S2.4: abduction finds a minimal missing-premise set in a branch, never
+//! mutating the base; the associativity probe falsifies non-associative ops.
 
-use rheo_reason::{Abduction, Answer, GroundAtom, Tier, abduce, evaluate, parse_program};
+use rheo_reason::{
+    Abduction, Answer, GroundAtom, PROBE_SAMPLES, Probe, Tier, abduce, abduce_set, evaluate,
+    parse_program, probe_associativity,
+};
 
 const BASE: &str = r#"
 sort agent.
@@ -10,6 +13,15 @@ pred q(agent).
 pred h(agent).
 rule @src("r") h(?x) :- q(?x).
 fact @src("p") p(a).
+"#;
+
+const PAIR: &str = r#"
+sort agent.
+pred q(agent).
+pred r(agent).
+pred s(agent).
+pred h(agent).
+rule @src("r") h(?x) :- q(?x), r(?x).
 "#;
 
 fn atom(pred: &str, arg: &str) -> GroundAtom {
@@ -34,7 +46,7 @@ fn an_unknown_query_finds_the_missing_premise_without_mutating_the_base() {
             consequence,
             shared,
         } => {
-            assert_eq!(missing, atom("q", "a"));
+            assert_eq!(missing, vec![atom("q", "a")]);
             assert_eq!(consequence, Tier::Hypothetical);
             assert!(shared, "a positive assumption is a shared overlay");
         }
@@ -45,6 +57,27 @@ fn an_unknown_query_finds_the_missing_premise_without_mutating_the_base() {
         matches!(knowledge.answer(&query), Answer::Unknown { .. }),
         "the assumption is never admitted"
     );
+}
+
+#[test]
+fn a_two_premise_query_finds_the_minimal_pair() {
+    let knowledge = base(PAIR);
+    let before = knowledge.state_hash();
+    let query = atom("h", "a");
+    let candidates = [atom("q", "a"), atom("r", "a"), atom("s", "a")];
+    let result = abduce_set(&knowledge, &query, &candidates, 2).expect("inquiry");
+    match result {
+        Abduction::Found {
+            missing,
+            consequence,
+            ..
+        } => {
+            assert_eq!(missing, vec![atom("q", "a"), atom("r", "a")]);
+            assert_eq!(consequence, Tier::Hypothetical);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(knowledge.state_hash(), before);
 }
 
 #[test]
@@ -67,7 +100,10 @@ fn a_contradicting_premise_is_skipped() {
     let knowledge = base(&source);
     assert_eq!(
         abduce(&knowledge, &atom("h", "a"), &[atom("q", "a"), atom("q", "b")]).expect("inquiry"),
-        Abduction::NoSinglePremise { tried: 2 }
+        Abduction::NoPremiseSet {
+            tried: 1,
+            depth: 1
+        }
     );
 }
 
@@ -80,6 +116,22 @@ fn a_query_that_is_already_a_contradiction_refuses() {
     let knowledge = base(&source);
     let result = abduce(&knowledge, &atom("q", "a"), &[atom("q", "b")]).expect("inquiry");
     assert!(matches!(result, Abduction::Refused { .. }), "{result:?}");
+}
+
+#[test]
+fn the_associativity_probe_falsifies_addition_and_subtraction() {
+    assert!(matches!(
+        probe_associativity(|a, b| a + b, &PROBE_SAMPLES),
+        Probe::Falsified { .. }
+    ));
+    assert!(matches!(
+        probe_associativity(|a, b| a - b, &PROBE_SAMPLES),
+        Probe::Falsified { .. }
+    ));
+    assert!(matches!(
+        probe_associativity(f64::max, &PROBE_SAMPLES),
+        Probe::Holds { cases } if cases == PROBE_SAMPLES.len().pow(3)
+    ));
 }
 
 #[test]

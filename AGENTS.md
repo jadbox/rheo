@@ -2708,6 +2708,32 @@ review rules for every change.
     `abduction` 5 tests, lib 537, clippy 0. Falsifier: an inquiry mutates the
     base, admits the assumption, or returns a contradicting Δ.
 
+231. **A minimal missing set is smaller first; a numeric probe is deterministic.**
+    S2.4: `abduce_set(knowledge, query, candidates, depth)` tries premise sets
+    smallest-first in a shared `BranchView`; a one-premise repair never returns
+    a pair, a contradicted candidate is excluded, and `Found` carries the
+    `Hypothetical` consequence. `probe_associativity(op, samples)` is the
+    deterministic numeric probe: `f64` addition and subtraction are falsified
+    with a witness, `f64::max` holds over 125 cases. Measured: the synthetic
+    `tmpagent/abduction/pair.rhl` finds `[q(a), r(a)]` for a two-body rule;
+    `sub` falsifies at `a=0 b=0 c=1`; the single-premise inquiry is ~8µs. The
+    base `state_hash` is unchanged. `abduction` 7 tests, lib 537, clippy 0.
+    Falsifier: a one-premise repair returns a pair, the probe holds a
+    non-associative op, or the base mutates.
+
+232. **A clean prose definition factors; a clause-dense document does not yet.**
+    S2.3(i) prose bridge: `factor_document(document)` groups the claim pack's
+    positive predicate claims by value and factors each repeated definition
+    into one law plus the observed subject table. A clean document
+    (`tmpagent/prose-set/definitions.md`, four `X is a mammal` sentences)
+    yields **1 law, 4/4 re-derived**. On real long prose the reader is the
+    bottleneck: `docs/philosophy.md` yields **0** clean groups and
+    `docs/whitepaper.md` yields **5 noisy groups** (`counts is in tasks.md`,
+    `rewritten is a wrong`) because a multi-clause sentence is read as one
+    predicate claim. The factoring law is not the gap; the clause extraction
+    is (S3.2). Falsifier: a clean repeated definition is missed, or a noisy
+    group is counted as a factoring.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
