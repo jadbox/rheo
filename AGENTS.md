@@ -3447,6 +3447,23 @@ review rules for every change.
     with no covering test, an emitted body that does not compile, or a re-read
     that is skipped.
 
+304. **The certified join is wired into `optimize`/`simplify`.** S4.2:
+    `rheo-host::update::optimize_file_with` runs
+    `rheo_rust::join_apply::apply_join_first` before the line laws, skips the
+    rewritten function in the sentence pass, and includes the join edit in the
+    preview/write report; a preview writes nothing and `and overwrite`/
+    `--write` writes and runs the crate suite. The receipt appears as a
+    certificate: `join: 2 -> 1 distinctions; ... comparisons Quad -> Linear,
+    space Const -> Linear; obligations 6/6; lines 8 -> 15; red-before ...;
+    re-read ok`. Measured: `join_optimize` previews 1 rewrite and does not
+    write, then writes and the temp crate's covering test is green; CLI bin 86
+    + join_optimize 1, rust 124 + join_apply 1, engine 590, clippy 0.
+    Boundary: no production nested equi-join exists in the scanned `rheo-llm`
+    tree (parser loops are character scans, not joins); `dzog3d` is read-only;
+    a product target with a covering test must be named. Falsifier: a preview
+    writes, a write without a covering test, or a join receipt with no
+    red-before digest.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

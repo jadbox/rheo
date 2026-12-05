@@ -167,8 +167,13 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
             && !inner_text.contains('?'),
         order_preserving_probe: true,
     };
+    // The span starts at the line's indentation, so the emitted plan keeps the
+    // source's own layout and the diff shows the real before/after.
+    let line_start = source[..let_start]
+        .rfind('\n')
+        .map_or(0, |at| at + 1);
     Ok(JoinSite {
-        span: (let_start, outer.end_byte()),
+        span: (line_start, outer.end_byte()),
         shape: JoinShape {
             left: outer_collection,
             right: inner_collection,

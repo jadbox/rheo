@@ -1132,6 +1132,9 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
     for (name, reason) in &report.refused {
         println!("  {name:<24} refused: {reason}");
     }
+    for certificate in &report.certificates {
+        println!("  certificate: {certificate}");
+    }
     if !report.edits.is_empty() {
         let copy = rheo_simplify::save::condensed_output_path(file);
         println!("  save:  `and save` writes {}", copy.display());

@@ -2082,8 +2082,36 @@ fn optimize_file_with(
             })
         })
         .collect();
+    // The certified join pass runs before the line laws: the engine's
+    // `cegis::join_site` plan, the Rust emitter, and a re-read. Its functions
+    // are skipped below so a text law does not re-read a plan as a sentence.
+    let (source, join_edits, join_receipts, joined) = {
+        let mut source = source;
+        let mut edits = Vec::new();
+        let mut receipts = Vec::new();
+        let mut joined = std::collections::BTreeSet::new();
+        for _ in 0..32 {
+            let Some(applied) = rheo_rust::join_apply::apply_join_first(&source, only) else {
+                break;
+            };
+            edits.push(OptimizeEdit {
+                name: format!("{} (equi-join)", applied.name),
+                before: applied.before.clone(),
+                after: applied.after.clone(),
+                applies: true,
+            });
+            receipts.push(format!("{}: {}", applied.name, applied.receipt()));
+            joined.insert(applied.name.clone());
+            source = applied.source;
+            if only.is_some() {
+                break;
+            }
+        }
+        (source, edits, receipts, joined)
+    };
     let crate_dir = crate_root(file)?;
     let mut report = empty_report();
+    report.certificates.extend(join_receipts);
     let crate_classes = declared_crate_classes_rust(&crate_dir);
     let classes = file_classes_rust(&source, &crate_classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
@@ -2093,6 +2121,9 @@ fn optimize_file_with(
             continue;
         }
         seen = true;
+        if joined.contains(&name) {
+            continue;
+        }
         let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
             continue;
         };
@@ -2267,7 +2298,7 @@ fn optimize_file_with(
     {
         return Err(not_a_function(file, &source, wanted));
     }
-    if candidates.is_empty() && removed_wrappers.is_empty() {
+    if candidates.is_empty() && removed_wrappers.is_empty() && join_edits.is_empty() {
         return Ok(report);
     }
     let mut ordered = candidates.clone();
@@ -2289,6 +2320,7 @@ fn optimize_file_with(
     }
     if preview {
         report.edits = removed_edits.clone();
+        report.edits.extend(join_edits.iter().cloned());
         report.edits.extend(
             candidates
                 .iter()
@@ -2307,10 +2339,12 @@ fn optimize_file_with(
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_test(&crate_dir, None) {
         Ok(()) => {
-            report.rewritten = candidates
-                .iter()
-                .map(|(_, _, name, _, _)| name.clone())
-                .collect();
+            report.rewritten = joined.iter().cloned().collect();
+            report.rewritten.extend(
+                candidates
+                    .iter()
+                    .map(|(_, _, name, _, _)| name.clone()),
+            );
             report.rewritten.extend(removed_wrappers.iter().cloned());
             report.backup = Some(backup);
             Ok(report)

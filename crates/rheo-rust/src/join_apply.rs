@@ -8,6 +8,7 @@ use crate::core_ast::{join_site, JoinSite};
 /// region replaced; `digest` is the red-before commitment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinApply {
+    pub name: String,
     pub before: String,
     pub after: String,
     pub source: String,
@@ -64,6 +65,7 @@ pub fn apply_join(source: &str, name: &str) -> Result<JoinApply, String> {
         return Err(format!("the emitted plan does not read back: {reason}"));
     }
     Ok(JoinApply {
+        name: name.to_string(),
         before,
         after,
         source: updated,
@@ -123,6 +125,21 @@ fn emit_count_join(site: &JoinSite, indent: &str) -> Result<String, String> {
     out.push_str(&format!("{indent}    }}\n"));
     out.push_str(&format!("{indent}}}\n"));
     Ok(out)
+}
+
+/// The first function in `source` whose body is a nested equi-join, or
+/// `None`. A named function restricts the search; after a rewrite the shape is
+/// gone, so a caller can loop until this returns `None`.
+pub fn apply_join_first(source: &str, only: Option<&str>) -> Option<JoinApply> {
+    for name in rheo_reason::code_source::library_function_names(source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        if let Ok(applied) = apply_join(source, &name) {
+            return Some(applied);
+        }
+    }
+    None
 }
 
 /// FNV-1a over the original source: the red-before commitment.
