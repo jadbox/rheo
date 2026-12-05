@@ -3930,6 +3930,18 @@ review rules for every change.
     holdouts unchanged, clippy 0. Falsifier: a comma-less conditional refuses,
     or an invalid form derives.
 
+338. **A full-clause disjunction is a syllogism; an elliptical one is a named
+    boundary.** `Either A or B` where both A and B carry a verb is a
+    disjunction fact; an asserted `not A` gives `B`, and `not B` gives `A`
+    (both orders). An elliptical disjunct (`Either the butler or the gardener
+    did it`, `Either Elizabeth is in Massachusetts or in DC`) shares a subject
+    or predicate, and the reader refuses it by name rather than reconstructing
+    the ellipsis. Measured: the clean form derives both orders; the forallx
+    corpus's two elliptical disjunctions derive 0 (the boundary), and its
+    valid modus ponens/tollens stay 3. `rheo-reason` 594, `logic_corpus` 3,
+    frozen holdouts unchanged, clippy 0. Falsifier: an elliptical disjunct is
+    reconstructed, or a full-clause disjunction refuses.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

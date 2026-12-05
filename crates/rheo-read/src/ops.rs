@@ -2229,14 +2229,20 @@ impl CompactReport {
             .iter()
             .filter(|d| d.rule == "modus tollens")
             .count();
+        let disjunctive = self
+            .derivations
+            .iter()
+            .filter(|d| d.rule == "disjunctive syllogism")
+            .count();
         if self.derivations.is_empty() {
-            out.push_str("  derivations: 0 (modus ponens, modus tollens)\n");
+            out.push_str("  derivations: 0 (modus ponens, modus tollens, disjunctive syllogism)\n");
         } else {
             out.push_str(&format!(
-                "  derivations: {} ({} modus ponens, {} modus tollens, {} stated conclusion(s))\n",
+                "  derivations: {} ({} modus ponens, {} modus tollens, {} disjunctive, {} stated conclusion(s))\n",
                 self.derivations.len(),
                 ponens,
                 tollens,
+                disjunctive,
                 stated
             ));
             for d in self.derivations.iter().take(8) {

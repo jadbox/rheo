@@ -2617,9 +2617,113 @@ pub fn demonstrative_implication_in(
     out
 }
 
+/// Disjunctive syllogism: `Either A or B` and an asserted `not A` give `B`,
+/// and `not B` gives `A`. Both disjuncts must be full clauses; an elliptical
+/// disjunct (`Either the butler or the gardener did it`) is a named boundary in
+/// `split_disjunction`, never a guessed reconstruction.
+pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
+    disjunctive_syllogism_in(specs, |_, _| true)
+}
+
+pub fn disjunctive_syllogism_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let conclusions: std::collections::BTreeSet<String> = specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            (claim.form == "conclusion").then(|| {
+                condition_key(&format!(
+                    "{} {} {}",
+                    claim.subject, claim.relation, claim.object
+                ))
+            })
+        })
+        .collect();
+    // Asserted negative premises, keyed by their positive full proposition.
+    let negatives: Vec<(String, &Spec)> = specs
+        .iter()
+        .filter(|spec| !spec.effects.iter().any(|effect| effect.kind == "guard"))
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form == "conclusion" {
+                return None;
+            }
+            Some((positive_claim_key(claim)?, spec))
+        })
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(disjunction) = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "disjunction")
+        else {
+            continue;
+        };
+        let left = disjunction.subject.trim();
+        let right = disjunction.object.trim();
+        let left_key = condition_key(left);
+        let right_key = condition_key(right);
+        for (premise_key, premise) in &negatives {
+            let derived = if *premise_key == left_key {
+                right
+            } else if *premise_key == right_key {
+                left
+            } else {
+                continue;
+            };
+            let Some(premise_claim) = claim_effect(premise) else {
+                continue;
+            };
+            if !same_block(&disjunction.span, &premise_claim.span) {
+                continue;
+            }
+            let condition = format!("Either {left} or {right}");
+            if !seen.insert((condition.clone(), derived.to_string())) {
+                break;
+            }
+            let stated = conclusions.contains(&condition_key(derived));
+            out.push(Derivation {
+                condition,
+                premise: premise.claim.clone(),
+                consequent: derived.to_string(),
+                rule_span: disjunction.span.clone(),
+                premise_span: premise_claim.span.clone(),
+                stated,
+                rule: "disjunctive syllogism",
+            });
+            break;
+        }
+    }
+    out
+}
+
+/// The full positive key of an asserted negative claim (`The butler is not
+/// guilty` -> `the butler is guilty`).
+fn positive_claim_key(claim: &Effect) -> Option<String> {
+    if claim.kind != "predicate" || !auxiliary(&claim.relation.to_ascii_lowercase()) {
+        return None;
+    }
+    let subject = strip_reference(claim.subject.trim());
+    if subject.is_empty() || has_negation(subject) {
+        return None;
+    }
+    let positive = positive_object(claim.object.trim())?;
+    if positive.is_empty() || has_negation(positive) {
+        return None;
+    }
+    Some(condition_key(&format!(
+        "{subject} {} {positive}",
+        claim.relation
+    )))
+}
+
 /// Every prose derivation: modus ponens, then modus tollens, then a
-/// demonstrative implication. One entry per rule and conclusion, each carrying
-/// its form and both citations.
+/// demonstrative implication, then a disjunctive syllogism. One entry per rule
+/// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
 }
@@ -2630,7 +2734,8 @@ pub fn derivations_in(
 ) -> Vec<Derivation> {
     let mut out = modus_ponens_in(specs, &same_block);
     out.extend(modus_tollens_in(specs, &same_block));
-    out.extend(demonstrative_implication_in(specs, same_block));
+    out.extend(demonstrative_implication_in(specs, &same_block));
+    out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
 
@@ -2854,6 +2959,36 @@ fn clean_condition(left: &str) -> Option<&str> {
     Some(text)
 }
 
+/// A full-clause disjunction: `Either A or B` where both sides carry a verb.
+/// An elliptical disjunct (`Either the butler or the gardener did it`, `Either
+/// Elizabeth is in Massachusetts or in DC`) shares a subject or predicate; the
+/// reader cannot reconstruct it without guessing, so it is a named boundary.
+fn split_disjunction<'a>(
+    body: &'a str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<(&'a str, &'a str)> {
+    let lower = body.to_ascii_lowercase();
+    if !lower.starts_with("either ") {
+        return None;
+    }
+    let rest = &body["either ".len()..];
+    let at = rest.find(" or ")?;
+    let left = rest[..at].trim();
+    let right = rest[at + " or ".len()..].trim();
+    if left.is_empty() || right.is_empty() {
+        return None;
+    }
+    let has_verb = |text: &str| {
+        text.split_whitespace().any(|word| {
+            let bare = word
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_ascii_lowercase();
+            auxiliary(&bare) || is_verb_form(&bare, is_verb)
+        })
+    };
+    (has_verb(left) && has_verb(right)).then_some((left, right))
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
@@ -2882,6 +3017,17 @@ pub fn project_claim(
         binders: String::new(),
         span: span.clone(),
     };
+    if let Some((left, right)) = split_disjunction(body, is_verb) {
+        return Some(Spec {
+            claim: format!("Either {left} or {right}."),
+            effects: vec![effect(
+                "disjunction",
+                left.to_string(),
+                "or".to_string(),
+                right.to_string(),
+            )],
+        });
+    }
     if let Some((condition, clause)) = split_subordinate(body) {
         let (subject, relation, object) = claim_frame_with(clause, is_verb)?;
         let text = format!("{condition}, {subject} {relation} {object}.");

@@ -60,4 +60,53 @@ fn the_forallx_arguments_derive_the_valid_forms() {
             .any(|d| d.consequent.to_lowercase().contains("the driver did it")),
         "affirming the consequent derived: {derived:?}"
     );
+    // The two forallx disjunctions are elliptical (`Either the butler or the
+    // gardener did it`, `Either Elizabeth is in Massachusetts or in DC`): one
+    // disjunct has no verb, so `split_disjunction` refuses by name rather than
+    // reconstructing the elided subject or predicate.
+    let ds = derived
+        .iter()
+        .filter(|d| d.rule == "disjunctive syllogism")
+        .count();
+    assert_eq!(
+        ds, 0,
+        "an elliptical disjunct is a named boundary, not a guess: {derived:?}"
+    );
+}
+
+/// A full-clause disjunction is clean: both disjuncts carry a verb, and the
+/// negative premise matches one, so the other derives.
+#[test]
+fn a_full_clause_disjunctive_syllogism_derives() {
+    let text = "Either the butler is guilty or the gardener is guilty. \
+                The butler is not guilty. Therefore, the gardener is guilty.\n";
+    let doc = read_document("doc", text, &is_verb);
+    let derived = rheo_reason::spec::derivations(&doc.specs);
+    let ds: Vec<_> = derived
+        .iter()
+        .filter(|d| d.rule == "disjunctive syllogism")
+        .collect();
+    assert_eq!(ds.len(), 1, "{derived:?}");
+    assert!(
+        ds[0].consequent.to_lowercase().contains("gardener"),
+        "{derived:?}"
+    );
+}
+
+/// The other order: `not B` gives `A`.
+#[test]
+fn a_disjunctive_syllogism_derives_the_other_disjunct() {
+    let text = "Either the butler is guilty or the gardener is guilty. \
+                The gardener is not guilty. Therefore, the butler is guilty.\n";
+    let doc = read_document("doc", text, &is_verb);
+    let derived = rheo_reason::spec::derivations(&doc.specs);
+    let ds: Vec<_> = derived
+        .iter()
+        .filter(|d| d.rule == "disjunctive syllogism")
+        .collect();
+    assert_eq!(ds.len(), 1, "{derived:?}");
+    assert!(
+        ds[0].consequent.to_lowercase().contains("butler"),
+        "{derived:?}"
+    );
 }
