@@ -76,6 +76,88 @@ fn the_argmin_realization_agrees_on_compiled_code() {
     }
 }
 
+
+/// The join plan, compiled: the nested equi-join and the inner-build/outer-probe
+/// plan count the same pairs over every pair of lists of length 0..=3 over two
+/// keys (225 cases), and five behavioral mutants die.
+#[test]
+fn the_join_plan_agrees_on_compiled_code() {
+    let _ = rheo_rust::oracle::install();
+    let mut lists: Vec<Vec<(u32, u32)>> = vec![Vec::new()];
+    let mut frontier = vec![Vec::<(u32, u32)>::new()];
+    for _ in 0..3 {
+        let mut next = Vec::new();
+        for prefix in &frontier {
+            for key in 0..2u32 {
+                let mut list = prefix.clone();
+                list.push((key, list.len() as u32));
+                next.push(list);
+            }
+        }
+        lists.extend(next.iter().cloned());
+        frontier = next;
+    }
+    let render = |list: &[(u32, u32)]| {
+        let rows: Vec<String> = list.iter().map(|(k, t)| format!("({k}, {t})")).collect();
+        format!("&[{}]", rows.join(", "))
+    };
+    let mut cases = Vec::new();
+    for left in &lists {
+        for right in &lists {
+            cases.push(format!("({}, {})", render(left), render(right)));
+        }
+    }
+    assert_eq!(cases.len(), 225);
+
+    let reference = "let (xs, ys) = x;\nlet mut n = 0;\nfor (xk, _) in xs {\n    for (yk, _) in ys {\n        if xk == yk { n += 1; }\n    }\n}\nn";
+    let candidate = "let (xs, ys) = x;\nlet mut index: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();\nfor (yk, _) in ys {\n    *index.entry(*yk).or_insert(0) += 1;\n}\nlet mut n = 0;\nfor (xk, _) in xs {\n    if let Some(c) = index.get(xk) { n += *c; }\n}\nn";
+    let live = differential(&Differential {
+        reference,
+        candidate,
+        input: "(&[(u32, u32)], &[(u32, u32)])",
+        output: "usize",
+        cases: &cases,
+    });
+    assert!(matches!(live, Verdict::Live { .. }), "{live:?}");
+
+    let mutants = [
+        (
+            "overwrite bucket",
+            candidate.replace(
+                "*index.entry(*yk).or_insert(0) += 1;",
+                "index.insert(*yk, 1);",
+            ),
+        ),
+        ("off by one", candidate.replace("n += *c;", "n += *c + 1;")),
+        (
+            "drop a match",
+            candidate.replace("n += *c;", "n += c.saturating_sub(1);"),
+        ),
+        (
+            "constant key",
+            candidate.replace("index.get(xk)", "index.get(&0)"),
+        ),
+        (
+            "skip the first probe",
+            candidate.replace("for (xk, _) in xs {", "for (xk, _) in xs.iter().skip(1) {"),
+        ),
+    ];
+    for (name, mutant) in mutants {
+        assert_ne!(mutant, candidate, "the {name} mutation did not apply");
+        let verdict = differential(&Differential {
+            reference,
+            candidate: &mutant,
+            input: "(&[(u32, u32)], &[(u32, u32)])",
+            output: "usize",
+            cases: &cases,
+        });
+        assert!(
+            matches!(verdict, Verdict::UnknownWeakOracle { .. }),
+            "the {name} mutant survived: {verdict:?}"
+        );
+    }
+}
+
 #[test]
 fn the_law_output_matches_the_two_pass_reference_on_compiled_code() {
     // The engine is process-free; this boundary installs the Rust oracle.

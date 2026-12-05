@@ -3394,6 +3394,24 @@ review rules for every change.
     Falsifier: a theory returns a certificate outside the enum, a `Live` has no
     evidence, or a failed obligation is `Live`.
 
+301. **A nested equi-join is one build-probe plan; the site mints the
+    obligations.** S4.2: `cegis::join_site(shape, guards)` turns two loops with
+    one equality key and a count body into a `Let` index / probe plan with six
+    obligations (`independent_inner`, `pure_keys`, `total_key_eq`,
+    `no_aliasing_mutation`, `no_control_escape`, `order_preserving_probe`),
+    `CostDelta::Asymptotic` (Quad -> Linear comparisons, Const -> Linear space),
+    and `Evidence::Obligations`; a failed obligation is a refusal, not `Live`.
+    The real witness is `count_orphaned_holds` from
+    `dzogchen_composition.rs:146-153`, extracted into a pure helper with a
+    covering test; the compiled gate is 225 cases (every pair of lists of length
+    0..=3 over two keys) with five mutants dead (overwrite bucket, off-by-one,
+    drop a match, constant key, skip the first probe). Measured: engine 587,
+    join_theory 1, text_oracle 3, clippy 0. Boundary: the engine shape is a
+    count with no residual; the real helper's `scopes.contains` residual, the
+    AST loop reader, and the source applier are open. Falsifier: a duplicate key
+    loses or duplicates a match, an order-sensitive body reorders, a side effect
+    is hoisted, or a failed obligation is `Live`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

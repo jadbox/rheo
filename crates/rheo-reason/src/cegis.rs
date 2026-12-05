@@ -5,9 +5,9 @@
 //! records the evidence. The table and e-graph theories are the first two
 //! through the driver; join and math land with their own witnesses.
 
-use crate::core_ir::CoreIR;
+use crate::core_ir::{CoreIR, Node};
 use crate::egraph::{self, Guards};
-use crate::refine::{profile, RealizationForm, ResourceProfile};
+use crate::refine::{profile, Cost, RealizationForm, ResourceProfile};
 use crate::synthesis;
 use crate::table::{Decision, Options, Tree};
 use std::collections::BTreeSet;
@@ -128,6 +128,12 @@ pub enum Evidence {
         steps: usize,
         cases: usize,
     },
+    /// The theory's obligations are discharged; the compiled differential is
+    /// the adapter's second layer.
+    Obligations {
+        proved: usize,
+        total: usize,
+    },
 }
 
 impl Evidence {
@@ -141,6 +147,7 @@ impl Evidence {
             } => *mutants_total > 0 && mutants_killed == mutants_total,
             Self::Replayed { steps } => *steps > 0,
             Self::ProofGrid { steps, cases } => *steps > 0 && *cases > 0,
+            Self::Obligations { proved, total } => *total > 0 && proved == total,
         }
     }
 
@@ -154,6 +161,7 @@ impl Evidence {
             } => format!("compiled {cases}, mutants {mutants_killed}/{mutants_total}"),
             Self::Replayed { steps } => format!("proof {steps}"),
             Self::ProofGrid { steps, cases } => format!("proof {steps}, grid {cases}"),
+            Self::Obligations { proved, total } => format!("obligations {proved}/{total}"),
         }
     }
 }
@@ -187,6 +195,7 @@ pub struct Proposal {
 pub enum Certificate {
     Table(TableWitness),
     EGraph(EGraphWitness),
+    Join(JoinWitness),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,11 +217,52 @@ pub struct EGraphWitness {
     pub obligations: Vec<Obligation>,
 }
 
+/// The join site: two loops, one equality key, and a count body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinShape {
+    pub left: String,
+    pub right: String,
+    pub left_key: String,
+    pub right_key: String,
+}
+
+/// The six obligations a join site must discharge. The adapter that reads
+/// the loops mints them; the driver only records them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JoinGuards {
+    pub independent_inner: bool,
+    pub pure_keys: bool,
+    pub total_key_eq: bool,
+    pub no_aliasing_mutation: bool,
+    pub no_control_escape: bool,
+    pub order_preserving_probe: bool,
+}
+
+impl JoinGuards {
+    pub fn all(self) -> bool {
+        self.independent_inner
+            && self.pure_keys
+            && self.total_key_eq
+            && self.no_aliasing_mutation
+            && self.no_control_escape
+            && self.order_preserving_probe
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinWitness {
+    pub site: String,
+    pub key: (String, String),
+    pub body: &'static str,
+    pub obligations: Vec<Obligation>,
+}
+
 impl Certificate {
     pub fn theory(&self) -> Theory {
         match self {
             Self::Table(_) => Theory::Table,
             Self::EGraph(_) => Theory::EGraph,
+            Self::Join(_) => Theory::Join,
         }
     }
 
@@ -229,6 +279,15 @@ impl Certificate {
             Self::EGraph(witness) => format!(
                 "egraph {}; proof {}, grid {}; {}",
                 witness.site, witness.proof_steps, witness.checked, witness.realization
+            ),
+            Self::Join(witness) => format!(
+                "join {}; {} = {}; body {}; obligations {}/{}",
+                witness.site,
+                witness.key.0,
+                witness.key.1,
+                witness.body,
+                witness.obligations.iter().filter(|o| o.proved).count(),
+                witness.obligations.len()
             ),
         }
     }
@@ -422,6 +481,116 @@ pub fn egraph_site(collection: &str, key: &str, guards: Guards) -> Synthesis {
     }
 }
 
+/// The join theory through the driver: two nested loops with one equality key
+/// and a count body become an inner-build/outer-probe join. The six obligations
+/// are the engine's `Live`; the compiled 225-case differential is the adapter's
+/// second layer.
+pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
+    let source = CoreIR::seq(vec![
+        CoreIR::app(
+            "for_each",
+            vec![CoreIR::place(shape.left.clone())],
+        ),
+        CoreIR::app(
+            "for_each",
+            vec![CoreIR::place(shape.right.clone())],
+        ),
+        CoreIR::app(
+            "count_if",
+            vec![CoreIR::app(
+                "eq",
+                vec![
+                    CoreIR::place(shape.left_key.clone()),
+                    CoreIR::place(shape.right_key.clone()),
+                ],
+            )],
+        ),
+    ]);
+    let index = CoreIR::app(
+        "index_by",
+        vec![
+            CoreIR::place(shape.right.clone()),
+            CoreIR::lit(shape.right_key.clone()),
+        ],
+    );
+    let probe = CoreIR::app(
+        "probe_join",
+        vec![
+            CoreIR::place(shape.left.clone()),
+            CoreIR::lit(shape.left_key.clone()),
+            CoreIR::var("__index"),
+        ],
+    );
+    let candidate = CoreIR {
+        node: Node::Let {
+            name: "__index".to_string(),
+            value: Box::new(index),
+            body: Box::new(CoreIR::app("count", vec![probe])),
+        },
+        span: None,
+    };
+    let obligations: Vec<Obligation> = [
+        ("independent_inner", guards.independent_inner),
+        ("pure_keys", guards.pure_keys),
+        ("total_key_eq", guards.total_key_eq),
+        ("no_aliasing_mutation", guards.no_aliasing_mutation),
+        ("no_control_escape", guards.no_control_escape),
+        ("order_preserving_probe", guards.order_preserving_probe),
+    ]
+    .iter()
+    .map(|(name, proved)| Obligation { name, proved: *proved })
+    .collect();
+    let before = ResourceProfile {
+        passes: 1,
+        comparisons: Cost::Quad,
+        allocs: Cost::Const,
+        extra_space: Cost::Const,
+    };
+    let after = ResourceProfile {
+        passes: 1,
+        comparisons: Cost::Linear,
+        allocs: Cost::Const,
+        extra_space: Cost::Linear,
+    };
+    let evidence = Evidence::Obligations {
+        proved: obligations.iter().filter(|o| o.proved).count(),
+        total: obligations.len(),
+    };
+    let live = evidence.is_live();
+    let witness = JoinWitness {
+        site: format!("{} join {}", shape.left, shape.right),
+        key: (shape.left_key.clone(), shape.right_key.clone()),
+        body: "count",
+        obligations: obligations.clone(),
+    };
+    Synthesis {
+        proposal: Proposal {
+            theory: Theory::Join,
+            source,
+            candidate,
+            measure: Measure {
+                distinctions_before: 2,
+                distinctions_after: 1,
+                passes_before: 1,
+                passes_after: 1,
+                checks_before: 0,
+                checks_after: 0,
+            },
+            cost: CostDelta::Asymptotic { before, after },
+            obligations,
+        },
+        verdict: if live {
+            Verdict::Live(evidence)
+        } else {
+            Verdict::Refused {
+                phase: "join",
+                why: "a join obligation is not discharged".to_string(),
+            }
+        },
+        certificate: live.then_some(Certificate::Join(witness)),
+    }
+}
+
 fn empty_measure() -> Measure {
     Measure {
         distinctions_before: 0,
@@ -565,6 +734,77 @@ mod tests {
             }
         ));
         assert!(synthesis.certificate.is_none());
+    }
+
+    #[test]
+    fn the_join_theory_speaks_the_one_contract() {
+        let shape = JoinShape {
+            left: "holds".to_string(),
+            right: "asserts".to_string(),
+            left_key: "claim".to_string(),
+            right_key: "asserted_claim".to_string(),
+        };
+        let guards = JoinGuards {
+            independent_inner: true,
+            pure_keys: true,
+            total_key_eq: true,
+            no_aliasing_mutation: true,
+            no_control_escape: true,
+            order_preserving_probe: true,
+        };
+        let synthesis = join_site(&shape, guards);
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        assert_eq!(synthesis.proposal.theory, Theory::Join);
+        assert_eq!(synthesis.proposal.measure.distinctions_before, 2);
+        assert_eq!(synthesis.proposal.measure.distinctions_after, 1);
+        assert_eq!(synthesis.proposal.obligations.len(), 6);
+        assert!(synthesis.proposal.obligations.iter().all(|o| o.proved));
+        match &synthesis.proposal.cost {
+            CostDelta::Asymptotic { before, after } => {
+                assert_eq!(before.comparisons, crate::refine::Cost::Quad);
+                assert_eq!(after.comparisons, crate::refine::Cost::Linear);
+                assert_eq!(after.extra_space, crate::refine::Cost::Linear);
+            }
+            other => panic!("expected an asymptotic cost, got {other:?}"),
+        }
+        let certificate = synthesis.certificate.expect("certificate");
+        assert!(matches!(certificate, Certificate::Join(_)));
+        assert_eq!(certificate.theory(), Theory::Join);
+        assert!(certificate.receipt().contains("count"), "{}", certificate.receipt());
+    }
+
+    #[test]
+    fn a_failed_join_obligation_refuses() {
+        let shape = JoinShape {
+            left: "holds".to_string(),
+            right: "asserts".to_string(),
+            left_key: "claim".to_string(),
+            right_key: "asserted_claim".to_string(),
+        };
+        let synthesis = join_site(
+            &shape,
+            JoinGuards {
+                independent_inner: true,
+                pure_keys: true,
+                total_key_eq: true,
+                no_aliasing_mutation: false,
+                no_control_escape: true,
+                order_preserving_probe: true,
+            },
+        );
+        assert!(!synthesis.live());
+        assert!(matches!(
+            synthesis.verdict,
+            Verdict::Refused { phase: "join", .. }
+        ));
+        assert!(synthesis.certificate.is_none());
+        assert!(
+            synthesis
+                .proposal
+                .obligations
+                .iter()
+                .any(|o| o.name == "no_aliasing_mutation" && !o.proved)
+        );
     }
 
     #[test]
