@@ -1,7 +1,8 @@
-//! Project profiles and the `condense <dir>` report.
+//! Project profiles and the `report <dir>` inventory.
 //!
-//! `discover` answers "how do I build and test this tree"; `maybe_condense` is
-//! the project report. The crawl itself lives in `crate::crawl`.
+//! `discover` answers "how do I build and test this tree"; `maybe_report` is
+//! the project report. The crawl itself lives in `crate::crawl`. `condense`
+//! stays a prose verb: on a directory it is ambiguous and refuses.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,33 +77,20 @@ pub(crate) fn discover(root: &Path) -> Option<&'static ProjectProfile> {
     })
 }
 
-/// A source file an adapter or the prose path owns.
-/// `condense <dir>`: the project report, read-only, with the guide picked up
+/// `report <dir>`: the project report, read-only, with the guide picked up
 /// from the root `README.md` and the whitepaper in the root or `docs/`.
-pub(crate) fn maybe_condense(args: &[String]) -> Result<Option<ExitCode>, String> {
+/// A bare `report` is `.`.
+pub(crate) fn maybe_report(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = crate::agent::prompt(args) else {
         return Ok(None);
     };
-    if !matches!(
-        rheo_simplify::classify_intent(&prompt),
-        rheo_simplify::AskIntent::Compact
-    ) {
-        return Ok(None);
-    }
-    // `condense <dir>` is the project report. `compact`/`simplify`/`optimize`
-    // on a code directory are the code route, not this report; the intent
-    // classifier cannot tell them apart, so the verb decides.
-    let lower = prompt.to_lowercase();
-    let condense_verb = lower.split_whitespace().any(|word| {
-        word.trim_matches(|ch: char| !ch.is_ascii_alphabetic()) == "condense"
-    });
-    if !condense_verb {
+    if first_verb(&prompt) != Some("report") {
         return Ok(None);
     }
     let dir = directory_in(&prompt).or_else(|| {
         prompt
             .trim()
-            .eq_ignore_ascii_case("condense")
+            .eq_ignore_ascii_case("report")
             .then(|| PathBuf::from("."))
     });
     let Some(dir) = dir else {
@@ -110,6 +98,50 @@ pub(crate) fn maybe_condense(args: &[String]) -> Result<Option<ExitCode>, String
     };
     report(&dir)?;
     Ok(Some(ExitCode::SUCCESS))
+}
+
+/// `condense <dir>` names two different operations: a prose condensation of a
+/// document and a code compaction of a tree. Refuse with both remedies rather
+/// than guess. A document target keeps the prose verb.
+pub(crate) fn maybe_ambiguous_condense(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(prompt) = crate::agent::prompt(args) else {
+        return Ok(None);
+    };
+    if first_verb(&prompt) != Some("condense") {
+        return Ok(None);
+    }
+    let bare = prompt.trim().eq_ignore_ascii_case("condense");
+    let Some(dir) = directory_in(&prompt).or_else(|| bare.then(|| PathBuf::from("."))) else {
+        return Ok(None);
+    };
+    let show = dir.display().to_string();
+    let report = format!("rheo ask 'report {show}'");
+    let optimize = format!("rheo ask 'optimize {show}'");
+    if args.iter().any(|arg| arg == "--json") {
+        let next = rheo_effect::Next::many(&[report.as_str(), optimize.as_str()])
+            .expect("two remedies");
+        let envelope = rheo_effect::Envelope::refused(
+            Some(show.clone()),
+            rheo_effect::Basis::None,
+            "ambiguous_verb",
+            "condense on a directory is ambiguous: a prose condensation or a code compaction",
+            next,
+        );
+        println!("{}", envelope.render());
+    } else {
+        println!("refused: condense {show} is ambiguous.");
+        println!("  prose compaction needs a document: rheo ask 'condense <document>'");
+        println!("  project report:  {report}");
+        println!("  code compaction: {optimize}");
+    }
+    Ok(Some(ExitCode::from(2)))
+}
+
+fn first_verb(prompt: &str) -> Option<&str> {
+    prompt
+        .split_whitespace()
+        .next()
+        .map(|word| word.trim_matches(|ch: char| !ch.is_ascii_alphabetic()))
 }
 
 /// A path token in the prompt that names an existing directory. `.`/`./` and a

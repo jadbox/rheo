@@ -1183,10 +1183,14 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::agent::maybe_run(args)? {
         return Ok(code);
     }
-    // `condense ./` is the project report, not a document question; `optimize
-    // ./` and `simplify ./` are the optimizer, read-only until `--write` (or
-    // `and save`/`and overwrite`). One `ask` verb, no project verb.
-    if let Some(code) = crate::project::maybe_condense(args)? {
+    // `report ./` is the read-only project inventory, not a document question;
+    // `optimize ./` and `simplify ./` are the optimizer, read-only until
+    // `--write` (or `and save`/`and overwrite`). `condense <dir>` names both
+    // and refuses with the two remedies. One `ask` verb, no project verb.
+    if let Some(code) = crate::project::maybe_report(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = crate::project::maybe_ambiguous_condense(args)? {
         return Ok(code);
     }
     if let Some(code) = maybe_route_target(args)? {
@@ -4388,6 +4392,7 @@ discovery, so `rheo ask book.pdf "who died?"` works with no flags.
 Compaction (one law across logic, code, and prose):
   rheo ask doc.md "summarize this file"
   rheo ask doc.md --chapter 15 "compact this"
+  rheo ask 'report ./'
   rheo ask '@docs/guide.md what is the cache?'
   rheo ask '@crates/foo compact dead code'
   rheo ask --root crates/foo "compact dead code"

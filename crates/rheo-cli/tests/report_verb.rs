@@ -1,0 +1,64 @@
+//! P2: the project inventory is `report <dir>`; `condense <dir>` is
+//! ambiguous and names both remedies instead of guessing.
+
+#![cfg(unix)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+fn scratch() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-report-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("scratch");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"report_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    fs::write(dir.join("src/lib.rs"), "pub fn active() -> i32 { 1 }\n").expect("source");
+    dir
+}
+
+#[test]
+fn report_is_the_project_inventory() {
+    let dir = scratch();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("project:"), "{stdout}");
+    assert!(stdout.contains("duplicates:"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn condense_a_directory_refuses_with_both_remedies() {
+    let dir = scratch();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", &format!("condense {}", dir.display()), "--json"])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    assert_eq!(value["status"], "refused", "{stdout}");
+    assert_eq!(value["reason_code"], "ambiguous_verb", "{stdout}");
+    let next = value["next"].as_array().expect("next");
+    assert_eq!(next.len(), 2, "{stdout}");
+    assert!(next[0].as_str().is_some_and(|step| step.contains("report")), "{stdout}");
+    assert!(next[1].as_str().is_some_and(|step| step.contains("optimize")), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

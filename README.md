@@ -168,7 +168,7 @@ aim is not met; the bounds are in the same file.
 ./rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
 
 # Project-level, guide-first, read-only.
-./rheo ask "condense ./"
+./rheo ask "report ./"
 
 # Global library: add once, ask by name.
 ./rheo add book.pdf

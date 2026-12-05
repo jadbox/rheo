@@ -1563,15 +1563,19 @@ review rules for every change.
     substring match was. The law left `mut candidates`, dropped. Falsifier: a
     mid-body chain is read as the whole body, or a whole-body chain is refused.
 
-143. **The project report is an `ask` prompt, not a verb.** `ask -p "condense
-    ./"` auto-discovers `README.md` and the whitepaper (root or `docs/`) and
-    prints the operation basis and the duplicate groups; a code root
-    (`./crates`) finds the guide at the nearest manifest or `.git`. `optimize
-    ./` keeps the per-file simplify. There is no `rheo project` subcommand.
-    Measured: `./crates` **4367 accepted, 30 operations, 30 distinct, no
+143. **The project report is `report <dir>`, an `ask` prompt, not a
+    compaction verb.** `ask -p "report ./"` auto-discovers `README.md` and the
+    whitepaper (root or `docs/`) and prints the operation basis and the
+    duplicate groups; a code root (`./crates`) finds the guide at the nearest
+    manifest or `.git`. `optimize ./` keeps the per-file simplify. There is no
+    `rheo project` subcommand. **Renamed 2026-12-05:** the report was spelled
+    `condense <dir>`, which reads as work and collides with the code verb;
+    `report` is the read-only inventory, `optimize`/`compact` is the work, and
+    `condense <dir>` refuses with both remedies. Measured (then invoked as
+    `condense ./`): `./crates` **4367 accepted, 30 operations, 30 distinct, no
     duplicates**; `./` 5284/155/70 with the local `tmpagent` copies. Falsifier:
-    a new top-level verb for a project report, or a guide that must be named by
-    hand.
+    a new top-level verb for a project report, a report that writes, or a guide
+    that must be named by hand.
 
 144. **A per-class rescan is one histogram; the engine derives it.**
     `rescan_to_histogram` recognizes the `mean_iou` shape — `sum = 0.0`,
@@ -1601,7 +1605,7 @@ review rules for every change.
 
 146. **One verb; a naked transformation is the local project.** `ask -p
     "simplify"` is `simplify .` when the working directory holds a manifest or a
-    code file; `ask -p "condense"` is the project report for `.`. The proposal
+    code file; `ask -p "report"` is the project inventory for `.`. The proposal
     is a **unified diff** (`--- a/path`, `+++ b/path`, `@@ -n,c +n,c @@`) and is
     read-only; `--write`, `--yes`, `-y`, `and overwrite`, and `and save` apply.
     A service uses its attached files instead. Falsifier: a preview writes, a
