@@ -2561,6 +2561,49 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         .filter(|claim| claim.status == "admitted")
         .collect();
     let mut out = Vec::new();
+    // A sentence states its own conclusion when it says "therefore": the
+    // premise clause and the conclusion clause are both attested, and the
+    // connective is the derivation witness. This is local to one sentence;
+    // a conclusion marker on another sentence is rule 200's provenance.
+    let mut by_sentence: BTreeMap<&str, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    for claim in &admitted {
+        by_sentence
+            .entry(claim.sentence.as_str())
+            .or_default()
+            .push(claim);
+    }
+    for (sentence, claims) in by_sentence {
+        let lower = sentence.to_lowercase();
+        let Some(at) = lower.rfind("therefore") else {
+            continue;
+        };
+        let tail = &lower[at..];
+        for conclusion in &claims {
+            let object = normalize_claim_term(&conclusion.object).to_lowercase();
+            if object.is_empty() || !tail.contains(&object) {
+                continue;
+            }
+            for premise in &claims {
+                if premise.id == conclusion.id
+                    || normalize_claim_term(&premise.subject)
+                        != normalize_claim_term(&conclusion.subject)
+                {
+                    continue;
+                }
+                let edge = Entailment {
+                    premise: premise.id.clone(),
+                    rule_id: "sentence-conclusion".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}", premise.page, conclusion.page),
+                    witness: "the sentence says therefore".to_string(),
+                };
+                if !out.contains(&edge) {
+                    out.push(edge);
+                }
+            }
+        }
+    }
     let mut first: BTreeMap<CanonicalClaimKey, &crate::graph::ClaimRow> = BTreeMap::new();
     for claim in &admitted {
         let key = canonical_claim_key(claim);
@@ -4111,6 +4154,7 @@ pub fn compact_prose(
                 | "baroco"
                 | "dimatis"
                 | "transitive-reduction"
+                | "sentence-conclusion"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));

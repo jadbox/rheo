@@ -532,6 +532,14 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
             start = end;
             continue;
         }
+        // A section anchor (`r[expr.super-macros]`) and a link definition
+        // (`[label]: url`) are navigation, not prose. Left in place they glue
+        // to the next sentence and become its subject.
+        if label_line(line) {
+            scan_prose(text, start, line_start, &fences, &mut out);
+            start = line_start + line.len();
+            continue;
+        }
         let next = lines[index..]
             .iter()
             .find(|(_, line)| !line.trim().is_empty())
@@ -565,6 +573,15 @@ fn scan_prose(
         cursor = *fence_to;
     }
     scan_terminators(text, cursor, to, out);
+}
+
+/// A Markdown section anchor or link definition: its own line, navigation
+/// only. It is a boundary like a heading, not the opening of a sentence.
+fn label_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    let anchor = trimmed.starts_with("r[") && trimmed.ends_with(']');
+    let link = trimmed.starts_with('[') && trimmed.contains("]:");
+    anchor || link
 }
 
 /// The lines of a text with their byte starts.

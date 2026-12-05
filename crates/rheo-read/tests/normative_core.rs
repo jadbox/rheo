@@ -29,6 +29,8 @@ fn a_normative_section_reports_its_core_and_partition() {
     let Some(wordnet) = wordnet() else {
         return;
     };
+    let mut admitted_total = 0u64;
+    let mut entailed_total = 0u64;
     for name in ["expressions.md", "boolean.md"] {
         let Some(text) = section(name) else {
             continue;
@@ -48,6 +50,8 @@ fn a_normative_section_reports_its_core_and_partition() {
         let core = &json["core"];
         let admitted = core["admitted"].as_u64().unwrap_or(0);
         let entailed = core["entailed"].as_u64().unwrap_or(0);
+        admitted_total += admitted;
+        entailed_total += entailed;
         let roots = core["roots"].as_u64().unwrap_or(0);
         let contradictions = report
             .weed_findings
@@ -73,12 +77,13 @@ fn a_normative_section_reports_its_core_and_partition() {
         );
         assert_eq!(contradictions, 0, "{name} reports a false contradiction");
         assert_eq!(core["udr"].as_f64(), Some(0.0), "{name} dropped a non-entailed claim");
-        // A normative section states each definition once and no conclusion, so
-        // the admitted ledger is the core. If a reader law finds a derivation,
-        // update this measurement rather than widening it silently.
+        // The section states its own conclusions with "therefore"; the local
+        // sentence-conclusion law marks them. A different count is a new
+        // measurement, not a silent widening.
+        let expected = if name == "expressions.md" { 1 } else { 0 };
         assert_eq!(
-            entailed, 0,
-            "{name} now states a derivation; record the new core"
+            entailed, expected,
+            "{name} changed its derivations; record the new measurement"
         );
         assert_eq!(
             roots + entailed,
@@ -86,4 +91,11 @@ fn a_normative_section_reports_its_core_and_partition() {
             "{name}: the core is the admitted ledger minus the entailed claims"
         );
     }
+    // The flat-book floor is 71 bps (18 / 2,533). The pinned pair is above it
+    // in aggregate because expressions states one "therefore" conclusion;
+    // boolean states rule schemas and no conclusion of its own.
+    assert!(
+        entailed_total * 10_000 > admitted_total * 71,
+        "the normative core is below the floor: {entailed_total}/{admitted_total}"
+    );
 }

@@ -2986,7 +2986,9 @@ review rules for every change.
     Falsifier: a stated conclusion in the section yields 0 entailments, or a
     definition is admitted as a derivation. *(The partition was structural for
     the spans it saw, but a fence-span bug had dropped the prose after fenced
-    blocks; rule 270 fixes it and the denominator is now 122 / 31.)*
+    blocks; rule 270 fixes it and the denominator is now 122 / 31. After the
+    navigation and local-conclusion laws the measured pair is expressions
+    **1 / 66** and boolean **0 / 17**, aggregate 1.20%, 0 contradictions.)*
 
 269. **A domain pack is a hashed theory over the one DSL; a witness is a span
     or a probe.** S3.1: `DomainPack::compile` sorts aliases and laws, declares
@@ -3012,6 +3014,28 @@ review rules for every change.
     `prose_before_and_after_a_fence_survives` pins the lead-in, the post-fence
     prose, and the excluded code. Falsifier: a post-fence prose sentence is
     absent, or a fenced code line is read as prose.
+
+271. **A sentence's "therefore" is a local derivation.** S3.2: the clause
+    splitter splits `X <predicate> and are/is therefore Y` into the premise
+    clause and a conclusion clause with the inherited subject; the marker makes
+    the second clause provenance (rule 200), not a premise. `entailments_with`
+    adds `sentence-conclusion` only inside one sentence, with the same subject
+    and the conclusion's object after the marker; the compact report marks it
+    entailed. Measured: expressions **1 entailed / 66 admitted (151.5 bps)**,
+    boolean **0 / 17**, aggregate **1.20% > the 0.71% floor**, 0
+    contradictions; the hermetic test pins one positive and the cross-sentence
+    negative. Falsifier: a "therefore" across two sentences, a different
+    subject, or an object before the marker yields an edge.
+
+272. **Navigation is a boundary, not a subject.** A section anchor
+    (`r[expr.super-macros]`) or a link definition (`[label]: url`) is its own
+    line and navigation, not prose; the reader now skips it as a boundary
+    instead of gluing it to the next sentence. Measured: the Rust Reference
+    subject `r expr.super macros...` is gone, the 60-line reference-definition
+    block is no longer a candidate, and boolean admissions rise **9 -> 17**;
+    the local `sentence-conclusion` law then reaches the floor in aggregate.
+    Falsifier: a label becomes a claim's subject, or a link definition becomes a
+    claim.
 
 ## Working method
 

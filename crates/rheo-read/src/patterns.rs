@@ -199,13 +199,25 @@ pub(crate) fn split_clauses_with(
         // coordination (`a, b, and c`) does not.
         let mut rest = trimmed;
         loop {
-            let split_at = [", whereas ", ", but ", ", so ", ", and ", " just as ", ": "]
+            let split_at = [
+                ", whereas ",
+                ", but ",
+                ", so ",
+                ", and ",
+                " just as ",
+                ": ",
+                " and are therefore ",
+                " and is therefore ",
+            ]
                 .iter()
                 .filter_map(|sep| {
                     rest.find(sep).and_then(|idx| {
                         let left = &rest[..idx];
                         let right = &rest[idx + sep.len()..];
                         let guarded = match *sep {
+                            " and are therefore " | " and is therefore " => {
+                                has_verb(left) && right.split_whitespace().count() >= 2
+                            }
                             ", and " | " just as " => has_verb(left) && has_verb(right),
                             // A colon introduces a claim only after a
                             // cataphoric lead-in (`the following syllogism:`),
@@ -238,6 +250,24 @@ pub(crate) fn split_clauses_with(
                 left.split_whitespace().count() >= 3
             };
             if left_ok && right.split_whitespace().count() >= 3 {
+                let separator = &rest[idx..idx + sep_len];
+                if separator == " and are therefore " || separator == " and is therefore " {
+                    // A coordinated predicate with an elided subject: the
+                    // sentence states its own conclusion. The subject is the
+                    // left clause's subject, and the marker makes the second
+                    // clause provenance (rule 200), not a premise.
+                    let copula = if separator.contains(" are ") { "are" } else { "is" };
+                    let tokens: Vec<&str> = left.split_whitespace().collect();
+                    if let Some(verb_at) = tokens
+                        .iter()
+                        .position(|token| is_verb(&token.to_lowercase()))
+                    {
+                        let subject = tokens[..verb_at].join(" ");
+                        parts.push(left.to_string());
+                        parts.push(format!("Therefore, {subject} {copula} {right}"));
+                        break;
+                    }
+                }
                 parts.push(left.to_string());
                 rest = right;
             } else {
