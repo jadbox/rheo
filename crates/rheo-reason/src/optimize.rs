@@ -2826,6 +2826,101 @@ fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<Stri
     Some(out.join("\n"))
 }
 
+
+/// Render a proved fused sum run from its term. Each component's tuple pattern
+/// contributes its live fields; a slot filled by two different names refuses.
+/// The counters, the merged binder, and the adds come from the term.
+fn emit_fused_sums(term: &crate::core_ir::CoreIR, indent: &str) -> Option<String> {
+    use crate::core_ir::{Atom, Node};
+    let Node::App { op, args } = &term.node else {
+        return None;
+    };
+    if op != "fused" || args.len() < 3 {
+        return None;
+    }
+    let Node::Atom(Atom::Place(collection)) = &args[0].node else {
+        return None;
+    };
+    let mut fields: Option<Vec<String>> = None;
+    let mut counters = Vec::new();
+    let mut adds = Vec::new();
+    for component in &args[1..] {
+        let Node::Fold(fold) = &component.node else {
+            return None;
+        };
+        if fold.step != "sum" {
+            return None;
+        }
+        let Some(Node::Atom(Atom::Var(name))) = fold.params.first().map(|param| &param.node)
+        else {
+            return None;
+        };
+        let Node::App {
+            op: source_op,
+            args: source,
+        } = &fold.source.node
+        else {
+            return None;
+        };
+        if source_op != "source" || source.len() != 2 {
+            return None;
+        }
+        if !matches!(&source[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
+            return None;
+        }
+        let Node::App { op: map_op, args: map } = &source[1].node else {
+            return None;
+        };
+        if map_op != "map" || map.len() != 3 {
+            return None;
+        }
+        if !matches!(&map[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
+            return None;
+        }
+        let Node::Atom(Atom::Var(pattern)) = &map[1].node else {
+            return None;
+        };
+        let Node::Atom(Atom::Lit(expr)) = &map[2].node else {
+            return None;
+        };
+        let slots: Vec<String> = pattern
+            .trim_start_matches('(')
+            .trim_end_matches(')')
+            .split(',')
+            .map(|slot| slot.trim().to_string())
+            .collect();
+        if slots.len() != 2 {
+            return None;
+        }
+        match &mut fields {
+            None => fields = Some(slots),
+            Some(existing) => {
+                if existing.len() != slots.len() {
+                    return None;
+                }
+                for (slot, incoming) in existing.iter_mut().zip(&slots) {
+                    if *slot == "_" {
+                        *slot = incoming.clone();
+                    } else if incoming != "_" && slot != incoming {
+                        return None;
+                    }
+                }
+            }
+        }
+        counters.push(format!("{indent}let mut {name} = 0.0;"));
+        adds.push(format!("{indent}    {name} += {expr};"));
+    }
+    let fields = fields?;
+    let mut out = counters;
+    out.push(format!(
+        "{indent}for ({}, {}) in {collection}.iter() {{",
+        fields[0], fields[1]
+    ));
+    out.extend(adds);
+    out.push(format!("{indent}}}"));
+    Some(out.join("\n"))
+}
+
 /// The count fusion's live certificate: the law's own emitted body, compiled
 /// and compared with the two-pass reference over every pair vector. A law
 /// whose output does not compile, disagrees on one case, or lets a seeded
@@ -2989,7 +3084,7 @@ fn fused_sums_certificate() -> Option<SumCertificate> {
 }
 
 fn prove_sums() -> Option<SumCertificate> {
-    const FIXTURE: &str = "let sf: f64 = x.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = x.iter().map(|(_, r)| *r).sum();\nlet sff: f64 = x.iter().map(|(f, _)| *f * *f).sum();";
+    const FIXTURE: &str = "let sf: f64 = x.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = x.iter().map(|(_, r)| *r).sum();\nlet sfr: f64 = x.iter().map(|(f, r)| *f * *r).sum();\nlet srr: f64 = x.iter().map(|(_, r)| *r * *r).sum();\nlet sff: f64 = x.iter().map(|(f, _)| *f * *f).sum();\nlet raw: f64 = x.iter().map(|(f, r)| (f - r).abs()).sum();";
     let (emitted, count) = rewrite_sums(
         FIXTURE,
         &|| {
@@ -3003,8 +3098,8 @@ fn prove_sums() -> Option<SumCertificate> {
     if count != 1 {
         return None;
     }
-    let candidate = format!("{emitted}\n(sf, sr, sff)");
-    let reference = "(x.iter().map(|(f, _)| *f).sum(), x.iter().map(|(_, r)| *r).sum(), x.iter().map(|(f, _)| *f * *f).sum())";
+    let candidate = format!("{emitted}\n(sf, sr, sfr, srr, sff, raw)");
+    let reference = "(x.iter().map(|(f, _)| *f).sum(), x.iter().map(|(_, r)| *r).sum(), x.iter().map(|(f, r)| *f * *r).sum(), x.iter().map(|(_, r)| *r * *r).sum(), x.iter().map(|(f, _)| *f * *f).sum(), x.iter().map(|(f, r)| (f - r).abs()).sum())";
     let cases: Vec<String> = vec![
         "&[]".to_string(),
         "&[(1.0, 2.0)]".to_string(),
@@ -3015,7 +3110,7 @@ fn prove_sums() -> Option<SumCertificate> {
         reference,
         candidate: &candidate,
         input: "&[(f64, f64)]",
-        output: "(f64, f64, f64)",
+        output: "(f64, f64, f64, f64, f64, f64)",
         cases: &cases,
     });
     let cases_checked = match live {
@@ -3027,13 +3122,13 @@ fn prove_sums() -> Option<SumCertificate> {
         emitted.replace("sr += *r;", "sr += *f;"),
         emitted.replace("sff += *f * *f;", "sff += *f;"),
     ] {
-        let candidate = format!("{mutant}\n(sf, sr, sff)");
+        let candidate = format!("{mutant}\n(sf, sr, sfr, srr, sff, raw)");
         if matches!(
             crate::text_oracle::differential(&crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[(f64, f64)]",
-                output: "(f64, f64, f64)",
+                output: "(f64, f64, f64, f64, f64, f64)",
                 cases: &cases,
             }),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }
@@ -3536,18 +3631,42 @@ fn rewrite_sums(
             at = next;
             continue;
         }
+        // The emission is the e-graph's, as for counts: build the run's sum
+        // pair, prove the fusion, extract the fused term, and render the
+        // merged tuple, counters, and adds from it.
         let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
-        for sum in &run {
-            out.push(format!("{indent}let mut {} = 0.0;", sum.name));
+        let run_text = lines[at..next].join("\n");
+        let Some((term, guards)) = sum_run_site(&run_text) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        let mut graph = egraph::EGraph::new();
+        let root = graph.add(&term);
+        if graph.saturate_fusion(guards, 8) == 0 {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
         }
-        out.push(format!(
-            "{indent}for ({}, {}) in {}.iter() {{",
-            field[0], field[1], run[0].coll
-        ));
-        for sum in &run {
-            out.push(format!("{indent}    {} += {};", sum.name, sum.expr));
-        }
-        out.push(format!("{indent}}}"));
+        let Some(extracted) = graph.extract(root) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        let Some(emitted) = emit_fused_sums(&extracted, indent) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        out.push(emitted);
         rewritten += 1;
         at = next;
     }

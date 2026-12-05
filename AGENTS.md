@@ -3209,6 +3209,18 @@ review rules for every change.
     now names its counters (`field`, `stale`). Falsifier: the emitter invents a
     name, the differential disagrees, or a rewrite fires without the proof.
 
+288. **A fused sum emits its merged tuple from the term.** S1.2: `sum_fold`
+    carries its binding name, and `emit_fused_sums` merges each component's
+    tuple pattern slot-wise (`_` is filled by a live field; two different names
+    refuse) and renders the counters, the merged binder, and the adds from the
+    extracted `fused` term. `fused_sums` keeps only the recognizer, the
+    differential certificate, and the e-graph proof. Measured: the six-sum
+    fixture is byte-identical, the certificate is now **k=6** (4 cases, 2
+    mutants), `rheo-reason` lib 573, `text_oracle` 1, clippy 0; the three
+    holdouts stay green and the census still projects **1** site (dzog3d
+    `run_bot`), 0 on `crates/`. Falsifier: a conflicting tuple field merges,
+    the k=6 differential disagrees, or a sum rewrites without the proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
