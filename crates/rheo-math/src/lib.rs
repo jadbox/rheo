@@ -13,6 +13,7 @@ pub mod units;
 mod hash;
 #[cfg(feature = "lp")]
 pub mod lp;
+#[cfg(feature = "lp")]
 pub mod notebook;
 #[cfg(feature = "lp")]
 pub mod spec;

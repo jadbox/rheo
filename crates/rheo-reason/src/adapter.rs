@@ -48,6 +48,10 @@ pub use crate::synthesis::{
     CascadeError, Certificate as CascadeCertificate, MAX_CONDITIONS, synthesize_cascade,
 };
 pub use crate::table::Options as CascadeOptions;
+pub use crate::cegis::{
+    CostDelta, Guard, GuardOp, JoinGuards, JoinShape, MathShape, Obligation, Synthesis, Theory,
+    egraph_site, join_site, math_site,
+};
 pub use crate::core_ir::{CoreIR, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};
 pub use crate::optimize::{fold_pair_site, fusion_site, site_term};

@@ -10,6 +10,7 @@ use crate::egraph::{self, Guards};
 use crate::refine::{profile, Cost, RealizationForm, ResourceProfile};
 use crate::synthesis;
 use crate::table::{Decision, Options, Tree};
+use rheo_math::exact::{format_exact, parse as parse_exact};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +197,7 @@ pub enum Certificate {
     Table(TableWitness),
     EGraph(EGraphWitness),
     Join(JoinWitness),
+    Math(MathWitness),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +226,8 @@ pub struct JoinShape {
     pub right: String,
     pub left_key: String,
     pub right_key: String,
+    /// A pure residual over the two binders, e.g. `!scopes.contains(...)`.
+    pub residual: Option<String>,
 }
 
 /// The six obligations a join site must discharge. The adapter that reads
@@ -249,11 +253,55 @@ impl JoinGuards {
     }
 }
 
+/// One affine guard on a subject: `energy >= 1.8`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardOp {
+    Ge,
+    Gt,
+    Le,
+    Lt,
+}
+
+impl GuardOp {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Ge => ">=",
+            Self::Gt => ">",
+            Self::Le => "<=",
+            Self::Lt => "<",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guard {
+    pub op: GuardOp,
+    pub bound: String,
+}
+
+/// Two guards on one subject. If one implies the other, the weaker is a dead
+/// distinction and the exact rationals are the witness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MathShape {
+    pub subject: String,
+    pub first: Guard,
+    pub second: Guard,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MathWitness {
+    pub site: String,
+    pub kept: String,
+    pub removed: String,
+    pub witness: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinWitness {
     pub site: String,
     pub key: (String, String),
     pub body: &'static str,
+    pub residual: Option<String>,
     pub obligations: Vec<Obligation>,
 }
 
@@ -263,6 +311,7 @@ impl Certificate {
             Self::Table(_) => Theory::Table,
             Self::EGraph(_) => Theory::EGraph,
             Self::Join(_) => Theory::Join,
+            Self::Math(_) => Theory::Math,
         }
     }
 
@@ -281,13 +330,22 @@ impl Certificate {
                 witness.site, witness.proof_steps, witness.checked, witness.realization
             ),
             Self::Join(witness) => format!(
-                "join {}; {} = {}; body {}; obligations {}/{}",
+                "join {}; {} = {}; body {}{}; obligations {}/{}",
                 witness.site,
                 witness.key.0,
                 witness.key.1,
                 witness.body,
+                witness
+                    .residual
+                    .as_deref()
+                    .map(|residual| format!(", residual {residual}"))
+                    .unwrap_or_default(),
                 witness.obligations.iter().filter(|o| o.proved).count(),
                 witness.obligations.len()
+            ),
+            Self::Math(witness) => format!(
+                "math {}; kept {}; removed {}; {}",
+                witness.site, witness.kept, witness.removed, witness.witness
             ),
         }
     }
@@ -513,14 +571,15 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
             CoreIR::lit(shape.right_key.clone()),
         ],
     );
-    let probe = CoreIR::app(
-        "probe_join",
-        vec![
-            CoreIR::place(shape.left.clone()),
-            CoreIR::lit(shape.left_key.clone()),
-            CoreIR::var("__index"),
-        ],
-    );
+    let mut probe_args = vec![
+        CoreIR::place(shape.left.clone()),
+        CoreIR::lit(shape.left_key.clone()),
+        CoreIR::var("__index"),
+    ];
+    if let Some(residual) = &shape.residual {
+        probe_args.push(CoreIR::lit(residual.clone()));
+    }
+    let probe = CoreIR::app("probe_join", probe_args);
     let candidate = CoreIR {
         node: Node::Let {
             name: "__index".to_string(),
@@ -561,6 +620,7 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         site: format!("{} join {}", shape.left, shape.right),
         key: (shape.left_key.clone(), shape.right_key.clone()),
         body: "count",
+        residual: shape.residual.clone(),
         obligations: obligations.clone(),
     };
     Synthesis {
@@ -588,6 +648,127 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
             }
         },
         certificate: live.then_some(Certificate::Join(witness)),
+    }
+}
+
+/// The math theory through the driver: two guards on one subject where one
+/// implies the other. The witness is the exact rational comparison; no float.
+pub fn math_site(shape: &MathShape) -> Synthesis {
+    let source = CoreIR::app(
+        "and",
+        vec![
+            guard_term(&shape.subject, &shape.first),
+            guard_term(&shape.subject, &shape.second),
+        ],
+    );
+    let (Ok(first), Ok(second)) = (
+        parse_exact(&shape.first.bound),
+        parse_exact(&shape.second.bound),
+    ) else {
+        return math_refusal(source, "the guard bounds are not exact numbers");
+    };
+    let first_implies = implies(shape.first.op, &first, shape.second.op, &second);
+    let second_implies = implies(shape.second.op, &second, shape.first.op, &first);
+    let (kept, removed, kept_bound, removed_bound) = match (first_implies, second_implies) {
+        (true, false) => (&shape.first, &shape.second, &first, &second),
+        (false, true) => (&shape.second, &shape.first, &second, &first),
+        (true, true) => (&shape.first, &shape.second, &first, &second),
+        (false, false) => return math_refusal(source, "neither guard is redundant"),
+    };
+    let kept_text = format!("{} {}", kept.op.text(), format_exact(kept_bound));
+    let removed_text = format!("{} {}", removed.op.text(), format_exact(removed_bound));
+    let reason = format!(
+        "{} {} {} implies {} {}",
+        shape.subject,
+        kept.op.text(),
+        format_exact(kept_bound),
+        removed.op.text(),
+        format_exact(removed_bound)
+    );
+    let obligations = vec![
+        Obligation {
+            name: "same_subject",
+            proved: true,
+        },
+        Obligation {
+            name: "exact_bounds",
+            proved: true,
+        },
+        Obligation {
+            name: "pure_guard",
+            proved: true,
+        },
+    ];
+    let evidence = Evidence::Obligations {
+        proved: obligations.len(),
+        total: obligations.len(),
+    };
+    let witness = MathWitness {
+        site: shape.subject.clone(),
+        kept: kept_text,
+        removed: removed_text,
+        witness: reason,
+    };
+    Synthesis {
+        proposal: Proposal {
+            theory: Theory::Math,
+            source,
+            candidate: guard_term(&shape.subject, kept),
+            measure: Measure {
+                distinctions_before: 2,
+                distinctions_after: 1,
+                passes_before: 0,
+                passes_after: 0,
+                checks_before: 0,
+                checks_after: 0,
+            },
+            cost: CostDelta::DeadGuardRemoved { count: 1 },
+            obligations,
+        },
+        verdict: Verdict::Live(evidence),
+        certificate: Some(Certificate::Math(witness)),
+    }
+}
+
+fn guard_term(subject: &str, guard: &Guard) -> CoreIR {
+    CoreIR::app(
+        "guard",
+        vec![
+            CoreIR::place(subject.to_string()),
+            CoreIR::lit(guard.op.text()),
+            CoreIR::lit(guard.bound.clone()),
+        ],
+    )
+}
+
+/// `strong` (the kept guard) implies `weak` (the removed one).
+fn implies(strong: GuardOp, a: &rheo_math::Exact, weak: GuardOp, b: &rheo_math::Exact) -> bool {
+    use GuardOp::{Ge, Gt, Le, Lt};
+    match (strong, weak) {
+        (Ge, Ge) => a >= b,
+        (Ge, Gt) => a > b,
+        (Gt, Ge) | (Gt, Gt) => a >= b,
+        (Le, Le) | (Le, Lt) => a <= b,
+        (Lt, Le) | (Lt, Lt) => a <= b,
+        _ => false,
+    }
+}
+
+fn math_refusal(source: CoreIR, why: &str) -> Synthesis {
+    Synthesis {
+        proposal: Proposal {
+            theory: Theory::Math,
+            candidate: source.clone(),
+            source,
+            measure: empty_measure(),
+            cost: CostDelta::CanonicalNormalization,
+            obligations: Vec::new(),
+        },
+        verdict: Verdict::Refused {
+            phase: "math",
+            why: why.to_string(),
+        },
+        certificate: None,
     }
 }
 
@@ -743,6 +924,7 @@ mod tests {
             right: "asserts".to_string(),
             left_key: "claim".to_string(),
             right_key: "asserted_claim".to_string(),
+            residual: Some("!scopes.contains(&(argument.clone(), scope.clone()))".to_string()),
         };
         let guards = JoinGuards {
             independent_inner: true,
@@ -771,6 +953,11 @@ mod tests {
         assert!(matches!(certificate, Certificate::Join(_)));
         assert_eq!(certificate.theory(), Theory::Join);
         assert!(certificate.receipt().contains("count"), "{}", certificate.receipt());
+        assert!(
+            certificate.receipt().contains("scopes.contains"),
+            "{}",
+            certificate.receipt()
+        );
     }
 
     #[test]
@@ -780,6 +967,7 @@ mod tests {
             right: "asserts".to_string(),
             left_key: "claim".to_string(),
             right_key: "asserted_claim".to_string(),
+            residual: Some("!scopes.contains(&(argument.clone(), scope.clone()))".to_string()),
         };
         let synthesis = join_site(
             &shape,
@@ -805,6 +993,85 @@ mod tests {
                 .iter()
                 .any(|o| o.name == "no_aliasing_mutation" && !o.proved)
         );
+    }
+
+    #[test]
+    fn the_math_theory_drops_a_redundant_guard_exactly() {
+        let shape = MathShape {
+            subject: "energy".to_string(),
+            first: Guard {
+                op: GuardOp::Ge,
+                bound: "1.8".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Ge,
+                bound: "1.75".to_string(),
+            },
+        };
+        let synthesis = math_site(&shape);
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        assert_eq!(synthesis.proposal.theory, Theory::Math);
+        assert_eq!(synthesis.proposal.measure.distinctions_before, 2);
+        assert_eq!(synthesis.proposal.measure.distinctions_after, 1);
+        assert_eq!(
+            synthesis.proposal.cost,
+            CostDelta::DeadGuardRemoved { count: 1 }
+        );
+        let certificate = synthesis.certificate.expect("certificate");
+        match certificate {
+            Certificate::Math(witness) => {
+                assert_eq!(witness.kept, ">= 1.8");
+                assert_eq!(witness.removed, ">= 1.75");
+                assert!(witness.witness.contains("1.8"), "{witness:?}");
+            }
+            other => panic!("expected a math witness, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_stronger_lower_bound_is_kept() {
+        let shape = MathShape {
+            subject: "energy".to_string(),
+            first: Guard {
+                op: GuardOp::Ge,
+                bound: "2".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Ge,
+                bound: "3".to_string(),
+            },
+        };
+        let synthesis = math_site(&shape);
+        let Certificate::Math(witness) = synthesis.certificate.expect("certificate") else {
+            panic!("expected a math witness");
+        };
+        assert_eq!(witness.kept, ">= 3");
+        assert_eq!(witness.removed, ">= 2");
+    }
+
+    #[test]
+    fn a_non_implying_guard_pair_refuses() {
+        let shape = MathShape {
+            subject: "energy".to_string(),
+            first: Guard {
+                op: GuardOp::Ge,
+                bound: "1.8".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Le,
+                bound: "2.0".to_string(),
+            },
+        };
+        let synthesis = math_site(&shape);
+        assert!(!synthesis.live());
+        assert!(matches!(
+            synthesis.verdict,
+            Verdict::Refused {
+                phase: "math",
+                ..
+            }
+        ));
+        assert!(synthesis.certificate.is_none());
     }
 
     #[test]

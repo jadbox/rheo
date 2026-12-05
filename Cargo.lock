@@ -709,6 +709,7 @@ name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
  "rheo-algebra",
+ "rheo-math",
  "unicode-segmentation",
 ]
 

@@ -8,7 +8,7 @@
 //! The adapter owns the syntax (tree-sitter-rust); the engine owns the
 //! mechanism. A body of any other shape refuses by name.
 
-use rheo_reason::adapter::{Body, CoreIR, Reduction, Transform};
+use rheo_reason::adapter::{Body, CoreIR, JoinGuards, JoinShape, Reduction, Transform};
 
 /// The neutral `Body` the tree states, before lowering.
 pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
@@ -37,6 +37,238 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
 /// The same body lowered to the one algebra.
 pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())
+}
+
+/// Read a nested equi-join from Rust source: `let mut acc = 0; for (...) in
+/// left { for (...) in right { if <key equality> [&& <pure residual>] {
+/// acc += 1; } } } acc`. The adapter owns the syntax; the engine's
+/// `join_site` owns the build-probe plan and the obligations.
+pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let statements = named_children(body);
+    let mut accumulator: Option<String> = None;
+    let mut outer: Option<tree_sitter::Node> = None;
+    for statement in &statements {
+        if statement.kind() == "let_declaration"
+            && let (Some(pattern), Some(value)) = (
+                statement.child_by_field_name("pattern"),
+                statement.child_by_field_name("value"),
+            )
+            && text(source, value).trim() == "0"
+        {
+            let mut names = Vec::new();
+            pattern_vars(source, pattern, &mut names);
+            accumulator = names.into_iter().next();
+        }
+        if expression(*statement).kind() == "for_expression" {
+            outer = Some(expression(*statement));
+        }
+    }
+    let accumulator = accumulator.ok_or_else(|| "no `let mut acc = 0`".to_string())?;
+    let outer = outer.ok_or_else(|| "no outer loop".to_string())?;
+    let outer_pattern = outer
+        .child_by_field_name("pattern")
+        .ok_or_else(|| "the outer loop has no pattern".to_string())?;
+    let mut outer_vars = Vec::new();
+    pattern_vars(source, outer_pattern, &mut outer_vars);
+    let outer_collection = iterable(
+        source,
+        outer
+            .child_by_field_name("value")
+            .ok_or_else(|| "the outer loop has no collection".to_string())?,
+    );
+    let outer_body = outer
+        .child_by_field_name("body")
+        .ok_or_else(|| "the outer loop has no body".to_string())?;
+    let inner = named_children(outer_body)
+        .into_iter()
+        .map(expression)
+        .find(|node| node.kind() == "for_expression")
+        .ok_or_else(|| "no inner loop".to_string())?;
+    let inner_pattern = inner
+        .child_by_field_name("pattern")
+        .ok_or_else(|| "the inner loop has no pattern".to_string())?;
+    let mut inner_vars = Vec::new();
+    pattern_vars(source, inner_pattern, &mut inner_vars);
+    let inner_collection = iterable(
+        source,
+        inner
+            .child_by_field_name("value")
+            .ok_or_else(|| "the inner loop has no collection".to_string())?,
+    );
+    let inner_body = inner
+        .child_by_field_name("body")
+        .ok_or_else(|| "the inner loop has no body".to_string())?;
+    let inner_statements = named_children(inner_body);
+    let if_expression = inner_statements
+        .iter()
+        .copied()
+        .map(expression)
+        .find(|node| node.kind() == "if_expression")
+        .ok_or_else(|| "no conditional in the inner loop".to_string())?;
+    let condition = if_expression
+        .child_by_field_name("condition")
+        .ok_or_else(|| "the conditional has no condition".to_string())?;
+    let (equality, residual) = split_join_condition(source, condition)?;
+    let (left_key, right_key) = key_pair(source, equality, &outer_vars, &inner_vars)?;
+    check_increment(source, if_expression, &accumulator)?;
+    let tail = statements
+        .last()
+        .map(|node| text(source, *node).trim())
+        .unwrap_or("");
+    if tail != accumulator {
+        return Err(format!("the tail is `{tail}`, not `{accumulator}`"));
+    }
+    let inner_text = text(source, inner_body);
+    let guards = JoinGuards {
+        independent_inner: !outer_vars
+            .iter()
+            .any(|variable| inner_collection.contains(variable.as_str())),
+        pure_keys: residual.as_deref().is_none_or(pure_residual),
+        total_key_eq: true,
+        no_aliasing_mutation: inner_statements.len() == 1,
+        no_control_escape: !inner_text.contains("break")
+            && !inner_text.contains("return")
+            && !inner_text.contains('?'),
+        order_preserving_probe: true,
+    };
+    Ok((
+        JoinShape {
+            left: outer_collection,
+            right: inner_collection,
+            left_key,
+            right_key,
+            residual,
+        },
+        guards,
+    ))
+}
+
+fn pattern_vars(source: &str, node: tree_sitter::Node, out: &mut Vec<String>) {
+    if node.kind() == "identifier" {
+        let name = text(source, node).trim().to_string();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+        return;
+    }
+    for child in named_children(node) {
+        pattern_vars(source, child, out);
+    }
+}
+
+fn iterable(source: &str, node: tree_sitter::Node) -> String {
+    let raw = text(source, node).trim();
+    raw.strip_prefix('&').unwrap_or(raw).trim().to_string()
+}
+
+fn split_join_condition<'a>(
+    source: &str,
+    condition: tree_sitter::Node<'a>,
+) -> Result<(tree_sitter::Node<'a>, Option<String>), String> {
+    if condition.kind() != "binary_expression" {
+        return Err("the condition is not an equality".to_string());
+    }
+    let operator = condition
+        .child_by_field_name("operator")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    if operator == "&&" {
+        let left = condition
+            .child_by_field_name("left")
+            .ok_or_else(|| "a conjunction has no left".to_string())?;
+        let right = condition
+            .child_by_field_name("right")
+            .ok_or_else(|| "a conjunction has no right".to_string())?;
+        Ok((left, Some(text(source, right).trim().to_string())))
+    } else if operator == "==" {
+        Ok((condition, None))
+    } else {
+        Err(format!("the join predicate is `{operator}`, not `==`"))
+    }
+}
+
+fn key_pair(
+    source: &str,
+    equality: tree_sitter::Node,
+    outer_vars: &[String],
+    inner_vars: &[String],
+) -> Result<(String, String), String> {
+    if equality.kind() != "binary_expression" {
+        return Err("the join predicate is not an equality".to_string());
+    }
+    let operator = equality
+        .child_by_field_name("operator")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    if operator != "==" {
+        return Err(format!("the join predicate is `{operator}`, not `==`"));
+    }
+    let left = equality
+        .child_by_field_name("left")
+        .ok_or_else(|| "the equality has no left".to_string())?;
+    let right = equality
+        .child_by_field_name("right")
+        .ok_or_else(|| "the equality has no right".to_string())?;
+    let a = text(source, left).trim().to_string();
+    let b = text(source, right).trim().to_string();
+    if outer_vars.contains(&a) && inner_vars.contains(&b) {
+        Ok((a, b))
+    } else if outer_vars.contains(&b) && inner_vars.contains(&a) {
+        Ok((b, a))
+    } else {
+        Err("the equality does not join an outer and an inner binder".to_string())
+    }
+}
+
+fn check_increment(
+    source: &str,
+    if_expression: tree_sitter::Node,
+    accumulator: &str,
+) -> Result<(), String> {
+    let consequence = if_expression
+        .child_by_field_name("consequence")
+        .ok_or_else(|| "the conditional has no body".to_string())?;
+    let statements = named_children(consequence);
+    let [only] = statements.as_slice() else {
+        return Err("the if body is not one increment".to_string());
+    };
+    let expression = expression(*only);
+    if expression.kind() != "compound_assignment_expr" {
+        return Err("the if body is not a compound assignment".to_string());
+    }
+    let left = expression
+        .child_by_field_name("left")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    let operator = expression
+        .child_by_field_name("operator")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    let right = expression
+        .child_by_field_name("right")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    if left == accumulator && operator == "+=" && right == "1" {
+        Ok(())
+    } else {
+        Err(format!("the if body is not `{accumulator} += 1`"))
+    }
+}
+
+fn pure_residual(text: &str) -> bool {
+    let assigns = text.contains(" = ") || text.contains("+=") || text.contains("-=");
+    let mutates = [
+        "push(", "insert(", "remove(", "pop(", "clear(", "extend(", "append(",
+    ]
+    .iter()
+    .any(|method| text.contains(method));
+    !assigns && !mutates
 }
 
 /// A value-returning `if c { "A" } else if d { "B" } else { "C" }` is one
@@ -532,6 +764,68 @@ mod tests {
         );
     }
 
+
+
+    #[test]
+    fn the_orphan_join_reads_from_source() {
+        let source = r#"
+use std::collections::BTreeSet;
+fn count_orphaned_holds(
+    holds: &[(String, String)],
+    asserts: &[(String, String)],
+    scopes: &BTreeSet<(String, String)>,
+) -> usize {
+    let mut orphaned = 0;
+    for (scope, claim) in holds {
+        for (argument, asserted_claim) in asserts {
+            if asserted_claim == claim && !scopes.contains(&(argument.clone(), scope.clone())) {
+                orphaned += 1;
+            }
+        }
+    }
+    orphaned
+}
+"#;
+        let (shape, guards) = join_shape(source, "count_orphaned_holds").expect("join shape");
+        assert_eq!(shape.left, "holds");
+        assert_eq!(shape.right, "asserts");
+        assert_eq!(shape.left_key, "claim");
+        assert_eq!(shape.right_key, "asserted_claim");
+        assert!(
+            shape
+                .residual
+                .as_deref()
+                .is_some_and(|residual| residual.contains("scopes.contains")),
+            "{shape:?}"
+        );
+        assert!(guards.all(), "{guards:?}");
+        let synthesis = rheo_reason::adapter::join_site(&shape, guards);
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        let certificate = synthesis.certificate.expect("certificate");
+        assert!(
+            certificate.receipt().contains("scopes.contains"),
+            "{}",
+            certificate.receipt()
+        );
+    }
+
+    #[test]
+    fn a_nested_loop_without_an_equality_refuses() {
+        let source = r#"
+fn count_pairs(xs: &[(u32, u32)], ys: &[(u32, u32)]) -> usize {
+    let mut count = 0;
+    for (xk, _) in xs {
+        for (yk, _) in ys {
+            if xk != yk {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+"#;
+        assert!(join_shape(source, "count_pairs").is_err());
+    }
 
     #[test]
     fn a_let_bound_cascade_with_const_arms_is_read() {

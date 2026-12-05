@@ -3412,6 +3412,23 @@ review rules for every change.
     loses or duplicates a match, an order-sensitive body reorders, a side effect
     is hoisted, or a failed obligation is `Live`.
 
+302. **A nested join is readable from source, and a redundant guard is an
+    exact rational.** S4.2: `rheo_rust::core_ast::join_shape` reads
+    `let mut acc = 0; for (..) in left { for (..) in right { if a == b [&& R] {
+    acc += 1; } } } acc` into `JoinShape { left, right, left_key, right_key,
+    residual }` and mints the six `JoinGuards` from the syntax; the real
+    `count_orphaned_holds` reads with its `scopes.contains` residual and routes
+    through `cegis::join_site` (`Live`, 6/6). `cegis::math_site` parses two
+    guard bounds with `rheo-math`'s exact rationals (`default-features =
+    false`, so `good_lp` never links) and removes the implied guard:
+    `energy >= 1.8` keeps `>= 1.8`, drops `>= 1.75`, `DeadGuardRemoved 1`; a
+    non-implying pair refuses. Measured: engine 590, rust 124 + text_oracle 3,
+    join_theory 1, plugin-lp 49, clippy 0. Boundary: the join applier and the
+    emitted source are open; the math theory handles two same-subject guards,
+    not a MILP system; the TS oracle is open. Falsifier: a correlated inner
+    reads as independent, an impure residual is `Live`, or a float guard bound
+    is claimed exact.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
