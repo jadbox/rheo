@@ -39,6 +39,15 @@ fn a_written_therefore_marks_the_conclusion() {
 }
 
 #[test]
+fn a_written_so_marks_the_conclusion() {
+    let text = "If today is Tuesday, then John will go to work.\nToday is Tuesday.\nSo, John will go to work.\n";
+    let doc = read_document("doc", text, &is_verb);
+    let derived = modus_ponens(&doc.specs);
+    assert_eq!(derived.len(), 1, "{derived:?}");
+    assert!(derived[0].stated, "{derived:?}");
+}
+
+#[test]
 fn a_premise_from_another_paragraph_is_not_used() {
     // The conditional is in one argument; the assertion is in another passage.
     // The document-wide scan still finds it; the argument scope refuses it.

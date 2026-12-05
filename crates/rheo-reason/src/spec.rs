@@ -2229,14 +2229,23 @@ pub struct Derivation {
     pub stated: bool,
 }
 
-/// A sentence's conclusion lead, if any: `∴` or `Therefore,`/`Thus,`/
-/// `Hence,`/`Consequently,`. The marker is provenance, not the subject, and a
-/// conclusion is not an asserted premise.
+/// A sentence's conclusion lead, if any: `∴` or the conclusion
+/// indicators `Therefore,`/`Thus,`/`Hence,`/`Consequently,`/`Accordingly,`/
+/// `So,`/`So:`. The marker is provenance, not the subject, and a conclusion is
+/// not an asserted premise.
 fn conclusion_body(body: &str) -> (&str, bool) {
     if let Some(rest) = body.strip_prefix('∴') {
         return (rest.trim_start(), true);
     }
-    for cue in ["Therefore,", "Thus,", "Hence,", "Consequently,"] {
+    for cue in [
+        "Therefore,",
+        "Thus,",
+        "Hence,",
+        "Consequently,",
+        "Accordingly,",
+        "So,",
+        "So:",
+    ] {
         if let Some(rest) = body.strip_prefix(cue) {
             return (rest.trim_start(), true);
         }

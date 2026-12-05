@@ -2531,6 +2531,29 @@ pub fn entailments_with_wordnet(graph: &GraphReport, wordnet: &WordNet) -> Vec<E
     entailments_with(graph, Some(wordnet))
 }
 
+/// A premise or bridge stated after the conclusion is not its support: the
+/// discourse order is the interval order. A conclusion line is the argument's
+/// result, not a premise for a later one.
+fn chain_precedes(
+    premise: &crate::graph::ClaimRow,
+    bridge: &crate::graph::ClaimRow,
+    conclusion: &crate::graph::ClaimRow,
+) -> bool {
+    !premise_is_conclusion(premise)
+        && !premise_is_conclusion(bridge)
+        && premise.page <= conclusion.page
+        && bridge.page <= conclusion.page
+        // A declared theory is stated on one page spread; a worked example in
+        // another chapter is not a premise of it.
+        && premise.page.abs_diff(conclusion.page) <= 1
+        && bridge.page.abs_diff(conclusion.page) <= 1
+}
+
+fn premise_is_conclusion(claim: &crate::graph::ClaimRow) -> bool {
+    rheo_reason::spec::is_conclusion(&claim.clause)
+        || rheo_reason::spec::is_conclusion(&claim.sentence)
+}
+
 fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entailment> {
     let admitted: Vec<&crate::graph::ClaimRow> = graph
         .claims
@@ -2631,32 +2654,36 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
+        let premise_ok = !premise_is_conclusion(claim);
         if claim.pattern == "definition" {
-            definitions_by_subject
-                .entry(lemma(&claim.subject))
-                .or_default()
-                .push(claim);
+            if premise_ok {
+                definitions_by_subject
+                    .entry(lemma(&claim.subject))
+                    .or_default()
+                    .push(claim);
+            }
             defined_terms.insert(lemma(&claim.subject));
         }
-        if claim.pattern == "has" {
+        if claim.pattern == "has" && premise_ok {
             has_by_subject
                 .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
         }
-        if claim.pattern == "negative_definition" {
+        if claim.pattern == "negative_definition" && premise_ok {
             negative_by_subject
                 .entry(lemma(&claim.subject))
                 .or_default()
                 .push(claim);
         }
-        if claim.pattern == "particular_definition" {
+        if claim.pattern == "particular_definition" && premise_ok {
             particular_by_object
                 .entry(lemma(&claim.object))
                 .or_default()
                 .push(claim);
         }
-        if matches!(claim.pattern.as_str(), "definition" | "property" | "rule")
+        if premise_ok
+            && matches!(claim.pattern.as_str(), "definition" | "property" | "rule")
             && (matches!(claim.verb.as_str(), "is" | "are" | "was" | "were")
                 || claim.verb.starts_with("is ")
                 || claim.verb.starts_with("are ")
@@ -2720,6 +2747,20 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     {
                         continue;
                     }
+                    // A universal premise does not entail an existence claim;
+                    // a particular premise does not entail a universal. The
+                    // conclusion is a class definition, not a value.
+                    let expected = if premise.pattern == "particular_definition" {
+                        "particular_definition"
+                    } else {
+                        "definition"
+                    };
+                    if conclusion.pattern != expected {
+                        continue;
+                    }
+                    if !chain_precedes(premise, bridge, conclusion) {
+                        continue;
+                    }
                     out.push(Entailment {
                         premise: premise.id.clone(),
                         rule_id: if premise.pattern == "particular_definition" {
@@ -2758,6 +2799,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                         || conclusion.id == premise.id
                         || conclusion.id == bridge.id
                         || concluded.contains(&conclusion.id)
+                        || !chain_precedes(premise, bridge, conclusion)
                     {
                         continue;
                     }
@@ -2795,6 +2837,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                         || conclusion.id == premise.id
                         || conclusion.id == bridge.id
                         || concluded.contains(&conclusion.id)
+                        || !chain_precedes(premise, bridge, conclusion)
                     {
                         continue;
                     }
@@ -2839,6 +2882,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || conclusion.id == premise.id
                     || conclusion.id == bridge.id
                     || concluded.contains(&conclusion.id)
+                    || !chain_precedes(premise, bridge, conclusion)
                 {
                     continue;
                 }
@@ -2879,6 +2923,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || conclusion.id == bridge.id
                     || conclusion.id == particular.id
                     || concluded.contains(&conclusion.id)
+                    || !chain_precedes(particular, bridge, conclusion)
                 {
                     continue;
                 }
@@ -2919,6 +2964,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || conclusion.id == bridge.id
                     || conclusion.id == particular.id
                     || concluded.contains(&conclusion.id)
+                    || !chain_precedes(particular, bridge, conclusion)
                 {
                     continue;
                 }
@@ -2959,6 +3005,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || conclusion.id == positive.id
                     || conclusion.id == particular.id
                     || concluded.contains(&conclusion.id)
+                    || !chain_precedes(particular, positive, conclusion)
                 {
                     continue;
                 }
@@ -2999,6 +3046,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || conclusion.id == definition.id
                     || conclusion.id == particular.id
                     || concluded.contains(&conclusion.id)
+                    || !chain_precedes(particular, definition, conclusion)
                 {
                     continue;
                 }
@@ -3800,6 +3848,9 @@ pub fn reduction_entailments(
         {
             continue;
         }
+        if premise_is_conclusion(claim) {
+            continue;
+        }
         if claim.subject.split_whitespace().count() > 8
             || claim.object.split_whitespace().count() > 8
         {
@@ -3844,6 +3895,14 @@ pub fn reduction_entailments(
         let Some((last, via)) = parent.get(object) else {
             continue;
         };
+        if last.page.abs_diff(conclusion.page) > 1 {
+            continue;
+        }
+        // A path through the subject or the object is the edge itself, not a
+        // reduction: `f -> x via f` proves nothing.
+        if via.as_str() == subject.as_str() || via.as_str() == object.as_str() {
+            continue;
+        }
         out.push(Entailment {
             premise: last.id.clone(),
             rule_id: "transitive-reduction".to_string(),

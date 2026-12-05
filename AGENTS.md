@@ -2294,6 +2294,25 @@ review rules for every change.
     factual premise. Falsifier: an entailed claim is cut while its premise is
     itself entailed, or a stated conclusion is not counted.
 
+203. **A chain is a local theory; a universal premise does not entail an
+    existence claim.** `chain_precedes` requires the premise and bridge not to
+    be conclusion lines, not later than the conclusion, and within one page
+    spread; the positive chain's conclusion is a `definition` for a universal
+    premise and a `particular_definition` for a particular one;
+    `reduction_entailments` refuses a path through the subject or the object (a
+    self-loop is not a reduction). The conclusion indicators now include
+    `So,`/`So:`/`Accordingly,` (forallx's own list). Measured on forallx: **19
+    -> 3 entailed claims** — the p220 Barbara form (`All H are G` + `All G are
+    F` -> `All H are F`), the p246-247 atomic-formula chain (`Nothing else is
+    an atomic formula` + `Every atomic formula is a formula` -> `Nothing else
+    is a formula`), and the p236 conjunction (`domain: people`); roots
+    **2,137 / 2,140**, UDR 0, status `checked`, witness sound. The p315/p323
+    cross-chapter example joins and the invalid `Some` conclusion from a
+    universal premise are gone. **0 entailment cuts** remain: the p220/p247
+    conclusions are also reduction/conjunction targets, so the cut refuses.
+    Falsifier: a cross-chapter premise or a particular conclusion from a
+    universal fires, or a legitimate adjacent-page chain is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
