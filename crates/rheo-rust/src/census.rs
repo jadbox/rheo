@@ -278,8 +278,14 @@ pub struct ReductionReceipt {
     /// rewrite measured **+5** lines (rule 225); a projection is never a
     /// landing.
     pub saved_lines: isize,
-    /// `restores && domain && saved_lines > 0`. A zero or negative projection
-    /// is refused: the estimator cannot see a call site it would lengthen.
+    /// `((group - 1) - params) * 10_000 / group`: the distinctions the
+    /// abstraction removes (the duplicate bodies) minus the parameters the
+    /// LGG adds. A negative value is a net-negative abstraction; it introduces
+    /// at least as many distinctions as it removes (rule 239).
+    pub delta_r_dist_bps: i64,
+    /// `restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0`. A
+    /// zero or negative line projection is refused, and so is a net-negative
+    /// distinction abstraction.
     pub candidate: bool,
 }
 
@@ -481,17 +487,24 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     // A caller keeps its signature and closing brace (+2) and pays one call.
     let call_lines = entries.len() * 3;
     let saved_lines = source_lines as isize - (shared_lines as isize + call_lines as isize);
+    let group = entries.len();
+    let delta_r_dist_bps = if group == 0 {
+        0
+    } else {
+        ((group as i64 - 1) - params as i64) * 10_000 / group as i64
+    };
     Some(ReductionReceipt {
         skeleton,
         domain,
         params,
         restores,
-        group: entries.len(),
+        group,
         source_lines,
         shared_lines,
         call_lines,
         saved_lines,
-        candidate: restores && domain && saved_lines > 0,
+        delta_r_dist_bps,
+        candidate: restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0,
     })
 }
 

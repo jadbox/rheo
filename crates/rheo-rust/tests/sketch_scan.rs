@@ -141,6 +141,7 @@ fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
     assert!(receipt.domain, "{receipt:?}");
     assert!(receipt.params >= 1, "the predicate is a parameter: {receipt:?}");
     assert!(receipt.saved_lines > 0, "{receipt:?}");
+    assert!(receipt.delta_r_dist_bps >= 0, "{receipt:?}");
     assert!(receipt.candidate, "{receipt:?}");
 
     // A control skeleton (`Seq[return_if, value]`) is glue, not a domain
@@ -198,6 +199,35 @@ fn a_projection_that_does_not_shrink_is_not_a_candidate() {
     assert_eq!(receipt.skeleton, "fold", "{receipt:?}");
     assert!(receipt.saved_lines <= 0, "the projection does not shrink: {receipt:?}");
     assert!(!receipt.candidate, "a non-shrinking projection is refused: {receipt:?}");
+}
+
+#[test]
+fn a_net_negative_abstraction_is_refused() {
+    // Two bodies differ in two distinctions (the filter predicate and the map
+    // value) but save only one body: the abstraction adds as many distinctions
+    // as it removes, so it is net-negative even though the call sites shrink.
+    let a = "pub fn eu_amount(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.region == \"EU\")\n        .map(|o| o.amount)\n        .sum()\n}\n";
+    let b = "pub fn big_value(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.amount > 100)\n        .map(|o| o.value)\n        .sum()\n}\n";
+    let facts = vec![
+        fact("eu_amount", a, vec!["reduce"]),
+        fact("big_value", b, vec!["reduce"]),
+    ];
+    let clusters = rheo_rust::census::sketch_scan(&facts);
+    let receipt = clusters
+        .iter()
+        .find(|cluster| cluster.sketch == "reduce")
+        .and_then(|cluster| cluster.receipt.as_ref())
+        .expect("fold receipt");
+    assert!(receipt.restores, "{receipt:?}");
+    assert_eq!(
+        receipt.params, 2,
+        "the predicate and the value are two distinctions: {receipt:?}"
+    );
+    assert!(receipt.delta_r_dist_bps < 0, "{receipt:?}");
+    assert!(
+        !receipt.candidate,
+        "a net-negative abstraction is refused: {receipt:?}"
+    );
 }
 
 #[test]

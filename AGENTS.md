@@ -2766,6 +2766,8 @@ review rules for every change.
 
 238. **The identifier predicates have one definition each.** `contract.rs` and `signature.rs` carried byte-identical `is_word`/`is_ident_continue` (`byte.is_ascii_alphanumeric() || byte == b'_'`); `optimize.rs` carried `is_word(ch)`/`is_word_char(ch)` (`ch.is_ascii_alphanumeric() || ch == '_'`). The byte predicate is one `block::is_ident_byte`; the char predicate is one `optimize::is_word`; call sites that passed the predicate as a function pointer are renamed too. `one_ident_byte` is red before and green after. Measured: **19 insertions / 28 deletions = net -9 source lines**; the typed quotient falls **14 -> 12**; `rheo-reason` lib 537; clippy 0. Falsifier: a second byte or char predicate returns.
 
+239. **A net-negative abstraction is refused by its distinction delta.** S2.1b: `ReductionReceipt.delta_r_dist_bps = ((group - 1) - params) * 10_000 / group` — the duplicate bodies a cluster removes minus the LGG parameters it adds. A negative delta is a net-negative abstraction (it introduces at least as many distinctions as it removes), so `candidate` now requires `delta_r_dist_bps >= 0`. Measured: a 2-body/2-param fixture is **-5000** and refused (it was a candidate on lines alone: the red-before); the 2-body/1-param fold pair is **0** and stays a candidate; a 5-body/1-param corpus is **+6000**. Red-before confirmed by removing the gate (`candidate=true` for a -5000 receipt), green after. `sketch_scan` 8, `rheo-rust` lib 116, clippy 0. Falsifier: a net-negative abstraction is a candidate, or a positive one is refused by the delta.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
