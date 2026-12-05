@@ -2949,6 +2949,17 @@ review rules for every change.
     Falsifier: a fused component is refused in a pair, a k=3 run extracts the
     outer pair, or a chained proof verifies with a different base.
 
+266. **A Horn clause generalizes by position; a repeated pair shares one
+    metavariable.** S2.1b: `rule_lgg::generalize(left, right)` requires one head
+    predicate, arity, negation, body length, and body predicates. A differing
+    term pair becomes one metavariable, memoized by the pair, so
+    `parent(?x,?y) :- mother(?x,?y)` and `parent(?a,?b) :- mother(?a,?b)`
+    give `parent(?g0,?g1) :- mother(?g0,?g1)` and both specialize back; a
+    different predicate, body, or arity refuses. Measured: 3 tests,
+    `rheo-reason` lib 561, clippy 0. The pattern is a proposal, never attested.
+    Falsifier: a repeated pair gets two metavariables, or a different shape
+    generalizes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
