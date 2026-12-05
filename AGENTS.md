@@ -3375,6 +3375,22 @@ review rules for every change.
     Falsifier: a `rustc` spawn returns to the engine, a law fires with no
     oracle installed, or a TypeScript candidate is judged by the Rust harness.
 
+300. **The driver's certificate is one enum; the e-graph is its second theory.**
+    S4.2.0: `cegis::Certificate` is `Table(TableWitness) | EGraph(EGraphWitness)`
+    with a `CostDelta` and `Obligation` list on the `Proposal`; the table's
+    `DecisionChecks` and the e-graph's `Asymptotic` (NLogN -> Linear, Linear ->
+    Const space) are explicit. `cegis::egraph_site(collection, key, guards)`
+    wraps `egraph::sort_then_first_site`: the proof replays, the pure 121-case
+    argmin grid checks, and the four seeded mutants are the oracle's
+    `every_seeded_mutant_dies`. Measured: table 3 -> 1 distinctions, 14 -> 8
+    checks; e-graph 2 -> 1 distinctions, proof steps, grid 121; a failed
+    stable-sort obligation refuses; engine 585, rust 122 + text_oracle 1, CLI
+    86, clippy 0. Boundary: the e-graph certificate is a pure grid, not a
+    compiled differential on the emitted `min_by_key`; the join/math variants,
+    `CostDelta::SpaceForTime` on a real join, and the TS oracle are open.
+    Falsifier: a theory returns a certificate outside the enum, a `Live` has no
+    evidence, or a failed obligation is `Live`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
