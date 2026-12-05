@@ -2973,6 +2973,19 @@ review rules for every change.
     proof, an algebraic premise is called a question, or an action admits the
     premise.
 
+268. **A normative reference states its rules, not a derivation; its core is
+    the admitted ledger.** S3.2: the pinned Rust Reference sections projected
+    through `compact_prose` (core + condense) measure expressions **114
+    sentences / 51 essential / 55 admitted / 0 entailed**, boolean **30 / 8 / 9 /
+    0**, both with **0 contradictions** and `udr = 0`. The unparsed partition is
+    structural (`heading` 11, `no_verb` 14, `no_terminal` 14 on expressions;
+    `table` 4, `heading` 8 on boolean), not claim misses. The 0.71% book floor
+    is **not reached**: a reference states each definition once and no
+    conclusion, so there is nothing to drop. The gate stays open; the next move
+    is a corpus that states its closure or a conditional/rule-chaining reader.
+    Falsifier: a stated conclusion in the section yields 0 entailments, or a
+    definition is admitted as a derivation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
