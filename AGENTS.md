@@ -3770,9 +3770,13 @@ review rules for every change.
     `rheo/product-rewrites` (`c8c2f19`, `4578d40`): signature tests **9/9**,
     discovery **50/50**, `check` **exact**, both files **already canonical**,
     and the census is now **0 fusion sites** (1,479 bodies, 4 operations
-    0.27%). A site is a projection, not an applied rewrite; the branch is
-    local. Falsifier: the census still reports a site after its rewrite, or the
-    covering test fails.
+    0.27%). A site is a projection, not an applied rewrite. The branch is
+    **fast-forwarded into Clifford local `main` (`4578d40`)**, not pushed; the
+    component branches remain. A signature-aware per-pair formula is not a
+    speed win (the table lookup is O(1), the formula is O(popcount), the loop
+    is O(4^dim) blade pairs); a real win needs a grade-level classification
+    theorem, unproven. Falsifier: the census still reports a site after its
+    rewrite, or the covering test fails.
 
 ## Working method
 
