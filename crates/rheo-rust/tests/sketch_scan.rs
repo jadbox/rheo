@@ -109,6 +109,8 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         chars: source.chars().count(),
         kinds,
         core: Some(core),
+        site: None,
+        guards: Default::default(),
         source_lines: source.lines().count(),
     }
 }
@@ -228,6 +230,42 @@ fn a_net_negative_abstraction_is_refused() {
         !receipt.candidate,
         "a net-negative abstraction is refused: {receipt:?}"
     );
+}
+
+#[test]
+fn the_site_projection_lets_an_eclass_pair_restore() {
+    let a_src = "pub fn ascending(items: &mut Vec<i64>) -> Option<i64> {\n    items.sort_by_key(|x| *x);\n    if let Some(x) = items.first() {\n        return Some(*x);\n    }\n    None\n}\n";
+    let b_src = "pub fn doubled(items: &mut Vec<i64>) -> Option<i64> {\n    items.sort_by_key(|x| *x * 2);\n    if let Some(x) = items.first() {\n        return Some(*x);\n    }\n    None\n}\n";
+    let mut a = fact("ascending", a_src, vec!["reduce"]);
+    let (term, guards) = rheo_reason::optimize::site_term(a_src).expect("site a");
+    a.site = Some(term);
+    a.guards = guards;
+    let mut b = fact("doubled", b_src, vec!["reduce"]);
+    let (term, guards) = rheo_reason::optimize::site_term(b_src).expect("site b");
+    b.site = Some(term);
+    b.guards = guards;
+
+    // Red-before: the body cores are quoted statement sequences, not the
+    // e-graph site shape, so the pair is not a candidate.
+    let mut plain_a = a.clone();
+    plain_a.site = None;
+    plain_a.guards = Default::default();
+    let mut plain_b = b.clone();
+    plain_b.site = None;
+    plain_b.guards = Default::default();
+    assert!(
+        rheo_rust::census::reduction_receipt(&[plain_a, plain_b], "reduce")
+            .is_none_or(|receipt| !receipt.candidate),
+        "the quoted bodies do not generalize into a candidate"
+    );
+
+    // Green: both sites canonicalize to argmin(...), leaving the key as one
+    // parameter, and the receipt is a candidate.
+    let receipt = rheo_rust::census::reduction_receipt(&[a, b], "reduce").expect("receipt");
+    assert!(receipt.restores, "{receipt:?}");
+    assert_eq!(receipt.skeleton, "app", "{receipt:?}");
+    assert_eq!(receipt.params, 1, "{receipt:?}");
+    assert!(receipt.candidate, "{receipt:?}");
 }
 
 #[test]

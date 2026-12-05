@@ -20,6 +20,8 @@ fn fact(file: &str, name: &str, source: &str, ret: &str, owner: Option<&str>) ->
         chars: 0,
         kinds: Vec::new(),
         core: Some(core),
+        site: None,
+        guards: Default::default(),
         source_lines: source.lines().count(),
     }
 }

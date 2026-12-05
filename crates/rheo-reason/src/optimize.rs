@@ -2510,6 +2510,25 @@ pub fn proven_guards(text: &str) -> Option<egraph::Guards> {
     }
 }
 
+/// The e-graph site term a `sort_by(...).first()` slice projects to, with the
+/// obligations that prove it. The census uses this term instead of the quoted
+/// statement `CoreIR`, so the e-graph axiom can fire.
+pub fn site_term(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Guards)> {
+    let guards = proven_guards(text)?;
+    let (collection, key) = text.lines().find_map(parse_sort_key)?;
+    let term = crate::core_ir::CoreIR::app(
+        "first",
+        vec![crate::core_ir::CoreIR::app(
+            "sort_by",
+            vec![
+                crate::core_ir::CoreIR::place(collection),
+                crate::core_ir::CoreIR::lit(key),
+            ],
+        )],
+    );
+    Some((term, guards))
+}
+
 /// The count fusion's live certificate: the law's own emitted body, compiled
 /// and compared with the two-pass reference over every pair vector. A law
 /// whose output does not compile, disagrees on one case, or lets a seeded

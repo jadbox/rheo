@@ -8,6 +8,7 @@
 //! Event meaning lives in [`crate::state`]; the algebra knows only states,
 //! antonymy, years, and one existence state.
 
+use crate::patterns::is_copula_token as is_copula;
 use std::collections::{BTreeMap, BTreeSet};
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -3534,13 +3535,6 @@ fn contrast_marker(sentence: &str) -> bool {
 
 fn is_negator(token: &str) -> bool {
     matches!(token, "not" | "never" | "no" | "none" | "cannot") || token.contains("n't")
-}
-
-fn is_copula(token: &str) -> bool {
-    matches!(
-        token,
-        "is" | "are" | "was" | "were" | "be" | "been" | "being"
-    )
 }
 
 /// A subject is the noun phrase that governs the claim: a fronted

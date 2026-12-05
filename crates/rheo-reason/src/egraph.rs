@@ -26,7 +26,7 @@ enum ENode {
 }
 
 /// The obligations a Horn-guarded rewrite must discharge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Guards {
     pub stable_sort: bool,
     pub pure_key: bool,

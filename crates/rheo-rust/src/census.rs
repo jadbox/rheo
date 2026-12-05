@@ -48,6 +48,10 @@ pub struct BodyFact {
     pub kinds: Vec<&'static str>,
     /// The lowered body, when it built: the reduction receipt's LGG input.
     pub core: Option<CoreIR>,
+    /// The e-graph site term when the body projects to a site (a
+    /// `sort_by(...).first()` chain), with the obligations that prove it.
+    pub site: Option<CoreIR>,
+    pub guards: rheo_reason::egraph::Guards,
     /// The function slice's source lines: the receipt's line measure.
     pub source_lines: usize,
 }
@@ -230,6 +234,10 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             } else {
                 None
             };
+            let (site, guards) = match rheo_reason::optimize::site_term(slice) {
+                Some((term, guards)) => (Some(term), guards),
+                None => (None, Default::default()),
+            };
             out.push(BodyFact {
                 file: file.clone(),
                 name,
@@ -240,6 +248,8 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 chars,
                 kinds,
                 core,
+                site,
+                guards,
                 source_lines: slice.lines().count(),
             });
         }
@@ -441,19 +451,35 @@ pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
 /// axioms need the site's obligations; without them this is the sound
 /// canonicalizer, and a non-App node keeps its own term (node-preserving
 /// extraction).
-fn egraph_canonical(term: &CoreIR) -> CoreIR {
+fn egraph_canonical(term: &CoreIR, guards: rheo_reason::egraph::Guards) -> CoreIR {
     let mut graph = rheo_reason::egraph::EGraph::new();
     let root = graph.add(term);
-    graph.rebuild();
+    graph.saturate(guards, 8);
     graph.extract(root).unwrap_or_else(|| term.clone())
+}
+
+/// One typed group member: the term (site projection or body core), its
+/// source lines, and the site obligations it proves.
+type ReceiptEntry<'a> = (&'a CoreIR, usize, rheo_reason::egraph::Guards);
+
+fn and_guards(
+    a: rheo_reason::egraph::Guards,
+    b: rheo_reason::egraph::Guards,
+) -> rheo_reason::egraph::Guards {
+    rheo_reason::egraph::Guards {
+        stable_sort: a.stable_sort && b.stable_sort,
+        pure_key: a.pure_key && b.pure_key,
+        order_unobserved: a.order_unobserved && b.order_unobserved,
+        pure_source: a.pure_source && b.pure_source,
+    }
 }
 
 pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<ReductionReceipt> {
     // The quotient is typed (rule 137): two bodies with different declared
     // returns are not one reusable function, whatever their shared shape.
-    let mut groups: BTreeMap<(String, String), Vec<(&CoreIR, usize)>> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, String), Vec<ReceiptEntry>> = BTreeMap::new();
     for fact in members {
-        let Some(core) = fact.core.as_ref() else {
+        let Some(term) = fact.site.as_ref().or(fact.core.as_ref()) else {
             continue;
         };
         groups
@@ -462,7 +488,7 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
                 fact.owner.clone().unwrap_or_default(),
             ))
             .or_default()
-            .push((core, fact.source_lines));
+            .push((term, fact.source_lines, fact.guards));
     }
     let entries = groups
         .into_values()
@@ -471,16 +497,18 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     let mut params = 0usize;
     let mut skeleton = None;
     let mut restores = true;
-    for (index, (left, _)) in entries.iter().enumerate() {
-        for (right, _) in entries.iter().skip(index + 1) {
-            let Some(generalization) = generalize_with(left, right, &egraph_canonical) else {
+    for (index, (left, _, left_guards)) in entries.iter().enumerate() {
+        for (right, _, right_guards) in entries.iter().skip(index + 1) {
+            let guards = and_guards(*left_guards, *right_guards);
+            let canonical = |term: &CoreIR| egraph_canonical(term, guards);
+            let Some(generalization) = generalize_with(left, right, &canonical) else {
                 restores = false;
                 continue;
             };
             params = params.max(generalization.left.0.len());
             skeleton.get_or_insert_with(|| skeleton_kind(&generalization.term));
-            if apply(&generalization.term, &generalization.left) != **left
-                || apply(&generalization.term, &generalization.right) != **right
+            if apply(&generalization.term, &generalization.left) != canonical(left)
+                || apply(&generalization.term, &generalization.right) != canonical(right)
             {
                 restores = false;
             }
@@ -493,8 +521,12 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     // `Branch`) is glue, not a domain operation (rule 224).
     let std_combinator = matches!(sketch, "map" | "filter" | "first" | "empty_default");
     let domain = matches!(skeleton, "fold" | "app") && !std_combinator;
-    let source_lines: usize = entries.iter().map(|(_, lines)| *lines).sum();
-    let shared_lines = entries.iter().map(|(_, lines)| *lines).min().unwrap_or(0);
+    let source_lines: usize = entries.iter().map(|(_, lines, _)| *lines).sum();
+    let shared_lines = entries
+        .iter()
+        .map(|(_, lines, _)| *lines)
+        .min()
+        .unwrap_or(0);
     // A caller keeps its signature and closing brace (+2) and pays one call.
     let call_lines = entries.len() * 3;
     let saved_lines = source_lines as isize - (shared_lines as isize + call_lines as isize);

@@ -641,7 +641,7 @@ fn capitalized_in(sentence: &str, word: &str) -> bool {
         .any(|surface| surface.trim_matches(|ch: char| !ch.is_alphanumeric()) == capitalized)
 }
 
-fn is_copula_token(token: &str) -> bool {
+pub(crate) fn is_copula_token(token: &str) -> bool {
     matches!(
         token,
         "is" | "are" | "was" | "were" | "be" | "been" | "being"
