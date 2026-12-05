@@ -3778,6 +3778,18 @@ review rules for every change.
     theorem, unproven. Falsifier: the census still reports a site after its
     rewrite, or the covering test fails.
 
+327. **A nondegenerate cancellation is an overlap-parity law; the table stops
+    at MAX_DIM.** For a nondegenerate signature, the achievable overlap of two
+    grade-g blades is `max(0, 2g-n)..=g-1`; for cross grades
+    `max(0, ga+gb-n)..=min(ga,gb)`. The pair cancels iff the overlap parity
+    matches the reverse/koszul parity; a range with both parities contains a
+    conflict. The formula agrees with `ProductTable` for every grade pair up to
+    `MAX_DIM = 6` and is **2.2us vs 140.4us at dim 6** (5.7 vs 47.5 at dim 5);
+    it extends past the table, whose swap loop stops at bit 6 (`e7*e8` signs
+    are wrong). The degenerate case keeps the table. Falsifier: a grade pair
+    where the formula and a primitive product disagree, or a conflict built
+    from the table's high-dim bug.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
