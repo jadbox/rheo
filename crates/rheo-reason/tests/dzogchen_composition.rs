@@ -95,6 +95,32 @@ fn compose(root: &Path) -> String {
     program
 }
 
+/// The orphaned-holds join: every held (scope, claim) is licensed by a
+/// (argument, scope) in `scopes` when some argument asserts the claim.
+fn count_orphaned_holds(
+    holds: &BTreeSet<(String, String)>,
+    asserts: &BTreeSet<(String, String)>,
+    scopes: &BTreeSet<(String, String)>,
+) -> usize {
+    let mut index: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+    for (argument, asserted_claim) in asserts {
+        index.entry(asserted_claim.as_str()).or_default().push(argument.as_str());
+    }
+    let mut orphaned = 0;
+    for (scope, claim) in holds {
+        if let Some(arguments) = index.get(claim.as_str()) {
+            for argument in arguments {
+                let argument = argument.to_string();
+                if !scopes.contains(&(argument.clone(), scope.clone())) {
+                    orphaned += 1;
+                }
+            }
+        }
+    }
+
+    orphaned
+}
+
 #[test]
 fn dzogchen_slices_compose_without_scope_leaks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -143,14 +169,7 @@ fn dzogchen_slices_compose_without_scope_leaks() {
 
     // Zero orphaned holds: a held claim is projected by the argument that
     // asserts it, because that argument declares the scope it ranges over.
-    let mut orphaned = 0;
-    for (scope, claim) in &holds {
-        for (argument, asserted_claim) in &asserts {
-            if asserted_claim == claim && !scopes.contains(&(argument.clone(), scope.clone())) {
-                orphaned += 1;
-            }
-        }
-    }
+    let orphaned = count_orphaned_holds(&holds, &asserts, &scopes);
     assert_eq!(orphaned, 0, "every holds fact is licensed by a scopes fact");
 
     let knowledge = evaluate(&program).expect("composed program evaluates");

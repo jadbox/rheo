@@ -52,6 +52,7 @@ fn run(source: &str, name: &str) -> (bool, String) {
 
 #[test]
 fn the_count_fusion_lands_on_a_tested_site() {
+    let _ = rheo_rust::oracle::install();
     let (rewritten, count) = rheo_reason::optimize::two_pass_counts(SITE);
     assert_eq!(count, 1, "the law did not fire: {rewritten}");
     assert_eq!(

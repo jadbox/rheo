@@ -710,6 +710,7 @@ version = "0.1.0"
 dependencies = [
  "rheo-algebra",
  "rheo-math",
+ "rheo-rust",
  "unicode-segmentation",
 ]
 

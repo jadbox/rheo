@@ -3368,6 +3368,10 @@ review rules for every change.
     `rheo-rust::oracle` (`RustOracle`, `install`), and `judge` refuses with
     `NoOracle` until the host installs it. `rheo-reason` has no `Command` and
     no `rheo-rust` dependency; the host installs once at `rust_source_laws`.
+    The engine's integration tests that exercise a compiled law
+    (`fusion_apply`, `map_count_apply`) install the Rust oracle through a
+    dev-dependency; without it the law refuses, so a green suite proves the
+    install path.
     The engine's compiled-law tests use fixture certificates; the compiled proof
     and mutant kill live in `rheo-rust/tests/text_oracle.rs`. Measured: engine
     583, rust 122 + text_oracle 1, CLI 86; a real `optimize` on a two-count
@@ -3508,9 +3512,14 @@ review rules for every change.
     A controlled package (`tmpagent/ts-sum-package`, `package.json` +
     `node --test`) is **written** by `optimize … and overwrite`: `inbox.ts`
     becomes the reduce, `node --test` is green, and a doubled-score mutant
-    fails. The package is gitignored, not a product. Falsifier: a non-sum
-    expression rewrites, a surviving mutant passes, a preview writes, or a
-    process can hold only one language's oracle.
+    fails. The package is gitignored, not a product. The first **real repo
+    file** rewrite is `crates/rheo-reason/tests/dzogchen_composition.rs:
+    count_orphaned_holds` (extracted from the inline test body): the wired
+    applier writes the plan, `cargo test --test dzogchen_composition` is green,
+    and the receipt is 2 -> 1 distinctions, Quad -> Linear, 6/6, lines 8 -> 15.
+    The site is a test, not production. Falsifier: a non-sum expression
+    rewrites, a surviving mutant passes, a preview writes, or a process can
+    hold only one language's oracle.
 
 ## Working method
 

@@ -44,6 +44,7 @@ fn run(source: &str, name: &str) -> (bool, String) {
 
 #[test]
 fn the_map_count_axiom_lands_on_a_tested_site() {
+    let _ = rheo_rust::oracle::install();
     let (rewritten, count) = rheo_reason::optimize::map_count(SITE);
     assert_eq!(count, 1, "the law did not fire: {rewritten}");
     assert!(rewritten.contains("let n = xs.iter().count();"), "{rewritten}");

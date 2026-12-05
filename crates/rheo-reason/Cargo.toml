@@ -7,6 +7,11 @@ license.workspace = true
 authors = ["Jonathan Dunlap <https://www.linkedin.com/in/jonathandunlap/>"]
 description = "Exact, provenance-native reasoning over a discourse complex."
 
+[dev-dependencies]
+# The integration tests that exercise a compiled law install the Rust oracle;
+# the library itself never names it.
+rheo-rust = { path = "../rheo-rust" }
+
 [dependencies]
 # One algebra, read-only. The graphics engine owns this crate; this project
 # consumes it by path and never modifies it.
