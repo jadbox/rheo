@@ -4,9 +4,9 @@
 //! adapter boundary that compiles the reference and the candidate with `rustc`,
 //! runs them over a grid, and returns `Live` or `UnknownWeakOracle`.
 
-pub use rheo_reason::text_oracle::{Differential, Verdict};
+pub use rheo_reason::adapter::{OracleDifferential as Differential, OracleVerdict as Verdict};
 
-use rheo_reason::text_oracle::DifferentialOracle;
+use rheo_reason::adapter::{DifferentialOracle, install_oracle};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,7 +24,7 @@ static RUST: RustOracle = RustOracle;
 /// Install the Rust oracle for this process. The host calls it once; a second
 /// call is a no-op.
 pub fn install() -> bool {
-    rheo_reason::text_oracle::install(&RUST)
+    install_oracle(&RUST)
 }
 
 /// Compile and run the pair. The program prints one line per case; a single
@@ -157,7 +157,7 @@ mod tests {
     fn installing_the_rust_oracle_is_idempotent() {
         assert!(install() || !install());
         let cases = vec!["&[1]".to_string()];
-        let verdict = rheo_reason::text_oracle::judge(&Differential {
+        let verdict = rheo_reason::adapter::judge_oracle(&Differential {
             reference: "x.iter().count()",
             candidate: "x.iter().count()",
             input: "&[i32]",

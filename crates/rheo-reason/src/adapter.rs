@@ -48,6 +48,10 @@ pub use crate::synthesis::{
     CascadeError, Certificate as CascadeCertificate, MAX_CONDITIONS, synthesize_cascade,
 };
 pub use crate::table::Options as CascadeOptions;
+pub use crate::text_oracle::{
+    Differential as OracleDifferential, DifferentialOracle, Verdict as OracleVerdict,
+    install as install_oracle, judge as judge_oracle,
+};
 pub use crate::cegis::{
     CostDelta, Guard, GuardOp, JoinBody, JoinGuards, JoinShape, MathShape, Obligation, Synthesis,
     Theory, egraph_site, join_site, math_site,

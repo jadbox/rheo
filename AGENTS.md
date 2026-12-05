@@ -3468,6 +3468,21 @@ review rules for every change.
     with a covering test must be named. Falsifier: a preview writes, a write
     without a covering test, or a join receipt with no red-before digest.
 
+305. **The TypeScript oracle is the same trait, a different runtime.** S4.2:
+    `rheo_ts::oracle::NodeOracle` implements `DifferentialOracle`; `install()`
+    registers it, and `differential` writes a `.mjs` program (`reference`,
+    `candidate`, the case array), runs `node`, and refuses on one disagreement.
+    `rheo-reason` stays process-free; the adapter API re-exports the oracle
+    types (`OracleDifferential`, `OracleVerdict`, `DifferentialOracle`,
+    `install_oracle`, `judge_oracle`), and the ratchet scans adapters for
+    engine names. Measured: the two-column TS candidate is `Live` over 5 cases
+    and the wrong-column and doubled mutants die; `install` + `judge_oracle` is
+    live; `rheo-ts` 141 + node_oracle 2, rust 125 + text_oracle 3, engine 591,
+    ratchet 2, clippy 0. Boundary: no TS text law calls the oracle yet; the host
+    installs only the Rust oracle; a process installs one oracle (first wins).
+    Falsifier: a TS candidate is judged by `rustc`, a surviving mutant is
+    `Live`, or the engine names `rheo-ts`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

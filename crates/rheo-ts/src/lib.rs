@@ -6,6 +6,7 @@
 
 pub mod census;
 pub mod code_ts;
+pub mod oracle;
 pub mod lexicon;
 
 pub use code_ts::*;

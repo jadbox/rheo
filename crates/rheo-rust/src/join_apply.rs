@@ -134,7 +134,7 @@ fn emit_count_join(site: &JoinSite, indent: &str) -> Result<String, String> {
 /// `None`. A named function restricts the search; after a rewrite the shape is
 /// gone, so a caller can loop until this returns `None`.
 pub fn apply_join_first(source: &str, only: Option<&str>) -> Option<JoinApply> {
-    for name in rheo_reason::code_source::library_function_names(source) {
+    for name in rheo_reason::adapter::library_function_names(source) {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
