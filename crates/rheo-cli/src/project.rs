@@ -267,6 +267,12 @@ fn report(dir: &Path) -> Result<(), String> {
         for (doc, body, law) in pairs.iter().take(5) {
             println!("  {doc} vs {body} ({law})");
         }
+        for refusal in refusals.iter().take(5) {
+            println!(
+                "  refused: {} vs {} ({})",
+                refusal.doc, refusal.body, refusal.reason
+            );
+        }
     }
     // The exact quotient is every built body, typed by artifact, owner, and
     // return (rule 236); an operation-only key hid the non-operation groups

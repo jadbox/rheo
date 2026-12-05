@@ -3752,6 +3752,17 @@ review rules for every change.
     win. Falsifier: a measured site where the memo wins, or a pair dispatch
     called O(N+M).
 
+325. **A cancellation is not grade-only; the blade sign carries the metric and
+    the overlap.** A grade-only closed form for `analyze_constraints` is false:
+    in Euclidean 3D, `e12*e13 = -e23` while `e13*e12 = +e23`, so the sign
+    relation is not `(-1)^{ab}`; the `ProductTable` is the authority, and a real
+    closed form needs the signature. The per-grade memo is a measured loser
+    (rule 324). The product cross-projection scan covers the whole Clifford
+    workspace: **1,479 bodies, 4 operations (0.27%), 1 fusion site; 7 proven,
+    7 pairs, 8 refusals**, the refusals all named `unresolved callee`; the
+    pairs are `# Safety` on safe functions. Falsifier: a grade-only formula
+    matches the table on every blade pair, or a proof cites one side.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
