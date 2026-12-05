@@ -186,7 +186,10 @@ review rules for every change.
 16. **Form is carried by the sentence, or the writer must not invent it.**
     `t += v` and `t = t + v` are different clauses; a terminated call
     (`f(x);`) is a step, not a value, and an unterminated call is the body's
-    value; a branch that ends in an exit is bracketed. A method's name is not
+    value; a branch that ends in an exit is bracketed. A `let` with a braced
+    struct-literal value (`let page = Page { parts };`) is a statement and
+    keeps its `;`: the next statement is separate (`terminator.rs`, three
+    shapes: tail, following statement, second binding). A method's name is not
     its return type (`HashMap::insert` returns the old value, `Vec::insert`
     does not), so the source's terminator decides, never a list of mutating
     names. A writer that cannot tell two spellings apart must refuse or the
