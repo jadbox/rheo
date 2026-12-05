@@ -3645,6 +3645,17 @@ review rules for every change.
     Falsifier: a generated file is proposed, or a directory scan rescans the
     crate per file or per function.
 
+317. **A preview's "no test" is a text match; the oracle is a test that can
+    fail.** The Clifford audit found 14 of 29 preview rewrites with no test
+    that names the function while the preview printed `0 no test`, and three
+    "covering" tests were compile-only conversions (`let _t: T = x.into();`)
+    that cannot detect a sign regression. A peephole that saves no essential
+    operation does not land: rustfmt reduced the 29 de-bindings to **~-11
+    lines**, and three sites grew. The 22 duplicate groups were trait/API
+    seams (`as_inner`/`as_ref`, `norm`/`norm_squared`, cross-dim `distance`),
+    not redundant operations. Falsifier: a compile-only test is accepted as a
+    covering oracle, or a peephole is counted as an essential reduction.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
