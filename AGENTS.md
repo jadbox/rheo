@@ -3221,6 +3221,26 @@ review rules for every change.
     `run_bot`), 0 on `crates/`. Falsifier: a conflicting tuple field merges,
     the k=6 differential disagrees, or a sum rewrites without the proof.
 
+289. **A fusion is applied to a site with a covering test.** S1.2: a
+    run_bot-shaped helper (two filtered counts over one slice, with
+    `counts_field_and_stale`) is rewritten by `two_pass_counts` from its
+    e-graph term (**1** rewrite), compiles with `rustc --test`, and the
+    covering test is green; the seeded doubled-counter mutant fails the same
+    test, so the green run is not vacuous. Measured: `fusion_apply` 1 test.
+    The real dzog3d `run_bot` remains unapplied: no covering test and the
+    tree is read-only. Falsifier: the fused site fails its own test, or the
+    mutant survives.
+
+290. **A rescan is not a fold pair; no live site, so the emitter refuses.**
+    S1.2: `rescan_to_histogram` is a loop-nest swap (class loop around two
+    zipped counts plus two accumulators), not `pair(fold,fold)`, so the
+    Banana-Split axiom does not apply and its text law stays oracle-gated
+    (4 cases, 2 mutants). The survey finds **no live rescan site** in
+    `crates/` or `tmpagent`; dzog3d's `mean_iou` is already the histogram.
+    A term emitter needs a nested-loop IR the census does not build; the
+    refusal is named, not hidden. Falsifier: a rescan is called a fold pair, or
+    an emitted rescan is claimed without a tested site.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
