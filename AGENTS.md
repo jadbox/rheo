@@ -2796,6 +2796,8 @@ review rules for every change.
 
 253. **The architecture pack reads every manifest and a declared no-link table.** S4.1: `rheo-cli::arch::findings(dir)` canonicalizes the workspace root, reads every `crates/*/Cargo.toml` into `depends_on` facts, and admits a `declares_no_link` only when a `NO_LINK` sentence is found in the guide (the span is the found line, not a pinned number). `condense ./crates` prints `architecture: 1 contradiction(s)` — `docs/whitepaper.md:549 vs crates/rheo-read/Cargo.toml:16 (rheo-read -> plugin-lsp)`. The falsifier is `an_empty_root_has_no_findings` and the one-sided `arch_contradiction` cases: no facts or no evaluation, no finding. The `rheo-cli` suite is green, clippy 0. The `NO_LINK` table is declared domain data, not a law; a sentence outside the table is a named gap.
 
+254. **An unknown query derives its premises from the rule that could prove it.** S2.4: `Knowledge::abduce_unknown(query, depth)` grounds each `CanonicalRule` body by unifying the head with the query, collects the ground body atoms as candidates, and calls `abduce_set`. A rule with an unbound body variable is skipped (a named gap, not an invented premise). Measured: `h(?x) :- q(?x), r(?x)` and `h(a)` finds `[q(a), r(a)]` as a `Hypothetical` consequence in <5 ms; the base `state_hash` is unchanged; a predicate with no rule is `NoPremiseSet { tried: 0 }`. Red-before: dropping the candidates leaves `NoPremiseSet`. `abduce_unknown` 2 tests, `rheo-reason` lib 537, clippy 0. Falsifier: an unbound body variable yields a guessed premise, or the base mutates.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

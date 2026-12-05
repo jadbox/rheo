@@ -7,9 +7,11 @@
 //! (`Hypothetical` under a `Hypothesized` assumption). Nothing is admitted.
 
 use crate::canonical::GroundAtom;
+use crate::compaction::CanonicalRule;
 use crate::complex::Tier;
 use crate::reason::{Answer, BranchDelta, BranchView, Knowledge};
-use crate::syntax::Span;
+use crate::syntax::{Span, Term};
+use std::collections::BTreeMap;
 
 /// The outcome of one abductive inquiry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +162,69 @@ fn delta(combo: &[GroundAtom], span: &Span) -> BranchDelta {
         delta = delta.assume(atom.clone(), span.clone());
     }
     delta
+}
+
+
+impl Knowledge {
+    /// What would make an unknown query provable, derived from the rules whose
+    /// head it instantiates. The candidates are the body atoms grounded by the
+    /// head binding; a rule with an unbound body variable is skipped (a named
+    /// gap, not a guess). The base is immutable.
+    pub fn abduce_unknown(
+        &self,
+        query: &GroundAtom,
+        depth: usize,
+    ) -> Result<Abduction, String> {
+        let mut candidates = Vec::new();
+        for rule in self.canonical_rules() {
+            if let Some(mut body) = grounded_body(rule, query) {
+                candidates.append(&mut body);
+            }
+        }
+        candidates.sort_by_key(GroundAtom::key);
+        candidates.dedup();
+        self.abduce_set(query, &candidates, depth)
+    }
+}
+
+/// The rule body grounded by the query: the head unifies with the query, and
+/// every body variable is bound. An unbound body variable refuses the rule, so
+/// a join that needs an existential is a gap, not an invented premise.
+fn grounded_body(rule: &CanonicalRule, query: &GroundAtom) -> Option<Vec<GroundAtom>> {
+    if rule.head.pred != query.pred || rule.head.args.len() != query.args.len() {
+        return None;
+    }
+    let mut binding: BTreeMap<&str, &str> = BTreeMap::new();
+    for (term, value) in rule.head.args.iter().zip(&query.args) {
+        match term {
+            Term::Const(constant) if constant != value => return None,
+            Term::Const(_) => {}
+            Term::Var(name) => {
+                if let Some(existing) = binding.get(name.as_str()) {
+                    if *existing != value.as_str() {
+                        return None;
+                    }
+                } else {
+                    binding.insert(name.as_str(), value.as_str());
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for atom in &rule.body {
+        if atom.negated {
+            continue;
+        }
+        let mut args = Vec::with_capacity(atom.args.len());
+        for term in &atom.args {
+            match term {
+                Term::Const(constant) => args.push(constant.clone()),
+                Term::Var(name) => args.push(binding.get(name.as_str())?.to_string()),
+            }
+        }
+        out.push(GroundAtom::new(atom.pred.clone(), args));
+    }
+    Some(out)
 }
 
 fn combinations(items: &[GroundAtom], size: usize) -> Vec<Vec<GroundAtom>> {
