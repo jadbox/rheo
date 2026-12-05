@@ -89,7 +89,12 @@ pub fn apply(term: &CoreIR, subst: &Subst) -> CoreIR {
         Node::Fold(fold) => Node::Fold(Fold {
             init: fold.init.as_ref().map(|init| Box::new(apply(init, subst))),
             source: Box::new(apply(&fold.source, subst)),
-            step: fold.step.clone(),
+            // A generalized fold step is a metavariable bound to the source's
+            // operation literal; a concrete step is kept.
+            step: match subst.0.get(&fold.step).map(|term| &term.node) {
+                Some(Node::Atom(Atom::Lit(text))) => text.clone(),
+                _ => fold.step.clone(),
+            },
             params: fold
                 .params
                 .iter()
@@ -264,9 +269,28 @@ fn fold_lgg(
     right_node: &CoreIR,
     context: &mut Context,
 ) -> CoreIR {
-    if left.step != right.step || left.params.len() != right.params.len() {
+    if left.params.len() != right.params.len() {
         return context.var(left_node, right_node);
     }
+    // The fold operation is a parameter, not a shape: a sum and a count share
+    // one fold and differ in this step. A step metavariable is bound to the
+    // operation literal and `apply` restores it.
+    let step = if left.step == right.step {
+        left.step.clone()
+    } else {
+        let left_atom = CoreIR {
+            node: Node::Atom(Atom::Lit(left.step.clone())),
+            span: None,
+        };
+        let right_atom = CoreIR {
+            node: Node::Atom(Atom::Lit(right.step.clone())),
+            span: None,
+        };
+        match context.var(&left_atom, &right_atom).node {
+            Node::Atom(Atom::Var(name)) => name,
+            _ => return context.var(left_node, right_node),
+        }
+    };
     let init = match (&left.init, &right.init) {
         (Some(left), Some(right)) => Some(Box::new(lgg(left, right, context))),
         (None, None) => None,
@@ -281,7 +305,7 @@ fn fold_lgg(
         node: Node::Fold(Fold {
             init,
             source: Box::new(lgg(&left.source, &right.source, context)),
-            step: left.step.clone(),
+            step,
             params: left
                 .params
                 .iter()

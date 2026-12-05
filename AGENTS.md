@@ -2439,6 +2439,24 @@ review rules for every change.
     user-named product with a redundant feature. Falsifier: a quote pair is
     counted as a derived composition, or a listed mechanism is refused.
 
+213. **The fold operation is a parameter; the near-duplicate scan is the S2.2a
+    tool.** `fold_lgg` refused a step difference because `Fold.step` is a
+    `String`, so a sum and a count were unrelated. The step is now a
+    metavariable bound to an operation literal (`Atom::Lit`), and `apply`
+    restores it. Measured: the sum/count pair (`accumulator_sum` /
+    `accumulator_count` shapes) generalizes to one `Fold` with the step as a
+    distinction, and both specialize back exactly; the `anti_unify` tests stay
+    green. `sketch_scan` (S2.2a) groups the 4,606 bodies by the `Spec`
+    effect-kind sketch. The top glue clusters are `bind,return` 276,
+    `bind,bind,return` 103, `bind,bind,bind,return` 78, `bind,stmt,return` 55,
+    `stmt,return` 47, `match_value,match_value` 45, `bind,retif,return` 42. The
+    operation groups are `map` 9, `empty_default` 5, `first` 4, `filter` 3 — all
+    std-composed. The exact duplicate quotient is 0. A custom reusable function
+    is not warranted on the engine's own code; the LGG proof (one generalized
+    fold, two specializations) is the S2.2a law, and a product with repeated
+    domain work is the next consumer. Falsifier: a fold step difference refuses
+    the LGG, or the scan counts a quote as an operation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
