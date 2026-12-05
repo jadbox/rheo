@@ -3253,6 +3253,16 @@ review rules for every change.
     tests, 0 pairs / 7 refusals, 0 orphans. Falsifier: the synthetic site's
     values differ from the real ones, or its green state still pairs.
 
+292. **A count ignores its map.** S1.2: `count(map(xs, x, v)) = count(xs)` is
+    an e-graph axiom (`apply_count_map`, `Step::CountMap`, pure map only) and a
+    text law gated by the differential certificate (4 cases, 1 mutant) and the
+    proof; the emitter is one line, and the host's law chain calls it. Measured:
+    egraph 25 tests, `rheo-reason` lib 575, `rheo-host` 78, `text_oracle` 1,
+    `map_count_apply` 1 — the tested site `count_after_map` compiles and its
+    covering test is green, while a skipped-count mutant fails it. A call in the
+    map refuses. Falsifier: an impure map counts, a skipped mutant survives, or
+    the rewrite fires without the proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

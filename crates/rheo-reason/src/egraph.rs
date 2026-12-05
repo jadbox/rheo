@@ -132,6 +132,9 @@ pub enum Step {
     /// Two folds over one source are one fused traversal. The proof joins
     /// `pair(fold a, fold b)` with `fused(base, fold a, fold b)`.
     Fusion { guards: FusionGuards },
+    /// A count ignores its map: `count(map(xs, x, value))` is
+    /// `count(xs)` when the map is pure.
+    CountMap { pure_map: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -554,6 +557,71 @@ impl EGraph {
         applications
     }
 
+    /// Fire `count(map(xs, x, v)) = count(xs)`: a count never reads the mapped
+    /// value, so a pure map is a wasted traversal.
+    pub fn apply_count_map(&mut self, pure_map: bool) -> usize {
+        if !pure_map {
+            return 0;
+        }
+        let ids: Vec<usize> = (0..self.nodes.len())
+            .filter(|id| self.find(*id) == *id)
+            .collect();
+        let mut applied = 0;
+        for id in ids {
+            let ENode::Fold {
+                init,
+                source,
+                step,
+                params,
+                guard,
+            } = self.nodes[id].clone()
+            else {
+                continue;
+            };
+            if step != "count" {
+                continue;
+            }
+            let ENode::App {
+                op: source_op,
+                args: source_args,
+            } = self.nodes[source].clone()
+            else {
+                continue;
+            };
+            if source_op != "source" || source_args.len() != 2 {
+                continue;
+            }
+            let (base, transform) = (source_args[0], source_args[1]);
+            let ENode::App { op: map_op, args: map } = self.nodes[transform].clone() else {
+                continue;
+            };
+            if map_op != "map" || map.len() != 3 || self.find(map[0]) != self.find(base) {
+                continue;
+            }
+            let bare_source = self.intern(
+                ENode::App {
+                    op: "source".to_string(),
+                    args: vec![base, base],
+                },
+                None,
+            );
+            let reduced = self.intern(
+                ENode::Fold {
+                    init,
+                    source: bare_source,
+                    step: "count".to_string(),
+                    params,
+                    guard,
+                },
+                None,
+            );
+            if self.union(id, reduced, Step::CountMap { pure_map: true }) {
+                applied += 1;
+            }
+        }
+        applied
+    }
+
     /// Rebuild and fuse until a fixpoint (or the fuel cap).
     pub fn saturate_fusion(&mut self, guards: FusionGuards, max_iters: usize) -> usize {
         let mut rewrites = 0;
@@ -576,8 +644,9 @@ impl EGraph {
             let mut changed = self.rebuild();
             let applied = self.apply_argmin(guards);
             let identities = self.apply_identity_map(guards.pure_source);
-            rewrites += applied + identities;
-            changed |= applied + identities > 0;
+            let mapped_counts = self.apply_count_map(guards.pure_source);
+            rewrites += applied + identities + mapped_counts;
+            changed |= applied + identities + mapped_counts > 0;
             if !changed {
                 break;
             }
@@ -709,6 +778,62 @@ impl EGraph {
                         if union.find(*want) != union.find(*got) {
                             return Err("a fusion's components differ from its pair".to_string());
                         }
+                    }
+                }
+                Step::CountMap { pure_map } => {
+                    if !pure_map {
+                        return Err("a count-map fired without a pure map".to_string());
+                    }
+                    let (
+                        ENode::Fold {
+                            source: left_source,
+                            step: left_step,
+                            ..
+                        },
+                        ENode::Fold {
+                            source: right_source,
+                            step: right_step,
+                            ..
+                        },
+                    ) = (&self.nodes[proof.a], &self.nodes[proof.b])
+                    else {
+                        return Err("a count-map joins a non-fold".to_string());
+                    };
+                    if left_step != "count" || right_step != "count" {
+                        return Err("a count-map is not a count".to_string());
+                    }
+                    let ENode::App {
+                        op: source_op,
+                        args: source_args,
+                    } = &self.nodes[*left_source]
+                    else {
+                        return Err("a count-map's source is not a source".to_string());
+                    };
+                    if source_op != "source" || source_args.len() != 2 {
+                        return Err("a count-map's source is not a source".to_string());
+                    }
+                    let ENode::App { op: map_op, args: map } = &self.nodes[source_args[1]] else {
+                        return Err("a count-map's transform is not a map".to_string());
+                    };
+                    if map_op != "map" || map.len() != 3 {
+                        return Err("a count-map's transform is not a map".to_string());
+                    }
+                    if union.find(map[0]) != union.find(source_args[0]) {
+                        return Err("a count-map's map is over another collection".to_string());
+                    }
+                    let ENode::App {
+                        op: bare_op,
+                        args: bare_args,
+                    } = &self.nodes[*right_source]
+                    else {
+                        return Err("a count-map's target is not a source".to_string());
+                    };
+                    if bare_op != "source"
+                        || bare_args.len() != 2
+                        || union.find(bare_args[0]) != union.find(source_args[0])
+                        || union.find(bare_args[1]) != union.find(source_args[0])
+                    {
+                        return Err("a count-map's target is not the bare source".to_string());
                     }
                 }
                 Step::Congruence { op, args } => {
@@ -1506,6 +1631,59 @@ mod tests {
         ));
         assert_eq!(graph.saturate_fusion(fusion(), 8), 1);
         assert_ne!(graph.find(left), graph.find(right));
+    }
+
+
+    fn counted(source: CoreIR) -> CoreIR {
+        CoreIR {
+            node: CoreNode::Fold(crate::core_ir::Fold {
+                init: Some(Box::new(CoreIR::lit("0"))),
+                source: Box::new(source),
+                step: "count".to_string(),
+                params: Vec::new(),
+                guard: None,
+            }),
+            span: None,
+        }
+    }
+
+    #[test]
+    fn a_count_ignores_its_map() {
+        let mapped = counted(CoreIR::app(
+            "source",
+            vec![
+                CoreIR::place("xs"),
+                CoreIR::app(
+                    "map",
+                    vec![
+                        CoreIR::place("xs"),
+                        CoreIR::var("_0"),
+                        CoreIR::lit("_0 + 1"),
+                    ],
+                ),
+            ],
+        ));
+        let bare = counted(CoreIR::app(
+            "source",
+            vec![CoreIR::place("xs"), CoreIR::place("xs")],
+        ));
+        let mut graph = EGraph::new();
+        let left = graph.add(&mapped);
+        let right = graph.add(&bare);
+        assert_eq!(graph.saturate(guards(), 8), 1);
+        assert_eq!(graph.find(left), graph.find(right));
+        graph.verify(left, right).expect("the count-map proof checks");
+
+        // An impure map refuses: the map may have a side effect.
+        let mut impure = EGraph::new();
+        let left = impure.add(&mapped);
+        let right = impure.add(&bare);
+        let refused = Guards {
+            pure_source: false,
+            ..guards()
+        };
+        assert_eq!(impure.saturate(refused, 8), 0);
+        assert_ne!(impure.find(left), impure.find(right));
     }
 
     #[test]

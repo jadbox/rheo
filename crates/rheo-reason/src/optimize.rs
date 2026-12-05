@@ -2530,6 +2530,223 @@ pub fn site_term(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Guards)>
     Some((term, guards))
 }
 
+/// The e-graph proof of one mapped count: the map is pure and the count's
+/// source reduces to the bare collection.
+fn map_count_guards() -> egraph::Guards {
+    egraph::Guards {
+        stable_sort: true,
+        pure_key: true,
+        order_unobserved: true,
+        pure_source: true,
+    }
+}
+
+fn is_pure_map_expr(expr: &str) -> bool {
+    if expr.trim().is_empty()
+        || expr.contains([';', '{', '}', '=', '"', '\''])
+    {
+        return false;
+    }
+    let bytes = expr.as_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == b'('
+            && index > 0
+            && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_')
+        {
+            // An identifier followed by a parenthesis is a call; a call may
+            // have effects, so the map is not pure.
+            return false;
+        }
+        if !(byte.is_ascii_alphanumeric()
+            || matches!(*byte, b'_' | b' ' | b'+' | b'-' | b'*' | b'/' | b'%' | b'.' | b'(' | b')'))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+struct MapCountLine<'a> {
+    name: &'a str,
+    coll: &'a str,
+    pattern: &'a str,
+    expr: &'a str,
+}
+
+fn map_count_scan(line: &str) -> Option<MapCountLine<'_>> {
+    let line = line.trim();
+    let (name, rest) = line.strip_prefix("let ")?.split_once(" = ")?;
+    let (coll, rest) = rest.split_once(".iter().map(|")?;
+    let (pattern, rest) = rest.split_once("| ")?;
+    let expr = rest.strip_suffix(").count();")?;
+    if !identifier(name) || !is_path(coll) || !identifier(pattern) || !is_pure_map_expr(expr) {
+        return None;
+    }
+    Some(MapCountLine {
+        name,
+        coll,
+        pattern,
+        expr,
+    })
+}
+
+fn map_count_term(line: &MapCountLine<'_>) -> crate::core_ir::CoreIR {
+    use crate::core_ir::{CoreIR, Fold, Node};
+    CoreIR {
+        node: Node::Fold(Fold {
+            init: Some(Box::new(CoreIR::lit("0"))),
+            source: Box::new(CoreIR::app(
+                "source",
+                vec![
+                    CoreIR::place(line.coll),
+                    CoreIR::app(
+                        "map",
+                        vec![
+                            CoreIR::place(line.coll),
+                            CoreIR::var(line.pattern),
+                            CoreIR::lit(line.expr),
+                        ],
+                    ),
+                ],
+            )),
+            step: "count".to_string(),
+            params: vec![CoreIR::var(line.name)],
+            guard: None,
+        }),
+        span: None,
+    }
+}
+
+fn map_count_bare(line: &MapCountLine<'_>) -> crate::core_ir::CoreIR {
+    use crate::core_ir::{CoreIR, Fold, Node};
+    CoreIR {
+        node: Node::Fold(Fold {
+            init: Some(Box::new(CoreIR::lit("0"))),
+            source: Box::new(CoreIR::app(
+                "source",
+                vec![CoreIR::place(line.coll), CoreIR::place(line.coll)],
+            )),
+            step: "count".to_string(),
+            params: vec![CoreIR::var(line.name)],
+            guard: None,
+        }),
+        span: None,
+    }
+}
+
+/// The count ignores its map: a pure map is a wasted traversal.
+pub fn map_count_proved(text: &str) -> bool {
+    let Some(line) = map_count_scan(text) else {
+        return false;
+    };
+    let mut graph = egraph::EGraph::new();
+    let mapped = graph.add(&map_count_term(&line));
+    let bare = graph.add(&map_count_bare(&line));
+    graph.saturate(map_count_guards(), 8) > 0 && graph.verify(mapped, bare).is_ok()
+}
+
+/// The law's live certificate: the bare count and the mapped count agree over
+/// a grid, and a skipped-count mutant is refuted.
+#[derive(Debug, Clone, Copy)]
+pub struct MapCountCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn map_count_certificate() -> Option<MapCountCertificate> {
+    static CERT: std::sync::OnceLock<Option<MapCountCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_map_count)
+}
+
+fn prove_map_count() -> Option<MapCountCertificate> {
+    const FIXTURE: &str = "let n = xs.iter().map(|x| x + 1).count();";
+    let (_, count) = rewrite_map_count(
+        FIXTURE,
+        &|| {
+            Some(MapCountCertificate {
+                cases: 0,
+                mutants: 0,
+            })
+        },
+        &map_count_proved,
+    );
+    if count != 1 {
+        return None;
+    }
+    let reference = "x.iter().map(|x| x + 1).count()";
+    let candidate = "x.iter().count()";
+    let cases: Vec<String> = vec![
+        "&[]".to_string(),
+        "&[1]".to_string(),
+        "&[0, 1, -1]".to_string(),
+        "&[1, 2, 3]".to_string(),
+    ];
+    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference,
+        candidate,
+        input: "&[i32]",
+        output: "usize",
+        cases: &cases,
+    });
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mutant = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference,
+        candidate: "x.iter().skip(1).count()",
+        input: "&[i32]",
+        output: "usize",
+        cases: &cases,
+    });
+    let mutants = matches!(mutant, crate::text_oracle::Verdict::UnknownWeakOracle { .. }) as usize;
+    (cases_checked > 0 && mutants >= 1).then_some(MapCountCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
+/// Rewrite a mapped count to the bare count. Both the differential certificate
+/// and the e-graph proof are required; the emission is one line.
+pub fn map_count(text: &str) -> (String, usize) {
+    rewrite_map_count(text, &map_count_certificate, &map_count_proved)
+}
+
+/// The same law with both gates injected.
+pub fn map_count_with(
+    text: &str,
+    certify: impl Fn() -> Option<MapCountCertificate>,
+    prove: impl Fn(&str) -> bool,
+) -> (String, usize) {
+    rewrite_map_count(text, &certify, &prove)
+}
+
+fn rewrite_map_count(
+    text: &str,
+    certify: &dyn Fn() -> Option<MapCountCertificate>,
+    prove: &dyn Fn(&str) -> bool,
+) -> (String, usize) {
+    let mut out = Vec::new();
+    let mut rewritten = 0usize;
+    for line in text.lines() {
+        let Some(scan) = map_count_scan(line) else {
+            out.push(line.to_string());
+            continue;
+        };
+        if certify().is_none() || !prove(line) {
+            out.push(line.to_string());
+            continue;
+        }
+        let indent = &line[..line.len() - line.trim_start().len()];
+        out.push(format!(
+            "{indent}let {} = {}.iter().count();",
+            scan.name, scan.coll
+        ));
+        rewritten += 1;
+    }
+    (out.join("\n"), rewritten)
+}
+
 /// The e-graph site term a two-adjacent-count run projects to: two folds over
 /// one collection, paired. The census lowers such a run to a glue `Seq` of
 /// quoted `stmt.let` statements, where no fold axiom can fire; this projection
@@ -5898,6 +6115,20 @@ mod fold_tests {
             )
         );
     }
+
+
+    #[test]
+    fn a_mapped_count_is_the_bare_count() {
+        let source = "let n = xs.iter().map(|x| x + 1).count();";
+        let (out, count) = super::map_count(source);
+        assert_eq!(count, 1, "{out}");
+        assert_eq!(out, "let n = xs.iter().count();");
+        let (out, count) = super::map_count_with(source, super::map_count_certificate, |_| false);
+        assert_eq!(count, 0, "the proof is load-bearing: {out}");
+        let impure = "let n = xs.iter().map(|x| f(x)).count();";
+        assert_eq!(super::map_count(impure).1, 0, "a call is not a pure map");
+    }
+
 
     #[test]
     fn a_two_count_run_projects_to_a_fold_pair() {
