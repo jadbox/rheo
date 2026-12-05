@@ -3563,6 +3563,19 @@ review rules for every change.
     five law shapes. Falsifier: a seeded violation is missed, or a refusal is
     called a finding.
 
+311. **A 45% condensation is not admitted-lossless; the re-read loses 8 events
+    and 17 numbers.** S5.2: re-reading the applied whitepaper condensation
+    (1,138 sentences) gives claims **1238 -> 1242**, events **72 -> 64**,
+    numbers **122 -> 105**; the lossless `compacted_text` remains 0.33% with 0
+    diffs. The dropped classes (candidate 456, unparsed 416, scaffolding 39,
+    duplicate 5) are not admitted claims, but their sentences carry
+    events/numbers (tables/code) and the reading render's reflow changes the
+    parse. A >=40% **lossless** gate is refused: the >40% projection is lossy
+    at the event/number ledger. The next law is a span-cut (source bytes)
+    condensation with per-cut ledger verification, not a class whitelist.
+    Falsifier: a condensation is called lossless while its re-read loses an
+    event or number.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
