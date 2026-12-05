@@ -3059,7 +3059,9 @@ review rules for every change.
     passes. *(Cross-domain witness: text `8ddc97f993a22b02`, admitted 8,
     entailed 2, contradictions 1, candidate 0, ledger `af91c32310ba28d3`; the
     definitional chain, the sentence conclusion, and the transitive reduction
-    all fire.)*
+    all fire. Multi-language witness: 9 frozen tests — Rust's iterator chains
+    refuse by the AST lens's named boundary and the prose carries them; the
+    TypeScript and Python AST keys equal their prose keys.)*
 
 275. **A pack declares the terms the reader may use; the reader never
     invents one.** S3.1: `DomainPack::compile_parts` compiles terms
