@@ -2542,6 +2542,22 @@ review rules for every change.
     the two-parameter law at scale, not a product reduction. Falsifier: a pair
     refuses the LGG, a site test fails, or the function has one caller.
 
+220. **A blade loop is one operation; the per-blade op is the parameter.** The
+    real `rheo-algebra` `Cl4_0` has six sites (`scale`, `add`, `sub`,
+    `add_assign`, `mul`, `neg`) over the same 16-blade loop. The LGG of
+    `scale`/`add` and `add`/`sub` leaves **1** metavariable (the per-blade
+    operation) and both specializations restore the originals.
+    `map_blades`/`zip_blades`/`zip_assign` replace the **4** loop bodies; the six
+    sites become calls. Measured: the algebra suite **49 + 2 green**; `check`
+    **38/38 byte-exact**; the blade loops **4 -> 3**; the callers **6**;
+    `op_coverage` accepted **1869 -> 1872** (the three helpers) with the
+    operation count unchanged at 6 (a blade loop is a state run, not an
+    operation); the exact `R_dist`/`R_surf` are 0. This is a real product-scale
+    six-site cut, not the 25-50% crate claim. The `pga` three are the same law
+    on the second type (next); the `oriented`/`scene`/`teacher` cluster members
+    are different loop shapes or domains, not this law. Falsifier: a pair
+    refuses the LGG, the suite fails, or a site has no covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
