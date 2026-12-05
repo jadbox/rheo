@@ -3344,6 +3344,20 @@ review rules for every change.
     tampered core verifies, a cascade with a dropped class verifies, or a real
     Rust cascade reads as anything but `Branch`.
 
+298. **One synthesis law, four theories; the driver owns the verdict.** S4.2:
+    `cegis` defines `Theory`, `Measure` (distinctions and resource),
+    `Evidence` (exhaustive/compiled/replayed), `Verdict`
+    (`Live`/`Unknown`/`Refused`), `Proposal`, `Certificate`, and `Synthesis`.
+    The table bridge is the first theory: `cegis::table` wraps
+    `synthesis::synthesize_cascade` and reports the distinction basis
+    (3 -> 1), checks (14 -> 8), and `Exhaustive { 8 }`. A compiled verdict is
+    `Live` only when every seeded mutant dies; a bare constant is not a
+    cascade and refuses. Measured: `rheo-reason` 584, clippy 0; the plan is
+    `docs/decisions/0190-s4.2-plan.md`. Boundary: only the table theory is
+    through the driver; egraph/join/math and the applier are open. Falsifier: a
+    theory bypasses the driver, a `Live` verdict has no evidence, or a
+    surviving mutant is called `Live`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

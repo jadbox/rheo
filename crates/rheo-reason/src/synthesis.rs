@@ -17,6 +17,8 @@ pub const MAX_CONDITIONS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CascadeError {
+    /// A literal with no arm is a constant, not a cascade.
+    Empty,
     /// The guard is not a boolean variable.
     NotACondition(String),
     /// A term is not a literal output.
@@ -36,6 +38,7 @@ pub enum CascadeError {
 impl fmt::Display for CascadeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Empty => write!(f, "a cascade needs at least one condition and arm"),
             Self::NotACondition(guard) => {
                 write!(f, "a cascade guard is not a boolean variable: {guard}")
             }
@@ -156,6 +159,9 @@ fn read_cascade(root: &CoreIR) -> Result<Cascade, CascadeError> {
                 node = other;
             }
             Node::Atom(Atom::Lit(value)) => {
+                if arms.is_empty() {
+                    return Err(CascadeError::Empty);
+                }
                 return Ok(Cascade {
                     conditions,
                     arms,
