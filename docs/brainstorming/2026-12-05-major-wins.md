@@ -110,17 +110,21 @@ the regression.
 
 ## Decision
 
-**Accepted ordered pair (c) -> (d)** (Neon dialectic, 2026-12-05; decision
-[0192](../decisions/0192-major-wins.md)):
+**Accepted ordered pair, corrected by the C1 source audit** (Neon dialectic,
+2026-12-05; decision [0192](../decisions/0192-major-wins.md)):
 
-1. **(c) Generalize S4.2 `Join`** to guarded multi-arm record emits, certify
-   `Push`/multi-arm, and land `analyze_constraints` (O(N*M) -> O(N+M)) with the
-   Clifford discovery suite. Add the `const_fn` refusal, gate peephole
-   de-bindings behind `--peephole` (default off), and exclude trait/API seams
-   from `duplicate_groups`.
+1. **(c) `analyze_constraints` is refused as a join.** The inner
+   `&grades[i..]` is correlated with the outer `i`, `ga == gb` is a diagonal
+   selector, and the cost is in `same_grade_satisfies` /
+   `cross_grades_cancel`. A multi-arm `JoinBody` is ~410-610 LOC and still
+   O(G²); the claimed O(N*M) -> O(N+M) is false. The code-side target is a true
+   equi-join (two distinct collections, an equality key) or a per-grade
+   memoization pair-fold.
 2. **(d) Audit 100 stratified sentences** (50 whitepaper, 50 Undivided) for the
    true `UDR = 0` derivable ceiling. At >= 5%, add `def_eq` term-alias spiders
    and structural clause projection; otherwise record the natural-prose floor.
+3. **Hygiene:** `const_fn` refusal, `--peephole` default off, trait/API seams
+   excluded from `duplicate_groups`.
 
 **(a) generator and (b) LGG are deferred losers**, each with a trigger. New
 text splicers and default peephole previews are frozen.
@@ -131,9 +135,10 @@ less. The audit is the stop-loss before any prose rule.
 
 ## Tasks
 
-- [ ] **(c1)** Generalize `JoinBody`/`JoinShape`; certify multi-arm; land
-      `analyze_constraints` (50/50, `check` exact, O(N*M) -> O(N+M)).
-      Falsifier: a Rust text splicer, a surviving mutant, or no scaling.
+- [ ] **(c1)** Record `analyze_constraints` as a named non-join refusal; find a
+      true equi-join site or implement the per-grade callee memoization.
+      Falsifier: a pair scan is called O(N+M), or a true join is refused for a
+      spelling reason.
 - [ ] **(c2)** `const_fn` refusal, `--peephole` default off, trait-seam
       exclusion. Falsifier: a const iterator proposal, or 29 peepholes return.
 - [ ] **(d1)** 100-sentence audit; if >= 5%, `def_eq` + structural projection;

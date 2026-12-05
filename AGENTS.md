@@ -3697,20 +3697,22 @@ review rules for every change.
     with a stated chain still derives 0.
 
 321. **The peephole line-law class is retired; the next major capability is a
-    relation, then a measured prose ceiling.** Decision 0192 accepts **(c)
-    generalized S4.2 Join -> (d) prose audit**. (c) extends `JoinBody` to
-    guarded multi-arm record emits, certifies Push/multi-arm, and lands
-    Clifford `analyze_constraints` (O(N*M) -> O(N+M), 50/50 discovery tests,
-    `check` exact, no new `optimize.rs` splicer); it also adds the `const_fn`
-    refusal, gates single-use de-bindings behind `--peephole` (default off),
-    and excludes trait/API seams from `duplicate_groups`. (d) audits 100
-    stratified sentences before any prose rule: at >= 5% add `def_eq` spiders
-    and structural clause projection, else record the natural-prose floor
-    (**0% real; the 18 are identity pairs**). (a) generator and (b) LGG are
-    deferred, each with a trigger; a third text splicer is frozen. Falsifier:
-    `analyze_constraints` needs a Rust splicer, a mutant survives, no scaling;
-    a const fn gets an iterator proposal; or the audit finds >= 15% missed
-    derivations and no second join site (which inverts the order).
+    relation, then a measured prose ceiling.** Decision 0192, corrected by the
+    C1 source audit: **(c) `analyze_constraints` is NOT an equi-join.** Its
+    inner `&grades[i..]` is correlated with the outer `i`
+    (`independent_inner = false`), `ga == gb` selects the diagonal rather than
+    joining two collections, and the cost is in `same_grade_satisfies` /
+    `cross_grades_cancel` (full blade products). A multi-arm `JoinBody` is
+    ~410-610 LOC and still O(G²); the claimed O(N·M) -> O(N+M) is false. The
+    correct outcome is a **named refusal**; the code-side target is a true
+    equi-join (two distinct collections, an equality key) or a per-grade
+    memoization pair-fold. (d) is the live step: audit 100 stratified
+    sentences; at >= 5% add `def_eq` spiders and structural clause projection,
+    else record the natural-prose floor (**0% real; the 18 are identity
+    pairs**). (a) generator, (b) LGG, and new text splicers are deferred with
+    triggers. Falsifier: a true equi-join site is refused for a spelling
+    reason; the audit finds >= 5% derivable but only ad-hoc English rules can
+    reach it; a const fn gets an iterator proposal.
 
 ## Working method
 

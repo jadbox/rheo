@@ -26,22 +26,34 @@ unmeasured premises, not wins.
 
 ## Decision
 
-Accept a strictly ordered pair:
+Accept a strictly ordered pair, **corrected by the C1 source audit**:
 
-1. **(c) Generalize S4.2 `Join`.** Extend `JoinBody`/`JoinShape` to guarded
-   multi-arm record emits; certify `Push`/multi-arm through the differential
-   oracle; land Clifford `discovery/mod.rs:107 analyze_constraints`
-   (O(N·M) -> O(N+M)) with the 50-test discovery suite. Add the `const_fn`
-   refusal obligation, gate single-use de-bindings behind `--peephole`
-   (default off), and exclude trait/API seams from `duplicate_groups`.
+1. **(c) Generalized S4.2 `Join` — REFUSED for `analyze_constraints`.** The
+   site is a **triangular pair dispatch**, not an equi-join: the inner
+   `&grades[i..]` is correlated with the outer `i` (`independent_inner =
+   false`), `ga == gb` selects the diagonal rather than joining two distinct
+   collections, and the real cost is in `same_grade_satisfies` /
+   `cross_grades_cancel` (full blade products), not the loops. A multi-arm
+   extension is ~410-610 LOC and still an O(G²) pair scan; the claimed
+   O(N·M) -> O(N+M) would be false. The correct outcome is a **named refusal**.
+   The code-side next target is a **true equi-join** (distinct collections,
+   equality key) or a per-grade memoization of the two callees (a pair-fold
+   law, not the join theory).
 2. **(d) Measure the prose ceiling before writing prose rules.** Audit 100
    stratified sentences (50 `docs/whitepaper.md`, 50 *The Undivided Universe*)
    for true `UDR = 0` derivability. Only at **>= 5%** add `def_eq` term-alias
    spiders and structural clause projection in `project_complex.rs`; otherwise
    record the natural-prose floor as a measured ontological boundary.
+3. **Hygiene (independent of C1):** add the `const_fn` refusal, gate
+   single-use de-bindings behind `--peephole` (default off), and exclude
+   trait/API seams from `duplicate_groups`.
 
 ## Losers
 
+- **(c) `analyze_constraints` as a join: refused.** The inner is correlated,
+  there is no equality key, and the cost is in the callees. A multi-arm
+  `JoinBody` would still be O(G²). Trigger: a true equi-join site with two
+  distinct collections and an equality key.
 - **(a) Generator-level rewrites: deferred.** No sample audit shows waste in
   the 3,605 generated functions. Trigger: a 20-function sample proves a
   repeatable inefficiency tracing to one generator template.
@@ -55,8 +67,9 @@ Accept a strictly ordered pair:
 
 ## Falsifier
 
-`analyze_constraints` cannot be lowered and certified through `cegis::Join`
-without a Rust-specific text splicer, a seeded mutant survives, or the
-benchmark does not show O(N·M) -> O(N+M); a `pub const fn` receives an
-iterator proposal; or the D1 audit finds >= 15% missed sound derivations while
-no second external join site exists (which would invert the order to (d) -> (c)).
+The decision is overturned if: a true equi-join site is found and the theory
+refuses it for a spelling reason rather than a missing law; or the D1 audit
+finds >= 5% sound derivable claims but the `def_eq`/clause reader cannot reach
+them without ad-hoc English heuristics outside `Complex`; or a `pub const fn`
+receives an iterator proposal; or a prose cut emits `UDR > 0` or a missing
+two-span citation.
