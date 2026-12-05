@@ -1,7 +1,7 @@
 //! The emitted count fusion, compiled and run: the two-pass reference and the
 //! law's own output over every small bit vector.
 
-use rheo_reason::text_oracle::{Differential, Verdict, differential};
+use rheo_rust::oracle::{Differential, Verdict, differential};
 
 fn cases() -> Vec<String> {
     // Every independent pair (a, b) for each row: 4^len vectors, so a mutant
@@ -23,6 +23,8 @@ fn cases() -> Vec<String> {
 
 #[test]
 fn the_law_output_matches_the_two_pass_reference_on_compiled_code() {
+    // The engine is process-free; this boundary installs the Rust oracle.
+    let _ = rheo_rust::oracle::install();
     let source = "    let field = base_bits.iter().filter(|bit| bit[0] != 0).count();\n    let stale = base_bits.iter().filter(|bit| bit[1] != 0).count();\n";
     let (emitted, count) = rheo_reason::optimize::two_pass_counts(source);
     assert_eq!(count, 1, "the law did not fire\n{emitted}");

@@ -2681,7 +2681,7 @@ fn prove_map_count() -> Option<MapCountCertificate> {
         "&[0, 1, -1]".to_string(),
         "&[1, 2, 3]".to_string(),
     ];
-    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference,
         candidate,
         input: "&[i32]",
@@ -2692,7 +2692,7 @@ fn prove_map_count() -> Option<MapCountCertificate> {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
     };
-    let mutant = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let mutant = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference,
         candidate: "x.iter().skip(1).count()",
         input: "&[i32]",
@@ -3182,7 +3182,7 @@ fn prove_counts() -> Option<CountCertificate> {
             cases.push(format!("&[{}]", rows.join(", ")));
         }
     }
-    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference,
         candidate: &candidate,
         input: "&[[i32; 2]]",
@@ -3200,7 +3200,7 @@ fn prove_counts() -> Option<CountCertificate> {
     ] {
         let candidate = format!("{mutant}\n(field, stale, edge)");
         if matches!(
-            crate::text_oracle::differential(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(&crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[[i32; 2]]",
@@ -3251,7 +3251,7 @@ fn prove_fold() -> Option<FoldCertificate> {
         "&[0.5, -0.25, 1.5]".to_string(),
         "&[1.0e-3, 2.0, -3.0, 4.0, -0.5]".to_string(),
     ];
-    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference,
         candidate: &emitted,
         input: "&[f32]",
@@ -3268,7 +3268,7 @@ fn prove_fold() -> Option<FoldCertificate> {
         emitted.replace("v * v", "v * v * 2.0"),
     ] {
         if matches!(
-            crate::text_oracle::differential(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(&crate::text_oracle::Differential {
                 reference,
                 candidate: &mutant,
                 input: "&[f32]",
@@ -3323,7 +3323,7 @@ fn prove_sums() -> Option<SumCertificate> {
         "&[(-1.5, 0.5), (3.0, -2.0)]".to_string(),
         "&[(0.1, 0.2), (0.3, 0.4), (0.5, 0.6)]".to_string(),
     ];
-    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference,
         candidate: &candidate,
         input: "&[(f64, f64)]",
@@ -3341,7 +3341,7 @@ fn prove_sums() -> Option<SumCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sf, sr, sfr, srr, sff, raw)");
         if matches!(
-            crate::text_oracle::differential(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(&crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[(f64, f64)]",
@@ -3391,7 +3391,7 @@ fn prove_rescan() -> Option<RescanCertificate> {
         "(&[0, 1, 1], &[0, 0, 1], 3usize)".to_string(),
         "(&[0, 1, 2, 1], &[1, 1, 2, 0], 3usize)".to_string(),
     ];
-    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
         reference: &reference,
         candidate: &candidate,
         input: "(&[usize], &[usize], usize)",
@@ -3409,7 +3409,7 @@ fn prove_rescan() -> Option<RescanCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sum, used)");
         if matches!(
-            crate::text_oracle::differential(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(&crate::text_oracle::Differential {
                 reference: &reference,
                 candidate: &candidate,
                 input: "(&[usize], &[usize], usize)",
@@ -5823,15 +5823,33 @@ mod dead_store_tests {
 
 #[cfg(test)]
 mod fold_tests {
-    use super::fold_loops;
+    use super::{CountCertificate, FoldCertificate, MapCountCertificate, RescanCertificate, SumCertificate};
 
+    // The engine is process-free. These engine tests exercise the guards and
+    // the emission with a fixture certificate; the compiled proof and the
+    // mutant kill live at the adapter boundary (`rheo-rust/tests/text_oracle.rs`).
+    fn fold_loops(text: &str) -> (String, usize) {
+        super::fold_loops_with(text, || Some(FoldCertificate { cases: 1, mutants: 1 }))
+    }
+    fn two_pass_counts(text: &str) -> (String, usize) {
+        super::two_pass_counts_with(text, || Some(CountCertificate { cases: 1, mutants: 1 }))
+    }
+    fn fused_sums(text: &str) -> (String, usize) {
+        super::fused_sums_with(text, || Some(SumCertificate { cases: 1, mutants: 1 }))
+    }
+    fn rescan_to_histogram(text: &str) -> (String, usize) {
+        super::rescan_with(text, || Some(RescanCertificate { cases: 1, mutants: 1 }))
+    }
+    fn map_count(text: &str) -> (String, usize) {
+        super::map_count_with(text, || Some(MapCountCertificate { cases: 1, mutants: 1 }), super::map_count_proved)
+    }
     #[test]
     fn a_disabled_fold_certificate_refuses_the_numeric_fold() {
         let source = "    let mut sum = 0.0f32;\n    for &v in &values {\n        sum += v * v;\n    }\n    sum\n";
         let (out, count) = super::fold_loops_with(source, || None);
         assert_eq!(count, 0, "{out}");
         assert!(out.contains("for &v in"), "{out}");
-        let (_, count) = super::fold_loops(source);
+        let (_, count) = fold_loops(source);
         assert_eq!(count, 1);
     }
 
@@ -5973,7 +5991,7 @@ mod fold_tests {
             "        }\n",
             "    }",
         );
-        let (out, n) = super::rescan_to_histogram(source);
+        let (out, n) = rescan_to_histogram(source);
         assert_eq!(n, 1);
         assert_eq!(out, expected);
     }
@@ -6000,7 +6018,7 @@ mod fold_tests {
             "        }\n",
             "    }",
         );
-        assert_eq!(super::rescan_to_histogram(source).1, 0);
+        assert_eq!(rescan_to_histogram(source).1, 0);
     }
 
     /// The six sums over `pairs` in `dzog3d/.../combined_gate.rs` are one
@@ -6032,7 +6050,7 @@ mod fold_tests {
             "    raw += (f - r).abs();\n",
             "}",
         );
-        let (out, n) = super::fused_sums(source);
+        let (out, n) = fused_sums(source);
         assert_eq!(n, 1);
         assert_eq!(out, expected);
     }
@@ -6046,7 +6064,7 @@ mod fold_tests {
         let (out, count) = super::fused_sums_with(source, || None);
         assert_eq!(count, 0, "{out}");
         assert!(out.contains("let sf"), "{out}");
-        let (_, count) = super::fused_sums(source);
+        let (_, count) = fused_sums(source);
         assert_eq!(count, 1);
     }
 
@@ -6056,7 +6074,7 @@ mod fold_tests {
             "let a: f64 = xs.iter().map(|(x, _)| *x).sum();\n",
             "let b: f64 = ys.iter().map(|(_, y)| *y).sum();",
         );
-        assert_eq!(super::fused_sums(source).1, 0);
+        assert_eq!(fused_sums(source).1, 0);
     }
 
     #[test]
@@ -6065,7 +6083,7 @@ mod fold_tests {
             "let a: f64 = pairs.iter().map(|(f, _)| *f).sum();\n",
             "let b: f64 = pairs.iter().map(|(g, _)| *g).sum();",
         );
-        assert_eq!(super::fused_sums(source).1, 0);
+        assert_eq!(fused_sums(source).1, 0);
     }
 
     #[test]
@@ -6074,7 +6092,7 @@ mod fold_tests {
             "let accepted = rows.iter().filter(|row| row.status == \"accepted\").count();\n",
             "let rejected = rows.iter().filter(|row| row.status == \"rejected\").count();",
         );
-        let (out, n) = super::two_pass_counts(source);
+        let (out, n) = two_pass_counts(source);
         assert_eq!(n, 1);
         assert_eq!(
             out,
@@ -6120,13 +6138,13 @@ mod fold_tests {
     #[test]
     fn a_mapped_count_is_the_bare_count() {
         let source = "let n = xs.iter().map(|x| x + 1).count();";
-        let (out, count) = super::map_count(source);
+        let (out, count) = map_count(source);
         assert_eq!(count, 1, "{out}");
         assert_eq!(out, "let n = xs.iter().count();");
         let (out, count) = super::map_count_with(source, super::map_count_certificate, |_| false);
         assert_eq!(count, 0, "the proof is load-bearing: {out}");
         let impure = "let n = xs.iter().map(|x| f(x)).count();";
-        assert_eq!(super::map_count(impure).1, 0, "a call is not a pure map");
+        assert_eq!(map_count(impure).1, 0, "a call is not a pure map");
     }
 
 
@@ -6174,22 +6192,17 @@ mod fold_tests {
     #[test]
     fn a_run_without_the_fusion_proof_refuses() {
         let counts = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
-        let (_, count) = super::two_pass_counts_with_proof(
-            counts,
-            super::count_certificate,
-            |_| false,
-        );
+        let certify = || Some(CountCertificate { cases: 1, mutants: 1 });
+        let (_, count) = super::two_pass_counts_with_proof(counts, certify, |_| false);
         assert_eq!(count, 0, "a text-only certificate is not the fusion proof");
-        let (_, count) =
-            super::two_pass_counts_with_proof(counts, super::count_certificate, |_| true);
+        let (_, count) = super::two_pass_counts_with_proof(counts, certify, |_| true);
         assert_eq!(count, 1);
 
         let sums = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = pairs.iter().map(|(_, r)| *r).sum();";
-        let (_, count) =
-            super::fused_sums_with_proof(sums, super::fused_sums_certificate, |_| false);
+        let certify = || Some(SumCertificate { cases: 1, mutants: 1 });
+        let (_, count) = super::fused_sums_with_proof(sums, certify, |_| false);
         assert_eq!(count, 0);
-        let (_, count) =
-            super::fused_sums_with_proof(sums, super::fused_sums_certificate, |_| true);
+        let (_, count) = super::fused_sums_with_proof(sums, certify, |_| true);
         assert_eq!(count, 1);
     }
 
@@ -6239,7 +6252,7 @@ mod fold_tests {
         assert_eq!(count, 0, "{out}");
         assert!(out.contains("let accepted"), "{out}");
         // The production certificate fuses.
-        let (_, count) = super::two_pass_counts(source);
+        let (_, count) = two_pass_counts(source);
         assert_eq!(count, 1);
     }
 
@@ -6249,7 +6262,7 @@ mod fold_tests {
             "let a = xs.iter().filter(|x| *x > 0).count();\n",
             "let b = ys.iter().filter(|y| *y < 0).count();",
         );
-        assert_eq!(super::two_pass_counts(source).1, 0);
+        assert_eq!(two_pass_counts(source).1, 0);
     }
 
     #[test]
@@ -6277,7 +6290,7 @@ mod fold_tests {
         let (out, count) = super::rescan_with(source, || None);
         assert_eq!(count, 0, "{out}");
         assert!(out.contains("for class in 0..classes"), "{out}");
-        let (_, count) = super::rescan_to_histogram(source);
+        let (_, count) = rescan_to_histogram(source);
         assert_eq!(count, 1);
     }
 
@@ -6287,7 +6300,7 @@ mod fold_tests {
             "let a = xs.iter().filter(|x| x.is_some()).count();\n",
             "let b = xs.iter().filter(|x| x.is_none()).count();",
         );
-        assert_eq!(super::two_pass_counts(source).1, 0);
+        assert_eq!(two_pass_counts(source).1, 0);
     }
 
     #[test]

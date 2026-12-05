@@ -3362,6 +3362,19 @@ review rules for every change.
     trait is S4.2.0. Falsifier: a theory bypasses the driver, a `Live` verdict
     has no evidence, or a surviving mutant is called `Live`.
 
+299. **The compiled oracle is an adapter boundary; the engine is process-free.**
+    S4.2.0: `text_oracle` keeps `Differential`/`Verdict` and a
+    `DifferentialOracle` trait; the `rustc` harness moved to
+    `rheo-rust::oracle` (`RustOracle`, `install`), and `judge` refuses with
+    `NoOracle` until the host installs it. `rheo-reason` has no `Command` and
+    no `rheo-rust` dependency; the host installs once at `rust_source_laws`.
+    The engine's compiled-law tests use fixture certificates; the compiled proof
+    and mutant kill live in `rheo-rust/tests/text_oracle.rs`. Measured: engine
+    583, rust 122 + text_oracle 1, CLI 86; a real `optimize` on a two-count
+    probe fuses the two passes through the installed oracle; clippy 0.
+    Falsifier: a `rustc` spawn returns to the engine, a law fires with no
+    oracle installed, or a TypeScript candidate is judged by the Rust harness.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

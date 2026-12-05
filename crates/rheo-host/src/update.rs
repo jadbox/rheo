@@ -1973,6 +1973,12 @@ fn rust_source_laws(
     slice: &str,
     classes: &rheo_reason::effect::Declared,
 ) -> (String, usize, Option<rheo_reason::egraph::Certificate>) {
+    // The engine is process-free; the host installs the compiled Rust oracle
+    // once, at the boundary where the laws are applied.
+    static ORACLE: std::sync::Once = std::sync::Once::new();
+    ORACLE.call_once(|| {
+        let _ = rheo_rust::oracle::install();
+    });
     // The algorithm laws run first: the rescan, sum run, argmin, and sort are
     // removed before the line laws see the index/first reads.
     let (text, sums) = rheo_reason::optimize::fused_sums(slice);
