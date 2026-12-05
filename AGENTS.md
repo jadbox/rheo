@@ -3590,6 +3590,22 @@ review rules for every change.
     labelled lossy condensation). Falsifier: a lossless cut of the candidate
     class is claimed without changing rule 29.
 
+313. **A span cut is sound by construction; its ceiling is the layout class.**
+    S5.2: `rheo-read --compact --span-cut` redacts exact source spans and never
+    reflows. It cuts only layout causes (code, page furniture, no_verb,
+    no_terminal, not_declarative, other), keeps a layout boundary (a table,
+    heading, or candidate neighbour), repairs a residual diff by key-guided
+    restore, then by a largest-first restore fallback. The all-kept render is
+    the verified base, so the emitted text is sound by construction; an
+    unsound trial is a refusal, never a lossy render. Measured on the 40-doc
+    gold: **40/40 sound, mean 8.18%, max 26.18%, min 0.00%**; the whitepaper
+    **3.56%** (45 retained), doc-036 12.47%, doc-010 8.73%. The >=40% lossless
+    gate stays refused: the whitepaper's safe causes total **27,800 / 312,384
+    = 8.90%**, the aggressive all-unparsed ceiling is 17.37%, and the 26.74%
+    candidate class is kept by rule 29. Falsifier: a span cut emits a text
+    whose claim/event/number ledger differs, or a table/heading boundary cut
+    reclassifies its neighbour.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

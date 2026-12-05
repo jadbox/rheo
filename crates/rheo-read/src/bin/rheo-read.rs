@@ -50,6 +50,7 @@ struct Options {
     rename_mode: bool,
     compact_mode: bool,
     condense_mode: bool,
+    span_cut_mode: bool,
     core_mode: bool,
     modality_mode: bool,
     policy_mode: bool,
@@ -442,6 +443,7 @@ enum Command {
         roster: Option<String>,
         condense: bool,
         core: bool,
+        span_cut: bool,
         json: bool,
     },
     ModalityCheck {
@@ -594,6 +596,7 @@ impl Raw {
                 roster: self.roster.take(),
                 condense: self.options.condense_mode,
                 core: self.options.core_mode,
+                span_cut: self.options.span_cut_mode,
                 json: self.options.json_mode,
             });
         }
@@ -992,6 +995,10 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             "--compact" => {
                 options.compact_mode = true;
+                index += 1;
+            }
+            "--span-cut" => {
+                options.span_cut_mode = true;
                 index += 1;
             }
             "--condense" => {
@@ -1546,8 +1553,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                         envelope.status = rheo_effect::Status::Unknown;
                         envelope.reason_code = "no_attested_answer".to_string();
                         envelope.reason = message;
-                        envelope.next =
-                            vec!["rephrase the question or add a source".to_string()];
+                        envelope.next = vec!["rephrase the question or add a source".to_string()];
                         println!("{}", envelope.render());
                     } else {
                         println!("unknown: {message}");
@@ -1970,6 +1976,7 @@ fn run_compact(
     roster: Option<String>,
     condense: bool,
     core: bool,
+    span_cut: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let text =
@@ -1986,6 +1993,7 @@ fn run_compact(
         &wordnet,
         roster.as_ref(),
         ops::CompactOptions {
+            span_cut,
             chapter,
             pages,
             condense,
@@ -2195,8 +2203,11 @@ fn run() -> Result<ExitCode, String> {
             roster,
             condense,
             core,
+            span_cut,
             json,
-        } => run_compact(text, chapter, pages, wordnet, roster, condense, core, json),
+        } => run_compact(
+            text, chapter, pages, wordnet, roster, condense, core, span_cut, json,
+        ),
         Command::ModalityCheck {
             spec,
             map,

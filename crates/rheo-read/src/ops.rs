@@ -1788,6 +1788,35 @@ pub struct CompactOptions {
     /// Keep only the law core: definitions and normative sentences. Implies
     /// `condense`.
     pub core: bool,
+    /// Build the span-cut condensation: cut unparsed/scaffolding/duplicate
+    /// source spans, keep every candidate (rule 29), and restore any sentence
+    /// the ledger diff names. The result is source bytes, not a reflow.
+    pub span_cut: bool,
+}
+
+/// A sentence the span-cut retained because the ledger diff named it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanRetained {
+    pub cause: &'static str,
+    pub sentence: String,
+}
+
+/// The span-cut condensation: source bytes minus the verified cuts. It keeps
+/// every candidate; only unparsed/scaffolding/duplicate spans are cut, and a
+/// sentence named by the claim/event/number diff is restored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanCondensation {
+    pub text: Option<String>,
+    pub before_chars: usize,
+    pub after_chars: usize,
+    /// Basis points, so the report stays Eq and no float hides a one-cut change.
+    pub reduction_bps: u32,
+    pub sound: bool,
+    pub iterations: usize,
+    pub retained: Vec<SpanRetained>,
+    /// The residual ledger diff when the cut is unsound, prefixed by kind.
+    pub diffs: Vec<String>,
+    pub refusal: Option<String>,
 }
 
 /// One dropped class in a condensation, with its size.
@@ -1882,6 +1911,9 @@ pub struct CompactReport {
     pub refusal: Option<String>,
     /// The lossy condensation, when requested. It never claims soundness.
     pub condensation: Option<Condensation>,
+    /// The span-cut condensation: source bytes minus the cuts whose removal
+    /// leaves the ledger unchanged. Candidates are never cut (rule 29).
+    pub span_cut: Option<SpanCondensation>,
     /// The clean deletion render: the invariance witness.
     pub compacted_text: Option<String>,
     /// The same render plus the fenced cut ledger; the appendix is inert to
@@ -2115,6 +2147,19 @@ impl CompactReport {
                     "no checked derivation relation covers the dropped claims; the core is the admitted ledger"
                 },
             },
+            "span_cut": self.span_cut.as_ref().map(|s| json!({
+                "kind": "span_cut",
+                "sound": s.sound,
+                "before_chars": s.before_chars,
+                "after_chars": s.after_chars,
+                "reduction_bps": s.reduction_bps,
+                "reduction_percent": s.reduction_bps as f64 / 100.0,
+                "iterations": s.iterations,
+                "retained": s.retained.iter().map(|r| json!({"cause": r.cause, "sentence": r.sentence})).collect::<Vec<_>>(),
+                "diffs": s.diffs,
+                "refusal": s.refusal,
+                "text": s.text,
+            })),
             "condensation": self.condensation.as_ref().map(|c| json!({
                 "lossy": c.lossy,
                 "core": c.core,
@@ -2264,6 +2309,19 @@ impl CompactReport {
             }
             for d in self.invariance.number_diff.iter().take(4) {
                 out.push_str(&format!("    number diff: {d}\n"));
+            }
+        }
+        if let Some(span_cut) = &self.span_cut {
+            out.push_str(&format!(
+                "\nspan cut: {} -> {} chars ({:.2}%), sound={}, retained={}\n",
+                span_cut.before_chars,
+                span_cut.after_chars,
+                span_cut.reduction_bps as f64 / 100.0,
+                span_cut.sound,
+                span_cut.retained.len()
+            ));
+            if let Some(refusal) = &span_cut.refusal {
+                out.push_str(&format!("  {refusal}\n"));
             }
         }
         if let Some(condensation) = &self.condensation {
@@ -4180,9 +4238,7 @@ pub fn compact_prose_with_pack(
             .collect();
         for (premise, conclusion) in pack.inheritances() {
             for premise_claim in &admitted {
-                if normalize_claim_term(&premise_claim.object)
-                    != normalize_claim_term(&premise)
-                {
+                if normalize_claim_term(&premise_claim.object) != normalize_claim_term(&premise) {
                     continue;
                 }
                 for conclusion_claim in &admitted {
@@ -4198,10 +4254,7 @@ pub fn compact_prose_with_pack(
                         conclusion: conclusion_claim.id.clone(),
                         page: conclusion_claim.page,
                         interval: format!("p0-p{}", conclusion_claim.page),
-                        witness: format!(
-                            "pack:{}: `{premise}` -> `{conclusion}`",
-                            pack.name
-                        ),
+                        witness: format!("pack:{}: `{premise}` -> `{conclusion}`", pack.name),
                     });
                 }
             }
@@ -4319,11 +4372,6 @@ pub fn compact_prose_with_pack(
             }
         }
     }
-    let mut coverage: BTreeMap<CoverageCause, (usize, usize)> = COVERAGE_CAUSES
-        .iter()
-        .map(|cause| (*cause, (0usize, 0usize)))
-        .collect();
-
     let mut seen_claims: BTreeMap<CanonicalClaimKey, usize> = BTreeMap::new();
     let mut sentences = Vec::new();
     let mut essential_count = 0usize;
@@ -4566,9 +4614,6 @@ pub fn compact_prose_with_pack(
                     });
                 } else {
                     unparsed_count += 1;
-                    let entry = coverage.entry(cause).or_default();
-                    entry.0 += 1;
-                    entry.1 += sent.chars().count();
                     sentences.push(CompactSentence {
                         page: page.number,
                         line,
@@ -4865,8 +4910,264 @@ pub fn compact_prose_with_pack(
             }
             sentences[index].class = SentenceClass::Unparsed;
             span_index[index].2 = SentenceClass::Unparsed;
+            sentences[index].cause = Some(CoverageCause::Other);
+            sentences[index].reason = "kept: its cut changes the ledger".to_string();
         }
     }
+    // The span-cut condensation: source bytes minus the cuts whose removal
+    // leaves the claim/event/number ledger unchanged. Candidates are never cut
+    // (rule 29); unparsed/scaffolding/duplicate spans are. A sentence the
+    // ledger diff names is restored, so the cut is counterexample-guided, not
+    // a class whitelist.
+    let span_cut = opts.span_cut.then(|| {
+        // A cut is safe only for a cause whose span the ledger ignores and
+        // whose removal cannot glue two rows into a new claim. A table row or a
+        // heading is layout: removing it reclassifies its neighbour, so it is
+        // never cut by this pass.
+        let span_cuttable = |cause: CoverageCause| {
+            matches!(
+                cause,
+                CoverageCause::Code
+                    | CoverageCause::PageFurniture
+                    | CoverageCause::NoVerb
+                    | CoverageCause::NoTerminal
+                    | CoverageCause::NotDeclarative
+                    | CoverageCause::Other
+            )
+        };
+        // A cut next to a table, a heading, or a candidate can reclassify the
+        // neighbour (a lone row stops looking like a table), so the layout
+        // boundary is retained with it.
+        let layout = |sentence: &CompactSentence| {
+            sentence.class == SentenceClass::Candidate
+                || matches!(
+                    sentence.cause,
+                    Some(CoverageCause::Table) | Some(CoverageCause::Heading)
+                )
+        };
+        let mut cut = vec![false; sentences.len()];
+        for (index, sentence) in sentences.iter().enumerate() {
+            let boundary = index
+                .checked_sub(1)
+                .and_then(|previous| sentences.get(previous))
+                .map(layout)
+                .unwrap_or(false)
+                || sentences.get(index + 1).map(layout).unwrap_or(false);
+            if sentence.class == SentenceClass::Unparsed
+                && sentence.cause.map(span_cuttable).unwrap_or(false)
+                && !boundary
+            {
+                cut[index] = true;
+            }
+        }
+        let keep = |cut: &[bool], index: usize, class: SentenceClass| {
+            !matches!(
+                class,
+                SentenceClass::Scaffolding | SentenceClass::Duplicate | SentenceClass::Entailed
+            ) && !(class == SentenceClass::Unparsed
+                && cut.get(index).copied().unwrap_or(false))
+        };
+        // The baseline is the same renderer with no cuts, so the page headers
+        // it adds are not counted as a reduction and a one-line cut is visible.
+        let before_chars = build_render(&span_index, &|_, _| true).chars().count();
+        let mut text = build_render(&span_index, &|index, class| keep(&cut, index, class));
+        let mut check =
+            verify_compaction_invariance_with(&slice_text, &text, wordnet, roster, &allowed);
+        let mut iterations = 0usize;
+        let mut retained: Vec<SpanRetained> = Vec::new();
+        // An attested event's role terms are entities: a cut sentence that
+        // mentions one may be the only support that admits it, so it is
+        // restored before the diff keys are matched.
+        let role_terms: BTreeSet<String> = slice_graph
+            .admitted()
+            .flat_map(|event| event.roles.values().map(|value| index::normalize(value)))
+            .filter(|term| !term.is_empty())
+            .collect();
+        while !check.sound && iterations < 12 {
+            iterations += 1;
+            if !check.event_diff.is_empty() {
+                for index in 0..sentences.len() {
+                    if !cut[index] {
+                        continue;
+                    }
+                    if role_terms
+                        .iter()
+                        .any(|term| contains_word_ci(&sentences[index].sentence, term))
+                    {
+                        cut[index] = false;
+                        if !retained
+                            .iter()
+                            .any(|r| r.sentence == sentences[index].sentence)
+                        {
+                            retained.push(SpanRetained {
+                                cause: "event",
+                                sentence: sentences[index].sentence.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+            let mut keys: Vec<(String, &'static str, bool)> = Vec::new();
+            for diff in &check.number_diff {
+                let mut parts = diff.split_whitespace();
+                if let Some(value) = parts.next() {
+                    // A number key carries punctuation (0.767, 79/103); a strict
+                    // whole-word match cannot see it, so use a raw substring.
+                    keys.push((value.to_string(), "number", true));
+                }
+                // The number's subject is the phrase the audit bound it to; a
+                // cut sentence that mentions it is the usual cause.
+                if let Some(subject) = parts
+                    .nth(1)
+                    .filter(|subject| subject.chars().count() >= 3 && *subject != "()")
+                {
+                    keys.push((subject.to_string(), "number", false));
+                }
+            }
+            for diff in &check.event_diff {
+                if let Some(agent) = diff.split('|').next() {
+                    keys.push((agent.trim().to_string(), "event", false));
+                }
+            }
+            for diff in &check.claim_diff {
+                let rest = diff.split_once(':').map(|(_, rest)| rest).unwrap_or(diff);
+                if let Some(subject) = rest.split('|').next() {
+                    keys.push((subject.trim().to_string(), "claim", false));
+                }
+            }
+            let mut restored = 0usize;
+            for (key, cause, raw) in keys {
+                if key.chars().count() < 3 {
+                    continue;
+                }
+                // A cut sentence that carries the key is the cause; a source
+                // neighbour is the cause when the cut reflowed a wrapped line.
+                let mut hit: Vec<usize> = Vec::new();
+                for (index, sentence) in sentences.iter().enumerate() {
+                    if !cut[index] {
+                        continue;
+                    }
+                    let matched = if raw {
+                        sentence.sentence.contains(&key)
+                    } else {
+                        contains_word_ci(&sentence.sentence, &key)
+                    };
+                    if matched {
+                        hit.push(index);
+                    }
+                }
+                if hit.is_empty() {
+                    for (index, _sentence) in sentences.iter().enumerate() {
+                        if !cut[index] {
+                            continue;
+                        }
+                        let near = index
+                            .checked_sub(1)
+                            .and_then(|previous| sentences.get(previous))
+                            .map(|other| contains_word_ci(&other.sentence, &key))
+                            .unwrap_or(false)
+                            || sentences
+                                .get(index + 1)
+                                .map(|other| contains_word_ci(&other.sentence, &key))
+                                .unwrap_or(false);
+                        if near {
+                            hit.push(index);
+                        }
+                    }
+                }
+                for index in hit {
+                    if !cut[index] {
+                        continue;
+                    }
+                    cut[index] = false;
+                    if !retained
+                        .iter()
+                        .any(|r| r.sentence == sentences[index].sentence)
+                    {
+                        retained.push(SpanRetained {
+                            cause,
+                            sentence: sentences[index].sentence.clone(),
+                        });
+                    }
+                    restored += 1;
+                }
+            }
+            if restored == 0 {
+                break;
+            }
+            text = build_render(&span_index, &|index, class| keep(&cut, index, class));
+            check =
+                verify_compaction_invariance_with(&slice_text, &text, wordnet, roster, &allowed);
+        }
+        // The key heuristic is not a proof. When it leaves a residual diff,
+        // restore cuts largest-first until the ledger is unchanged; the
+        // all-kept render is the verified sound base, so this always lands on
+        // a sound cut rather than emitting an unsound one.
+        if !check.sound {
+            let mut order: Vec<usize> = (0..sentences.len()).filter(|index| cut[*index]).collect();
+            order.sort_by_key(|index| {
+                std::cmp::Reverse(sentences[*index].sentence.chars().count())
+            });
+            for index in order {
+                cut[index] = false;
+                text = build_render(&span_index, &|index, class| keep(&cut, index, class));
+                check = verify_compaction_invariance_with(
+                    &slice_text,
+                    &text,
+                    wordnet,
+                    roster,
+                    &allowed,
+                );
+                if !retained
+                    .iter()
+                    .any(|r| r.sentence == sentences[index].sentence)
+                {
+                    retained.push(SpanRetained {
+                        cause: "ledger",
+                        sentence: sentences[index].sentence.clone(),
+                    });
+                }
+                if check.sound {
+                    break;
+                }
+            }
+        }
+        let after_chars = text.chars().count();
+        let reduction_bps = if before_chars == 0 {
+            0
+        } else {
+            (before_chars.saturating_sub(after_chars) as u64 * 10_000 / before_chars as u64) as u32
+        };
+        let refusal = if check.sound {
+            None
+        } else {
+            Some(format!(
+                "the span cut is unsound: {} claim, {} event, {} number diff(s); {} sentence(s) retained",
+                check.claim_diff.len(),
+                check.event_diff.len(),
+                check.number_diff.len(),
+                retained.len()
+            ))
+        };
+        SpanCondensation {
+            text: check.sound.then_some(text),
+            before_chars,
+            after_chars,
+            reduction_bps,
+            sound: check.sound,
+            iterations,
+            retained,
+            diffs: check
+                .claim_diff
+                .iter()
+                .map(|d| format!("claim {d}"))
+                .chain(check.event_diff.iter().map(|d| format!("event {d}")))
+                .chain(check.number_diff.iter().map(|d| format!("number {d}")))
+                .take(12)
+                .collect(),
+            refusal,
+        }
+    });
     let condensation = opts.condense.then(|| {
         // The law core is the admitted ledger: essential sentences keep their
         // exact source spans. Everything else is dropped and counted; this is
@@ -5245,10 +5546,27 @@ pub fn compact_prose_with_pack(
         }
     });
     let cuts = Cut::rows(&sentences);
+    // Coverage partitions the final unparsed set by construction: a sentence
+    // reclassified to Unparsed after a salvage is counted with its cause, so
+    // the table cannot drift from the sentences it describes.
+    let mut coverage_by_cause: BTreeMap<CoverageCause, (usize, usize)> = COVERAGE_CAUSES
+        .iter()
+        .map(|cause| (*cause, (0, 0)))
+        .collect();
+    for sentence in sentences
+        .iter()
+        .filter(|sentence| sentence.class == SentenceClass::Unparsed)
+    {
+        let entry = coverage_by_cause
+            .entry(sentence.cause.unwrap_or(CoverageCause::Other))
+            .or_default();
+        entry.0 += 1;
+        entry.1 += sentence.sentence.chars().count();
+    }
     let coverage: Vec<CoverageCount> = COVERAGE_CAUSES
         .iter()
         .map(|cause| {
-            let (sentences, chars) = coverage.get(cause).copied().unwrap_or((0, 0));
+            let (sentences, chars) = coverage_by_cause.get(cause).copied().unwrap_or((0, 0));
             CoverageCount {
                 cause: *cause,
                 sentences,
@@ -5320,6 +5638,7 @@ pub fn compact_prose_with_pack(
         invariance,
         refusal,
         condensation,
+        span_cut,
         compacted_text,
         annotated_text,
     })

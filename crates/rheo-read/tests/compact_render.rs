@@ -95,6 +95,7 @@ fn undivided_condensed() -> Option<&'static rheo_read::ops::CompactReport> {
                     pages: None,
                     condense: true,
                     core: false,
+                    span_cut: false,
                 },
             )
             .ok()
@@ -117,6 +118,7 @@ fn undivided_core() -> Option<&'static rheo_read::ops::CompactReport> {
                     pages: None,
                     condense: true,
                     core: true,
+                    span_cut: false,
                 },
             )
             .ok()
@@ -199,6 +201,7 @@ fn the_html5_holdout_book_is_sound() {
             pages: None,
             condense: false,
             core: false,
+            span_cut: false,
         },
     )
     .expect("compact HTML5 holdout");
@@ -871,6 +874,7 @@ fn the_definitional_chain_entails_the_conclusion() {
             pages: None,
             condense: false,
             core: false,
+            span_cut: false,
         },
     )
     .expect("chain fixture");
@@ -918,6 +922,7 @@ fn one_unsafe_entailment_cut_does_not_restore_the_safe_one() {
             pages: None,
             condense: false,
             core: false,
+            span_cut: false,
         },
     )
     .expect("two-conclusion fixture");
@@ -961,6 +966,7 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
             pages: None,
             condense: false,
             core: false,
+            span_cut: false,
         },
     )
     .expect("compact claim-chain corpus");
@@ -1697,4 +1703,65 @@ fn the_go_book_is_sound() {
         report.invariance.numbers_before,
         receipts.len()
     );
+}
+
+/// The span cut removes exact source spans: it keeps every kept byte, cuts a
+/// layout-only sentence, and is sound by the same claim/event/number witness.
+#[test]
+fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "# Ledger\n\nThe door is open.\n\nA quiet room.\n\nThe window is shut.\n";
+    let report = compact_prose(
+        text,
+        wordnet,
+        None,
+        CompactOptions {
+            span_cut: true,
+            ..CompactOptions::default()
+        },
+    )
+    .expect("compact the fixture");
+    let cut = report.span_cut.expect("span cut requested");
+    assert!(cut.sound, "{:?}", cut.refusal);
+    assert!(cut.reduction_bps > 0, "a layout sentence is cut");
+    let rendered = cut.text.expect("a sound cut exposes its text");
+    assert!(
+        !rendered.contains("A quiet room."),
+        "the noun phrase is cut"
+    );
+    assert!(rendered.contains("# Ledger"), "the heading is not a cut");
+    assert!(rendered.contains("The door is open."));
+    assert!(rendered.contains("The window is shut."));
+    assert_eq!(cut.retained.len(), 0);
+}
+
+/// A real gold document's span cut is sound and removes more than a tenth of
+/// its bytes. This is the clean-corpus ceiling, not a lossy class whitelist.
+#[test]
+fn a_gold_document_span_cut_is_sound_and_visible() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let path = gold_dir().join("doc-036.md");
+    let text = fs::read_to_string(&path).expect("gold doc");
+    let report = compact_prose(
+        &text,
+        wordnet,
+        None,
+        CompactOptions {
+            span_cut: true,
+            ..CompactOptions::default()
+        },
+    )
+    .expect("compact doc-036");
+    let cut = report.span_cut.expect("span cut requested");
+    assert!(cut.sound, "{:?}", cut.refusal);
+    assert!(
+        cut.reduction_bps >= 1_000,
+        "doc-036 span cut is {:.2}%",
+        cut.reduction_bps as f64 / 100.0
+    );
+    assert!(cut.text.is_some());
 }
