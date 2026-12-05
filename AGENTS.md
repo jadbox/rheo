@@ -2903,6 +2903,19 @@ review rules for every change.
     still emits it. Falsifier: a non-adjacent run or a different collection
     projects, or the axiom fires on the glue core.
 
+263. **A closed-world test law proves a missing test, not a scan.** S4.1:
+    `declares_test_required(claim)`, `public_function(key, cite)`, `tested(key)`
+    (closed), and `missing_test(?c,?k,?v) :- declares_test_required(?c),
+    public_function(?k,?v), !tested(?k)`. The key is `file:line`; a same-name
+    function in another file is a separate key. The CLI reuses
+    `plugin_lsp::scan_workspace`; the guide clause may wrap across lines, and the
+    scoped "in `crate`" form is refused rather than widened. Measured: the real
+    tree has **466** missing public functions (e.g. `whitepaper.md:731` vs
+    `plugin-api/src/json.rs:50 render`), each a two-span finding;
+    `rheo-cli --bin rheo` 80, `rheo-reason` lib 552, clippy 0. Falsifier: a
+    tested function is a finding, a same-name tested twin clears an untested
+    key, or a scoped obligation widens to the workspace.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
