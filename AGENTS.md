@@ -2308,10 +2308,21 @@ review rules for every change.
     is a formula`), and the p236 conjunction (`domain: people`); roots
     **2,137 / 2,140**, UDR 0, status `checked`, witness sound. The p315/p323
     cross-chapter example joins and the invalid `Some` conclusion from a
-    universal premise are gone. **0 entailment cuts** remain: the p220/p247
-    conclusions are also reduction/conjunction targets, so the cut refuses.
+    universal premise are gone. **0 entailment cuts** at the time; rule 204
+    measured the cause as the class-wide restore, not the premise set.
     Falsifier: a cross-chapter premise or a particular conclusion from a
     universal fires, or a legitimate adjacent-page chain is refused.
+
+204. **A cut is verified per sentence, not per class.** The compact render
+    restores a whole class when the rebuilt ledger changes, so one unsafe
+    entailed conclusion restored every sound one. After the class restore, each
+    entailed sentence is retried alone: cut it, rebuild the render, and keep
+    the cut only when `verify_compaction_invariance_with` is sound. Measured on
+    forallx: **0 -> 2 entailment cuts** — `So: All H are F.` (p220) and
+    `Nothing else is a formula.` (p247); claims 1,845 -> 1,844, events 350 ->
+    350, numbers 130 -> 130, diff 0, sound; the third entailed claim (the p236
+    conjunction) is retained. `RHEO_DEBUG_CUT=1` prints each retained cut with
+    its diff. Falsifier: a sound cut is restored, or an unsafe cut is kept.
 
 ## Working method
 

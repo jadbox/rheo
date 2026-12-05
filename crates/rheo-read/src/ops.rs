@@ -4681,6 +4681,14 @@ pub fn compact_prose(
             ) && !is_folio(&s.sentence)
         },
     ];
+    // The entailed sentences are retried one at a time after the coarse
+    // restore: one unsafe conclusion must not restore every sound one.
+    let entailed_cuts: Vec<(usize, String, Option<usize>)> = sentences
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.class == SentenceClass::Entailed)
+        .map(|(index, s)| (index, s.reason.clone(), s.first_page))
+        .collect();
     for restore in stages {
         if inv.sound {
             break;
@@ -4696,6 +4704,12 @@ pub fn compact_prose(
                 SentenceClass::Entailed => entailed_sentence_count -= 1,
                 _ => {}
             }
+            if std::env::var("RHEO_DEBUG_CUT").is_ok() {
+                eprintln!(
+                    "CUT p{} {:?} claim_diff={:?} event_diff={:?}",
+                    s.page, s.sentence, inv.claim_diff, inv.event_diff
+                );
+            }
             s.class = SentenceClass::Unparsed;
             span_index[index].2 = SentenceClass::Unparsed;
             s.first_page = None;
@@ -4708,6 +4722,30 @@ pub fn compact_prose(
             emitted = build_render(&span_index, &lossless_keep);
             inv =
                 verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
+        }
+    }
+    // A cut is verified per sentence: keep every entailed cut whose own render
+    // leaves the ledger sound, and retain only the ones that change it.
+    for (index, reason, first_page) in entailed_cuts {
+        if sentences[index].class != SentenceClass::Unparsed {
+            continue;
+        }
+        sentences[index].class = SentenceClass::Entailed;
+        span_index[index].2 = SentenceClass::Entailed;
+        let trial = build_render(&span_index, &lossless_keep);
+        let trial_inv =
+            verify_compaction_invariance_with(&slice_text, &trial, wordnet, roster, &allowed);
+        if trial_inv.sound {
+            sentences[index].reason = reason;
+            sentences[index].first_page = first_page;
+            sentences[index].cause = None;
+            entailed_sentence_count += 1;
+            unparsed_count -= 1;
+            emitted = trial;
+            inv = trial_inv;
+        } else {
+            sentences[index].class = SentenceClass::Unparsed;
+            span_index[index].2 = SentenceClass::Unparsed;
         }
     }
     let condensation = opts.condense.then(|| {
