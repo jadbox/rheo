@@ -3425,7 +3425,7 @@ fn assigns_word(line: &str, name: &str) -> bool {
     while let Some(at) = rest.find(name) {
         let before = rest[..at].chars().next_back();
         let after = rest[at + name.len()..].chars().next();
-        let standalone = !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char);
+        let standalone = !before.is_some_and(is_word) && !after.is_some_and(is_word);
         if standalone {
             let tail = rest[at + name.len()..].trim_start();
             if tail.starts_with("+=")
@@ -3440,10 +3440,6 @@ fn assigns_word(line: &str, name: &str) -> bool {
         rest = &rest[at + name.len()..];
     }
     false
-}
-
-fn is_word_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '_'
 }
 
 /// A boolean accumulator is the quantifier it spells: `let mut found =

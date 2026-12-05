@@ -20,6 +20,7 @@
 //!
 
 use std::collections::{BTreeMap, BTreeSet};
+use crate::block::is_ident_byte;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Contract {
@@ -1139,10 +1140,6 @@ fn identifier(text: &str) -> Option<String> {
     Some(name)
 }
 
-fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
 /// Parameters and `let` bindings of a function, with a declared base type when
 /// the syntax states one. A closure or a function value has no type here.
 /// Where a local's type comes from when the syntax states it.
@@ -1176,8 +1173,8 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> 
     let mut index = 0usize;
     while index + 3 < bytes.len() {
         if bytes[index..].starts_with(b"let")
-            && (index == 0 || !is_word(bytes[index - 1]))
-            && bytes.get(index + 3).is_some_and(|byte| !is_word(*byte))
+            && (index == 0 || !is_ident_byte(bytes[index - 1]))
+            && bytes.get(index + 3).is_some_and(|byte| !is_ident_byte(*byte))
         {
             let mut cursor = index + 3;
             while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
@@ -1188,7 +1185,7 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> 
             }
             let start = cursor;
             if start < bytes.len() && (bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
-                while cursor < bytes.len() && is_word(bytes[cursor]) {
+                while cursor < bytes.len() && is_ident_byte(bytes[cursor]) {
                     cursor += 1;
                 }
                 let name = &body[start..cursor];
@@ -1354,10 +1351,6 @@ fn is_ident_start(byte: u8) -> bool {
     byte.is_ascii_alphabetic() || byte == b'_'
 }
 
-fn is_ident_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
 fn skip_ws(source: &str, mut cursor: usize) -> usize {
     let bytes = source.as_bytes();
     while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
@@ -1372,7 +1365,7 @@ fn ident_at(source: &str, cursor: usize) -> Option<&str> {
         return None;
     }
     let mut end = cursor;
-    while end < bytes.len() && is_ident_continue(bytes[end]) {
+    while end < bytes.len() && is_ident_byte(bytes[end]) {
         end += 1;
     }
     Some(&source[cursor..end])
@@ -1436,7 +1429,7 @@ fn scan_items(source: &str) -> Vec<Item> {
             continue;
         }
         let start = index;
-        while index < bytes.len() && is_ident_continue(bytes[index]) {
+        while index < bytes.len() && is_ident_byte(bytes[index]) {
             index += 1;
         }
         let word = &source[start..index];
@@ -1771,7 +1764,7 @@ fn split_last_call(text: &str) -> Option<(&str, &str, bool)> {
         name_end -= 1;
     }
     let mut name_start = name_end;
-    while name_start > 0 && is_ident_continue(bytes[name_start - 1]) {
+    while name_start > 0 && is_ident_byte(bytes[name_start - 1]) {
         name_start -= 1;
     }
     if name_start == name_end {
@@ -1834,7 +1827,7 @@ fn receiver_span(body: &str, dot: usize) -> Option<&str> {
             break;
         }
         let byte = bytes[begin - 1];
-        if is_ident_continue(byte) || byte == b'.' || byte == b':' {
+        if is_ident_byte(byte) || byte == b'.' || byte == b':' {
             begin -= 1;
             continue;
         }
@@ -1876,7 +1869,7 @@ fn simple_receiver(text: &str) -> Option<Receiver> {
     if let Some(field) = text.strip_prefix("self.") {
         return Some(Receiver::Field(field.to_string()));
     }
-    if !text.is_empty() && text.bytes().all(is_ident_continue) {
+    if !text.is_empty() && text.bytes().all(is_ident_byte) {
         return Some(Receiver::Field(text.to_string()));
     }
     None
@@ -2781,7 +2774,7 @@ impl WorkspaceFacts {
         }
         if let Some((head, field)) = text.split_once('.')
             && !field.contains('.')
-            && field.bytes().all(is_ident_continue)
+            && field.bytes().all(is_ident_byte)
             && let Some(Some(LocalKind::Type(term))) = locals.get(head)
         {
             let name = self.canonical(&term.name);

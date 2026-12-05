@@ -1209,6 +1209,11 @@ pub fn expression_block(text: &str) -> bool {
     })
 }
 
+/// A byte that continues an identifier: alphanumeric or underscore.
+pub(crate) fn is_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

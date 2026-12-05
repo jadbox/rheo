@@ -9,6 +9,7 @@
 //! returns the first word, the early listing returns a `usize`, and the later
 //! listing returns a `&str`. That is a prose/code and edition mismatch with a
 //! citation on both sides.
+use crate::block::is_ident_byte;
 
 /// The return kind, not the exact type. A prose phrase maps to one kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -721,8 +722,8 @@ fn return_expressions(text: &str) -> Vec<&str> {
             _ => {}
         }
         if bytes[index..].starts_with(b"return")
-            && (index == 0 || !is_word(bytes[index - 1]))
-            && bytes.get(index + 6).is_none_or(|next| !is_word(*next))
+            && (index == 0 || !is_ident_byte(bytes[index - 1]))
+            && bytes.get(index + 6).is_none_or(|next| !is_ident_byte(*next))
         {
             let start = index + "return".len();
             let here = depth;
@@ -755,10 +756,6 @@ fn return_expressions(text: &str) -> Vec<&str> {
         index += 1;
     }
     out
-}
-
-fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 fn kind_of_expression(expression: &str) -> ReturnKind {

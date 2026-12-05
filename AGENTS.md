@@ -2764,6 +2764,8 @@ review rules for every change.
 
 237. **The ledger helpers are one module; the graph/index copies are gone.** `rheo-read`'s `graph.rs` and `index.rs` carried byte-identical `tsv`, `manifest`, `parse_hash`, and `slug` (and `tsv.rs` held `clean`/`escape`). All six moved to `crates/rheo-read/src/ledger.rs`; `graph`/`index`/`review` import them. The one-definition test `one_ledger` is red before (each file defines the four) and green after. Measured: **5 insertions / 103 deletions plus the 62-line module = net -36 source lines** (the 28-line test is the gate, not the reduction); the typed quotient falls **18 -> 14**; `rheo-read` lib 164 and the suite green except the pre-existing `bohm_gold`; clippy 0. Falsifier: a second definition returns, or an artifact's helper diverges.
 
+238. **The identifier predicates have one definition each.** `contract.rs` and `signature.rs` carried byte-identical `is_word`/`is_ident_continue` (`byte.is_ascii_alphanumeric() || byte == b'_'`); `optimize.rs` carried `is_word(ch)`/`is_word_char(ch)` (`ch.is_ascii_alphanumeric() || ch == '_'`). The byte predicate is one `block::is_ident_byte`; the char predicate is one `optimize::is_word`; call sites that passed the predicate as a function pointer are renamed too. `one_ident_byte` is red before and green after. Measured: **19 insertions / 28 deletions = net -9 source lines**; the typed quotient falls **14 -> 12**; `rheo-reason` lib 537; clippy 0. Falsifier: a second byte or char predicate returns.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
