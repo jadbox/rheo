@@ -128,6 +128,17 @@ fn a_clock_artifact_carries_its_spec_not_a_timestamp() {
 }
 
 
+
+#[test]
+fn a_stale_reader_is_named() {
+    let message = rheo_effect::stale_reader("rheo-read: unknown option --contract-version")
+        .expect("the handshake refusal is recognised");
+    assert!(message.contains("cargo build -p rheo-read"), "{message}");
+    assert!(message.contains("RHEO_READ_BIN"), "{message}");
+    assert!(rheo_effect::stale_reader("rheo-read: no mode").is_none());
+    assert_eq!(rheo_effect::ENVELOPE_CONTRACT, 1);
+}
+
 #[test]
 fn a_refusal_carries_a_next_step() {
     assert!(Next::many(&[]).is_none(), "an empty refusal is not constructible");

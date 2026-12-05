@@ -764,6 +764,29 @@ pub enum Body {
     Artifact(Artifact),
 }
 
+/// The reader's envelope contract. `rheo-read` accepts `--contract-version N`
+/// and refuses a mismatch; an older binary rejects the flag by name. Bump when
+/// the envelope's refusal or row shape changes.
+pub const ENVELOPE_CONTRACT: u32 = 1;
+
+/// Add the contract handshake to a `rheo-read` command. An old sibling rejects
+/// the unknown flag, which `stale_reader` turns into a named refusal.
+pub fn reader_contract(command: &mut std::process::Command) {
+    command
+        .arg("--contract-version")
+        .arg(ENVELOPE_CONTRACT.to_string());
+}
+
+/// The actionable message for a reader that predates the handshake, else
+/// `None`. A reader from the current build accepts the flag.
+pub fn stale_reader(stderr: &str) -> Option<String> {
+    (stderr.contains("--contract-version") && stderr.contains("unknown option")).then(|| {
+        "the `rheo-read` binary is older than `rheo` and rejects the envelope \
+         contract handshake; rebuild it with `cargo build -p rheo-read` or set RHEO_READ_BIN"
+            .to_string()
+    })
+}
+
 /// A refusal's concrete next step: a command or a question. The type has no
 /// empty constructor, so a refusal cannot be built without one.
 #[derive(Debug, Clone, PartialEq, Eq)]

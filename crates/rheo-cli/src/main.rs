@@ -63,7 +63,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, String> {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    // `@path` is one target everywhere: strip the marker before any parser sees
+    // it. An email or an unresolved mention is not a path and stays prose.
+    let raw: Vec<String> = route::strip_at_paths(&std::env::args().skip(1).collect::<Vec<_>>());
     match raw.first().map(String::as_str) {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {

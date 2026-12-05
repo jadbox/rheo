@@ -677,6 +677,7 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut root = None;
     let mut policy = None;
     let mut manifest = None;
+    let mut contract_version: Option<u32> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -854,6 +855,15 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             "--json" => {
                 options.json_mode = true;
                 index += 1;
+            }
+            "--contract-version" => {
+                contract_version = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "--contract-version requires a number".to_string())?
+                        .parse()
+                        .map_err(|_| "--contract-version requires a number".to_string())?,
+                );
+                index += 2;
             }
             "--explain" => {
                 options.explain_mode = true;
@@ -1067,6 +1077,14 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
+    }
+    if let Some(version) = contract_version
+        && version != rheo_effect::ENVELOPE_CONTRACT
+    {
+        return Err(format!(
+            "reader contract {version} is not {}; rebuild rheo-read",
+            rheo_effect::ENVELOPE_CONTRACT
+        ));
     }
     Ok(Raw {
         options,

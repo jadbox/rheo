@@ -1364,6 +1364,7 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
         })?;
         let build_cmd = |json_mode: bool| {
             let mut cmd = Command::new(&reader);
+            rheo_effect::reader_contract(&mut cmd);
             cmd.arg("--compact").arg("--text").arg(&text_path);
             for flag in ["--chapter", "--pages", "--roster"] {
                 if let Some(val) = rest_flag(flag) {
@@ -1383,6 +1384,10 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
         let json_out = build_cmd(true)
             .output()
             .map_err(|error| format!("rheo-read: {error}"))?;
+        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
+        {
+            return Err(problem);
+        }
         if !json_out.status.success() && json_out.stdout.is_empty() {
             let stderr = String::from_utf8_lossy(&json_out.stderr);
             return Err(format!("rheo-read --compact failed: {}", stderr.trim()));
@@ -2730,6 +2735,7 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
         "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
     })?;
     let mut command = Command::new(reader);
+    rheo_effect::reader_contract(&mut command);
     command
         .arg("--ask")
         .arg("--question")
@@ -2772,6 +2778,9 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
     let output = command
         .output()
         .map_err(|error| format!("rheo-read: {error}"))?;
+    if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
+        return Err(problem);
+    }
     std::io::stdout()
         .write_all(&output.stdout)
         .map_err(|error| format!("stdout: {error}"))?;
@@ -3985,6 +3994,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         .any(|arg| arg == "--retract" || arg == "--query-atom");
     let scope_mode = rest.iter().any(|arg| arg == "--any" || arg == "--all");
     let mut command = Command::new(reader);
+    rheo_effect::reader_contract(&mut command);
     command.arg(if branch_mode { "--branch" } else { "--ask" });
     if scope_mode {
         command.arg("--scope").arg(&document);
@@ -4134,10 +4144,35 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             .map_err(|e| format!("stderr: {e}"))?;
         return Ok(code as u8);
     }
-    let status = command
-        .status()
+    let output = command
+        .output()
         .map_err(|error| format!("rheo-read: {error}"))?;
-    Ok(status.code().unwrap_or(3) as u8)
+    let code = output.status.code().unwrap_or(3);
+    if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
+        if json {
+            let mut envelope = rheo_effect::Envelope::refused(
+                Some(document.clone()),
+                rheo_effect::Basis::Explicit {
+                    target: document.clone(),
+                },
+                "stale_reader",
+                &problem,
+                rheo_effect::Next::command("cargo build -p rheo-read"),
+            );
+            envelope.reason = problem.clone();
+            println!("{}", envelope.render());
+        } else {
+            eprintln!("refused: {problem}");
+        }
+        return Ok(1);
+    }
+    std::io::stdout()
+        .write_all(&output.stdout)
+        .map_err(|error| format!("stdout: {error}"))?;
+    std::io::stderr()
+        .write_all(&output.stderr)
+        .map_err(|error| format!("stderr: {error}"))?;
+    Ok(code as u8)
 }
 
 fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {

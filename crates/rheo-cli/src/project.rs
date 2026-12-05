@@ -89,6 +89,16 @@ pub(crate) fn maybe_condense(args: &[String]) -> Result<Option<ExitCode>, String
     ) {
         return Ok(None);
     }
+    // `condense <dir>` is the project report. `compact`/`simplify`/`optimize`
+    // on a code directory are the code route, not this report; the intent
+    // classifier cannot tell them apart, so the verb decides.
+    let lower = prompt.to_lowercase();
+    let condense_verb = lower.split_whitespace().any(|word| {
+        word.trim_matches(|ch: char| !ch.is_ascii_alphabetic()) == "condense"
+    });
+    if !condense_verb {
+        return Ok(None);
+    }
     let dir = directory_in(&prompt).or_else(|| {
         prompt
             .trim()

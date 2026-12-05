@@ -3297,6 +3297,21 @@ review rules for every change.
     timeout fails the audit, a timed-out phase writes a file, or a single-file
     compact starts an LSP.
 
+296. **`@path` is one target, and a stale reader is named.** P2 8.1:
+    `route::strip_at_paths` runs before every parser, so `@docs/a.md`,
+    `@crates/foo`, `./`, and `../` reach the code, document, and scope routes;
+    an email (`a@b.com`) and an unresolved `@word` stay prose, and a trailing
+    sentence period is kept. `condense <dir>` is the project report;
+    `compact`/`optimize` on the same directory is the code route — the verb
+    decides, not `AskIntent::Compact`. The reader handshake
+    (`rheo-effect::ENVELOPE_CONTRACT`, `--contract-version`) makes a sibling
+    older than the host a `stale_reader` refusal with `next` instead of a
+    silent old-shape envelope. Measured: `@README.md` → target `README.md`;
+    `@crates/plugin-calc compact` → `code_workspace`; a fake reader exiting 3
+    with `unknown option` yields `{status: refused, reason_code: stale_reader,
+    next: [cargo build -p rheo-read]}`. Falsifier: an `@` email is a target, an
+    unresolved mention is a path, or a stale reader's output is served.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

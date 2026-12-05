@@ -2146,6 +2146,7 @@ impl Server {
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
         let mut command = Command::new(reader);
+        rheo_effect::reader_contract(&mut command);
         command.arg("--ask");
         // The reader is the one writer of the answer envelope; JSON mode asks
         // for it and passes it through instead of wrapping the text.
@@ -2172,6 +2173,10 @@ impl Server {
             .output()
             .map_err(|error| format!("rheo-read: {error}"))?;
         drop(_guard);
+        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr))
+        {
+            return Err(problem);
+        }
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !stdout.is_empty() {
             // The term fallback is a text view; a JSON envelope is the answer.
@@ -2238,7 +2243,9 @@ impl Server {
         fs::create_dir_all(&dir).ok()?;
         let layout_path = dir.join("region.layout.txt");
         fs::write(&layout_path, layout).ok()?;
-        let output = Command::new(reader)
+        let mut command = Command::new(reader);
+        rheo_effect::reader_contract(&mut command);
+        let output = command
             .arg(mode)
             .arg("--layout")
             .arg(&layout_path)
@@ -3839,6 +3846,7 @@ impl Server {
             .map_err(|_| "reader lock poisoned".to_string())?;
         let build_cmd = |json: bool| {
             let mut cmd = Command::new(&reader);
+            rheo_effect::reader_contract(&mut cmd);
             cmd.arg("--compact")
                 .arg("--text")
                 .arg(path)
@@ -3857,6 +3865,10 @@ impl Server {
         let json_out = build_cmd(true)
             .output()
             .map_err(|e| format!("rheo-read: {e}"))?;
+        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
+        {
+            return Err(problem);
+        }
         let text_out = build_cmd(false)
             .output()
             .map_err(|e| format!("rheo-read: {e}"))?;
