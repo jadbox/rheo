@@ -62,6 +62,17 @@ pub fn generalize(left: &CoreIR, right: &CoreIR) -> Option<Generalization> {
     })
 }
 
+/// Canonicalize both terms through the caller's e-class representative, then
+/// take the LGG. `anti_unify` stays dependency-free: the e-graph is the
+/// caller's hook, and a term the canonicalizer cannot place stays itself.
+pub fn generalize_with(
+    left: &CoreIR,
+    right: &CoreIR,
+    canonicalize: &dyn Fn(&CoreIR) -> CoreIR,
+) -> Option<Generalization> {
+    generalize(&canonicalize(left), &canonicalize(right))
+}
+
 /// Specialize a generalized term. An unbound metavariable stays itself; every
 /// metavariable the LGG introduced is bound by construction.
 pub fn apply(term: &CoreIR, subst: &Subst) -> CoreIR {
