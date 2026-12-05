@@ -2734,6 +2734,30 @@ review rules for every change.
     is (S3.2). Falsifier: a clean repeated definition is missed, or a noisy
     group is counted as a factoring.
 
+233. **A claim is a clause; the sentence is its provenance.** S3.2: the prose
+    reader's `flush` now calls the one clause splitter
+    (`patterns::split_clauses_with`) and projects each clause, so a
+    multi-clause sentence no longer reads as one long predicate. Measured on
+    `docs/whitepaper.md`: specs **1548 -> 2172**, skips 1250 -> 1245; the
+    blockquote gold is updated to the clause law (`Observed never upgrades;
+    inference is labelled.` is one event clause + one predicate clause, one
+    block). `rheo-read` lib 164 green; the only failing suite is the
+    pre-existing `bohm_gold` input loss (9 wrong at both HEAD and this tree).
+    Falsifier: a sentence's clauses are merged into one claim, or a clause is
+    projected outside its sentence span.
+
+234. **A factoring candidate is a short noun phrase; a fragment is refused.**
+    S2.3(i) prose factoring: `factor_document(document, is_verb)` groups the
+    claim pack's positive predicate claims by value and gates each group on a
+    short noun-phrase subject and a short noun/adjective value (no relative
+    pronoun, coordinator, internal verb, fence, or preposition). Measured on
+    `docs/whitepaper.md`: **35 raw groups -> 2 clean groups**, both lossless
+    (5 and 2 claims re-derived); the survivors are still fragments
+    (`the same`, `the subject`), so the next gap is the **matrix-verb /
+    noun-phrase selector** (`claim_frame_with`), not the clause boundary. The
+    clean control `tmpagent/prose-set` factors 4/4. Falsifier: a fragment is
+    accepted as a definition, or a clean repeated definition is dropped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

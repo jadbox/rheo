@@ -181,11 +181,11 @@ fn a_blockquote_is_one_wrapped_paragraph() {
     // join before the sentence boundary is decided.
     let text = "> Observed never upgrades;\n> inference is labelled.\n";
     let document = read_document("quote.md", text, &|word| word == "upgrades");
+    // The blockquote is one paragraph; the joined sentence is two clauses.
+    assert_eq!(document.blocks.len(), 1, "one wrapped blockquote paragraph");
     assert_eq!(document.specs.len(), 1, "{:?}", document.skipped);
-    assert_eq!(
-        document.specs[0].claim,
-        "Observed never upgrades; inference is labelled."
-    );
+    assert_eq!(document.specs[0].claim, "inference is labelled.");
+    assert_eq!(document.skipped.len(), 1, "{:?}", document.skipped);
 }
 
 #[test]

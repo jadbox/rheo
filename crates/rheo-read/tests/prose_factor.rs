@@ -15,7 +15,7 @@ fn a_clean_prose_document_factors_its_repeated_definitions() {
         .join("../../tmpagent/prose-set/definitions.md");
     let text = std::fs::read_to_string(path).expect("prose fixture");
     let document = read_document("definitions", &text, &is_verb);
-    let groups = factor_document(&document);
+    let groups = factor_document(&document, &is_verb);
     assert_eq!(groups.len(), 1, "{groups:?}");
     let group = &groups[0];
     assert!(group.value.ends_with("mammal"), "{:?}", group.value);

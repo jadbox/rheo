@@ -222,7 +222,7 @@ fn flush(
                 "no terminal period"
             };
             document.skipped.push(Skip {
-                span,
+                span: span.clone(),
                 reason: reason.to_string(),
                 sentence: sentence.to_string(),
             });
@@ -230,63 +230,92 @@ fn flush(
         }
         if is_noun_phrase(sentence, is_verb) {
             document.skipped.push(Skip {
-                span,
+                span: span.clone(),
                 reason: "noun phrase, not a clause".to_string(),
                 sentence: sentence.to_string(),
             });
             continue;
         }
-        let (claim, own_subject) = match project_claim(label, sentence, line, is_verb) {
-            Some(spec) => (Some(spec), true),
-            None => (
-                project_claim_subject_less(label, sentence, line, owner, is_verb),
-                false,
-            ),
-        };
-        match claim {
-            Some(mut spec) => {
-                // The citation is the seam: the line holding the subject's
-                // last word, the relation, and the object's head. A wrap
-                // before the seam is layout; a seam split across lines has no
-                // single citation and refuses by name.
-                let Some(claim_effect) = rheo_reason::spec::claim_effect(&spec) else {
-                    document.skipped.push(Skip {
-                        span,
-                        reason: "an effect with no claim".to_string(),
-                        sentence: sentence.to_string(),
-                    });
-                    continue;
-                };
-                let Some((seam, split)) = seam_line(&text, at, sentence, claim_effect, own_subject)
-                else {
-                    document.skipped.push(Skip {
-                        span,
-                        reason: "the claim's frame is not in its sentence".to_string(),
-                        sentence: sentence.to_string(),
-                    });
-                    continue;
-                };
-                if let Some(effect) = spec
-                    .effects
-                    .iter_mut()
-                    .find(|effect| effect.kind != "guard")
-                {
-                    effect.span.line = seam;
-                    if split {
-                        // The citation is the value's line; the subject tail
-                        // and relation are above it.
-                        effect.form = "split".to_string();
-                    }
-                }
-                document.specs.push(spec);
+        // A claim is a clause; the sentence is its provenance parent. Split
+        // the sentence at its clause boundaries and project each clause, so a
+        // multi-clause sentence does not read as one long predicate.
+        for clause in crate::patterns::split_clauses_with(sentence, is_verb) {
+            let clause = clause.trim().trim_end_matches('.').trim();
+            if clause.is_empty() {
+                continue;
             }
-            None => document.skipped.push(Skip {
-                span,
-                reason: rheo_reason::spec::subordinate_lead(sentence)
-                    .unwrap_or("no claim in the declared verb lexicon")
-                    .to_string(),
-                sentence: sentence.to_string(),
-            }),
+            let clause_at = text
+                .text
+                .get(at..)
+                .and_then(|rest| rest.find(clause))
+                .map(|offset| at + offset)
+                .unwrap_or(at);
+            let projected = format!("{clause}.");
+            let (claim, own_subject) = match project_claim(label, &projected, line, is_verb) {
+                Some(spec) => (Some(spec), true),
+                None => (
+                    project_claim_subject_less(label, &projected, line, owner, is_verb),
+                    false,
+                ),
+            };
+            match claim {
+                Some(mut spec) => {
+                    // The citation is the seam: the line holding the subject's
+                    // last word, the relation, and the object's head. A wrap
+                    // before the seam is layout; a seam split across lines has no
+                    // single citation and refuses by name.
+                    let Some(claim_effect) = rheo_reason::spec::claim_effect(&spec) else {
+                        document.skipped.push(Skip {
+                            span: span.clone(),
+                            reason: "an effect with no claim".to_string(),
+                            sentence: projected.clone(),
+                        });
+                        continue;
+                    };
+                    // A clause whose subject or object is punctuation only is
+                    // an OCR/split artifact, not a claim. Refuse it by name so
+                    // every projected claim is a signed atom.
+                    let has_word = |text: &str| text.chars().any(|ch| ch.is_alphanumeric());
+                    if !has_word(&claim_effect.subject) || !has_word(&claim_effect.object) {
+                        document.skipped.push(Skip {
+                            span: span.clone(),
+                            reason: "a clause with no subject or object".to_string(),
+                            sentence: projected.clone(),
+                        });
+                        continue;
+                    }
+                    let Some((seam, split)) =
+                        seam_line(&text, clause_at, &projected, claim_effect, own_subject)
+                    else {
+                        document.skipped.push(Skip {
+                            span: span.clone(),
+                            reason: "the claim's frame is not in its sentence".to_string(),
+                            sentence: projected.clone(),
+                        });
+                        continue;
+                    };
+                    if let Some(effect) = spec
+                        .effects
+                        .iter_mut()
+                        .find(|effect| effect.kind != "guard")
+                    {
+                        effect.span.line = seam;
+                        if split {
+                            // The citation is the value's line; the subject tail
+                            // and relation are above it.
+                            effect.form = "split".to_string();
+                        }
+                    }
+                    document.specs.push(spec);
+                }
+                None => document.skipped.push(Skip {
+                    span: span.clone(),
+                    reason: rheo_reason::spec::subordinate_lead(&projected)
+                        .unwrap_or("no claim in the declared verb lexicon")
+                        .to_string(),
+                    sentence: projected,
+                }),
+            }
         }
     }
 }
@@ -392,10 +421,96 @@ pub struct DocumentFactoring {
     pub factorization: rheo_reason::factoring::Factorization,
 }
 
+/// A factoring candidate is a short noun phrase: no relative pronoun, no
+/// coordinator, no internal verb, no code/fence token. A fragment is refused,
+/// never merged.
+fn clean_subject(text: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    clean_noun_phrase(text, 5, is_verb)
+        && !starts_with_preposition(text)
+        && !text.contains(['\u{60}', '*'])
+}
+
+/// The defined value is a short noun or adjective phrase, not a prepositional,
+/// pronominal, or relative fragment.
+fn clean_value(text: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    clean_noun_phrase(text, 3, is_verb)
+        && !starts_with_preposition(text)
+        && !text.contains(['\u{60}', '*'])
+        && !is_pronoun(text)
+}
+
+fn clean_noun_phrase(text: &str, max: usize, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() || words.len() > max || text.contains([',', ';']) {
+        return false;
+    }
+    words.iter().all(|word| {
+        let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '_');
+        let lower = bare.to_ascii_lowercase();
+        !matches!(
+            lower.as_str(),
+            "that" | "which"
+                | "who"
+                | "whom"
+                | "whose"
+                | "where"
+                | "when"
+                | "and"
+                | "or"
+                | "but"
+                | "because"
+                | "although"
+                | "while"
+                | "if"
+                | "unless"
+        ) && !is_verb(&lower)
+    })
+}
+
+fn is_pronoun(text: &str) -> bool {
+    matches!(
+        text.split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "it" | "this" | "that" | "they" | "these" | "those" | "he" | "she" | "we" | "i" | "you"
+    )
+}
+
+fn starts_with_preposition(text: &str) -> bool {
+    matches!(
+        text.split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "in" | "on"
+            | "without"
+            | "only"
+            | "not"
+            | "at"
+            | "for"
+            | "with"
+            | "by"
+            | "from"
+            | "to"
+            | "of"
+            | "as"
+            | "into"
+            | "over"
+            | "under"
+            | "than"
+    )
+}
+
 /// Factor the document's positive predicate claims into one law per defined
 /// value plus the observed subject table. The observed set is not a declared
 /// class: the law ranges only over the subjects the text attests.
-pub fn factor_document(document: &Document) -> Vec<DocumentFactoring> {
+pub fn factor_document(
+    document: &Document,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Vec<DocumentFactoring> {
     use rheo_reason::project_complex::signed_claim;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -414,7 +529,17 @@ pub fn factor_document(document: &Document) -> Vec<DocumentFactoring> {
     }
     let mut out = Vec::new();
     for (value, subjects) in values {
-        if subjects.len() < 2 {
+        // Precision gate: a clean definition is a short noun-phrase subject
+        // and a short noun/adjective value. A fragment refuses the group.
+        if !clean_value(&value, is_verb)
+            || subjects
+                .iter()
+                .any(|(subject, _)| !clean_subject(subject, is_verb))
+        {
+            continue;
+        }
+        let unique: BTreeSet<&String> = subjects.iter().map(|(subject, _)| subject).collect();
+        if unique.len() < 2 {
             continue;
         }
         let member = format!("of_{:x}", rheo_reason::fnv1a64(value.as_bytes()));

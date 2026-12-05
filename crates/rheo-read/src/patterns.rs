@@ -173,11 +173,18 @@ fn parse_clause(
     out
 }
 
-fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
+/// The one clause splitter: a claim is a clause. A semicolon is a boundary;
+/// a comma before but/so/and/just-as splits only when both sides carry a verb;
+/// a colon splits only after a cataphoric lead-in. The sentence is the
+/// clause's provenance parent, never a second claim.
+pub(crate) fn split_clauses_with(
+    sentence: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
     let has_verb = |text: &str| {
         tokenize(text)
             .iter()
-            .any(|token| verbs.contains(&token.to_lowercase()))
+            .any(|token| is_verb(&token.to_lowercase()))
     };
     let mut parts = Vec::new();
     for segment in sentence.split(';') {
@@ -240,6 +247,10 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
         }
     }
     parts
+}
+
+fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
+    split_clauses_with(sentence, &|word| verbs.contains(word))
 }
 
 /// A cataphoric lead-in noun announces the clause after a colon
