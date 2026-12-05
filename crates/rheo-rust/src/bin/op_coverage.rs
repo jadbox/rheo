@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{Class, bodies, bodies_ast, summarize};
+use rheo_rust::census::{Class, bodies, bodies_ast, sketch_scan, summarize};
 
 fn main() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -21,6 +21,7 @@ fn main() {
     let mut nonops = false;
     let mut dups = false;
     let mut ast = false;
+    let mut sketch = false;
     for arg in std::env::args().skip(1) {
         if let Some(spec) = arg.strip_prefix("--root=") {
             if let Some((name, path)) = spec.split_once('=') {
@@ -34,6 +35,8 @@ fn main() {
             dups = true;
         } else if arg == "--ast" {
             ast = true;
+        } else if arg == "--sketch" {
+            sketch = true;
         }
     }
     if !explicit.is_empty() {
@@ -72,6 +75,22 @@ fn main() {
             unbuilt,
             summary.refused.values().sum::<usize>(),
         );
+        if sketch {
+            for cluster in sketch_scan(&facts).iter().take(20) {
+                let names: Vec<String> = cluster
+                    .members
+                    .iter()
+                    .take(3)
+                    .map(|fact| format!("{}:{}", fact.file.display(), fact.name))
+                    .collect();
+                println!(
+                    "sketch\t{}\t{}\t{}",
+                    cluster.members.len(),
+                    cluster.sketch,
+                    names.join(", ")
+                );
+            }
+        }
         if dups {
             let mut groups: std::collections::BTreeMap<(String, String, String), Vec<String>> =
                 std::collections::BTreeMap::new();

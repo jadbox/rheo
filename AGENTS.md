@@ -2501,6 +2501,18 @@ review rules for every change.
     Falsifier: a second real tested consumer inside the closed term grammar
     whose distinct body key does not duplicate `lit(expr)`.
 
+217. **The S2.2a scan is a census projection, not a test copy.** The effect-kind
+    sketch rides on `BodyFact.kinds`, computed in the census's one explain pass
+    (the same `guard_chain_effects` / `project_prose` spec the gate uses);
+    `census::sketch_scan` groups it and `op_coverage --sketch` prints the
+    clusters. `code_prose::core_of` is the one body-to-`CoreIR` helper, shared
+    by the fixtures. Measured: the workspace scan drops **7.3 s -> 2.4 s**, and
+    the cluster counts follow the census's authoritative spec (the test's
+    separate pass gave 276/103/55; the census gives **279/105/78/58/50/47**), so
+    the scan and the gate cannot disagree. A second explain pass, a test-only
+    scan copy, or a second body-to-`CoreIR` helper is the regression. Falsifier:
+    the scan and the census report different kinds for the same body.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

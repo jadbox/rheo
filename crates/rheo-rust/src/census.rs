@@ -42,6 +42,8 @@ pub struct BodyFact {
     pub owner: Option<String>,
     /// The function slice's characters, for the surface measure.
     pub chars: usize,
+    /// The `Spec` effect-kind sketch: spans, subjects, and literals dropped.
+    pub kinds: Vec<&'static str>,
 }
 
 /// The census totals. `accepted` is the denominator: the bodies the reader
@@ -164,6 +166,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 continue;
             }
             let mut body_key = None;
+            let mut kinds: Vec<&'static str> = Vec::new();
             let mut class = match explain_function(slice) {
                 Err(reason) => Class::Refused(first_reason(&reason)),
                 Ok(explanation) => {
@@ -174,6 +177,9 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                         }),
                         None => project_prose("census", &explanation),
                     };
+                    if let Ok(spec) = &spec {
+                        kinds = spec.effects.iter().map(|effect| effect.kind).collect();
+                    }
                     match spec.and_then(|spec| body_from_spec(&spec)) {
                         Ok(body) => match body.operation() {
                             Ok(op) => {
@@ -216,9 +222,60 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 ret,
                 owner,
                 chars,
+                kinds,
             });
         }
     }
+    out
+}
+
+/// A near-duplicate cluster: bodies that share one effect-kind sketch and
+/// differ only in the parameters the LGG can abstract.
+#[derive(Clone, Debug)]
+pub struct SketchCluster {
+    pub sketch: String,
+    /// A single-effect operation cluster, not a multi-clause glue skeleton.
+    pub operation: bool,
+    pub members: Vec<BodyFact>,
+}
+
+/// Group the accepted bodies by their `Spec` effect-kind sketch. The exact
+/// duplicate quotient is separate; this is the near-duplicate signal S2.2a
+/// reads: bodies that share a clause shape and differ in 1-3 parameters.
+pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
+    let mut groups: BTreeMap<String, Vec<BodyFact>> = BTreeMap::new();
+    for fact in facts {
+        let key = fact.kinds.join(",");
+        if key.is_empty() || key == "quote" {
+            continue;
+        }
+        let operation = fact.kinds.len() == 1
+            && matches!(
+                key.as_str(),
+                "reduce"
+                    | "transform"
+                    | "map"
+                    | "filter"
+                    | "quantify"
+                    | "render"
+                    | "first"
+                    | "empty_default"
+            );
+        if fact.kinds.len() < 2 && !operation {
+            continue;
+        }
+        groups.entry(key).or_default().push(fact.clone());
+    }
+    let mut out: Vec<SketchCluster> = groups
+        .into_iter()
+        .filter(|(_, members)| members.len() >= 2)
+        .map(|(sketch, members)| SketchCluster {
+            operation: sketch.split(',').count() == 1,
+            sketch,
+            members,
+        })
+        .collect();
+    out.sort_by_key(|cluster| std::cmp::Reverse(cluster.members.len()));
     out
 }
 

@@ -1,34 +1,27 @@
 //! S2.2a — the near-duplicate sketch scan.
 //!
-//! The exact duplicate quotient is exhausted. This scan groups the workspace's
-//! bodies by their `Spec` effect-kind sketch (spans, subjects, and literals
-//! dropped), prints the k >= 2 clusters, and proves the Plotkin LGG on the one
-//! genuine near-duplicate operation pair: a sum loop and a count loop share the
-//! `fold` skeleton and differ in the accumulator step.
+//! The exact duplicate quotient is exhausted. The scan is the `census`
+//! projection (`census::sketch_scan`): it groups the workspace's bodies by their
+//! `Spec` effect-kind sketch (spans, subjects, and literals dropped) from the
+//! same explain pass as the census, and `op_coverage --sketch` prints it.
 //!
-//! The scan is a diagnostic; the fixed pair is the hermetic proof. A reusable
-//! function is warranted only when the differing parts are 1-3 parameters; the
-//! glue clusters are `let/return` boilerplate and are not a function.
+//! The fixed pairs are the hermetic proofs: a sum and a count loop share one
+//! `fold` with the step as a parameter; the three predicate totals share one
+//! `fold` with the predicate; `error_count`/`warn_count` share one `count` with
+//! the level. The scan is a diagnostic; a reusable function is warranted only
+//! when the differing parts are 1-3 parameters, and the glue clusters are
+//! `let/return` boilerplate.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use rheo_reason::core_ir::{CoreIR, Node};
-use rheo_reason::synth_body::Body;
-
-fn core(source: &str) -> CoreIR {
-    let prose = rheo_rust::code_prose::explain_function(source).expect("explain");
-    let spec = rheo_reason::spec::project_prose("p", &prose).expect("project");
-    let body: Body = rheo_reason::synth_body::body_from_spec(&spec).expect("body");
-    body.lower()
-}
 
 #[test]
 fn a_sum_and_a_count_loop_share_the_fold_and_specialize_back() {
     let sum = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
     let count = "pub fn count_values(values: &[i64]) -> i64 {\n    let mut n = 0;\n    for value in values {\n        n += 1;\n    }\n    n\n}\n";
-    let a = core(sum);
-    let b = core(count);
+    let a = rheo_rust::code_prose::core_of(sum).expect("core");
+    let b = rheo_rust::code_prose::core_of(count).expect("core");
     let g = rheo_reason::anti_unify::generalize(&a, &b).expect("the two folds share a skeleton");
     assert!(
         matches!(g.term.node, Node::Fold(_)),
@@ -50,7 +43,10 @@ fn a_predicate_total_triad_generalizes_to_one_fold() {
         "pub fn priority_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.priority >= 3).map(|o| o.amount).sum()\n}\n",
         "pub fn big_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.amount > 100).map(|o| o.amount).sum()\n}\n",
     ];
-    let cores: Vec<CoreIR> = sources.iter().map(|source| core(source)).collect();
+    let cores: Vec<CoreIR> = sources
+        .iter()
+        .map(|source| rheo_rust::code_prose::core_of(source).expect("core"))
+        .collect();
     for i in 0..cores.len() {
         for j in (i + 1)..cores.len() {
             let g = rheo_reason::anti_unify::generalize(&cores[i], &cores[j])
@@ -72,8 +68,8 @@ fn a_count_level_pair_generalizes_to_one_fold() {
     // parameter the LGG leaves behind.
     let error = "pub fn error_count(lines: &[Line]) -> usize {\n    lines.iter().filter(|line| line.level == Level::Error).count()\n}\n";
     let warn = "pub fn warn_count(lines: &[Line]) -> usize {\n    lines.iter().filter(|line| line.level == Level::Warn).count()\n}\n";
-    let a = core(error);
-    let b = core(warn);
+    let a = rheo_rust::code_prose::core_of(error).expect("core");
+    let b = rheo_rust::code_prose::core_of(warn).expect("core");
     let g = rheo_reason::anti_unify::generalize(&a, &b).expect("the two counts share one fold");
     assert!(matches!(g.term.node, Node::Fold(_)), "{:?}", g.term);
     assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.left), a);
@@ -87,60 +83,29 @@ fn a_count_level_pair_generalizes_to_one_fold() {
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);
-    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for fact in &facts {
-        let Ok(source) = std::fs::read_to_string(&fact.file) else {
-            continue;
-        };
-        let bare = fact.name.split('<').next().unwrap_or(&fact.name);
-        let Some(slice) = rheo_reason::code_source::function_slice(&source, bare) else {
-            continue;
-        };
-        let Ok(prose) = rheo_rust::code_prose::explain_function(slice) else {
-            continue;
-        };
-        let Ok(spec) = rheo_reason::spec::project_prose("p", &prose) else {
-            continue;
-        };
-        let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
-        let key = kinds.join(",");
-        if key == "quote" {
-            continue;
-        }
-        let operation = kinds.len() == 1
-            && matches!(
-                key.as_str(),
-                "reduce"
-                    | "transform"
-                    | "map"
-                    | "filter"
-                    | "quantify"
-                    | "render"
-                    | "first"
-                    | "empty_default"
-            );
-        if kinds.len() < 2 && !operation {
-            continue;
-        }
-        groups.entry(key).or_default().push(fact.name.clone());
-    }
-    let mut ranked: Vec<(&String, &Vec<String>)> =
-        groups.iter().filter(|(_, v)| v.len() >= 2).collect();
-    ranked.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
-    for (key, members) in ranked.iter().take(8) {
+    let clusters = rheo_rust::census::sketch_scan(&facts);
+    for cluster in clusters.iter().take(8) {
+        let names: Vec<&str> = cluster
+            .members
+            .iter()
+            .take(3)
+            .map(|fact| fact.name.as_str())
+            .collect();
         println!(
             "SCAN {} {} :: {:?}",
-            members.len(),
-            key,
-            members.iter().take(3).collect::<Vec<_>>()
+            cluster.members.len(),
+            cluster.sketch,
+            names
         );
     }
     assert!(
-        ranked.iter().any(|(key, _)| key.split(',').count() >= 2),
+        clusters
+            .iter()
+            .any(|cluster| cluster.sketch.split(',').count() >= 2),
         "at least one multi-clause glue cluster"
     );
     assert!(
-        ranked.iter().any(|(key, _)| key.split(',').count() == 1),
+        clusters.iter().any(|cluster| cluster.operation),
         "at least one single-operation cluster"
     );
 }

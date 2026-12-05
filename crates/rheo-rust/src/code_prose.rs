@@ -6,6 +6,15 @@
 //! shape is narrow on purpose.
 
 use rheo_reason::adapter::flatten as flat;
+/// The `CoreIR` of a source body: explain, project, build, and lower it.
+/// The tests and the S2.2a synthesis use one projection, not three copies.
+pub fn core_of(source: &str) -> Result<rheo_reason::core_ir::CoreIR, String> {
+    let prose = explain_function(source)?;
+    let spec = rheo_reason::spec::project_prose("core", &prose)?;
+    let body = rheo_reason::adapter::body_from_spec(&spec)?;
+    Ok(body.lower())
+}
+
 /// Explain a function whose body is a single `if`/`else`.
 /// The effects of a guard chain whose body is exactly
 /// `if c { return X } if d { A } else { B }`: a guarded return and a
