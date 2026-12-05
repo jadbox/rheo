@@ -19,6 +19,7 @@
 //! and supplies its own syntax and corpus.
 //!
 
+use crate::block::collapse_whitespace;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::block::is_ident_byte;
 
@@ -333,12 +334,8 @@ impl Pred {
         if let Some((lhs, op, value)) = threshold(text) {
             return Pred::Threshold { lhs, op, value };
         }
-        Pred::Leaf(canonical(text))
+        Pred::Leaf(collapse_whitespace(text))
     }
-}
-
-fn canonical(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn strip_outer_parens(text: &str) -> &str {
@@ -419,7 +416,7 @@ fn threshold(text: &str) -> Option<(String, String, String)> {
                         if let Some(value) = canonical_number(rhs)
                             && !lhs.is_empty()
                         {
-                            return Some((canonical(lhs), op.to_string(), value));
+                            return Some((collapse_whitespace(lhs), op.to_string(), value));
                         }
                     }
                 }

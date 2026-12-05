@@ -19,6 +19,7 @@
 //! against the entity list, the id uniqueness, and the certificate hash. It
 //! does not upgrade an observed fact; a derived fact belongs in `.rheom`.
 
+use crate::block::collapse_whitespace;
 use crate::canonical::fnv1a64;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -191,8 +192,8 @@ impl Certificate {
             let Some((_, page)) = pages.iter().find(|(number, _)| *number == fact.page) else {
                 return Err(format!("fact `{}`: no page {}", fact.id, fact.page));
             };
-            let quote = normalize(&fact.quote);
-            if !normalize(page).contains(&quote) {
+            let quote = collapse_whitespace(&fact.quote);
+            if !collapse_whitespace(page).contains(&quote) {
                 return Err(format!(
                     "fact `{}`: quote not on page {}: {}",
                     fact.id, fact.page, fact.quote
@@ -233,10 +234,6 @@ fn parse_roles(text: &str, line: usize) -> Result<BTreeMap<String, String>, Stri
 
 fn parse_hex(text: &str, line: usize) -> Result<u64, String> {
     u64::from_str_radix(text.trim(), 16).map_err(|_| format!("line {line}: bad hash `{text}`"))
-}
-
-fn normalize(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn escape(text: &str) -> String {

@@ -1220,6 +1220,11 @@ pub(crate) fn mentions_word(text: &str, name: &str) -> bool {
         .any(|word| word == name)
 }
 
+/// Collapse every run of whitespace to one space.
+pub(crate) fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

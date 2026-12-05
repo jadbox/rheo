@@ -2786,6 +2786,8 @@ review rules for every change.
 
 248. **The whole-word check has one definition; a closed taxonomy factors to its stated levels.** `optimize::mentions_word` and `synth_body::word_mentions` were byte-identical (`text.split(non-ident).any(|w| w == name)`); they are one `block::mentions_word`, `one_mentions_word` red-before/green-after, **net -3**, quotient **7 -> 6**. The closed-taxonomy corpus `tmpagent/closed-taxonomy/definitions.md` (six species, two classes, two class-to-animal claims) yields **3 laws** (`a mammal` 3, `a reptile` 3, `an animal` 2), all **lossless** with `covered == rederived` — zero ledger diff on the 8 claims; `a_closed_taxonomy_factors_losslessly` pins it. Falsifier: the check diverges, or a group loses a claim.
 
+249. **The whitespace collapse has one definition.** `contract::canonical` (the free fn) and `reader_cert::normalize` were byte-identical (`split_whitespace().join(" ")`); they are one `block::collapse_whitespace`, `one_collapse_whitespace` red-before/green-after, **net -1**, quotient **6 -> 5**. The `contract` `self.canonical` method is a different law and stays. `rheo-reason` lib 537, clippy 0. Falsifier: the free helper returns, or the method is merged with it.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
