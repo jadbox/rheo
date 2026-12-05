@@ -2585,6 +2585,20 @@ review rules for every change.
     25-50% claim. Falsifier: a guarded site builds the mesh when the material is
     absent, or a scene test fails.
 
+223. **The guard is one shared crate; the scene's four use it.** The new
+    `crates/dzog-util::guarded` (lazy absent/present) is the cross-crate base;
+    the scene's four material-mesh counts import it and the local copy is gone.
+    The cross-crate LGG `Groupoid.compose` / `BrickField.slot_index` leaves
+    **2** variables and both specialize back. Measured: the `dzog-util` test is
+    green; the `dzog-play` suite is **87 green**; the scene `check` is
+    **114/114 byte-exact**; the `retif,return` cluster falls **34 -> 30** (the
+    four scene sites are done). The remaining 30 are the same guard across
+    `rheo-algebra`, `rheo-dzog`, `rheo-dzog-render`, and `rheo-ingest`; the
+    shared helper and the five dependency edges are in place, so the rollout is
+    mechanical. The 34-site guard is the broader control shape, not the 25-50%
+    domain claim. Falsifier: the shared helper changes which branch is
+    evaluated, or a crate no longer compiles with the dependency.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
