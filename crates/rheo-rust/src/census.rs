@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
     CoreIR, CoreNode, EGraph, FusionGuards, Guards, Spec, apply_lgg, body_from_spec, code_mask,
-    fusion_site, generalize_with, project_prose, site_term,
+    fusion_site, generalize_with, project_prose, site_term, skipped_dir,
 };
 
 use crate::code_prose::{explain_function, guard_chain_effects};
@@ -642,18 +642,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             let skip = path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    matches!(
-                        name,
-                        "target"
-                            | ".git"
-                            | "tests"
-                            | "templates"
-                            | "examples"
-                            | "benches"
-                            | "archive"
-                    )
-                });
+                .is_some_and(skipped_dir);
             if !skip {
                 collect(&path, out);
             }

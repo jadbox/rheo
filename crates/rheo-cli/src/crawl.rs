@@ -223,40 +223,6 @@ fn json_array(text: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// Third-party, generated, build, and oracle directories. A crawl proposes
-/// changes only for the project's own source; a vendored library may be read
-/// for an interface, never rewritten. Tests, examples, and benches are the
-/// oracle, not the proposal.
-const SKIP_DIRS: &[&str] = &[
-    "target",
-    "node_modules",
-    ".git",
-    "tests",
-    "test",
-    "__pycache__",
-    "dist",
-    "build",
-    "out",
-    "vendor",
-    "third_party",
-    "third-party",
-    "external",
-    "deps",
-    "bower_components",
-    ".venv",
-    "venv",
-    "site-packages",
-    "coverage",
-    ".next",
-    ".nuxt",
-    "Pods",
-    "DerivedData",
-    "examples",
-    "benches",
-    "templates",
-    "archive",
-];
-
 fn collect_source(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -268,7 +234,7 @@ fn collect_source(dir: &Path, out: &mut Vec<PathBuf>) {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("");
-            if SKIP_DIRS.contains(&name) || name.starts_with('.') {
+            if rheo_code::code_reader::skipped_dir(name) {
                 continue;
             }
             collect_source(&path, out);

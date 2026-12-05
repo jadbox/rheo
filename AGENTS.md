@@ -3631,6 +3631,20 @@ review rules for every change.
     fused loop binds the wrong reference level, or the emitted body disagrees
     with the site's covering test.
 
+316. **A generated tree is a projection, not a source; a crate context is
+    built once.** A project scan never proposes a rewrite for a generated or
+    vendored file: the file is the output of its generator, so the generator is
+    the target. `rheo_code::code_reader::skipped_dir` is the one list (target,
+    node_modules, tests, examples, benches, generated, vendor, ...), shared by
+    the crawl, the optimizer, and the crate context. The declared classes and
+    the covering-test text are crate-wide, so a directory pass builds one
+    `CrateContext` per crate; rebuilding them per file was O(files x functions
+    x crate). Measured on the Clifford core crate: **120 files / >600 s ->
+    59 files / 11 s**, 29 proposals, 480 unchanged, 3 refused; the 202k-line
+    generated `traits.rs` is skipped, and the generator is the rewrite target.
+    Falsifier: a generated file is proposed, or a directory scan rescans the
+    crate per file or per function.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -50,7 +50,11 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(rheo_reason::adapter::skipped_dir)
+            {
                 continue;
             }
             out.extend(rust_files(&path));

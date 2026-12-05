@@ -64,3 +64,44 @@ pub use crate::synth_body::{
     Reduction, StateRelation, Tie, Transform, Type, body_from_spec, from_spec, signature,
 };
 pub use crate::term::SpannedTerm;
+
+/// Directories a project scan never proposes a rewrite for. A vendored or
+/// third-party tree is read for an interface; a generated file is a projection
+/// of its generator, so the generator is the target; a test is the oracle.
+/// One list for the crawl, the census, and the crate context.
+pub const SKIP_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    "tests",
+    "test",
+    "__pycache__",
+    "dist",
+    "build",
+    "out",
+    "vendor",
+    "third_party",
+    "third-party",
+    "external",
+    "deps",
+    "generated",
+    "autogen",
+    "bower_components",
+    ".venv",
+    "venv",
+    "site-packages",
+    "coverage",
+    ".next",
+    ".nuxt",
+    "Pods",
+    "DerivedData",
+    "examples",
+    "benches",
+    "templates",
+    "archive",
+];
+
+/// Whether a directory name is outside the project's own source. A dot
+/// directory (`.git`, `.venv`) is skipped by the same rule.
+pub fn skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || SKIP_DIRS.contains(&name)
+}

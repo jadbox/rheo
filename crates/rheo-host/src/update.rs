@@ -1107,7 +1107,14 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if path.is_dir() {
+            if rheo_code::code_reader::skipped_dir(name) {
+                continue;
+            }
             collect_rs(&path, out);
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             out.push(path);
@@ -1186,6 +1193,65 @@ fn declared_crate_classes_rust(crate_dir: &Path) -> rheo_reason::effect::Declare
     known_classes(seen, declared)
 }
 
+/// The crate-wide facts a Rust file run needs: the declared classes and the
+/// text that may name a covering test. A directory pass builds one per crate;
+/// rebuilding it for every file made the scan O(files x functions x crate) and
+/// a 120-file crate could not finish in ten minutes.
+pub struct CrateContext {
+    crate_dir: PathBuf,
+    classes: rheo_reason::effect::Declared,
+    test_text: Vec<String>,
+}
+
+impl CrateContext {
+    pub fn build(file: &Path) -> Result<Self, String> {
+        let crate_dir = crate_root(file)?;
+        let classes = declared_crate_classes_rust(&crate_dir);
+        let mut sources = Vec::new();
+        collect_rs(&crate_dir.join("src"), &mut sources);
+        let mut test_text = Vec::new();
+        for file in &sources {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            for region in cfg_test_regions(&text) {
+                test_text.push(region.to_string());
+            }
+        }
+        let mut integration = Vec::new();
+        collect_rs(&crate_dir.join("tests"), &mut integration);
+        for file in &integration {
+            if let Ok(text) = std::fs::read_to_string(file) {
+                test_text.push(text);
+            }
+        }
+        Ok(Self {
+            crate_dir,
+            classes,
+            test_text,
+        })
+    }
+
+    /// The crate root this context was built for.
+    pub fn dir(&self) -> &Path {
+        &self.crate_dir
+    }
+
+    /// The same covering rule as `covering_test`, over the text prepared once.
+    fn covers(&self, name: &str) -> bool {
+        let needle = format!("{name}(");
+        let spaced = format!("{name} (");
+        self.test_text
+            .iter()
+            .any(|text| text.contains(&needle) || text.contains(&spaced))
+    }
+}
+
+/// The crate root above a file, for the directory pass to key its contexts.
+pub fn crate_of(file: &Path) -> Option<PathBuf> {
+    crate_root(file).ok()
+}
+
 /// A crate walk that skips build output and hidden directories.
 fn collect_crate_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1197,10 +1263,10 @@ fn collect_crate_rs(dir: &Path, out: &mut Vec<PathBuf>) {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("");
-        if name.starts_with('.') || name == "target" || name == "node_modules" {
-            continue;
-        }
         if path.is_dir() {
+            if rheo_code::code_reader::skipped_dir(name) {
+                continue;
+            }
             collect_crate_rs(&path, out);
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             out.push(path);
@@ -1686,12 +1752,29 @@ fn empty_report() -> OptimizeReport {
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
-    optimize_file_with(file, None, false)
+    optimize_file_with(file, None, false, None)
 }
 
 /// `simplify <file>`: the same rewrites, returned as a diff, written nowhere.
 pub fn preview_file(file: &Path) -> Result<OptimizeReport, String> {
-    optimize_file_with(file, None, true)
+    optimize_file_with(file, None, true, None)
+}
+
+/// One file in a crate whose context the caller already built. A directory
+/// pass uses this so the crate's classes and test text are scanned once.
+pub fn optimize_file_in(
+    file: &Path,
+    context: &CrateContext,
+) -> Result<OptimizeReport, String> {
+    optimize_file_with(file, None, false, Some(context))
+}
+
+/// The preview form of `optimize_file_in`.
+pub fn preview_file_in(
+    file: &Path,
+    context: &CrateContext,
+) -> Result<OptimizeReport, String> {
+    optimize_file_with(file, None, true, Some(context))
 }
 
 /// One named function in a Rust file. The report carries that function only.
@@ -1723,7 +1806,7 @@ fn optimize_function_with(
     if python {
         return optimize_py_with(file, Some(name), preview);
     }
-    optimize_file_with(file, Some(name), preview)
+    optimize_file_with(file, Some(name), preview, None)
 }
 
 /// `optimize <file>` for Python: explain, project, re-emit each function from
@@ -2052,6 +2135,7 @@ fn optimize_file_with(
     file: &Path,
     only: Option<&str>,
     preview: bool,
+    context: Option<&CrateContext>,
 ) -> Result<OptimizeReport, String> {
     // The write pass is declared by the adapter, not by an extension list: a
     // reading-only adapter still explains the file, and the refusal names the
@@ -2122,11 +2206,18 @@ fn optimize_file_with(
         }
         (source, edits, receipts, joined)
     };
-    let crate_dir = crate_root(file)?;
+    let owned;
+    let context = match context {
+        Some(context) => context,
+        None => {
+            owned = CrateContext::build(file)?;
+            &owned
+        }
+    };
+    let crate_dir = context.dir().to_path_buf();
     let mut report = empty_report();
     report.certificates.extend(join_receipts);
-    let crate_classes = declared_crate_classes_rust(&crate_dir);
-    let classes = file_classes_rust(&source, &crate_classes);
+    let classes = file_classes_rust(&source, &context.classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
     for name in rheo_reason::code_source::library_function_names(&source) {
@@ -2281,7 +2372,7 @@ fn optimize_file_with(
                 .push((name, format!("the rewrite erases the binding `{erased}`")));
             continue;
         }
-        let mut covered = covering_test(&crate_dir, &name);
+        let mut covered = context.covers(&name);
         // A line law is its own witness: the splice is the law's statement,
         // and the crate suite is the oracle. A sentence-writer rewrite has no
         // such witness and still needs a covering test.

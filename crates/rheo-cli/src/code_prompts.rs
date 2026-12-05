@@ -7,6 +7,7 @@
 //! module only routes a prompt and prints the report.
 
 use crate::route::{Target, bare_function_name, resolve_target, unquote};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -24,7 +25,7 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or("");
-                if matches!(name, "target" | "node_modules" | ".git") || name.starts_with('.') {
+                if rheo_code::code_reader::skipped_dir(name) {
                     continue;
                 }
                 stack.push(path);
@@ -1159,6 +1160,7 @@ fn save_copy(file: &Path, report: &rheo_host::update::OptimizeReport) -> Result<
 fn optimize_code_file(
     file: &Path,
     preview: bool,
+    contexts: &mut BTreeMap<PathBuf, rheo_host::update::CrateContext>,
 ) -> Result<rheo_host::update::OptimizeReport, String> {
     let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
@@ -1182,10 +1184,23 @@ fn optimize_code_file(
             rheo_host::update::optimize_py(file)
         };
     }
+    // Rust: one context per crate. The crate's classes and test text are
+    // scanned once, not once per file and once per function.
+    let Some(key) = rheo_host::update::crate_of(file) else {
+        return if preview {
+            rheo_host::update::preview_file(file)
+        } else {
+            rheo_host::update::optimize_file(file)
+        };
+    };
+    if !contexts.contains_key(&key) {
+        contexts.insert(key.clone(), rheo_host::update::CrateContext::build(file)?);
+    }
+    let context = contexts.get(&key).expect("just inserted");
     if preview {
-        rheo_host::update::preview_file(file)
+        rheo_host::update::preview_file_in(file, context)
     } else {
-        rheo_host::update::optimize_file(file)
+        rheo_host::update::optimize_file_in(file, context)
     }
 }
 
@@ -1219,6 +1234,7 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
     let mut prose = (0usize, 0usize, 0usize, 0usize);
     let mut code_files = 0usize;
     let mut failed = 0usize;
+    let mut contexts: BTreeMap<PathBuf, rheo_host::update::CrateContext> = BTreeMap::new();
     for file in &files {
         if rheo_code::code_reader::is_prose_path(file) {
             let (claims, findings, contradictions) = prose_summary(file);
@@ -1230,7 +1246,7 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
         }
         code_files += 1;
         let mode = simplify.unwrap_or(SimplifyMode::Overwrite);
-        match optimize_code_file(file, mode != SimplifyMode::Overwrite) {
+        match optimize_code_file(file, mode != SimplifyMode::Overwrite, &mut contexts) {
             Ok(report) if mode == SimplifyMode::Overwrite => {
                 totals.0 += report.rewritten.len();
                 totals.1 += report.unchanged.len();
@@ -2670,10 +2686,12 @@ fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
         ));
     }
     if mode == SimplifyMode::Overwrite {
-        let report = optimize_code_file(file, false)?;
+        let mut contexts = BTreeMap::new();
+        let report = optimize_code_file(file, false, &mut contexts)?;
         print_optimize_report(file, &report);
     } else {
-        let report = optimize_code_file(file, true)?;
+        let mut contexts = BTreeMap::new();
+        let report = optimize_code_file(file, true, &mut contexts)?;
         print_preview(file, &report);
         if mode == SimplifyMode::Save {
             save_copy(file, &report)?;

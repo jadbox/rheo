@@ -195,6 +195,8 @@ pub fn is_prose_path(path: &Path) -> bool {
     )
 }
 
+pub use rheo_reason::adapter::{SKIP_DIRS, skipped_dir};
+
 /// One function and whether the explainer accepts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionAudit {
@@ -1008,6 +1010,16 @@ fn propagated_call(block: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generated_tree_is_outside_the_project_source() {
+        assert!(skipped_dir("generated"));
+        assert!(skipped_dir("target"));
+        assert!(skipped_dir("tests"));
+        assert!(skipped_dir(".git"));
+        assert!(!skipped_dir("src"));
+        assert!(!skipped_dir("algebra"));
+    }
 
     #[test]
     fn main_and_nested_tests_are_entry_points() {
