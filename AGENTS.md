@@ -3056,7 +3056,10 @@ review rules for every change.
     admitted 4, entailed 0, contradictions 1 (the valve pair), candidate 0,
     ledger `21be1a8c50c1fd43`. Cross-domain and multi-language holdouts remain
     open. Falsifier: a holdout is edited to fit a reader change, or a drift
-    passes.
+    passes. *(Cross-domain witness: text `8ddc97f993a22b02`, admitted 8,
+    entailed 2, contradictions 1, candidate 0, ledger `af91c32310ba28d3`; the
+    definitional chain, the sentence conclusion, and the transitive reduction
+    all fire.)*
 
 275. **A pack declares the terms the reader may use; the reader never
     invents one.** S3.1: `DomainPack::compile_parts` compiles terms
