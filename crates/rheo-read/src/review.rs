@@ -4,7 +4,7 @@
 //! Accepted proposals become a relation line, event attestation, role bindings,
 //! and `.rhl` facts. Rejected proposals stay in the ledger as negative evidence.
 
-use crate::tsv::{clean, escape};
+use crate::ledger::{clean, escape};
 use crate::cues;
 use crate::patterns::PatternParse;
 use crate::wordnet::WordNet;

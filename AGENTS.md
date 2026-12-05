@@ -2762,6 +2762,8 @@ review rules for every change.
 
 236. **The exact quotient is every built body, typed by artifact, owner, and return.** `op_coverage --dups` keyed only `BodyFact.key`, so it reported "0 duplicate operation groups" while hiding every non-operation body. `census::duplicate_groups` now keys every body with a built `CoreIR` by `(artifact, key, ret, owner)`, and `bodies` computes `owner` for every built body (not only operations). Measured on `crates/`: **20 real per-artifact groups** (was 0), led by the `rheo-read` `escape`/`clean` three-copy and the duplicated `graph.rs`/`index.rs` helper set (`tsv`, `parse_hash`, `manifest`, `slug`). The witness cut moves `escape`/`clean` to one `crates/rheo-read/src/tsv.rs`: **18 insertions / 24 deletions (net -6)**, `rheo-read` lib 164 green, the group gone. Falsifier: a non-operation duplicate is invisible, or two different owners merge.
 
+237. **The ledger helpers are one module; the graph/index copies are gone.** `rheo-read`'s `graph.rs` and `index.rs` carried byte-identical `tsv`, `manifest`, `parse_hash`, and `slug` (and `tsv.rs` held `clean`/`escape`). All six moved to `crates/rheo-read/src/ledger.rs`; `graph`/`index`/`review` import them. The one-definition test `one_ledger` is red before (each file defines the four) and green after. Measured: **5 insertions / 103 deletions plus the 62-line module = net -36 source lines** (the 28-line test is the gate, not the reduction); the typed quotient falls **18 -> 14**; `rheo-read` lib 164 and the suite green except the pre-existing `bohm_gold`; clippy 0. Falsifier: a second definition returns, or an artifact's helper diverges.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

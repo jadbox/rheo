@@ -3,7 +3,7 @@
 //! The graph is candidate-first. An event is admitted only when both roles
 //! resolve to admitted entities and the sentence is not speculative.
 
-use crate::tsv::{clean, escape};
+use crate::ledger::{clean, escape, manifest, parse_hash, slug, tsv};
 use crate::cues;
 use crate::index::{self, IndexReport};
 use crate::patterns;
@@ -504,33 +504,6 @@ fn is_active_rule(parse: &patterns::PatternParse) -> bool {
     )
 }
 
-fn manifest(path: std::path::PathBuf) -> Result<BTreeMap<String, String>, String> {
-    let mut out = BTreeMap::new();
-    for line in tsv(path)? {
-        if line.len() == 2 {
-            out.insert(line[0].clone(), line[1].clone());
-        }
-    }
-    Ok(out)
-}
-
-fn tsv(path: std::path::PathBuf) -> Result<Vec<Vec<String>>, String> {
-    let input =
-        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(input
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| line.split('\t').map(str::to_string).collect())
-        .collect())
-}
-
-fn parse_hash(manifest: &BTreeMap<String, String>, key: &str) -> Result<u64, String> {
-    let value = manifest
-        .get(key)
-        .ok_or_else(|| format!("manifest: missing {key}"))?;
-    u64::from_str_radix(value, 16).map_err(|_| format!("manifest: invalid {key}"))
-}
-
 fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, String>) -> String {
     let mut hash = 1469598103934665603u64;
     let mut feed = |text: &str| {
@@ -656,21 +629,6 @@ pub(crate) fn speculative_event(sentence: &str, verb: &str) -> bool {
         || before
             .windows(2)
             .any(|window| window[0] == "going" && window[1] == "to")
-}
-
-fn slug(text: &str) -> String {
-    let mut out = String::new();
-    let mut last = false;
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            last = false;
-        } else if !last {
-            out.push('_');
-            last = true;
-        }
-    }
-    out.trim_matches('_').to_string()
 }
 
 #[cfg(test)]
