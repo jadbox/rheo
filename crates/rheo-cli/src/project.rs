@@ -195,6 +195,19 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    let hypotheses = crate::arch::hypotheses(dir);
+    if !hypotheses.is_empty() {
+        println!("architecture hypotheses: {}", hypotheses.len());
+        for hypothesis in &hypotheses {
+            println!(
+                "  {} ({} -> {}) would be violated by {}",
+                hypothesis.claim,
+                hypothesis.from,
+                hypothesis.to,
+                hypothesis.missing.join(", ")
+            );
+        }
+    }
     // The semantic frontier: each guide-named operation is checked against
     // the matched body's `Body::key`/class. A matched operation is a checked
     // law; a matched non-operation is a two-citation finding (guide span +

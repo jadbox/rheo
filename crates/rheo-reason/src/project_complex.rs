@@ -229,6 +229,29 @@ impl ComplexProgram {
         self.facts.insert(fact(source, "depends_on", &[from, to]));
     }
 
+    /// Every declared no-link the manifest does not (yet) contradict, with the
+    /// premise that would make it a contradiction. The premise is derived from
+    /// the architecture rule body by `abduce_unknown`, not supplied.
+    pub fn arch_hypotheses(&self) -> Vec<(String, String, String, Vec<crate::GroundAtom>)> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (claim, from, to) in &self.arch_claims {
+            let query = crate::GroundAtom::new(
+                "arch_contradiction",
+                vec![claim.clone(), from.clone(), to.clone()],
+            );
+            if matches!(knowledge.answer(&query), crate::Answer::Unknown { .. })
+                && let Ok(crate::Abduction::Found { missing, .. }) =
+                    knowledge.abduce_unknown(&query, 2)
+            {
+                out.push((claim.clone(), from.clone(), to.clone(), missing));
+            }
+        }
+        out
+    }
+
     /// A declared no-link invariant from the normative prose, cited by its
     /// span. It is a claim, not a fact about the world.
     pub fn add_no_link(&mut self, claim: &str, from: &str, to: &str) {

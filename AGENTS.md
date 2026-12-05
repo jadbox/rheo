@@ -2798,6 +2798,19 @@ review rules for every change.
 
 254. **An unknown query derives its premises from the rule that could prove it.** S2.4: `Knowledge::abduce_unknown(query, depth)` grounds each `CanonicalRule` body by unifying the head with the query, collects the ground body atoms as candidates, and calls `abduce_set`. A rule with an unbound body variable is skipped (a named gap, not an invented premise). Measured: `h(?x) :- q(?x), r(?x)` and `h(a)` finds `[q(a), r(a)]` as a `Hypothetical` consequence in <5 ms; the base `state_hash` is unchanged; a predicate with no rule is `NoPremiseSet { tried: 0 }`. Red-before: dropping the candidates leaves `NoPremiseSet`. `abduce_unknown` 2 tests, `rheo-reason` lib 537, clippy 0. Falsifier: an unbound body variable yields a guessed premise, or the base mutates.
 
+255. **A satisfied invariant yields the premise that would break it, from the rule body.**
+    S4.1: the architecture pack declares five no-link invariants (LSP/bash
+    clients, engine-links-no-plugin, CPU-only wgpu/bevy). Each entry has a
+    seeded two-span violation test, and on the real workspace every entry is
+    exactly one of a finding or a hypothesis. `ComplexProgram::arch_hypotheses`
+    grounds the `arch_contradiction` rule body with `abduce_unknown`: a
+    satisfied invariant is not silence but a typed premise
+    (`depends_on("rheo-read","plugin-bash")`). Measured: `condense ./crates`
+    prints one contradiction and **4** hypotheses; with abduction disabled, 2
+    arch tests fail. `rheo-cli` 75, lib 537, clippy 0. Falsifier: a declared
+    invariant is neither a finding nor a hypothesis, or a hypothesis names a
+    premise the rule does not require.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
