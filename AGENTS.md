@@ -3786,9 +3786,11 @@ review rules for every change.
     conflict. The formula agrees with `ProductTable` for every grade pair up to
     `MAX_DIM = 6` and is **2.2us vs 140.4us at dim 6** (5.7 vs 47.5 at dim 5);
     it extends past the table, whose swap loop stops at bit 6 (`e7*e8` signs
-    are wrong). The degenerate case keeps the table. Falsifier: a grade pair
-    where the formula and a primitive product disagree, or a conflict built
-    from the table's high-dim bug.
+    are wrong). The degenerate case keeps the table. The PR is merged into
+    `main` (`8a4ddd5`) after a clean-clone audit and pushed to
+    `jadbox/clifford`; the clean audit caught the `rustfmt` diff the working
+    tree hid. Falsifier: a grade pair where the formula and a primitive product
+    disagree, or a conflict built from the table's high-dim bug.
 
 ## Working method
 
