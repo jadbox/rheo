@@ -506,8 +506,11 @@ fn sentence_ranges(text: &str) -> Vec<(usize, usize)> {
         while next < bytes.len() && bytes[next].is_ascii_whitespace() {
             next += 1;
         }
+        // A conclusion marker opens its own clause: `... S. ∴ S.` is two
+        // sentences, and the marker is discourse, not the second subject.
         let opens = next >= bytes.len()
             || bytes[next].is_ascii_uppercase()
+            || bytes[next..].starts_with("∴".as_bytes())
             || matches!(bytes[next], b'`' | b'"' | b'\'' | b'[' | b'*' | b'_' | b'(');
         if opens {
             ranges.push((start, at + 1));

@@ -1861,6 +1861,9 @@ pub struct CompactReport {
     pub law_coverage: BTreeMap<String, usize>,
     pub weed_findings: Vec<WeedFinding>,
     pub entailments: Vec<Entailment>,
+    /// Prose derivations (`when C, S` and an asserted `C` give `S`), each with
+    /// the rule's citation and the premise's citation.
+    pub derivations: Vec<rheo_reason::spec::Derivation>,
     pub entailed_count: usize,
     pub entailed_sentence_count: usize,
     /// The transitive class closure: stated distinctions and the rest they
@@ -2136,6 +2139,14 @@ impl CompactReport {
                 })).collect::<Vec<_>>(),
                 "text": c.text,
             })),
+            "derivations": self.derivations.iter().map(|d| json!({
+                "condition": d.condition,
+                "premise": d.premise,
+                "consequent": d.consequent,
+                "rule_line": d.rule_span.line,
+                "premise_line": d.premise_span.line,
+                "stated": d.stated,
+            })).collect::<Vec<_>>(),
             "compacted_text": self.compacted_text,
             "annotated_text": self.annotated_text,
         })
@@ -2161,6 +2172,27 @@ impl CompactReport {
             "  entails: {} pair(s), {} sentence(s) removed\n",
             self.entailed_count, self.entailed_sentence_count
         ));
+        let stated = self.derivations.iter().filter(|d| d.stated).count();
+        if self.derivations.is_empty() {
+            out.push_str("  derivations: 0 (modus ponens)\n");
+        } else {
+            out.push_str(&format!(
+                "  derivations: {} (modus ponens, {} stated conclusion(s))\n",
+                self.derivations.len(),
+                stated
+            ));
+            for d in self.derivations.iter().take(8) {
+                out.push_str(&format!(
+                    "    - L{} {} | L{} {} => {}{}\n",
+                    d.rule_span.line,
+                    d.condition,
+                    d.premise_span.line,
+                    d.premise,
+                    d.consequent,
+                    if d.stated { "  [stated]" } else { "" }
+                ));
+            }
+        }
         out.push_str(&format!("  cuts: {}\n", self.cuts.len()));
         for count in &self.coverage {
             out.push_str(&format!(
@@ -4081,6 +4113,7 @@ pub fn compact_prose(
         .iter()
         .map(|spec| sentence_key(&spec.claim))
         .collect();
+    let derivations = rheo_reason::spec::modus_ponens(&reading.specs);
     let candidate_sentences: BTreeSet<String> = slice_graph
         .claims
         .iter()
@@ -5063,6 +5096,7 @@ pub fn compact_prose(
         candidate_count,
         coverage,
         entailments,
+        derivations,
         near_duplicates,
         prose_gap_count,
         claims: slice_graph.claims.clone(),

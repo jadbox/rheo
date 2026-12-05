@@ -2223,6 +2223,33 @@ pub struct Derivation {
     pub consequent: String,
     pub rule_span: Span,
     pub premise_span: Span,
+    /// The consequent is also stated as the argument's conclusion (`∴ S` or
+    /// `Therefore, S`): the page asserts the premises and the conclusion, and
+    /// the engine derives it.
+    pub stated: bool,
+}
+
+/// A sentence's conclusion lead, if any: `∴` or `Therefore,`/`Thus,`/
+/// `Hence,`/`Consequently,`. The marker is provenance, not the subject, and a
+/// conclusion is not an asserted premise.
+fn conclusion_body(body: &str) -> (&str, bool) {
+    if let Some(rest) = body.strip_prefix('∴') {
+        return (rest.trim_start(), true);
+    }
+    for cue in ["Therefore,", "Thus,", "Hence,", "Consequently,"] {
+        if let Some(rest) = body.strip_prefix(cue) {
+            return (rest.trim_start(), true);
+        }
+    }
+    (body, false)
+}
+
+/// Whether a sentence is an argument's conclusion (`∴ S`, `Therefore, S`). A
+/// conclusion is what the argument derives, not a premise and not an assertion.
+pub fn is_conclusion(sentence: &str) -> bool {
+    let body = sentence.trim();
+    let body = body.strip_suffix('.').unwrap_or(body);
+    conclusion_body(body).1
 }
 
 /// The condition text of a guard: the leading `when`/`if` cue is the sentence's
@@ -2245,12 +2272,25 @@ fn guard_condition(text: &str) -> String {
 /// condition is asserted elsewhere derives its consequent. The premise must be
 /// a guard-free predicate claim; a second guarded claim is not an assertion.
 pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
+    // A `∴ S` sentence states the conclusion to be derived, not a premise.
+    let conclusions: std::collections::BTreeSet<String> = specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            (claim.form == "conclusion").then(|| {
+                condition_key(&format!(
+                    "{} {} {}",
+                    claim.subject, claim.relation, claim.object
+                ))
+            })
+        })
+        .collect();
     let asserted: Vec<(String, &Spec)> = specs
         .iter()
         .filter(|spec| !spec.effects.iter().any(|effect| effect.kind == "guard"))
         .filter_map(|spec| {
             let claim = claim_effect(spec)?;
-            if claim.kind != "predicate" {
+            if claim.kind != "predicate" || claim.form == "conclusion" {
                 return None;
             }
             Some((
@@ -2262,6 +2302,9 @@ pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
             ))
         })
         .collect();
+    // A repeated claim is one atom with many spans: the same condition and
+    // consequent from two places is one derivation, not two.
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for spec in specs {
         let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
@@ -2287,12 +2330,19 @@ pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
             if premise_claim.span == guard.span && premise.claim == spec.claim {
                 continue;
             }
+            let condition = guard_condition(&guard.subject);
+            let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            if !seen.insert((condition.clone(), consequent.clone())) {
+                break;
+            }
+            let stated = conclusions.contains(&condition_key(&consequent));
             out.push(Derivation {
-                condition: guard_condition(&guard.subject),
+                condition,
                 premise: premise.claim.clone(),
-                consequent: format!("{} {} {}", claim.subject, claim.relation, claim.object),
+                consequent,
                 rule_span: guard.span.clone(),
                 premise_span: premise_claim.span.clone(),
+                stated,
             });
             break;
         }
@@ -2314,6 +2364,7 @@ pub fn project_claim(
 ) -> Option<Spec> {
     let sentence = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = sentence.strip_suffix('.')?;
+    let (body, conclusion) = conclusion_body(body);
     let span = Span {
         source: label.to_string(),
         line,
@@ -2330,8 +2381,13 @@ pub fn project_claim(
     };
     if let Some((condition, clause)) = split_subordinate(body) {
         let (subject, relation, object) = claim_frame_with(clause, is_verb)?;
+        let text = format!("{condition}, {subject} {relation} {object}.");
+        let mut claim = effect("predicate", subject, relation, object);
+        if conclusion {
+            claim.form = "conclusion".to_string();
+        }
         return Some(Spec {
-            claim: format!("{condition}, {subject} {relation} {object}."),
+            claim: text,
             effects: vec![
                 effect(
                     "guard",
@@ -2339,14 +2395,19 @@ pub fn project_claim(
                     "when".to_string(),
                     String::new(),
                 ),
-                effect("predicate", subject, relation, object),
+                claim,
             ],
         });
     }
     let (subject, relation, object) = claim_frame_with(body, is_verb)?;
+    let text = format!("{subject} {relation} {object}.");
+    let mut claim = effect("predicate", subject, relation, object);
+    if conclusion {
+        claim.form = "conclusion".to_string();
+    }
     Some(Spec {
-        claim: format!("{subject} {relation} {object}."),
-        effects: vec![effect("predicate", subject, relation, object)],
+        claim: text,
+        effects: vec![claim],
     })
 }
 

@@ -124,6 +124,11 @@ pub fn check(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            // An argument's conclusion is derived, not asserted; it is not a
+            // fact that can contradict a premise (`∴ S` is attributed).
+            if rheo_reason::spec::is_conclusion(&sentence) {
+                continue;
+            }
             // A leading `When/If C, S` clause scopes the matrix: read `S` as
             // the claim and keep `C` as its condition. The split is the claim
             // reader's, so the two projections share one law.

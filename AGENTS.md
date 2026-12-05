@@ -2248,6 +2248,23 @@ review rules for every change.
     subject is `John`. Falsifier: a `then`-led matrix keeps `then` as the
     subject, or a real modus ponens page yields no derivation.
 
+200. **A conclusion marker is provenance, not a premise.** `∴ S` and a leading
+    `Therefore,`/`Thus,`/`Hence,`/`Consequently,` state an argument's conclusion,
+    not an assertion: `project_claim` strips the marker and sets the claim's
+    `form` to `conclusion`; `modus_ponens` never uses a conclusion as a premise,
+    and a derivation is `stated` only when its consequent matches a stated
+    conclusion. The consistency reader skips a conclusion (an invalid
+    argument's conclusion is not a fact). Measured: forallx **6 derivations, 2
+    stated** of 8,063 sentences (the rain and anarcho arguments); Wikipedia
+    *Modus ponens* **2, 1 stated** of 83 sentences; the WPI slides **2, 0
+    stated** (their conclusions are bare lines, not marked); the Undivided
+    book **0**. The invalid affirming-the-consequent example (`If the driver
+    did it, the maid didn't do it. The maid didn't do it. ∴ The driver did
+    it.`) derives nothing, where the old reader used the conclusion as a
+    premise. A repeated rule is one derivation with many spans. Falsifier: a
+    conclusion is used as a premise, or an invalid argument's conclusion is
+    reported as a derivation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

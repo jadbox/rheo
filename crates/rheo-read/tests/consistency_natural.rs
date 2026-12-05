@@ -164,3 +164,17 @@ fn the_whole_html5_book_has_no_false_contradiction() {
     println!("illogicality-natural-book: claims={claims} contradictions=0");
     assert!(claims > 100, "only {claims} attested claims");
 }
+
+#[test]
+fn a_conclusion_is_not_an_asserted_fact() {
+    let Some(wordnet) = wordnet() else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing WordNet");
+        }
+        return;
+    };
+    // The conclusion of an argument is what is to be derived, not a premise.
+    let text = "The door is open.\n∴ The door is not open.\n";
+    let rendered = reply(text, &wordnet);
+    assert_eq!(observe(&rendered), Observed::Consistent, "{rendered}");
+}
