@@ -5,6 +5,7 @@
 //! the smallest enclosing function with its file, start/end lines, docs, and
 //! source span.
 
+use crate::display_path as display;
 use crate::client::{FUNCTION, METHOD, Session, Symbol, kind_name};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -296,13 +297,6 @@ pub(crate) fn source_files(root: &Path, extension: &str) -> Result<(Vec<PathBuf>
     }
     files.sort();
     Ok((files, false))
-}
-
-fn display(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .display()
-        .to_string()
 }
 
 #[cfg(test)]

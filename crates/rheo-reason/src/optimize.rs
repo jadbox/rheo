@@ -2364,7 +2364,7 @@ pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<egraph::C
 /// a site that cannot prove must not rewrite.
 pub fn sort_then_first_with(
     text: &str,
-    prove: impl Fn(&str, &str, egraph::Guards) -> Option<egraph::Certificate>,
+    mut prove: impl FnMut(&str, &str, egraph::Guards) -> Option<egraph::Certificate>,
 ) -> (String, usize, Option<egraph::Certificate>) {
     let mut certificate_at = None;
     let lines: Vec<&str> = text.lines().collect();
@@ -2492,6 +2492,22 @@ pub fn sort_then_first_with(
         at += 2;
     }
     (out.join("\n"), rewritten, certificate_at)
+}
+
+/// The obligations a `sort_by(...).first()` site proves, or `None` when the
+/// slice is not that site. This captures the text law's own fact set for a
+/// caller that will rebuild the site's e-graph terms.
+pub fn proven_guards(text: &str) -> Option<egraph::Guards> {
+    let mut seen = None;
+    let (_, rewritten, _) = sort_then_first_with(text, |coll, key, guards| {
+        seen = Some(guards);
+        egraph::sort_then_first_site(coll, key, guards)
+    });
+    if rewritten == 1 {
+        seen
+    } else {
+        None
+    }
 }
 
 /// The count fusion's live certificate: the law's own emitted body, compiled
