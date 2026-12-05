@@ -3849,6 +3849,20 @@ review rules for every change.
     Test `a_deontic_modal_is_a_requirement_not_a_hedge`. Falsifier: a hedged
     claim is admitted, or a requirement is called a candidate.
 
+332. **A product variant is a grade law over one pair enumeration.** `Mul`,
+    `exterior`, `left_contract`, and `right_contract` in
+    `clifford/src/algebra/multivector.rs` were the same double loop over blade
+    pairs with a different result-grade predicate (and, for the contractions,
+    a pre-skip). `product_filtered(pre, keep)` states the enumeration once;
+    `Mul` passes `|_,_| true`/`|_,_,_| true`, and the three variants pass their
+    grade law. Measured: **37 insertions / 90 deletions = net -53 lines**;
+    `clifford` **1,630 lib + 236 doctest/proptest** green; clippy 0, fmt
+    clean; landed on `main` `4de84b3` (pushed to `jadbox`). This is a
+    higher-fold code reduction, not a 25-50% crate claim, and the pre-skip is
+    preserved so a contraction still skips `product` for a disallowed pair.
+    Falsifier: a variant's pair enumeration returns, or a product differs on
+    the algebra suite.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
