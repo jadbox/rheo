@@ -3384,9 +3384,12 @@ review rules for every change.
     argmin grid checks, and the four seeded mutants are the oracle's
     `every_seeded_mutant_dies`. Measured: table 3 -> 1 distinctions, 14 -> 8
     checks; e-graph 2 -> 1 distinctions, proof steps, grid 121; a failed
-    stable-sort obligation refuses; engine 585, rust 122 + text_oracle 1, CLI
-    86, clippy 0. Boundary: the e-graph certificate is a pure grid, not a
-    compiled differential on the emitted `min_by_key`; the join/math variants,
+    stable-sort obligation refuses; engine 585, rust 122 + text_oracle 2, CLI
+    86, clippy 0. The compiled differential covers the argmin realization
+    (`stable sort + first` vs `min_by_key`, 121 cases, tie/max mutants dead);
+    the engine's `ProofGrid` is the pure proof + 121-case grid, and the
+    adapter's compiled test is the second layer. Boundary: the emitted source's
+    own body is not parsed back into the differential; the join/math variants,
     `CostDelta::SpaceForTime` on a real join, and the TS oracle are open.
     Falsifier: a theory returns a certificate outside the enum, a `Live` has no
     evidence, or a failed obligation is `Live`.
