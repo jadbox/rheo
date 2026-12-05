@@ -64,6 +64,9 @@ pub struct EGraph {
     parent: Vec<usize>,
     hashcons: BTreeMap<ENode, usize>,
     proofs: Vec<Proof>,
+    /// The original term for a non-App leaf, so extraction preserves its node
+    /// kind instead of collapsing it to a literal key.
+    origins: Vec<Option<CoreIR>>,
 }
 
 impl Default for EGraph {
@@ -80,6 +83,7 @@ impl EGraph {
             parent: Vec::new(),
             hashcons: BTreeMap::new(),
             proofs: Vec::new(),
+            origins: Vec::new(),
         }
     }
 
@@ -96,21 +100,28 @@ impl EGraph {
         match &term.node {
             CoreNode::App { op, args } => {
                 let args: Vec<usize> = args.iter().map(|arg| self.add(arg)).collect();
-                self.intern(ENode::App {
-                    op: op.clone(),
-                    args,
-                })
+                self.intern(
+                    ENode::App {
+                        op: op.clone(),
+                        args,
+                    },
+                    None,
+                )
             }
-            CoreNode::Atom(Atom::Place(name)) => self.intern(ENode::Leaf(format!("${name}"))),
-            CoreNode::Atom(Atom::Var(name)) => self.intern(ENode::Leaf(format!("?{name}"))),
-            CoreNode::Atom(Atom::Lit(text)) => self.intern(ENode::Leaf(text.clone())),
+            CoreNode::Atom(Atom::Place(name)) => {
+                self.intern(ENode::Leaf(format!("${name}")), None)
+            }
+            CoreNode::Atom(Atom::Var(name)) => {
+                self.intern(ENode::Leaf(format!("?{name}")), None)
+            }
+            CoreNode::Atom(Atom::Lit(text)) => self.intern(ENode::Leaf(text.clone()), None),
             // A non-App node is opaque to the congruence; its key is its
-            // canonical identity, so two equal folds are one leaf.
-            _ => self.intern(ENode::Leaf(term.key())),
+            // canonical identity, and its original term is the reconstruction.
+            _ => self.intern(ENode::Leaf(term.key()), Some(term.clone())),
         }
     }
 
-    fn intern(&mut self, node: ENode) -> usize {
+    fn intern(&mut self, node: ENode, origin: Option<CoreIR>) -> usize {
         if let Some(&id) = self.hashcons.get(&node) {
             return id;
         }
@@ -119,6 +130,7 @@ impl EGraph {
         self.nodes.push(node.clone());
         self.profiles.push(profile);
         self.parent.push(id);
+        self.origins.push(origin);
         self.hashcons.insert(node, id);
         id
     }
@@ -204,10 +216,13 @@ impl EGraph {
             if sort_op != "sort_by" || sort_args.len() != 2 {
                 continue;
             }
-            let argmin = self.intern(ENode::App {
-                op: "argmin".to_string(),
-                args: sort_args,
-            });
+            let argmin = self.intern(
+                ENode::App {
+                    op: "argmin".to_string(),
+                    args: sort_args,
+                },
+                None,
+            );
             if self.union(
                 id,
                 argmin,
@@ -416,6 +431,9 @@ impl EGraph {
     }
 
     fn reconstruct(&mut self, id: usize) -> CoreIR {
+        if let Some(origin) = &self.origins[id] {
+            return origin.clone();
+        }
         match self.nodes[id].clone() {
             ENode::Leaf(key) => leaf_core(&key),
             ENode::App { op, args } => {

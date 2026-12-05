@@ -14,6 +14,7 @@
 //! - Every parameter may carry a source citation; the certificate hashes the
 //!   sources, conversions, model, and checked solution.
 
+use crate::hash::fnv1a64;
 use crate::exact::{Exact, format_exact, to_f64};
 use crate::lp::{self, Constraint, LpError, Model, Relation, Sense, Term, VariableSpec};
 use crate::units::{Conversion, Unit, UnitError, convert, resolve};
@@ -401,15 +402,6 @@ fn push_conversions(list: &mut Vec<Conversion>, incoming: Vec<Conversion>) {
             list.push(conv);
         }
     }
-}
-
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
 }
 
 #[cfg(test)]

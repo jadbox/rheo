@@ -10,6 +10,8 @@ pub mod exact;
 pub mod units;
 
 #[cfg(feature = "lp")]
+mod hash;
+#[cfg(feature = "lp")]
 pub mod lp;
 pub mod notebook;
 #[cfg(feature = "lp")]

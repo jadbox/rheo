@@ -5,6 +5,7 @@
 //! returned. Continuous values carry an explicit tolerance; an integer model
 //! returns exact integers.
 
+use crate::hash::fnv1a64;
 use good_lp::{Expression, ProblemVariables, Solution as _, SolverModel, Variable, variable};
 use std::fmt;
 
@@ -309,15 +310,6 @@ fn certificate(model: &Model, values: &[f64], objective: f64) -> String {
 
 fn bits(value: f64) -> String {
     format!("{:016x}", value.to_bits())
-}
-
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
 }
 
 #[cfg(test)]

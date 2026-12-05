@@ -68,6 +68,20 @@ fn an_eclass_equivalent_pair_generalizes_only_through_the_canonicalizer() {
 }
 
 #[test]
+fn a_non_app_node_survives_canonicalization() {
+    let seq = CoreIR {
+        node: Node::Seq(vec![app("f", vec![place("x")])]),
+        span: None,
+    };
+    let canonical_seq = canonical(&seq);
+    assert!(
+        matches!(canonical_seq.node, Node::Seq(_)),
+        "a non-App node is preserved, not collapsed to a literal: {canonical_seq:?}"
+    );
+    assert_eq!(canonical_seq, seq);
+}
+
+#[test]
 fn a_non_equivalent_pair_is_refused() {
     let identity = app("map", vec![place("xs"), var("0"), lit("0")]);
     assert!(

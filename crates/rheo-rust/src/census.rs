@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{Spec, body_from_spec, code_mask, project_prose};
-use rheo_reason::anti_unify::{apply, generalize};
+use rheo_reason::anti_unify::{apply, generalize_with};
 use rheo_reason::core_ir::{CoreIR, Node};
 
 use crate::code_prose::{explain_function, guard_chain_effects};
@@ -437,6 +437,17 @@ pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
 /// wrapper and a one-line call. The projection is optimistic by design: a
 /// rewrite that does not shrink the call sites is refused on the real source,
 /// not blessed by this estimate.
+/// The e-class representative of a term under congruence closure only. The
+/// axioms need the site's obligations; without them this is the sound
+/// canonicalizer, and a non-App node keeps its own term (node-preserving
+/// extraction).
+fn egraph_canonical(term: &CoreIR) -> CoreIR {
+    let mut graph = rheo_reason::egraph::EGraph::new();
+    let root = graph.add(term);
+    graph.rebuild();
+    graph.extract(root).unwrap_or_else(|| term.clone())
+}
+
 pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<ReductionReceipt> {
     // The quotient is typed (rule 137): two bodies with different declared
     // returns are not one reusable function, whatever their shared shape.
@@ -462,7 +473,7 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     let mut restores = true;
     for (index, (left, _)) in entries.iter().enumerate() {
         for (right, _) in entries.iter().skip(index + 1) {
-            let Some(generalization) = generalize(left, right) else {
+            let Some(generalization) = generalize_with(left, right, &egraph_canonical) else {
                 restores = false;
                 continue;
             };
