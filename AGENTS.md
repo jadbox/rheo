@@ -3665,12 +3665,13 @@ review rules for every change.
     refuses. The certificate is a compiled differential (4 cases, 2 mutants
     dead) and `|| None` refuses (no bypass). The first production site is the
     authorized Clifford `discovery/products.rs:spans_all_grades`:
-    **O(grades * blades) -> O(blades + grades)**, 5 insertions / 4 deletions,
-    `check` exact, 50/50 discovery tests and the two `entity_blade_set` tests
-    green, branch `rheo/histogram` (`44d37f6`). The claim is algorithmic
-    passes, not lines. Falsifier: a non-pure key is admitted, a mutated
-    collection is hoisted, or the histogram disagrees with the rescan on a
-    compiled case.
+    **O(grades * blades) -> one pass over blades plus one lookup per grade**
+    (BTreeMap `O(log blades)`; a direct-index map is `O(1)`), 5 insertions / 4
+    deletions, `check` exact, 50/50 discovery tests and the two
+    `entity_blade_set` tests green, branch `rheo/histogram` (`44d37f6`). The
+    claim is the rescan removed, not a line count. Falsifier: a non-pure key is
+    admitted, a mutated collection is hoisted, or the histogram disagrees with
+    the rescan on a compiled case.
 
 ## Working method
 
