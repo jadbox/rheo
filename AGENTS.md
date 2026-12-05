@@ -3298,19 +3298,28 @@ review rules for every change.
     compact starts an LSP.
 
 296. **`@path` is one target, and a stale reader is named.** P2 8.1:
-    `route::strip_at_paths` runs before every parser, so `@docs/a.md`,
-    `@crates/foo`, `./`, and `../` reach the code, document, and scope routes;
+    `@path` lives inside the prompt quotes (`rheo ask '@docs/a.md what is x?'`),
+    never as a separate CLI argument. `route::strip_at_paths` runs before
+    every parser, so `@docs/a.md`, `@crates/foo`, `./`, and `../` reach the
+    code, document, and scope routes;
     an email (`a@b.com`) and an unresolved `@word` stay prose, and a trailing
     sentence period is kept. `condense <dir>` is the project report;
     `compact`/`optimize` on the same directory is the code route — the verb
     decides, not `AskIntent::Compact`. The reader handshake
     (`rheo-effect::ENVELOPE_CONTRACT`, `--contract-version`) makes a sibling
     older than the host a `stale_reader` refusal with `next` instead of a
-    silent old-shape envelope. Measured: `@README.md` → target `README.md`;
-    `@crates/plugin-calc compact` → `code_workspace`; a fake reader exiting 3
-    with `unknown option` yields `{status: refused, reason_code: stale_reader,
-    next: [cargo build -p rheo-read]}`. Falsifier: an `@` email is a target, an
-    unresolved mention is a path, or a stale reader's output is served.
+    silent old-shape envelope. Envelope parity is a shared witness, not two
+    coincidences: `rheo-effect::ENVELOPE_KEYS` and one fixture
+    (`crates/rheo-effect/tests/fixtures/parity-envelope.json`) are asserted by
+    the CLI test (`envelope_keys.rs`) and the service test
+    (`a_json_request_passes_the_reader_envelope_through`), with
+    `rows[0].detail = three deaths` on both. Measured: `@README.md` → target
+    `README.md`; `'@crates/plugin-calc compact dead code'` → `code_workspace`
+    (9 functions); a fake reader exiting 3 with `unknown option` yields
+    `{status: refused, reason_code: stale_reader, next: [cargo build -p
+    rheo-read]}`. Falsifier: an `@` email is a target, an unresolved mention is
+    a path, a stale reader's output is served, or the CLI/service key sets
+    differ.
 
 ## Working method
 

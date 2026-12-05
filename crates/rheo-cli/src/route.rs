@@ -818,10 +818,11 @@ mod tests {
                 Some("docs/a.md" | "./doc.md" | "src" | "crates/foo")
             )
         };
-        let args = vec!["@docs/a.md".to_string(), "what is x?".to_string()];
+        // The canonical form: the target is inside the quoted prompt.
+        let prompt = vec!["@docs/a.md what is x?".to_string()];
         assert_eq!(
-            super::strip_at_paths_with(&args, exists),
-            vec!["docs/a.md".to_string(), "what is x?".to_string()]
+            super::strip_at_paths_with(&prompt, exists),
+            vec!["docs/a.md what is x?".to_string()]
         );
         // A whole prompt is rewritten token by token; an email is not a path.
         let prompt = vec!["@src what is inside? mail a@b.com".to_string()];

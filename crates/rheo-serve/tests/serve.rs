@@ -784,7 +784,7 @@ fn a_json_request_passes_the_reader_envelope_through() {
         .join("tmpagent")
         .join(format!("fake-rheo-read-envelope-{}", std::process::id()));
     fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
-    let envelope = r#"{"status":"ok","target":"notes.txt","source":{"kind":"explicit","target":"notes.txt"},"reason_code":"answered","reason":"","next":[],"rows":[{"label":"answer","detail":"three deaths","count":3},{"label":"witness","detail":"Stilgar killed.","page":1}]}"#;
+    let envelope = include_str!("../../rheo-effect/tests/fixtures/parity-envelope.json").trim_end();
     fs::write(
         &script,
         format!(
@@ -818,6 +818,19 @@ fn a_json_request_passes_the_reader_envelope_through() {
         .as_str()
         .expect("content");
     let value: Value = serde_json::from_str(content).expect("one envelope");
+    let mut keys: Vec<String> = value
+        .as_object()
+        .expect("an envelope object")
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    let mut expected: Vec<String> = rheo_effect::ENVELOPE_KEYS
+        .iter()
+        .map(|key| key.to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(keys, expected, "outer keys differ: {content}");
     for key in [
         "status",
         "target",

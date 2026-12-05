@@ -1422,8 +1422,11 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     } else {
         common.positionals.join(" ")
     };
-    let target =
-        rheo_simplify::detect_target_kind(common.root.as_deref(), &common.positionals, &prompt);
+    // A single quoted prompt may open with its target:
+    // `'@crates/foo compact'` is already `crates/foo compact`, so the path
+    // becomes its own positional and the code router sees a directory.
+    let positionals = leading_target_positionals(&common.positionals);
+    let target = rheo_simplify::detect_target_kind(common.root.as_deref(), &positionals, &prompt);
     let intent = rheo_simplify::classify_intent(&prompt);
     let prose_doc_path = document_in_question(&prompt).map(|(path, _)| path.display().to_string());
     let req = rheo_simplify::SimplifyRequest {
@@ -1431,7 +1434,7 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         intent,
         prompt: &prompt,
         prompts: &common.prompts,
-        positionals: &common.positionals,
+        positionals: &positionals,
         rest: &common.rest,
         lsp: common.lsp.as_deref(),
         json: common.json,
@@ -1444,6 +1447,23 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
 /// A project prompt with a repair keyword is a repair request, not a document
 /// question. `ask` only classifies; `fix` is the single parser for repair
 /// options and reproduction discovery.
+/// `'crates/foo compact'` -> `["crates/foo", "compact"]` when the head names
+/// an existing file or directory. A prompt with no target is unchanged.
+fn leading_target_positionals(positionals: &[String]) -> Vec<String> {
+    let [only] = positionals else {
+        return positionals.to_vec();
+    };
+    let Some((head, tail)) = only.split_once(char::is_whitespace) else {
+        return positionals.to_vec();
+    };
+    let path = std::path::Path::new(head);
+    if (path.is_file() || path.is_dir()) && !tail.trim().is_empty() {
+        vec![head.to_string(), tail.trim().to_string()]
+    } else {
+        positionals.to_vec()
+    }
+}
+
 fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = repair_prompt(args) else {
         return Ok(None);
@@ -4368,6 +4388,8 @@ discovery, so `rheo ask book.pdf "who died?"` works with no flags.
 Compaction (one law across logic, code, and prose):
   rheo ask doc.md "summarize this file"
   rheo ask doc.md --chapter 15 "compact this"
+  rheo ask '@docs/guide.md what is the cache?'
+  rheo ask '@crates/foo compact dead code'
   rheo ask --root crates/foo "compact dead code"
   rheo ask --root crates/foo "compact dead code and save"
   rheo ask --root crates/foo "compact dead code and overwrite"
@@ -7211,6 +7233,17 @@ mod tests {
             std::env::temp_dir().join(format!("rheo-ask-{label}-{}.txt", std::process::id()));
         fs::write(&path, "text").expect("temp document");
         path.display().to_string()
+    }
+
+    #[test]
+    fn a_quoted_prompt_splits_its_leading_target() {
+        let dir = std::env::temp_dir();
+        let prompt = vec![format!("{} what is here?", dir.display())];
+        let split = super::leading_target_positionals(&prompt);
+        assert_eq!(split.len(), 2, "{split:?}");
+        assert_eq!(split[1], "what is here?");
+        let prose = vec!["what is here?".to_string()];
+        assert_eq!(super::leading_target_positionals(&prose), prose);
     }
 
     #[test]

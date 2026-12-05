@@ -129,6 +129,21 @@ fn a_clock_artifact_carries_its_spec_not_a_timestamp() {
 
 
 
+
+#[test]
+fn the_envelope_keys_are_the_parity_witness() {
+    let envelope = Envelope::rows(
+        Some("notes.txt".to_string()),
+        Basis::None,
+        vec![Json::string("row")],
+    );
+    let Json::Object(pairs) = envelope.json() else {
+        panic!("an envelope is an object");
+    };
+    let keys: Vec<&str> = pairs.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, rheo_effect::ENVELOPE_KEYS);
+}
+
 #[test]
 fn a_stale_reader_is_named() {
     let message = rheo_effect::stale_reader("rheo-read: unknown option --contract-version")

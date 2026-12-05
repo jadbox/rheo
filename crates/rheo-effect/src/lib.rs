@@ -769,6 +769,19 @@ pub enum Body {
 /// the envelope's refusal or row shape changes.
 pub const ENVELOPE_CONTRACT: u32 = 1;
 
+/// The outer envelope keys, in writer order. A document query is the reader's
+/// envelope on both surfaces, and a profile answer is this serializer; the
+/// list is the parity witness, not a second shape.
+pub const ENVELOPE_KEYS: [&str; 7] = [
+    "status",
+    "target",
+    "source",
+    "reason_code",
+    "reason",
+    "next",
+    "rows",
+];
+
 /// Add the contract handshake to a `rheo-read` command. An old sibling rejects
 /// the unknown flag, which `stale_reader` turns into a named refusal.
 pub fn reader_contract(command: &mut std::process::Command) {
