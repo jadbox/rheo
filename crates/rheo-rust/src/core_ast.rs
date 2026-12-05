@@ -41,8 +41,10 @@ pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
 
 /// A value-returning `if c { "A" } else if d { "B" } else { "C" }` is one
 /// engine `Branch` chain. The condition is a bare boolean identifier and each
-/// arm is one literal; any other shape refuses by name. The adapter owns the
-/// syntax; `synthesis::synthesize_cascade` owns the minimum decision.
+/// arm is one literal or a bare const/path; any other shape refuses by name.
+/// The adapter owns the syntax; `synthesis::synthesize_cascade` owns the
+/// minimum decision. A `let`-bound cascade is the dominant real shape, so the
+/// value is read from a tail expression or the first `let name = if ...`.
 pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
     let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let function = function_node(tree.root_node(), source, name)
@@ -50,14 +52,7 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
     let body = function
         .child_by_field_name("body")
         .ok_or_else(|| "the function has no body".to_string())?;
-    let statements = named_children(body);
-    let [only] = statements.as_slice() else {
-        return Err("a cascade body is one tail expression".to_string());
-    };
-    let mut node = expression(*only);
-    if node.kind() != "if_expression" {
-        return Err("not an if-cascade".to_string());
-    }
+    let (_, mut node) = cascade_value(source, body)?;
     let mut arms: Vec<(String, String)> = Vec::new();
     loop {
         if node.kind() != "if_expression" {
@@ -77,7 +72,7 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
             .ok_or_else(|| "an if has no consequence".to_string())?;
         arms.push((
             text(source, condition).trim().to_string(),
-            block_literal(source, consequence)?,
+            block_value(source, consequence)?,
         ));
         let alternative = node
             .child_by_field_name("alternative")
@@ -93,7 +88,7 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
             node = child;
             continue;
         }
-        let mut core = CoreIR::lit(block_literal(source, child)?);
+        let mut core = CoreIR::lit(block_value(source, child)?);
         for (condition, value) in arms.iter().rev() {
             core = CoreIR::branch(
                 CoreIR::var(condition.clone()),
@@ -106,13 +101,47 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
 }
 
 
-fn block_literal(source: &str, block: tree_sitter::Node) -> Result<String, String> {
+/// The cascade value: a tail `if`, or the first `let name = if ...`. A
+/// `let`-bound cascade is the dominant real shape; the name is returned for a
+/// future applier that must replace the value's own span.
+fn cascade_value<'a>(
+    source: &str,
+    body: tree_sitter::Node<'a>,
+) -> Result<(Option<String>, tree_sitter::Node<'a>), String> {
+    let statements = named_children(body);
+    if let [only] = statements.as_slice() {
+        let expression = expression(*only);
+        if expression.kind() == "if_expression" {
+            return Ok((None, expression));
+        }
+    }
+    for statement in &statements {
+        if statement.kind() != "let_declaration" {
+            continue;
+        }
+        let Some(value) = statement.child_by_field_name("value") else {
+            continue;
+        };
+        if value.kind() != "if_expression" {
+            continue;
+        }
+        let name = statement
+            .child_by_field_name("pattern")
+            .map(|pattern| text(source, pattern).trim().to_string());
+        return Ok((name, value));
+    }
+    Err("not an if-cascade".to_string())
+}
+
+/// One arm: a literal or a bare const/path. A call or a compound expression is
+/// not a value the table can treat as an opaque token.
+fn block_value(source: &str, block: tree_sitter::Node) -> Result<String, String> {
     if block.kind() != "block" {
         return Err("a cascade arm is not a block".to_string());
     }
     let items = named_children(block);
     let [only] = items.as_slice() else {
-        return Err("a cascade arm is not one literal".to_string());
+        return Err("a cascade arm is not one value".to_string());
     };
     let expression = expression(*only);
     if !matches!(
@@ -122,9 +151,11 @@ fn block_literal(source: &str, block: tree_sitter::Node) -> Result<String, Strin
             | "float_literal"
             | "boolean_literal"
             | "char_literal"
+            | "identifier"
+            | "scoped_identifier"
     ) {
         return Err(format!(
-            "a cascade arm is not a literal: `{}`",
+            "a cascade arm is not a literal or const: `{}`",
             text(source, expression).trim()
         ));
     }
@@ -496,6 +527,35 @@ mod tests {
                 CoreIR::var("c"),
                 CoreIR::lit("\"Y\""),
                 CoreIR::lit("\"X\"")
+            )
+            .key()
+        );
+    }
+
+
+    #[test]
+    fn a_let_bound_cascade_with_const_arms_is_read() {
+        let source = r#"
+const IRON: &str = "iron";
+const SKIN: &str = "skin";
+fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
+    let glove_mat = if heavy_armor { IRON } else if clothed { SKIN } else { SKIN };
+    glove_mat
+}
+"#;
+        let core = branch_cascade(source, "glove").expect("let cascade");
+        let certificate =
+            synthesize_cascade(&core, CascadeOptions::default()).expect("synthesized");
+        assert_eq!(certificate.conditions.len(), 2);
+        assert_eq!(certificate.original_checks, 6);
+        assert_eq!(certificate.optimized_checks, 4);
+        certificate.verify(&certificate.core).expect("exact");
+        assert_eq!(
+            certificate.core.key(),
+            CoreIR::branch(
+                CoreIR::var("heavy_armor"),
+                CoreIR::lit("IRON"),
+                CoreIR::lit("SKIN")
             )
             .key()
         );

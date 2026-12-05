@@ -3353,10 +3353,14 @@ review rules for every change.
     (3 -> 1), checks (14 -> 8), and `Exhaustive { 8 }`. A compiled verdict is
     `Live` only when every seeded mutant dies; a bare constant is not a
     cascade and refuses. Measured: `rheo-reason` 584, clippy 0; the plan is
-    `docs/decisions/0190-s4.2-plan.md`. Boundary: only the table theory is
-    through the driver; egraph/join/math and the applier are open. Falsifier: a
-    theory bypasses the driver, a `Live` verdict has no evidence, or a
-    surviving mutant is called `Live`.
+    `docs/decisions/0190-s4.2-plan.md`. The `let`-cascade reader now reads the
+    dominant real shape (const/path arms; 2 -> 1 guards, 6 -> 4 checks on the
+    glove fixture). Boundary: the contract is the first slice; the Neon-refined
+    target (one certificate enum, `CostDelta`, obligations, adapter-boundary
+    oracle) and the egraph/join/math theories are open. The compiled oracle
+    still spawns `rustc` inside `rheo-reason`; moving it behind the adapter
+    trait is S4.2.0. Falsifier: a theory bypasses the driver, a `Live` verdict
+    has no evidence, or a surviving mutant is called `Live`.
 
 ## Working method
 
