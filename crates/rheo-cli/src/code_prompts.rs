@@ -472,7 +472,7 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
                 },
                 "refused_bodies",
                 &reason,
-                Vec::new(),
+                rheo_effect::Next::command("name a file with function bodies, or run rheo doctor"),
             );
             println!("{}", envelope.render());
         } else {

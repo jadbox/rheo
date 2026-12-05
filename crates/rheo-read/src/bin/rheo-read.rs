@@ -1528,6 +1528,8 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                         envelope.status = rheo_effect::Status::Unknown;
                         envelope.reason_code = "no_attested_answer".to_string();
                         envelope.reason = message;
+                        envelope.next =
+                            vec!["rephrase the question or add a source".to_string()];
                         println!("{}", envelope.render());
                     } else {
                         println!("unknown: {message}");
@@ -1801,6 +1803,9 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         envelope.status = status;
         envelope.reason_code = reply.reason_code().to_string();
         envelope.reason = reply.reason().unwrap_or_default().to_string();
+        if status != rheo_effect::Status::Ok {
+            envelope.next = vec!["rephrase the question or add a source".to_string()];
+        }
         println!("{}", envelope.render());
     } else {
         print!("{answer}");
@@ -2514,6 +2519,9 @@ fn print_scope_envelope(reply: &query::multidoc::ScopeReply, label: &str) {
         .and_then(serde_json::Value::as_str)
         .unwrap_or("answered")
         .to_string();
+    if status != rheo_effect::Status::Ok {
+        envelope.next = vec!["name an existing document".to_string()];
+    }
     println!("{}", envelope.render());
 }
 
@@ -2813,6 +2821,9 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
             "no_attested_answer".to_string()
         };
         envelope.reason = reason;
+        if status != rheo_effect::Status::Ok {
+            envelope.next = vec!["rephrase the question or add a source".to_string()];
+        }
         println!("{}", envelope.render());
     } else {
         print!("{report}");

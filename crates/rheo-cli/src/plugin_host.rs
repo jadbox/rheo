@@ -249,6 +249,7 @@ impl PrePlugin for CalcPlugin {
                 json: Json::object(vec![
                     ("status", Json::string("refused")),
                     ("reason", Json::string(&reason)),
+                    ("next", Json::string("rephrase the calculation or define the missing value")),
                 ])
                 .render(),
                 exit: 1,
@@ -429,6 +430,7 @@ impl PrePlugin for MathLpPlugin {
                 json: Json::object(vec![
                     ("status", Json::string("refused")),
                     ("reason", Json::string(&reason)),
+                    ("next", Json::string("rephrase the calculation or define the missing value")),
                 ])
                 .render(),
                 exit: 1,

@@ -106,6 +106,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
                 ),
                 ("repro", Json::string(&request.repro)),
                 ("output", Json::string(&first_output)),
+                ("next", Json::string("name a function with a failing covering test")),
             ])
             .render()
         );

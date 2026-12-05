@@ -135,7 +135,7 @@ fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, Str
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"status": "refused", "function": name, "reason": reason})
+                    serde_json::json!({"status": "refused", "function": name, "reason": reason, "next": "name a Rust file and function"})
                 );
             } else {
                 println!("refused: `{name}`: {reason}");

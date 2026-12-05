@@ -514,6 +514,7 @@ fn open_answer_json(
                     ("query", Json::string(&key)),
                     ("status", Json::string("refused")),
                     ("reason", Json::string(error.to_string())),
+                    ("next", Json::string("rephrase the question or add a source")),
                 ]),
                 2,
             );
@@ -525,6 +526,7 @@ fn open_answer_json(
                 ("query", Json::string(&key)),
                 ("status", Json::string("unknown")),
                 ("missing", Json::string(&key)),
+                ("next", Json::string("rephrase the question or add a source")),
             ]),
             1,
         );

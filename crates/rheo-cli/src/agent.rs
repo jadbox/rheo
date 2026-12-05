@@ -69,7 +69,7 @@ pub(crate) fn maybe_run_with_root(
                 rheo_effect::Basis::None,
                 "unsupported_request",
                 &reason,
-                Vec::new(),
+                rheo_effect::Next::command("run rheo doctor to check the environment"),
             );
             println!("{}", envelope.render());
             Ok(Some(ExitCode::from(1)))
@@ -798,6 +798,7 @@ fn run_plan(
         if !execution.verified {
             envelope.status = rheo_effect::Status::Refused;
             envelope.reason = detail.clone();
+            envelope.next = vec!["inspect the diff, then re-run with --yes".to_string()];
         }
         println!("{}", envelope.render());
     } else {

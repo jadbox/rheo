@@ -1,5 +1,5 @@
 use plugin_api::Json;
-use rheo_effect::{Basis, Body, Envelope, row};
+use rheo_effect::{Basis, Body, Envelope, Next, row};
 
 fn keys(json: &Json) -> Vec<String> {
     match json {
@@ -127,6 +127,31 @@ fn a_clock_artifact_carries_its_spec_not_a_timestamp() {
     assert!(!has_key(&clock, "now"), "{clock:?}");
 }
 
+
+#[test]
+fn a_refusal_carries_a_next_step() {
+    assert!(Next::many(&[]).is_none(), "an empty refusal is not constructible");
+    let next = Next::command("rheo doctor");
+    assert_eq!(next.as_slice(), ["rheo doctor"]);
+    let refused = Envelope::refused(
+        None,
+        Basis::None,
+        "unsupported_request",
+        "no source supports the question",
+        next,
+    );
+    assert_eq!(refused.next, vec!["rheo doctor".to_string()]);
+    assert!(refused.next.iter().all(|step| !step.trim().is_empty()));
+
+    let mut envelope = Envelope::rows(None, Basis::None, Vec::new());
+    envelope.unknown(
+        "no_attested_answer",
+        "no attested answer",
+        Next::question("which document states it?"),
+    );
+    assert_eq!(envelope.next, vec!["which document states it?".to_string()]);
+}
+
 #[test]
 fn a_refusal_is_a_code_and_a_reason() {
     let refused = Envelope::refused(
@@ -136,7 +161,7 @@ fn a_refusal_is_a_code_and_a_reason() {
         },
         "unknown_effect",
         "the effect is not in the declared catalog",
-        vec!["rheo effect list".to_string()],
+        Next::command("rheo effect list"),
     )
     .json();
     let text = string_value(&refused);

@@ -3272,6 +3272,18 @@ review rules for every change.
     zimdump/kiwix **warn with next**, exit 0. Falsifier: a required failure with
     no next step, or a missing required check that exits 0.
 
+294. **A refusal has a next step by construction.** P2 8.2(i): `Next` has
+    `command`/`question`/`many` and **no empty constructor**;
+    `Envelope::refused(..., next: Next)` and `refuse`/`unknown` carry it. The
+    audited envelope producers (profile proof/support, pre-profile refusal,
+    code check, agent, rheo-read query/what-if/multidoc) and the raw answer
+    surfaces (open query, fix, plugin_host, simplify) now name a command or
+    question. Measured: `rheo-effect` 15, CLI bin 84, rheo-read bin 6, simplify
+    14, clippy 0; the test asserts `Next::many(&[])` is `None` and a refusal's
+    `next` is non-empty. Boundary: `Envelope.status` is still public, so a
+    direct flip can bypass the constructor — a named gap. Falsifier: an empty
+    refusal is constructible, or a refusal renders `next: []`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

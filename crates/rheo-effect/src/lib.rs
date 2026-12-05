@@ -764,6 +764,37 @@ pub enum Body {
     Artifact(Artifact),
 }
 
+/// A refusal's concrete next step: a command or a question. The type has no
+/// empty constructor, so a refusal cannot be built without one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Next(Vec<String>);
+
+impl Next {
+    /// One concrete command.
+    pub fn command(step: impl Into<String>) -> Self {
+        Self(vec![step.into()])
+    }
+
+    /// One concrete question.
+    pub fn question(step: impl Into<String>) -> Self {
+        Self(vec![step.into()])
+    }
+
+    /// Several concrete steps; empty is `None`, never an empty refusal.
+    pub fn many(steps: &[&str]) -> Option<Self> {
+        let steps: Vec<String> = steps
+            .iter()
+            .map(|step| step.trim().to_string())
+            .filter(|step| !step.is_empty())
+            .collect();
+        (!steps.is_empty()).then_some(Self(steps))
+    }
+
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// The one envelope. `source` is the answer's basis; `body` is either rows or
 /// one artifact, never both.
 #[derive(Debug, Clone, PartialEq)]
@@ -817,7 +848,7 @@ impl Envelope {
         source: Basis,
         code: &str,
         reason: &str,
-        next: Vec<String>,
+        next: Next,
     ) -> Self {
         Self {
             status: Status::Refused,
@@ -825,9 +856,27 @@ impl Envelope {
             source,
             reason_code: code.to_string(),
             reason: reason.to_string(),
-            next,
+            next: next.0,
             body: Body::Rows(Vec::new()),
         }
+    }
+
+    /// Turn an existing envelope into a refusal, carrying the next step.
+    pub fn refuse(&mut self, code: &str, reason: &str, next: Next) {
+        self.status = Status::Refused;
+        self.reason_code = code.to_string();
+        self.reason = reason.to_string();
+        self.next = next.0;
+        self.body = Body::Rows(Vec::new());
+    }
+
+    /// Turn an existing envelope into an unknown answer, carrying the next step.
+    pub fn unknown(&mut self, code: &str, reason: &str, next: Next) {
+        self.status = Status::Unknown;
+        self.reason_code = code.to_string();
+        self.reason = reason.to_string();
+        self.next = next.0;
+        self.body = Body::Rows(Vec::new());
     }
 
     /// The deterministic JSON text for `--json` and the HTTP envelope. The

@@ -6500,6 +6500,7 @@ fn refusal_envelope(
     envelope.status = status;
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
+    envelope.next = vec!["rephrase the question or add a source".to_string()];
     envelope
 }
 
@@ -6645,7 +6646,7 @@ fn print_json(answer: &Answer<'_>) {
             source.clone(),
             "unsupported_request",
             "proof failed",
-            Vec::new(),
+            rheo_effect::Next::command("add a supporting source or ask a narrower question"),
         );
         envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
         println!("{}", envelope.render());
@@ -6667,7 +6668,13 @@ fn print_json(answer: &Answer<'_>) {
             plugin_json(&answer.support_summary.json()),
         ));
         let mut envelope =
-            rheo_effect::Envelope::refused(Some(target), source.clone(), code, reason, Vec::new());
+            rheo_effect::Envelope::refused(
+                Some(target),
+                source.clone(),
+                code,
+                reason,
+                rheo_effect::Next::command("add a source or rephrase the question"),
+            );
         envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
         if !refused {
             envelope.status = rheo_effect::Status::Unknown;
@@ -6712,6 +6719,9 @@ fn print_json(answer: &Answer<'_>) {
     };
     envelope.reason_code = reason_code;
     envelope.reason = reason;
+    if envelope.status != rheo_effect::Status::Ok {
+        envelope.next = vec!["rephrase the question or add a source".to_string()];
+    }
     println!("{}", envelope.render());
 }
 
