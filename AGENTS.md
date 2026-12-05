@@ -2393,6 +2393,20 @@ review rules for every change.
     byte-exact). Falsifier: a no-copied find is wrong, or a copied find loses
     its chain.
 
+210. **A quoted guide composition is a quote pair, not an operation.** The
+    three quoted guide compositions — `contains` (a bitmask comparison),
+    `count` (a non-literal match), `inline_returns` (a public forwarder) —
+    explain as a single quoted expression: the prose sentence and the body
+    share `lit:"<expr>"`, so the paired table is equal, but the expression has
+    no operation clause and the composition reader classes it a quote.
+    Measured: paired spec **16 -> 19 equal, 0 named gaps**; the composition
+    count is unchanged at **13 derived / 16 quote / 1 law of 13**. Reading any
+    of them as an operation would be the false lift of C7.215. The next law is
+    a non-literal case explain (`count`, the largest quote class at 120 match
+    bodies) or a call effect for a returned call; a feature cut still needs a
+    product target. Falsifier: a quote pair is counted as an operation, or a
+    body with a real operation clause is classed quote.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

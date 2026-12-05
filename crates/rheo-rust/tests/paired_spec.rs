@@ -122,6 +122,27 @@ static ROWS: &[Row] = &[
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",
         render: false,
     },
+    // A quoted guide composition is a quote pair: the prose sentence and the
+    // body share `lit:"<expr>"`, but the expression is not an operation
+    // clause. These rows pin the quote form; the composition delta is zero.
+    Row {
+        name: "quote_contains",
+        sentence: "`contains` returns `self.0 & other.0 == other.0`.",
+        source: "pub const fn contains(self, other: Env) -> bool {\n    self.0 & other.0 == other.0\n}\n",
+        render: false,
+    },
+    Row {
+        name: "quote_count",
+        sentence: "`count` returns `match self { Verdict::Count { count, .. } => Some(*count), Verdict::Threshold { attested, .. } => Some(*attested), Verdict::Most { count, .. } => Some(*count as u128), _ => None, }`.",
+        source: "pub fn count(&self) -> Option<u128> {\n    match self {\n        Verdict::Count { count, .. } => Some(*count),\n        Verdict::Threshold { attested, .. } => Some(*attested),\n        Verdict::Most { count, .. } => Some(*count as u128),\n        _ => None,\n    }\n}\n",
+        render: false,
+    },
+    Row {
+        name: "quote_inline_returns",
+        sentence: "`inline_returns` returns `inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)`.",
+        source: "pub fn inline_returns(text: &str) -> (String, usize) {\n    inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)\n}\n",
+        render: false,
+    },
 ];
 
 fn body_key(sentence: &str) -> Result<String, String> {
