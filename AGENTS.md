@@ -3133,6 +3133,16 @@ review rules for every change.
     Falsifier: the law fires across a subject or class mismatch, or a pack rule
     is used without a citation.
 
+281. **A binding names a code symbol; it does not spell it.** S3.1:
+    `Binding { prose, symbol }` compiles as `binds(prose, symbol)`;
+    `resolve_symbol` maps case-insensitively; one prose term may not name two
+    symbols, and a symbol is an identifier or a `::` path. Measured:
+    `identifier -> is_ident` resolves and the engine's real predicate accepts
+    `x` and refuses `x-y`; pack 9 tests, pack_symbols 1; the three frozen
+    holdouts stay green and the normative partition is unchanged (expressions
+    **1/66**, boolean **0/17**); clippy 0. Falsifier: an unbound term resolves, a
+    prose term names two symbols, or the symbol is not an identifier.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

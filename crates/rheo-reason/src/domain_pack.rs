@@ -100,6 +100,15 @@ pub struct RuleDecl {
     pub conclusion: String,
 }
 
+/// A prose term and the code symbol it names. The binding is domain data: the
+/// pack says which symbol a phrase means; the engine does not guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    pub prose: String,
+    pub symbol: String,
+    pub span: String,
+}
+
 /// Everything a pack declares. `compile` is the aliases-and-laws shorthand.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PackParts<'a> {
@@ -111,6 +120,7 @@ pub struct PackParts<'a> {
     pub relations: &'a [Relation],
     pub facts: &'a [Fact],
     pub rules: &'a [RuleDecl],
+    pub bindings: &'a [Binding],
 }
 
 /// The properties a pack admits. A probe table, not free text: a property the
@@ -271,6 +281,30 @@ impl DomainPack {
                 }
             }
         }
+        let mut bindings = parts.bindings.to_vec();
+        bindings.sort_by(|a, b| (&a.prose, &a.symbol).cmp(&(&b.prose, &b.symbol)));
+        let mut prose_symbol: std::collections::BTreeMap<&str, &str> =
+            std::collections::BTreeMap::new();
+        for binding in &bindings {
+            if binding.prose.trim().is_empty()
+                || binding.symbol.trim().is_empty()
+                || binding.span.trim().is_empty()
+                || !symbol_ok(&binding.symbol)
+            {
+                return Err(format!(
+                    "binding `{} -> {}` is not a prose term and a code symbol",
+                    binding.prose, binding.symbol
+                ));
+            }
+            if let Some(other) = prose_symbol.insert(binding.prose.trim(), &binding.symbol)
+                && other != binding.symbol
+            {
+                return Err(format!(
+                    "prose term `{}` names two symbols",
+                    binding.prose
+                ));
+            }
+        }
         let mut rules = parts.rules.to_vec();
         rules.sort_by(|a, b| (&a.text, &a.span).cmp(&(&b.text, &b.span)));
         for rule in &rules {
@@ -297,7 +331,7 @@ impl DomainPack {
             ))
         });
         let mut body = String::from(
-            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\npred inherits(entity, entity).\n",
+            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\npred inherits(entity, entity).\npred binds(entity, entity).\n",
         );
         for relation in &relations {
             let args = vec!["entity"; relation.arity].join(", ");
@@ -363,6 +397,14 @@ impl DomainPack {
                 "fact @src({}) {}({args}).\n",
                 quote(&fact.span),
                 fact.pred
+            ));
+        }
+        for binding in &bindings {
+            body.push_str(&format!(
+                "fact @src({}) binds({}, {}).\n",
+                quote(&binding.span),
+                term(&binding.prose),
+                term(&binding.symbol)
             ));
         }
         for rule in &rules {
@@ -449,6 +491,32 @@ impl DomainPack {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The prose↔code bindings `(prose, symbol)`, read back from the body.
+    pub fn bindings(&self) -> Vec<(String, String)> {
+        self.facts("binds")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [prose, symbol] => Some((prose.clone(), symbol.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The code symbol a prose term names, case-insensitive and
+    /// punctuation-free. An unbound term is `None`.
+    pub fn resolve_symbol(&self, prose: &str) -> Option<String> {
+        let wanted = prose
+            .trim()
+            .trim_matches('`')
+            .trim_matches('[')
+            .trim_matches(']')
+            .to_lowercase();
+        self.bindings()
+            .into_iter()
+            .find(|(term, _)| term.eq_ignore_ascii_case(&wanted))
+            .map(|(_, symbol)| symbol)
     }
 
     /// The graph-visible laws `(premise, conclusion)`, read back from the body.
@@ -570,6 +638,17 @@ fn term(name: &str) -> String {
     } else {
         quote(name)
     }
+}
+
+/// A code symbol: an identifier, optionally qualified by `::`.
+fn symbol_ok(symbol: &str) -> bool {
+    !symbol.is_empty()
+        && symbol
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
+        && !symbol.starts_with(':')
+        && !symbol.ends_with(':')
+        && !symbol.contains(":::")
 }
 
 /// A plain relation identifier.
@@ -840,6 +919,56 @@ mod tests {
             },
         );
         assert!(result.is_err(), "a member was in two partitions");
+    }
+
+
+    #[test]
+    fn a_prose_term_resolves_to_its_code_symbol() {
+        let pack = DomainPack::compile_parts(
+            "rust-lex",
+            &PackParts {
+                bindings: &[Binding {
+                    prose: "identifier".to_string(),
+                    symbol: "is_ident".to_string(),
+                    span: "pack:symbols:1".to_string(),
+                }],
+                ..PackParts::default()
+            },
+        )
+        .expect("the symbol pack");
+        assert_eq!(
+            pack.resolve_symbol("Identifier"),
+            Some("is_ident".to_string())
+        );
+        assert_eq!(pack.resolve_symbol("unknown"), None);
+        assert_eq!(
+            pack.bindings(),
+            vec![("identifier".to_string(), "is_ident".to_string())]
+        );
+        let parsed = DomainPack::parse(&pack.to_text()).expect("round trip");
+        assert_eq!(
+            parsed.resolve_symbol("identifier"),
+            Some("is_ident".to_string())
+        );
+        let duplicate = DomainPack::compile_parts(
+            "dup",
+            &PackParts {
+                bindings: &[
+                    Binding {
+                        prose: "identifier".to_string(),
+                        symbol: "is_ident".to_string(),
+                        span: "pack:a".to_string(),
+                    },
+                    Binding {
+                        prose: "identifier".to_string(),
+                        symbol: "is_identifier".to_string(),
+                        span: "pack:b".to_string(),
+                    },
+                ],
+                ..PackParts::default()
+            },
+        );
+        assert!(duplicate.is_err(), "one prose term named two symbols");
     }
 
     #[test]
