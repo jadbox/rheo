@@ -2571,6 +2571,20 @@ review rules for every change.
     callers**, not the 25-50% crate claim. Falsifier: the add/sub LGG refuses,
     the suite fails, or a site has no covering test.
 
+222. **A guarded mesh count is one function; the 34 cluster is a guard shape
+    across crates.** The `dzog-play` scene's four material-mesh counts
+    (`wood_pieces`, `brick_triangles`, `ceiling_triangles`, `wood_triangles`)
+    share the `if SENTINEL { return EMPTY } MESH` guard; the LGG of
+    `wood_pieces`/`brick_triangles` leaves **2** variables and both specialize
+    back. The lazy `guarded(absent, empty, value)` replaces all four; the
+    `dzog-play` suite is **87 green**; `check` **115/115 byte-exact**; the
+    `retif,return` cluster falls **34 -> 30**; the callers are **4**. The
+    remaining 30 are the same guard shape in `rheo-algebra`/`rheo-dzog`/
+    `dzog-play` (the groupoid/material/brick domains), so a shared cross-crate
+    `guarded` is the next slice. The four-site cut is the scene domain, not the
+    25-50% claim. Falsifier: a guarded site builds the mesh when the material is
+    absent, or a scene test fails.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
