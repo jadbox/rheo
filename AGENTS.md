@@ -3740,6 +3740,18 @@ review rules for every change.
     proofs. Falsifier: a satisfied pair cites one side, a refusal is called a
     proof, an attribute hides a contract, or silence is reported as a proof.
 
+324. **A per-grade memoization of a pair dispatch is a measured loser; the
+    blade product is the cost.** `analyze_constraints` recomputes
+    `blades_of_grades` per pair; memoizing each grade's blade set (the
+    differential is green) is slower at every common dim: memo vs per-pair
+    **44/19, 245/225, 2,578/2,312, 16,970/9,621, 104,907/97,806 us** at dim
+    4/6/8/10/12. The repeated blade set is not the dominant term; the
+    O(4^dim) product scan is the lower bound. The site is a pair dispatch, not
+    a join. The next code target is a **true equi-join** (two distinct
+    collections, an equality key) or a math characterization; a memo is not a
+    win. Falsifier: a measured site where the memo wins, or a pair dispatch
+    called O(N+M).
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

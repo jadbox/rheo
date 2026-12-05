@@ -42,7 +42,8 @@ is **0%**. The authored closed corpus `claim-combined.md` is **111 / 265 =
 3. **Keep the closed-corpus derivation gate.** `claim-combined.md` 41.9%,
    UDR 0 is the positive control; a new prose rule must not lower it.
 4. **Code side:** a true equi-join site (two distinct collections, an equality
-   key) or the per-grade memoization pair-fold; the generator and LGG remain
+   key) or a math characterization of the cancellation; the **per-grade
+   memoization is a measured loser** (rule 324). The generator and LGG remain
    deferred with their triggers.
 
 ## Losers

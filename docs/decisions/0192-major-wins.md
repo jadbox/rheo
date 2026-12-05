@@ -37,8 +37,8 @@ Accept a strictly ordered pair, **corrected by the C1 source audit**:
    extension is ~410-610 LOC and still an O(G²) pair scan; the claimed
    O(N·M) -> O(N+M) would be false. The correct outcome is a **named refusal**.
    The code-side next target is a **true equi-join** (distinct collections,
-   equality key) or a per-grade memoization of the two callees (a pair-fold
-   law, not the join theory).
+   equality key) or a **math characterization** of the cancellation; the
+   per-grade memoization is a measured loser (rule 324).
 2. **(d) Measure the prose ceiling before writing prose rules.** Audit 100
    stratified sentences (50 `docs/whitepaper.md`, 50 *The Undivided Universe*)
    for true `UDR = 0` derivability. Only at **>= 5%** add `def_eq` term-alias

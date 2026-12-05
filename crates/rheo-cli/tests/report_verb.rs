@@ -15,8 +15,11 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn scratch() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-report-{}", std::process::id()));
+fn scratch(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "rheo-report-{}-{label}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).expect("scratch");
     fs::write(
@@ -30,7 +33,7 @@ fn scratch() -> PathBuf {
 
 #[test]
 fn report_is_the_project_inventory() {
-    let dir = scratch();
+    let dir = scratch("inventory");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .current_dir(root())
         .args(["ask", &format!("report {}", dir.display())])
@@ -45,7 +48,7 @@ fn report_is_the_project_inventory() {
 
 #[test]
 fn condense_a_directory_refuses_with_both_remedies() {
-    let dir = scratch();
+    let dir = scratch("condense");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .current_dir(root())
         .args(["ask", &format!("condense {}", dir.display()), "--json"])
