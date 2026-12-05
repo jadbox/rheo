@@ -84,10 +84,10 @@ pub fn conditionals(
         let mut terms = Vec::new();
         if let Some(pack) = pack {
             for name in condition.split('`').skip(1).step_by(2) {
-                if let Some(term) = pack.resolve(name) {
-                    if !terms.contains(&term) {
-                        terms.push(term);
-                    }
+                if let Some(term) = pack.resolve(name)
+                    && !terms.contains(&term)
+                {
+                    terms.push(term);
                 }
             }
         }
