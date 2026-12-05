@@ -64,6 +64,7 @@ pub mod signature;
 pub mod simplify;
 pub mod spec;
 pub mod support;
+pub mod synthesis;
 pub mod syntax;
 pub mod synth_body;
 pub mod table;

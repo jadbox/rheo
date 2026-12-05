@@ -44,6 +44,10 @@ pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
 pub use crate::anti_unify::{apply as apply_lgg, generalize_with};
+pub use crate::synthesis::{
+    CascadeError, Certificate as CascadeCertificate, MAX_CONDITIONS, synthesize_cascade,
+};
+pub use crate::table::Options as CascadeOptions;
 pub use crate::core_ir::{CoreIR, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};
 pub use crate::optimize::{fold_pair_site, fusion_site, site_term};

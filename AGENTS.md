@@ -3327,6 +3327,23 @@ review rules for every change.
     a path, a stale reader's output is served, or the CLI/service key sets
     differ.
 
+297. **A finite boolean cascade is its own decision table.** S4.2:
+    `synthesis::synthesize_cascade` reads an ordered `CoreIR::Branch` chain whose
+    guards are `Atom::Var` and whose arms are `Atom::Lit`, builds the cascade's
+    truth table (2^n classes), runs the proof-carrying `table::optimize`, and
+    emits the minimum decision back as `CoreIR`. The certificate is exhaustive
+    over the cascade's conditions, so a tampered core fails; source and optimized
+    unit-check counts are reported. The Rust adapter reads
+    `if c { "Y" } else if a { "X" } else { "X" }` as that chain. Measured: the
+    three-condition fixture (c→Y, a→X, b→X, else X) builds 8 classes,
+    **14 -> 8 checks**, and emits `c?Y:X`; the adapter test synthesizes the same
+    from Rust source; engine 6 + adapter 3 tests, `rheo-reason` 581,
+    `rheo-rust` 119, clippy 0. Boundary: the census does not yet survey
+    cascades and no real site is measured; a nested arm, a non-variable guard,
+    a repeated condition, and >8 conditions refuse by name. Falsifier: a
+    tampered core verifies, a cascade with a dropped class verifies, or a real
+    Rust cascade reads as anything but `Branch`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

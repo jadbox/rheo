@@ -245,6 +245,18 @@ impl CoreIR {
         }
     }
 
+    /// The one branch constructor: a guard, its term, and the otherwise term.
+    pub fn branch(guard: CoreIR, then: CoreIR, other: CoreIR) -> Self {
+        Self {
+            node: Node::Branch {
+                guard: Box::new(guard),
+                then: Box::new(then),
+                other: Box::new(other),
+            },
+            span: None,
+        }
+    }
+
     pub fn with_span(mut self, span: Option<Span>) -> Self {
         self.span = span;
         self

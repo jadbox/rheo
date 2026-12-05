@@ -39,6 +39,98 @@ pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())
 }
 
+/// A value-returning `if c { "A" } else if d { "B" } else { "C" }` is one
+/// engine `Branch` chain. The condition is a bare boolean identifier and each
+/// arm is one literal; any other shape refuses by name. The adapter owns the
+/// syntax; `synthesis::synthesize_cascade` owns the minimum decision.
+pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let statements = named_children(body);
+    let [only] = statements.as_slice() else {
+        return Err("a cascade body is one tail expression".to_string());
+    };
+    let mut node = expression(*only);
+    if node.kind() != "if_expression" {
+        return Err("not an if-cascade".to_string());
+    }
+    let mut arms: Vec<(String, String)> = Vec::new();
+    loop {
+        if node.kind() != "if_expression" {
+            return Err("an else arm is not an if-cascade".to_string());
+        }
+        let condition = node
+            .child_by_field_name("condition")
+            .ok_or_else(|| "an if has no condition".to_string())?;
+        if condition.kind() != "identifier" {
+            return Err(format!(
+                "a cascade guard is not a boolean name: `{}`",
+                text(source, condition).trim()
+            ));
+        }
+        let consequence = node
+            .child_by_field_name("consequence")
+            .ok_or_else(|| "an if has no consequence".to_string())?;
+        arms.push((
+            text(source, condition).trim().to_string(),
+            block_literal(source, consequence)?,
+        ));
+        let alternative = node
+            .child_by_field_name("alternative")
+            .ok_or_else(|| "a cascade needs a final else".to_string())?;
+        if alternative.kind() != "else_clause" {
+            return Err("an else-clause is not a block".to_string());
+        }
+        let child = named_children(alternative)
+            .into_iter()
+            .next()
+            .ok_or_else(|| "an else-clause has no body".to_string())?;
+        if child.kind() == "if_expression" {
+            node = child;
+            continue;
+        }
+        let mut core = CoreIR::lit(block_literal(source, child)?);
+        for (condition, value) in arms.iter().rev() {
+            core = CoreIR::branch(
+                CoreIR::var(condition.clone()),
+                CoreIR::lit(value.clone()),
+                core,
+            );
+        }
+        return Ok(core);
+    }
+}
+
+
+fn block_literal(source: &str, block: tree_sitter::Node) -> Result<String, String> {
+    if block.kind() != "block" {
+        return Err("a cascade arm is not a block".to_string());
+    }
+    let items = named_children(block);
+    let [only] = items.as_slice() else {
+        return Err("a cascade arm is not one literal".to_string());
+    };
+    let expression = expression(*only);
+    if !matches!(
+        expression.kind(),
+        "string_literal"
+            | "integer_literal"
+            | "float_literal"
+            | "boolean_literal"
+            | "char_literal"
+    ) {
+        return Err(format!(
+            "a cascade arm is not a literal: `{}`",
+            text(source, expression).trim()
+        ));
+    }
+    Ok(text(source, expression).trim().to_string())
+}
+
 fn tree(source: &str) -> Option<tree_sitter::Tree> {
     let mut parser = tree_sitter::Parser::new();
     parser
@@ -379,4 +471,45 @@ fn build_map(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
         prefix: Vec::new(),
         binders: None,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rheo_reason::adapter::{CascadeOptions, synthesize_cascade};
+
+    #[test]
+    fn a_boolean_value_cascade_is_one_branch_chain() {
+        let source = r#"fn label(c: bool, a: bool, b: bool) -> &'static str {
+    if c { "Y" } else if a { "X" } else if b { "X" } else { "X" }
+}"#;
+        let core = branch_cascade(source, "label").expect("cascade");
+        let certificate =
+            synthesize_cascade(&core, CascadeOptions::default()).expect("synthesized");
+        assert_eq!(certificate.classes.len(), 8);
+        assert_eq!(certificate.original_checks, 14);
+        assert_eq!(certificate.optimized_checks, 8);
+        certificate.verify(&certificate.core).expect("exact");
+        assert_eq!(
+            certificate.core.key(),
+            CoreIR::branch(
+                CoreIR::var("c"),
+                CoreIR::lit("\"Y\""),
+                CoreIR::lit("\"X\"")
+            )
+            .key()
+        );
+    }
+
+    #[test]
+    fn a_non_literal_arm_refuses() {
+        let source = r#"fn label(a: bool) -> u32 { if a { compute() } else { 0 } }"#;
+        assert!(branch_cascade(source, "label").is_err());
+    }
+
+    #[test]
+    fn a_compound_guard_refuses() {
+        let source = r#"fn label(a: bool, b: bool) -> &'static str { if a && b { "A" } else { "B" } }"#;
+        assert!(branch_cascade(source, "label").is_err());
+    }
 }
