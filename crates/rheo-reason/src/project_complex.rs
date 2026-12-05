@@ -106,6 +106,9 @@ pub struct ComplexProgram {
     /// by the contract_pair rule over the guards; the numeric comparison itself
     /// is the contract oracle's `weaker` fact.
     contracts: Vec<(String, String, String)>,
+    /// Every crate manifest the walk found. The workspace law is the closed
+    /// negation over the declared members.
+    crates: Vec<String>,
     /// Declared CPU-only obligations: one claim, its forbidden dependency
     /// names, and the dependencies read from every manifest. The second
     /// architecture rule quantifies the forbidden name.
@@ -239,6 +242,40 @@ impl ComplexProgram {
     /// A signed claim: quantifier, predicate, polarity, and modality. Two
     /// claims of the same subject and predicate with opposite polarity
     /// contradict.
+    /// A crate manifest the walk found.
+    pub fn add_crate_manifest(&mut self, name: &str) {
+        self.facts
+            .insert(fact(name, "crate_manifest", &[name]));
+        self.crates.push(name.to_string());
+    }
+
+    /// A crate the root workspace declares as a member.
+    pub fn add_workspace_member(&mut self, name: &str) {
+        self.facts
+            .insert(fact(name, "workspace_member", &[name]));
+    }
+
+    /// Every crate manifest the workspace does not include. The rule is a
+    /// closed negation: an undeclared crate is an orphan, not a guess.
+    pub fn workspace_orphans(&self) -> Vec<String> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        self.crates
+            .iter()
+            .filter(|name| {
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new(
+                        "workspace_orphan",
+                        vec![(*name).clone()]
+                    )),
+                    crate::Answer::Proven { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
     /// One doc guard, one body guard, and the oracle's weaker relation. The
     /// rule joins them; a call that never asserts `weaker` cannot pair.
     pub fn add_contract_guard(&mut self, claim: &str, guard: &str) {
@@ -619,7 +656,7 @@ impl ComplexProgram {
              pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
              pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n             pred declares_test_required(claim).\n             pred public_function(value, value).\n             pred tested(value).\n             pred missing_test(claim, value, value).\n\
-             pred doc_guard(claim, value).\n             pred body_guard(claim, value).\n             pred weaker(value, value).\n             pred contract_pair(claim, claim).\n             closed multi_target/1.\n\
+             pred crate_manifest(crate).\n             pred workspace_member(crate).\n             pred workspace_orphan(crate).\n             pred doc_guard(claim, value).\n             pred body_guard(claim, value).\n             pred weaker(value, value).\n             pred contract_pair(claim, claim).\n             closed multi_target/1.\n             closed workspace_member/1.\n\
              closed impure/1.\n\
              closed tested/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
@@ -631,7 +668,7 @@ impl ComplexProgram {
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
              rule @src(\"missing-test\") missing_test(?c, ?k, ?v) :- declares_test_required(?c), public_function(?k, ?v), !tested(?k).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n             rule @src(\"contract-pair\") contract_pair(?d, ?b) :- doc_guard(?d, ?g), body_guard(?b, ?h), weaker(?g, ?h).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n             rule @src(\"contract-pair\") contract_pair(?d, ?b) :- doc_guard(?d, ?g), body_guard(?b, ?h), weaker(?g, ?h).\n             rule @src(\"workspace-membership\") workspace_orphan(?c) :- crate_manifest(?c), !workspace_member(?c).\n",
         );
         let mut facts = self.facts.clone();
         for function in &self.functions {
@@ -870,6 +907,19 @@ mod tests {
         mismatch.add_body_guard("src.rs:3", "energy >= 1.80");
         mismatch.add_unproved_contract("doc.rs:1", "src.rs:3", "guard");
         assert!(mismatch.contract_pairs().is_empty());
+    }
+
+
+    #[test]
+    fn a_crate_outside_the_workspace_is_an_orphan() {
+        let mut program = ComplexProgram::new();
+        program.add_crate_manifest("a");
+        program.add_crate_manifest("b");
+        program.add_workspace_member("a");
+        assert_eq!(program.workspace_orphans(), vec!["b".to_string()]);
+        let mut empty = ComplexProgram::new();
+        empty.add_workspace_member("a");
+        assert!(empty.workspace_orphans().is_empty());
     }
 
     #[test]

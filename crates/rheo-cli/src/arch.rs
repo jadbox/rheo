@@ -63,7 +63,7 @@ pub fn findings(dir: &Path) -> Vec<ArchFinding> {
         return Vec::new();
     };
     let strip = stripper(&root);
-    program
+    let mut out: Vec<ArchFinding> = program
         .arch_contradictions()
         .into_iter()
         .map(|(claim, from, to)| {
@@ -75,7 +75,25 @@ pub fn findings(dir: &Path) -> Vec<ArchFinding> {
                 manifest: strip(&manifest),
             }
         })
-        .collect()
+        .collect();
+    // The workspace-membership law: a walked crate the root does not include
+    // is an orphan, cited by the members line and the crate's manifest.
+    if let Some((_, line)) = workspace_members(&root) {
+        for name in program.workspace_orphans() {
+            let manifest = manifests
+                .iter()
+                .find(|(member, _, _)| *member == name)
+                .map(|(_, path, _)| path.display().to_string())
+                .unwrap_or_default();
+            out.push(ArchFinding {
+                claim: format!("{}:{line}", root.join("Cargo.toml").display()),
+                from: name,
+                to: "workspace".to_string(),
+                manifest,
+            });
+        }
+    }
+    out
 }
 
 /// Every declared invariant the manifest does not (yet) contradict, with the
@@ -191,7 +209,17 @@ fn pack(dir: &Path) -> Option<(PathBuf, ComplexProgram, Vec<Manifest>)> {
         return None;
     }
     let mut program = ComplexProgram::new();
+    let members = workspace_members(&root);
     for (name, path, deps) in &manifests {
+        program.add_crate_manifest(name);
+        match &members {
+            Some((patterns, _)) => {
+                if is_workspace_member(path, &root, patterns) {
+                    program.add_workspace_member(name);
+                }
+            }
+            None => program.add_workspace_member(name),
+        }
         for (dep, line) in deps {
             program.add_depends_on(name, dep, &format!("{}:{}", path.display(), line));
         }
@@ -279,6 +307,63 @@ fn module_names(sentence: &str) -> Option<Vec<String>> {
         })
         .collect();
     (!names.is_empty()).then_some(names)
+}
+
+/// The root workspace's member patterns and the members line. A virtual root
+/// with no members is `None`, so the membership law does not fire.
+fn workspace_members(root: &Path) -> Option<(Vec<String>, usize)> {
+    let text = std::fs::read_to_string(root.join("Cargo.toml")).ok()?;
+    let mut in_workspace = false;
+    let mut collecting = false;
+    let mut line = 0;
+    let mut patterns = Vec::new();
+    for (index, raw) in text.lines().enumerate() {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('[') {
+            in_workspace = trimmed == "[workspace]";
+            collecting = false;
+            continue;
+        }
+        if !in_workspace {
+            continue;
+        }
+        if trimmed.starts_with("members") {
+            line = index + 1;
+            collecting = true;
+        }
+        if collecting {
+            for item in trimmed.split([',', '[', ']']) {
+                let item = item.trim().trim_matches('"').trim();
+                if item.is_empty() || item.contains('=') || item == "members" || item.starts_with('#') {
+                    continue;
+                }
+                patterns.push(item.to_string());
+            }
+            if trimmed.contains(']') {
+                collecting = false;
+            }
+        }
+    }
+    (!patterns.is_empty()).then_some((patterns, line))
+}
+
+/// Whether a crate's directory matches a workspace member pattern. A trailing
+/// `/*` includes the directory's children; a literal is one directory.
+fn is_workspace_member(manifest: &Path, root: &Path, patterns: &[String]) -> bool {
+    let Some(directory) = manifest.parent() else {
+        return false;
+    };
+    let Ok(relative) = directory.strip_prefix(root) else {
+        return false;
+    };
+    let relative = relative.to_string_lossy().replace('\\', "/");
+    patterns.iter().any(|pattern| {
+        if let Some(prefix) = pattern.strip_suffix("/*") {
+            relative == prefix || relative.starts_with(&format!("{prefix}/"))
+        } else {
+            relative == *pattern
+        }
+    })
 }
 
 fn manifest_span(manifests: &[Manifest], from: &str, to: &str) -> String {
@@ -452,6 +537,52 @@ mod tests {
         );
         assert!(findings[0].claim.contains("whitepaper.md:"), "{findings:?}");
         assert!(findings[0].manifest.contains("Cargo.toml:"), "{findings:?}");
+    }
+
+
+    #[test]
+    fn a_crate_outside_the_workspace_is_a_two_span_finding() {
+        let root = std::env::temp_dir().join("rheo-arch-orphan");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).expect("docs");
+        std::fs::create_dir_all(root.join("crates/a/src")).expect("a");
+        std::fs::create_dir_all(root.join("crates/b/src")).expect("b");
+        std::fs::write(root.join("docs/whitepaper.md"), "The core is CPU-only.\n")
+            .expect("guide");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/a\"]\n",
+        )
+        .expect("root");
+        for name in ["a", "b"] {
+            std::fs::write(
+                root.join("crates").join(name).join("Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+            )
+            .expect("manifest");
+        }
+        let found = findings(&root);
+        let orphan = found
+            .iter()
+            .find(|finding| finding.from == "b" && finding.to == "workspace")
+            .expect("the orphan is a finding");
+        assert!(orphan.claim.contains("Cargo.toml:2"), "{orphan:?}");
+        assert!(
+            orphan.manifest.contains("crates/b/Cargo.toml"),
+            "{orphan:?}"
+        );
+        // The glob includes both; the law goes quiet.
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .expect("root");
+        assert!(
+            findings(&root)
+                .iter()
+                .all(|finding| finding.to != "workspace"),
+            "a glob left an orphan"
+        );
     }
 
     #[test]

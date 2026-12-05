@@ -3187,6 +3187,17 @@ review rules for every change.
     arithmetic — a named boundary. Falsifier: a guard pair without `weaker`
     proves, or the pair cites one span.
 
+286. **A crate the workspace does not include is an orphan.** S4.1:
+    `crate_manifest(crate)`, `closed workspace_member/1`, and
+    `workspace_orphan(?c) :- crate_manifest(?c), !workspace_member(?c)`. The
+    root `members` list is matched by directory (a trailing `/*` is a
+    directory's children); a seeded root with `members=["crates/a"]` and a
+    crate `b` is a two-span finding (the members line vs `crates/b/Cargo.toml`),
+    and `["crates/*"]` silences it. Measured: arch 11 tests; the real root has
+    **0** orphans; the five law shapes are no-link, CPU closed set, missing
+    test, contract pair, and workspace membership. Falsifier: an included crate
+    is an orphan, or a glob member is excluded.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
