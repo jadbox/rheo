@@ -2020,6 +2020,9 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
     let (text, sum) = rheo_ts::fold::sum_loop_with(slice, |target| {
         rheo_reason::adapter::judge_oracle(rheo_reason::adapter::OracleKind::Ts, target)
     });
+    let (text, filter) = rheo_ts::fold::filter_loop_with(&text, |target| {
+        rheo_reason::adapter::judge_oracle(rheo_reason::adapter::OracleKind::Ts, target)
+    });
     let (text, a) = rheo_reason::optimize::inline_returns_with_syntax(
         &text,
         TS_LOCALS,
@@ -2043,7 +2046,7 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
     let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
     let (text, j) = rheo_reason::optimize::drop_return_await(&text);
-    (text, sum + a + b + c + d + e + f + g + h + i + j)
+    (text, sum + filter + a + b + c + d + e + f + g + h + i + j)
 }
 fn optimize_file_with(
     file: &Path,

@@ -3521,6 +3521,21 @@ review rules for every change.
     rewrites, a surviving mutant passes, a preview writes, or a process can
     hold only one language's oracle.
 
+308. **A TS filter build is one filter; the package write proves both laws.**
+    S4.2: `rheo_ts::fold::filter_loop_with` reads
+    `const out = []; for (const item of coll) { if (item.field) {
+    out.push(item); } } return out;` and emits
+    `coll.filter((item) => item.field)`, gated by the Node differential; a
+    non-filter loop refuses before the oracle. A controlled package
+    (`tmpagent/ts-filter-package`) with both `unreadEntries` and `totalScore`
+    is written by `optimize … and overwrite`: **2 rewritten**, the node suite
+    is green (2 pass), and a negated-predicate mutant fails (1 fail). Measured:
+    `fold` 4, `rheo-ts` 141 + node_oracle 2, engine 591, clippy 0. Boundary:
+    the package is gitignored, not a product; the filter law handles a
+    field-truthiness predicate and a self-push only. Falsifier: a non-filter
+    loop rewrites, a surviving mutant passes, or a package write skips the
+    node suite.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

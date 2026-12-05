@@ -77,6 +77,69 @@ fn the_ts_sum_loop_is_one_reduce_behind_a_node_test() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+
+fn run_node(dir: &Path, file: &str) -> bool {
+    Command::new("node")
+        .args(["--test", file])
+        .current_dir(dir)
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn write_filter_test(dir: &Path, body: &str) {
+    let source = format!(
+        "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\n\nexport function unreadEntries(entries) {{\n{body}\n}}\n\ntest(\"filters\", () => {{\n  assert.deepEqual(unreadEntries([{{ unread: true, id: 1 }}, {{ unread: false, id: 2 }}]), [{{ unread: true, id: 1 }}]);\n  assert.deepEqual(unreadEntries([]), []);\n}});\n"
+    );
+    fs::write(dir.join("filter.mjs"), source).expect("filter test");
+}
+
+#[test]
+fn the_ts_filter_loop_is_one_filter_behind_a_node_test() {
+    if !require_node() {
+        return;
+    }
+    let _ = rheo_ts::oracle::install();
+    let body = "function unreadEntries(entries) {\n  const kept = [];\n  for (const entry of entries) {\n    if (entry.unread) {\n      kept.push(entry);\n    }\n  }\n  return kept;\n}";
+    let (rewritten, count) = rheo_ts::fold::filter_loop_with(body, |target| {
+        judge_oracle(OracleKind::Ts, target)
+    });
+    assert_eq!(count, 1, "{rewritten}");
+    assert!(
+        rewritten.contains("entries.filter((entry) => entry.unread)"),
+        "{rewritten}"
+    );
+
+    let dir = std::env::temp_dir().join(format!("rheo-ts-filter-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch");
+    let emitted = rewritten
+        .split_once('{')
+        .map(|(_, rest)| format!("{{\n{rest}"))
+        .unwrap_or_else(|| rewritten.clone());
+    write_filter_test(&dir, &emitted);
+    assert!(run_node(&dir, "filter.mjs"), "the emitted filter fails its node test");
+
+    let mutant = emitted.replace("entry.unread)", "!entry.unread)");
+    write_filter_test(&dir, &mutant);
+    assert!(
+        !run_node(&dir, "filter.mjs"),
+        "the negated-predicate mutant survived the node test"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_non_filter_loop_is_refused() {
+    let body = "function unreadEntries(entries) {\n  const kept = [];\n  for (const entry of entries) {\n    kept.push(entry);\n  }\n  return kept;\n}";
+    let (rewritten, count) = rheo_ts::fold::filter_loop_with(body, |_| {
+        panic!("a refused shape must not call the oracle")
+    });
+    assert_eq!(count, 0);
+    assert_eq!(rewritten, body);
+}
+
 #[test]
 fn a_non_sum_loop_is_refused() {
     let body = "    let total = 0;\n    for (const entry of entries) {\n        total = total + entry.score + 1;\n    }\n    return total;";
