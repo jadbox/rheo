@@ -102,6 +102,12 @@ pub struct ComplexProgram {
     /// Declared no-link invariants: (claim, from, to). The proof is the
     /// arch_contradiction rule over the manifest depends_on facts.
     arch_claims: Vec<(String, String, String)>,
+    /// Declared CPU-only obligations: one claim, its forbidden dependency
+    /// names, and the dependencies read from every manifest. The second
+    /// architecture rule quantifies the forbidden name.
+    cpu_claims: Vec<String>,
+    forbidden: BTreeSet<String>,
+    dependencies: Vec<(String, String)>,
 }
 
 struct RawCall {
@@ -227,6 +233,22 @@ impl ComplexProgram {
     /// span. The architecture rule pairs it with a declared no-link.
     pub fn add_depends_on(&mut self, from: &str, to: &str, source: &str) {
         self.facts.insert(fact(source, "depends_on", &[from, to]));
+        self.dependencies
+            .push((from.to_string(), to.to_string()));
+    }
+
+    /// A normative CPU-only obligation: no manifest may depend on any of
+    /// `forbidden`. The claim is the guide span; the name is the premise the
+    /// dependency must match.
+    pub fn add_cpu_only(&mut self, claim: &str, forbidden: &[&str]) {
+        self.facts
+            .insert(fact(claim, "declares_cpu_only", &[claim]));
+        self.cpu_claims.push(claim.to_string());
+        for name in forbidden {
+            self.facts
+                .insert(fact(claim, "forbidden_dependency", &[name]));
+            self.forbidden.insert(name.to_string());
+        }
     }
 
     /// Every declared no-link the manifest does not (yet) contradict, with the
@@ -261,24 +283,38 @@ impl ComplexProgram {
             .push((claim.to_string(), from.to_string(), to.to_string()));
     }
 
-    /// Every declared no-link the manifest contradicts, each with the prose
-    /// citation and the crate pair. The proof is `evaluate`, not a scan.
+    /// Every declared architectural contradiction, each with the prose
+    /// citation and the dependency. The proof is `evaluate`, not a scan: the
+    /// no-link rule binds both ends, the CPU-only rule binds the dependency
+    /// against a closed forbidden set.
     pub fn arch_contradictions(&self) -> Vec<(String, String, String)> {
         let Ok(knowledge) = self.evaluate() else {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for (claim, from, to) in &self.arch_claims {
-            if matches!(
+        let proven = |claim: &str, from: &str, to: &str| {
+            matches!(
                 knowledge.answer(&crate::GroundAtom::new(
                     "arch_contradiction",
-                    vec![claim.clone(), from.clone(), to.clone()]
+                    vec![claim.to_string(), from.to_string(), to.to_string()]
                 )),
                 crate::Answer::Proven { .. }
-            ) {
+            )
+        };
+        for (claim, from, to) in &self.arch_claims {
+            if proven(claim, from, to) {
                 out.push((claim.clone(), from.clone(), to.clone()));
             }
         }
+        for claim in &self.cpu_claims {
+            for (from, to) in &self.dependencies {
+                if self.forbidden.contains(to) && proven(claim, from, to) {
+                    out.push((claim.clone(), from.clone(), to.clone()));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
         out
     }
 
@@ -462,7 +498,7 @@ impl ComplexProgram {
              pred impure(function).\n\
              pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
-             pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n\
+             pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n\
              closed multi_target/1.\n\
              closed impure/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
@@ -473,7 +509,7 @@ impl ComplexProgram {
              rule @src(\"impure-callee\") impure(?f) :- calls(?f, ?g), impure(?g).\n\
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n",
         );
         let mut facts = self.facts.clone();
         for function in &self.functions {

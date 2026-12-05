@@ -2809,7 +2809,9 @@ review rules for every change.
     prints one contradiction and **4** hypotheses; with abduction disabled, 2
     arch tests fail. `rheo-cli` 75, lib 537, clippy 0. Falsifier: a declared
     invariant is neither a finding nor a hypothesis, or a hypothesis names a
-    premise the rule does not require.
+    premise the rule does not require. *(Count superseded: the two CPU per-pair
+    rows are one closed-set law in rule 261; the real output is 1 finding and 2
+    hypotheses.)*
 
 256. **A structural node is an e-class, not a literal leaf.** S1.2: `egraph::ENode`
     now carries `Fold`, `Let`, and `Seq` with child ids. `rebuild` canonicalizes
@@ -2874,6 +2876,20 @@ review rules for every change.
     `plugin-api` `StepKind` false positive), the three crates' suites green,
     clippy 0. Falsifier: a second copy returns, a shared module becomes a bin
     target, or a cut is not net-negative.
+
+261. **A closed forbidden set is the same contradiction law, quantified.** S4.1:
+    the CPU-only obligation is one claim and a forbidden set:
+    `declares_cpu_only(claim)`, `forbidden_dependency(crate)` (the sort is
+    `crate`, not `value`, or a dependency variable cannot bind), and a second
+    `arch_contradiction` rule over `depends_on`. The guide parser reads the
+    paragraph whose sentence says `does not depend on`, requires the
+    project/engine/core/workspace frame and module-like backticked names, and
+    cites the cue line. Measured: a seeded `other -> bevy` is a two-span
+    finding (red-before with the obligation disabled); the real guide names
+    `rheo-dzog`, `wgpu`, `bevy`; `condense ./crates` prints 1 contradiction
+    and **2** hypotheses; `rheo-cli` 77, `rheo-reason` 548, clippy 0.
+    Falsifier: `serde` is a finding, a technical `does not depend on its order`
+    becomes an obligation, or a forbidden name is declared in the `value` sort.
 
 ## Working method
 

@@ -23,8 +23,6 @@ const NO_LINK: &[(&str, &str, &str)] = &[
         "plugin-bash",
     ),
     ("engine does not link a plugin", "rheo-reason", "plugin-api"),
-    ("engine is CPU-only", "rheo-reason", "wgpu"),
-    ("engine is CPU-only", "rheo-reason", "bevy"),
 ];
 
 /// One two-span architectural finding: the guide citation, the manifest
@@ -107,6 +105,10 @@ fn pack(dir: &Path) -> Option<(PathBuf, ComplexProgram, Vec<Manifest>)> {
             program.add_depends_on(name, dep, &format!("{}:{}", path.display(), line));
         }
     }
+    if let Some((claim, names)) = cpu_obligation(&guide, &text) {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        program.add_cpu_only(&claim, &names);
+    }
     for (sentence, from, to) in NO_LINK {
         if let Some((index, _)) = text
             .lines()
@@ -118,6 +120,74 @@ fn pack(dir: &Path) -> Option<(PathBuf, ComplexProgram, Vec<Manifest>)> {
         }
     }
     Some((root, program, manifests))
+}
+
+/// The CPU-only obligation: a sentence naming the modules this project must
+/// not depend on. The citation is the sentence's first line; the forbidden
+/// names are its backticked modules. A sentence with no such module is not an
+/// obligation.
+fn cpu_obligation(guide: &Path, text: &str) -> Option<(String, Vec<String>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        if lines[index].trim().is_empty() {
+            index += 1;
+            continue;
+        }
+        let mut end = index;
+        while end + 1 < lines.len() && !lines[end + 1].trim().is_empty() {
+            end += 1;
+        }
+        let paragraph = lines[index..=end].join(" ");
+        let lower = paragraph.to_lowercase();
+        if let Some(cue) = lower.find("does not depend on") {
+            // The sentence is bounded by the nearest periods, so a wrapped
+            // line or a previous sentence's names do not leak in.
+            let start = paragraph[..cue].rfind('.').map(|at| at + 1).unwrap_or(0);
+            let stop = paragraph[cue..]
+                .find('.')
+                .map(|at| cue + at)
+                .unwrap_or(paragraph.len());
+            let sentence = &paragraph[start..stop];
+            let lower_sentence = sentence.to_lowercase();
+            // A dependency obligation belongs to the project's own frame
+            // (project/engine/core/workspace); a technical note that a sum
+            // "does not depend on its order" is not one.
+            let domain = ["project", "workspace", "engine", "core"]
+                .iter()
+                .any(|word| lower_sentence.contains(word));
+            if domain && let Some(names) = module_names(sentence) {
+                let cue_line = lines[index..=end]
+                    .iter()
+                    .position(|line| line.to_lowercase().contains("depend on"))
+                    .unwrap_or(0);
+                return Some((
+                    format!("{}:{}", guide.display(), index + cue_line + 1),
+                    names,
+                ));
+            }
+        }
+        index = end + 1;
+    }
+    None
+}
+
+/// The module names in a sentence's backticked spans: a crate is an identifier
+/// (letters, digits, `_`, `-`), not a code fragment such as `.rev()`.
+fn module_names(sentence: &str) -> Option<Vec<String>> {
+    let names: Vec<String> = sentence
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|name| name.trim().to_string())
+        .filter(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+        })
+        .collect();
+    (!names.is_empty()).then_some(names)
 }
 
 fn manifest_span(manifests: &[Manifest], from: &str, to: &str) -> String {
@@ -250,6 +320,45 @@ mod tests {
             "{}",
             finding.manifest
         );
+    }
+
+
+    #[test]
+    fn the_cpu_only_obligation_names_the_forbidden_modules() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let text = std::fs::read_to_string(root.join("docs/whitepaper.md")).expect("the guide");
+        let (claim, names) =
+            cpu_obligation(Path::new("docs/whitepaper.md"), &text).expect("the CPU-only sentence");
+        assert!(claim.contains("whitepaper.md:"), "{claim}");
+        for name in ["rheo-dzog", "wgpu", "bevy"] {
+            assert!(
+                names.iter().any(|candidate| candidate == name),
+                "{name} is not in {names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_forbidden_dependency_is_a_two_span_finding() {
+        let root = std::env::temp_dir().join("rheo-arch-cpu-seed");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).expect("docs");
+        std::fs::create_dir_all(root.join("crates/other")).expect("crate");
+        std::fs::write(
+            root.join("docs/whitepaper.md"),
+            "This project does not depend on `wgpu` or `bevy`.\n",
+        )
+        .expect("guide");
+        std::fs::write(
+            root.join("crates/other/Cargo.toml"),
+            "[package]\nname = \"other\"\nversion = \"0.1.0\"\n\n[dependencies]\nbevy = \"0.14\"\n",
+        )
+        .expect("manifest");
+        let findings = findings(&root);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!((findings[0].from.as_str(), findings[0].to.as_str()), ("other", "bevy"));
+        assert!(findings[0].claim.contains("whitepaper.md:"), "{findings:?}");
+        assert!(findings[0].manifest.contains("Cargo.toml:"), "{findings:?}");
     }
 
     #[test]
