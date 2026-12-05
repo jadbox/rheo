@@ -3,9 +3,9 @@
 //! The graph is candidate-first. An event is admitted only when both roles
 //! resolve to admitted entities and the sentence is not speculative.
 
-use crate::ledger::{clean, escape, manifest, parse_hash, slug, tsv};
 use crate::cues;
 use crate::index::{self, IndexReport};
+use crate::ledger::{clean, escape, manifest, parse_hash, slug, tsv};
 use crate::patterns;
 use crate::prose_filters::{is_code_like, is_meta_discourse, is_page_furniture};
 use crate::review;
@@ -527,10 +527,20 @@ fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, St
 }
 
 /// Cues that make the described event hypothetical: the text does not assert
-/// that it happened.
+/// that it happened. The event path keeps the full modal set.
 const MODAL_CUES: &[&str] = &[
     "if", "would", "could", "might", "will", "shall", "i'll", "we'll", "you'll", "he'll", "she'll",
     "they'll", "it'll", "going to", "must", "should", "perhaps", "maybe",
+];
+
+/// A claim's hedge is epistemic, not deontic. `must`/`shall`/`should` state a
+/// requirement (a distinction), so they are admitted; `would`/`could`/`might`/
+/// `perhaps` keep a claim tentative. The event path still treats a modal event
+/// as hypothetical (`speculative_event`), because a requirement is not an
+/// observed event.
+const CLAIM_MODAL_CUES: &[&str] = &[
+    "if", "would", "could", "might", "will", "i'll", "we'll", "you'll", "he'll", "she'll",
+    "they'll", "it'll", "going to", "perhaps", "maybe",
 ];
 
 /// Cues that make a claim reported or thought rather than asserted. The event
@@ -579,10 +589,12 @@ fn has_cue(sentence: &str, wordnet: &WordNet, cues: &[&str]) -> bool {
     })
 }
 
-/// A claim is truth-apt: a modal, reported, or thought frame makes it a
-/// candidate. The match is whole-word/lemma, so `plants` is not `plan`.
+/// A claim is truth-apt: an epistemic hedge, a reported, or thought frame
+/// makes it a candidate. A deontic modal (`must`/`shall`/`should`) is a
+/// requirement, not a hedge, so it is admitted. The match is whole-word/lemma,
+/// so `plants` is not `plan`.
 pub(crate) fn speculative(sentence: &str, wordnet: &WordNet) -> bool {
-    has_cue(sentence, wordnet, MODAL_CUES) || has_cue(sentence, wordnet, REPORTED_CUES)
+    has_cue(sentence, wordnet, CLAIM_MODAL_CUES) || has_cue(sentence, wordnet, REPORTED_CUES)
 }
 
 /// The event projection keeps the modal law: a modal that precedes the event
@@ -717,6 +729,40 @@ mod tests {
         assert!(!speculative_event(
             "She told Alia that he would leave.",
             "told"
+        ));
+    }
+
+    #[test]
+    fn a_deontic_modal_is_a_requirement_not_a_hedge() {
+        let wordnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../training/lexicons/wordnet-3.1/dict");
+        if !wordnet_dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+        // A requirement is a distinction: the text asserts it.
+        for sentence in [
+            "The engine must not depend on wgpu.",
+            "The writer must refuse.",
+            "The clause shall carry a span.",
+            "The reader should refuse the clause.",
+        ] {
+            assert!(!speculative(sentence, &wordnet), "{sentence}");
+        }
+        // An epistemic hedge stays tentative.
+        for sentence in [
+            "This may perhaps be true.",
+            "The result could be wrong.",
+            "The particle might be at rest.",
+        ] {
+            assert!(speculative(sentence, &wordnet), "{sentence}");
+        }
+        // A modal *event* is still hypothetical: a requirement is not an
+        // observed event.
+        assert!(speculative_event(
+            "The engine must depend on wgpu.",
+            "depend"
         ));
     }
 

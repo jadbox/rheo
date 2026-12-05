@@ -3837,6 +3837,18 @@ review rules for every change.
     a denying-the-antecedent or affirming-the-consequent argument derives, or
     a content-verb negation is admitted as the premise.
 
+331. **A deontic modal is a requirement, not a hedge.** The claim gate's
+    candidates are epistemic/reported (`would`, `could`, `might`, `perhaps`,
+    `think`, `plan`), not deontic: `must`/`shall`/`should` assert a
+    requirement, so they are admitted. The event gate keeps the full modal set
+    (a modal event is hypothetical). Measured: the Undivided book **candidate
+    1702 -> 1488, essential 2540 -> 2731**; the whitepaper **455 -> 417,
+    1111 -> 1153**. The span cut on doc-036 falls **12.47% -> 9.43%** because
+    the ledger is more complete — the correct trade, since a requirement is a
+    distinction and the layout cut is a projection. Frozen holdouts unchanged.
+    Test `a_deontic_modal_is_a_requirement_not_a_hedge`. Falsifier: a hedged
+    claim is admitted, or a requirement is called a candidate.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

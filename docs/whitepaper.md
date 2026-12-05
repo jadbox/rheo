@@ -569,6 +569,14 @@ line is a named refusal, never a premise. Each derivation carries the
 conditional's span, the premise's span, and its form; a repeated rule is one
 atom with many spans, and a premise in another paragraph is another argument.
 
+**A requirement is a distinction, not a hedge.** The claim class's candidate
+gate is epistemic (`would`, `could`, `might`, `perhaps`, and reported/thought
+frames); a deontic `must`/`shall`/`should` asserts a requirement, so it is
+admitted. The event projection still treats a modal event as hypothetical,
+because a requirement is not an observed event. The candidate class itself
+stays visible, not admitted (rule 29); this law only refines which sentences
+are speculative.
+
 **Public-function coverage.** `plugin-lsp::tested` extracts public `fn` items
 and `#[test]` functions, builds a same-file/unique-name call graph, and marks a
 public function tested only when a test reaches it. A bare cross-file call with
