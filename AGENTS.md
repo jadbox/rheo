@@ -2584,6 +2584,8 @@ review rules for every change.
     `guarded` is the next slice. The four-site cut is the scene domain, not the
     25-50% claim. Falsifier: a guarded site builds the mesh when the material is
     absent, or a scene test fails.
+    *(Reverted 2026-12-05: measured **+57 net lines** — the four sites are
+    +12 and the helper crate is +45 — with no operation gained; see rule 224.)*
 
 223. **The guard is one shared crate; the scene's four use it.** The new
     `crates/dzog-util::guarded` (lazy absent/present) is the cross-crate base;
@@ -2598,6 +2600,25 @@ review rules for every change.
     mechanical. The 34-site guard is the broader control shape, not the 25-50%
     domain claim. Falsifier: the shared helper changes which branch is
     evaluated, or a crate no longer compiles with the dependency.
+    *(Reverted 2026-12-05: the 30-site rollout measured **+92 net lines**; see
+    rule 224.)*
+
+224. **A guard unification is a win only when the guarded value is resource
+    built.** The `dzog-util::guarded` experiment is the measured loser that
+    settles the 34-cluster plan: the four scene sites are **+12 lines** and the
+    helper crate **+45**, while the 30-site cross-crate rollout is **+92 net
+    lines** (267 inserted, 175 deleted). rustfmt expands every
+    `guarded(c, || empty, || value)` into five lines, so a scalar guard
+    (`average_sweeps`, `verify_*`, `slot_index`) is shorter and clearer as
+    `if c { return x } value`; only a resource build (the absent mesh) needs the
+    lazy closure, and even there the original early return already avoided the
+    build. The scene cut, `dzog-util`, the five dependency edges, and the
+    workspace member were **reverted**; the worktree keeps only the blade cut
+    (`cl4`+`pga`, 12 sites) and the oracle-gated line laws. The `retif,return`
+    shape stays a census **control** cluster, not a domain operation. A guard
+    law needs a measured line or runtime win on a resource build before it
+    lands. Falsifier: a guard unification that reduces lines, preserves
+    laziness, and passes the crate tests.
 
 ## Working method
 
