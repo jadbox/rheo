@@ -5,12 +5,12 @@
 //! other body refuses. A misread branch would be a wrong explanation, so the
 //! shape is narrow on purpose.
 
-use rheo_reason::adapter::flatten as flat;
+use rheo_reason::adapter::{CoreIR, flatten as flat, project_prose};
 /// The `CoreIR` of a source body: explain, project, build, and lower it.
 /// The tests and the S2.2a synthesis use one projection, not three copies.
-pub fn core_of(source: &str) -> Result<rheo_reason::core_ir::CoreIR, String> {
+pub fn core_of(source: &str) -> Result<CoreIR, String> {
     let prose = explain_function(source)?;
-    let spec = rheo_reason::spec::project_prose("core", &prose)?;
+    let spec = project_prose("core", &prose)?;
     let body = rheo_reason::adapter::body_from_spec(&spec)?;
     Ok(body.lower())
 }

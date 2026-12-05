@@ -2811,6 +2811,30 @@ review rules for every change.
     invariant is neither a finding nor a hypothesis, or a hypothesis names a
     premise the rule does not require.
 
+256. **A structural node is an e-class, not a literal leaf.** S1.2: `egraph::ENode`
+    now carries `Fold`, `Let`, and `Seq` with child ids. `rebuild` canonicalizes
+    every child (not only `App` arguments) and records the node's label and
+    children in the congruence step; `verify` checks the label, arity, children,
+    and congruence; `reconstruct` rebuilds the node and its key. A fold's step,
+    init, and guard are identity; its source is an e-class, so two folds over
+    equivalent sources are one class. Measured: `congruence_carries_through_a_fold_source`
+    joins folds over `first(sort_by)` and `argmin`; with the opaque-leaf arm, 2
+    tests fail. `rheo-reason` 542, `rheo-rust` green, clippy 0. `Branch`/`Loop`/
+    `Law` stay opaque (the next slice). Falsifier: a structural node is a leaf, a
+    child difference fails to distinguish, or a congruence proof verifies
+    without its children.
+
+257. **A ratchet is live only when the suite runs it.** `adapter_ratchet` was red
+    at HEAD: `rheo-rust`'s `census.rs` and `code_prose.rs` named
+    `rheo_reason::{core_ir, egraph, anti_unify, optimize, spec}` directly, and
+    `one_identifier` pinned an import spelling that the `mentions_word` cut had
+    changed. The census and the Rust projection now import through
+    `rheo_reason::adapter` (the new re-exports `CoreIR`, `CoreNode`, `EGraph`,
+    `Guards`, `apply_lgg`, `site_term`), and the predicate test asserts the
+    boundary, not one spelling. Measured: `adapter_ratchet` 2, `rheo-rust` green,
+    clippy 0. Falsifier: an adapter names an engine module outside the API, or a
+    stale spelling assertion passes a duplicate definition.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

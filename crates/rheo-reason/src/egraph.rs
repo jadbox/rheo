@@ -22,7 +22,61 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum ENode {
     Leaf(String),
-    App { op: String, args: Vec<usize> },
+    App {
+        op: String,
+        args: Vec<usize>,
+    },
+    Let {
+        name: String,
+        value: usize,
+        body: usize,
+    },
+    Fold {
+        init: Option<usize>,
+        source: usize,
+        step: String,
+        params: Vec<usize>,
+        guard: Option<usize>,
+    },
+    Seq(Vec<usize>),
+}
+
+impl ENode {
+    /// The node's congruence label: the non-child part of its identity.
+    fn label(&self) -> String {
+        match self {
+            ENode::Leaf(key) => format!("leaf:{key}"),
+            ENode::App { op, .. } => format!("app:{op}"),
+            ENode::Let { name, .. } => format!("let:{name}"),
+            ENode::Fold { step, .. } => format!("fold:{step}"),
+            ENode::Seq(_) => "seq".to_string(),
+        }
+    }
+
+    /// The child e-class ids, in shape order. Option children are absent, so
+    /// the length distinguishes a fold with and without an init or a guard.
+    fn children(&self) -> Vec<usize> {
+        match self {
+            ENode::Leaf(_) => Vec::new(),
+            ENode::App { args, .. } => args.clone(),
+            ENode::Let { value, body, .. } => vec![*value, *body],
+            ENode::Fold {
+                init,
+                source,
+                params,
+                guard,
+                ..
+            } => {
+                let mut out = Vec::new();
+                out.extend(init);
+                out.push(*source);
+                out.extend(params);
+                out.extend(guard);
+                out
+            }
+            ENode::Seq(items) => items.clone(),
+        }
+    }
 }
 
 /// The obligations a Horn-guarded rewrite must discharge.
@@ -115,8 +169,45 @@ impl EGraph {
                 self.intern(ENode::Leaf(format!("?{name}")), None)
             }
             CoreNode::Atom(Atom::Lit(text)) => self.intern(ENode::Leaf(text.clone()), None),
-            // A non-App node is opaque to the congruence; its key is its
-            // canonical identity, and its original term is the reconstruction.
+            CoreNode::Let { name, value, body } => {
+                let value = self.add(value);
+                let body = self.add(body);
+                self.intern(
+                    ENode::Let {
+                        name: name.clone(),
+                        value,
+                        body,
+                    },
+                    None,
+                )
+            }
+            CoreNode::Fold(fold) => {
+                let init = fold.init.as_deref().map(|init| self.add(init));
+                let source = self.add(&fold.source);
+                let params = fold
+                    .params
+                    .iter()
+                    .map(|param| self.add(param))
+                    .collect();
+                let guard = fold.guard.as_deref().map(|guard| self.add(guard));
+                self.intern(
+                    ENode::Fold {
+                        init,
+                        source,
+                        step: fold.step.clone(),
+                        params,
+                        guard,
+                    },
+                    None,
+                )
+            }
+            CoreNode::Seq(items) => {
+                let items = items.iter().map(|item| self.add(item)).collect();
+                self.intern(ENode::Seq(items), None)
+            }
+            // A branch, loop, or law is opaque to the congruence; its key is
+            // its canonical identity, and its original term is the
+            // reconstruction. Promoting those is the next slice.
             _ => self.intern(ENode::Leaf(term.key()), Some(term.clone())),
         }
     }
@@ -155,8 +246,41 @@ impl EGraph {
         true
     }
 
-    /// Canonicalize every application's arguments; a duplicate canonical
-    /// application is a congruence union. Returns whether anything changed.
+    /// Replace every child id by its class representative, so two nodes with
+    /// equal non-child parts and congruent children are one node.
+    fn canonical(&mut self, node: &ENode) -> ENode {
+        match node.clone() {
+            ENode::Leaf(key) => ENode::Leaf(key),
+            ENode::App { op, args } => ENode::App {
+                op,
+                args: args.iter().map(|arg| self.find(*arg)).collect(),
+            },
+            ENode::Let { name, value, body } => ENode::Let {
+                name,
+                value: self.find(value),
+                body: self.find(body),
+            },
+            ENode::Fold {
+                init,
+                source,
+                step,
+                params,
+                guard,
+            } => ENode::Fold {
+                init: init.map(|init| self.find(init)),
+                source: self.find(source),
+                step,
+                params: params.iter().map(|param| self.find(*param)).collect(),
+                guard: guard.map(|guard| self.find(guard)),
+            },
+            ENode::Seq(items) => {
+                ENode::Seq(items.iter().map(|item| self.find(*item)).collect())
+            }
+        }
+    }
+
+    /// Canonicalize every child and union congruent nodes. Returns whether
+    /// anything changed.
     pub fn rebuild(&mut self) -> bool {
         let mut changed = false;
         let mut seen: BTreeMap<ENode, usize> = BTreeMap::new();
@@ -164,19 +288,13 @@ impl EGraph {
             if self.find(id) != id {
                 continue;
             }
-            let node = match self.nodes[id].clone() {
-                ENode::App { op, args } => {
-                    let args: Vec<usize> = args.iter().map(|arg| self.find(*arg)).collect();
-                    ENode::App { op, args }
-                }
-                other => other,
-            };
+            let node = self.canonical(&self.nodes[id].clone());
             if let Some(&other) = seen.get(&node) {
-                let (op, args) = match &node {
-                    ENode::App { op, args } => (op.clone(), args.clone()),
-                    _ => (String::new(), Vec::new()),
+                let step = Step::Congruence {
+                    op: node.label(),
+                    args: node.children(),
                 };
-                if self.union(id, other, Step::Congruence { op, args }) {
+                if self.union(id, other, step) {
                     changed = true;
                 }
             } else {
@@ -360,29 +478,24 @@ impl EGraph {
                     }
                 }
                 Step::Congruence { op, args } => {
-                    let (
-                        ENode::App {
-                            op: left_op,
-                            args: left_args,
-                        },
-                        ENode::App {
-                            op: right_op,
-                            args: right_args,
-                        },
-                    ) = (&self.nodes[proof.a], &self.nodes[proof.b])
-                    else {
-                        return Err("a congruence joins a non-application".to_string());
-                    };
-                    if left_op != op
-                        || right_op != op
-                        || left_args.len() != args.len()
-                        || right_args.len() != args.len()
+                    let left = &self.nodes[proof.a];
+                    let right = &self.nodes[proof.b];
+                    if left.label().as_str() != op.as_str()
+                        || right.label().as_str() != op.as_str()
                     {
-                        return Err("a congruence's operator or arity is wrong".to_string());
+                        return Err("a congruence's operator is wrong".to_string());
                     }
-                    for (left, right) in left_args.iter().zip(right_args) {
-                        if union.find(*left) != union.find(*right) {
-                            return Err("a congruence's arguments are not congruent".to_string());
+                    let left_children = left.children();
+                    let right_children = right.children();
+                    if left_children.len() != args.len() || right_children.len() != args.len() {
+                        return Err("a congruence's arity is wrong".to_string());
+                    }
+                    for (index, arg) in args.iter().enumerate() {
+                        if left_children[index] != *arg || right_children[index] != *arg {
+                            return Err("a congruence's child differs from its step".to_string());
+                        }
+                        if union.find(left_children[index]) != union.find(right_children[index]) {
+                            return Err("a congruence's children are not congruent".to_string());
                         }
                     }
                 }
@@ -439,14 +552,56 @@ impl EGraph {
             ENode::App { op, args } => {
                 let args = args
                     .into_iter()
-                    .map(|arg| {
-                        let best = self.best_member_of(arg).unwrap_or(arg);
-                        self.reconstruct(best)
-                    })
+                    .map(|arg| self.reconstruct_child(arg))
                     .collect();
                 CoreIR::app(op, args)
             }
+            ENode::Let { name, value, body } => {
+                let value = Box::new(self.reconstruct_child(value));
+                let body = Box::new(self.reconstruct_child(body));
+                CoreIR {
+                    node: CoreNode::Let { name, value, body },
+                    span: None,
+                }
+            }
+            ENode::Fold {
+                init,
+                source,
+                step,
+                params,
+                guard,
+            } => {
+                let init = init.map(|init| Box::new(self.reconstruct_child(init)));
+                let source = Box::new(self.reconstruct_child(source));
+                let params = params
+                    .into_iter()
+                    .map(|param| self.reconstruct_child(param))
+                    .collect();
+                let guard = guard.map(|guard| Box::new(self.reconstruct_child(guard)));
+                CoreIR {
+                    node: CoreNode::Fold(crate::core_ir::Fold {
+                        init,
+                        source,
+                        step,
+                        params,
+                        guard,
+                    }),
+                    span: None,
+                }
+            }
+            ENode::Seq(items) => {
+                let mut terms = Vec::with_capacity(items.len());
+                for item in items {
+                    terms.push(self.reconstruct_child(item));
+                }
+                CoreIR::seq(terms)
+            }
         }
+    }
+
+    fn reconstruct_child(&mut self, id: usize) -> CoreIR {
+        let best = self.best_member_of(id).unwrap_or(id);
+        self.reconstruct(best)
     }
 
     fn node_profile(&self, node: &ENode) -> ResourceProfile {
@@ -456,12 +611,13 @@ impl EGraph {
             allocs: Cost::Zero,
             extra_space: Cost::Zero,
         };
-        let ENode::App { op, args } = node else {
-            return zero;
+        let mut result = match node {
+            ENode::App { op, .. } => op_profile(op),
+            ENode::Fold { step, .. } => op_profile(step),
+            ENode::Leaf(_) | ENode::Let { .. } | ENode::Seq(_) => zero,
         };
-        let mut result = op_profile(op);
-        for arg in args {
-            let arg = self.profiles.get(*arg).copied().unwrap_or(zero);
+        for arg in node.children() {
+            let arg = self.profiles.get(arg).copied().unwrap_or(zero);
             result = ResourceProfile {
                 passes: result.passes.max(arg.passes),
                 comparisons: result.comparisons.max(arg.comparisons),
@@ -607,12 +763,14 @@ fn op_profile(op: &str) -> ResourceProfile {
             allocs: Cost::Const,
             extra_space: Cost::Const,
         },
-        "map" => ResourceProfile {
-            passes: Cost::Const,
-            comparisons: Cost::Zero,
-            allocs: Cost::Const,
-            extra_space: Cost::Const,
-        },
+        "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all" => {
+            ResourceProfile {
+                passes: Cost::Const,
+                comparisons: Cost::Linear,
+                allocs: Cost::Const,
+                extra_space: Cost::Const,
+            }
+        }
         _ => ResourceProfile {
             passes: Cost::Zero,
             comparisons: Cost::Zero,
@@ -839,6 +997,89 @@ mod tests {
         };
         assert_eq!(graph.saturate(impure, 8), 0);
         assert_ne!(graph.find(source), graph.find(mapped));
+    }
+
+
+    fn fold(step: &str, source: CoreIR) -> CoreIR {
+        CoreIR {
+            node: CoreNode::Fold(crate::core_ir::Fold {
+                init: Some(Box::new(CoreIR::lit("0"))),
+                source: Box::new(source),
+                step: step.to_string(),
+                params: vec![CoreIR::var("x")],
+                guard: None,
+            }),
+            span: None,
+        }
+    }
+
+    #[test]
+    fn congruence_carries_through_a_fold_source() {
+        let left = fold("sum", first_sort());
+        let right = fold("sum", argmin());
+        let mut graph = EGraph::new();
+        let l = graph.add(&left);
+        let r = graph.add(&right);
+        graph.saturate(guards(), 8);
+        assert_eq!(
+            graph.find(l),
+            graph.find(r),
+            "the fold's source is an e-class, so the folds are congruent"
+        );
+        graph.verify(l, r).expect("the fold congruence proof checks");
+    }
+
+    #[test]
+    fn a_fold_step_is_part_of_its_identity() {
+        let mut graph = EGraph::new();
+        let sum = graph.add(&fold("sum", CoreIR::place("xs")));
+        let count = graph.add(&fold("count", CoreIR::place("xs")));
+        graph.saturate(guards(), 8);
+        assert_ne!(graph.find(sum), graph.find(count));
+    }
+
+    #[test]
+    fn a_fold_round_trips_its_structure() {
+        let term = fold("sum", CoreIR::place("xs"));
+        let mut graph = EGraph::new();
+        let id = graph.add(&term);
+        assert_eq!(graph.extract(id).expect("extract").key(), term.key());
+        assert_eq!(graph.len(), 4, "init, source, param, fold");
+    }
+
+    #[test]
+    fn a_sequence_is_structural() {
+        let left = CoreIR::seq(vec![first_sort(), CoreIR::lit("done")]);
+        let right = CoreIR::seq(vec![argmin(), CoreIR::lit("done")]);
+        let mut graph = EGraph::new();
+        let l = graph.add(&left);
+        let r = graph.add(&right);
+        graph.saturate(guards(), 8);
+        assert_eq!(graph.find(l), graph.find(r));
+        graph.verify(l, r).expect("the sequence congruence checks");
+        assert_eq!(
+            graph.extract(l).expect("extract").key(),
+            right.key(),
+            "the extracted sequence is the cheaper realization"
+        );
+    }
+
+    #[test]
+    fn a_let_is_structural() {
+        let term = |value| CoreIR {
+            node: CoreNode::Let {
+                name: "a".to_string(),
+                value: Box::new(value),
+                body: Box::new(CoreIR::lit("a")),
+            },
+            span: None,
+        };
+        let mut graph = EGraph::new();
+        let l = graph.add(&term(first_sort()));
+        let r = graph.add(&term(argmin()));
+        graph.saturate(guards(), 8);
+        assert_eq!(graph.find(l), graph.find(r));
+        graph.verify(l, r).expect("the let congruence checks");
     }
 
     #[test]

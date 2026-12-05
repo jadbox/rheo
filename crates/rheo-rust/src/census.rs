@@ -12,9 +12,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rheo_reason::adapter::{Spec, body_from_spec, code_mask, project_prose};
-use rheo_reason::anti_unify::{apply, generalize_with};
-use rheo_reason::core_ir::{CoreIR, Node};
+use rheo_reason::adapter::{
+    CoreIR, CoreNode, EGraph, Guards, Spec, apply_lgg, body_from_spec, code_mask, generalize_with,
+    project_prose, site_term,
+};
 
 use crate::code_prose::{explain_function, guard_chain_effects};
 
@@ -51,7 +52,7 @@ pub struct BodyFact {
     /// The e-graph site term when the body projects to a site (a
     /// `sort_by(...).first()` chain), with the obligations that prove it.
     pub site: Option<CoreIR>,
-    pub guards: rheo_reason::egraph::Guards,
+    pub guards: Guards,
     /// The function slice's source lines: the receipt's line measure.
     pub source_lines: usize,
 }
@@ -234,7 +235,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             } else {
                 None
             };
-            let (site, guards) = match rheo_reason::optimize::site_term(slice) {
+            let (site, guards) = match site_term(slice) {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
             };
@@ -451,8 +452,8 @@ pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
 /// axioms need the site's obligations; without them this is the sound
 /// canonicalizer, and a non-App node keeps its own term (node-preserving
 /// extraction).
-fn egraph_canonical(term: &CoreIR, guards: rheo_reason::egraph::Guards) -> CoreIR {
-    let mut graph = rheo_reason::egraph::EGraph::new();
+fn egraph_canonical(term: &CoreIR, guards: Guards) -> CoreIR {
+    let mut graph = EGraph::new();
     let root = graph.add(term);
     graph.saturate(guards, 8);
     graph.extract(root).unwrap_or_else(|| term.clone())
@@ -460,13 +461,13 @@ fn egraph_canonical(term: &CoreIR, guards: rheo_reason::egraph::Guards) -> CoreI
 
 /// One typed group member: the term (site projection or body core), its
 /// source lines, and the site obligations it proves.
-type ReceiptEntry<'a> = (&'a CoreIR, usize, rheo_reason::egraph::Guards);
+type ReceiptEntry<'a> = (&'a CoreIR, usize, Guards);
 
 fn and_guards(
-    a: rheo_reason::egraph::Guards,
-    b: rheo_reason::egraph::Guards,
-) -> rheo_reason::egraph::Guards {
-    rheo_reason::egraph::Guards {
+    a: Guards,
+    b: Guards,
+) -> Guards {
+    Guards {
         stable_sort: a.stable_sort && b.stable_sort,
         pure_key: a.pure_key && b.pure_key,
         order_unobserved: a.order_unobserved && b.order_unobserved,
@@ -507,8 +508,8 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
             };
             params = params.max(generalization.left.0.len());
             skeleton.get_or_insert_with(|| skeleton_kind(&generalization.term));
-            if apply(&generalization.term, &generalization.left) != canonical(left)
-                || apply(&generalization.term, &generalization.right) != canonical(right)
+            if apply_lgg(&generalization.term, &generalization.left) != canonical(left)
+                || apply_lgg(&generalization.term, &generalization.right) != canonical(right)
             {
                 restores = false;
             }
@@ -553,14 +554,14 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
 
 fn skeleton_kind(term: &CoreIR) -> &'static str {
     match &term.node {
-        Node::Fold(_) => "fold",
-        Node::App { .. } => "app",
-        Node::Seq(_) => "seq",
-        Node::Let { .. } => "let",
-        Node::Branch { .. } => "branch",
-        Node::Loop(_) => "loop",
-        Node::Law(_) => "law",
-        Node::Atom(_) => "literal",
+        CoreNode::Fold(_) => "fold",
+        CoreNode::App { .. } => "app",
+        CoreNode::Seq(_) => "seq",
+        CoreNode::Let { .. } => "let",
+        CoreNode::Branch { .. } => "branch",
+        CoreNode::Loop(_) => "loop",
+        CoreNode::Law(_) => "law",
+        CoreNode::Atom(_) => "literal",
     }
 }
 

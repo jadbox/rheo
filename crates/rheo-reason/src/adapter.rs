@@ -43,7 +43,10 @@ pub use crate::spec::{
 pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
-pub use crate::core_ir::CoreIR;
+pub use crate::anti_unify::{apply as apply_lgg, generalize_with};
+pub use crate::core_ir::{CoreIR, Node as CoreNode};
+pub use crate::egraph::{EGraph, Guards};
+pub use crate::optimize::site_term;
 pub use crate::synth_body::{
     ArgTarget, Body, Filter, FoldBy, KeyDomain, KeyOrder, Leaf, LeafArg, LeafOp, NoWinner,
     Reduction, StateRelation, Tie, Transform, Type, body_from_spec, from_spec, signature,

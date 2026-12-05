@@ -31,7 +31,8 @@ fn one_identifier_predicate() {
         "the synthesis body imports the engine predicate"
     );
     assert!(
-        synth.contains("use crate::block::identifier;"),
+        synth.contains("use crate::block::{identifier")
+            || synth.contains("use crate::block::identifier;"),
         "the synthesis body uses the engine predicate"
     );
     for (name, source) in [("rheo-py", py), ("rheo-ts", ts)] {
