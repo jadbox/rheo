@@ -3109,6 +3109,19 @@ review rules for every change.
     `rheo-reason` domain_pack 8 tests, clippy 0. Falsifier: a key violation
     compiles, or a member is in two partitions.
 
+279. **Two unseen domains bootstrap through one pack law; a guide's alias
+    must still be a clean noun.** S3.1: `bootstrap_aliases` over the Hiley
+    Clifford paper (external, local cache) yields **38** aliases, including
+    `point -> … idempotent`; over the dzog3d README **25**, including
+    `camera -> observer idempotent`. Both packs check, round-trip, and derive
+    their first alias with zero engine edits. The guide's camera alias does not
+    bridge a document chain: its head `idempotent` is an adjective, so the
+    definitional chain refuses; the bridge is proven on a clean alias in
+    `pack_reading`. Finance/accounting has no clean prose+code pair here
+    (measured refusal, not a passing pair). Falsifier: a domain needs engine
+    edits, a qualified definition becomes a clean alias, or a guide's phrase is
+    used as a noun.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
