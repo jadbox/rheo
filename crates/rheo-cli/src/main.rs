@@ -11,6 +11,7 @@
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
 mod agent;
+mod arch;
 mod ask;
 mod cmd_help;
 mod code_prompts;

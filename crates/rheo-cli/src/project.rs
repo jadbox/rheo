@@ -183,6 +183,18 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    let arch = crate::arch::findings(dir);
+    if arch.is_empty() {
+        println!("architecture: none");
+    } else {
+        println!("architecture: {} contradiction(s)", arch.len());
+        for finding in &arch {
+            println!(
+                "  {} vs {} ({} -> {})",
+                finding.claim, finding.manifest, finding.from, finding.to
+            );
+        }
+    }
     // The semantic frontier: each guide-named operation is checked against
     // the matched body's `Body::key`/class. A matched operation is a checked
     // law; a matched non-operation is a two-citation finding (guide span +

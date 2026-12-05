@@ -2794,6 +2794,8 @@ review rules for every change.
 
 252. **Manifests and normative prose share one Complex; an architectural contradiction cites both spans.** S4.1: `ComplexProgram` now declares `depends_on`, `declares_no_link`, and `arch_contradiction`, with the rule `arch_contradiction(?c,?x,?y) :- declares_no_link(?c,?x,?y), depends_on(?x,?y)`. `manifest_dependencies` reads a Cargo manifest dependency table. The real `crates/rheo-read/Cargo.toml:16` (`plugin-lsp`) and `docs/whitepaper.md:549` ("does not build the LSP or bash clients") prove the contradiction with the two citations; an empty program and a one-sided program (dependency only, or claim only) have no answer, so the proof is `evaluate`, not a scan. `arch_contradiction` 1 test, `rheo-reason` lib 537, clippy 0. Falsifier: the invariant survives with no facts, or a one-sided program proves it.
 
+253. **The architecture pack reads every manifest and a declared no-link table.** S4.1: `rheo-cli::arch::findings(dir)` canonicalizes the workspace root, reads every `crates/*/Cargo.toml` into `depends_on` facts, and admits a `declares_no_link` only when a `NO_LINK` sentence is found in the guide (the span is the found line, not a pinned number). `condense ./crates` prints `architecture: 1 contradiction(s)` — `docs/whitepaper.md:549 vs crates/rheo-read/Cargo.toml:16 (rheo-read -> plugin-lsp)`. The falsifier is `an_empty_root_has_no_findings` and the one-sided `arch_contradiction` cases: no facts or no evaluation, no finding. The `rheo-cli` suite is green, clippy 0. The `NO_LINK` table is declared domain data, not a law; a sentence outside the table is a named gap.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
