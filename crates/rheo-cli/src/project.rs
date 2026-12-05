@@ -483,6 +483,11 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut composition_gaps: Vec<(&str, Option<&'static str>)> = Vec::new();
     for (anchor, path, line, fact, _, _, kinds) in &derived {
         let mut stated = guide_operation_kinds(path, *line, anchor);
+        for kind in guide_cataphoric_kinds(path, *line, anchor) {
+            if !stated.contains(&kind) {
+                stated.push(kind);
+            }
+        }
         for kind in guide_example_kinds(path, anchor) {
             if !stated.contains(&kind) {
                 stated.push(kind);
@@ -725,6 +730,42 @@ fn guide_example_kinds(path: &std::path::Path, anchor: &str) -> Vec<&'static str
     kinds
 }
 
+/// A cataphoric example: `<anchor>: ... ``<clause sequence>`` ...`. The anchor
+/// must be the token immediately before the colon, so `... program: the value
+/// parts ...` is not `assemble`'s example. The fenced clause sequence projects
+/// through the same clause grammar the body uses.
+fn cataphoric_kinds(paragraph: &str, anchor: &str) -> Vec<&'static str> {
+    let mut kinds = Vec::new();
+    let mut rest = paragraph;
+    while let Some(at) = rest.find(anchor) {
+        let after = &rest[at + anchor.len()..];
+        let after = after.trim_start_matches('`').trim_start();
+        if let Some(right) = after.strip_prefix(':')
+            && let Some(open) = right.find("``")
+        {
+            let inside = &right[open + 2..];
+            if let Some(close) = inside.find("``") {
+                let clause = inside[..close].trim();
+                if let Ok(spec) = rheo_reason::spec::project_prose("example", clause) {
+                    for effect in &spec.effects {
+                        if is_operation_kind(effect.kind) && !kinds.contains(&effect.kind) {
+                            kinds.push(effect.kind);
+                        }
+                    }
+                }
+            }
+        }
+        rest = &rest[at + anchor.len()..];
+    }
+    kinds
+}
+
+fn guide_cataphoric_kinds(path: &std::path::Path, line: usize, anchor: &str) -> Vec<&'static str> {
+    guide_paragraph(path, line)
+        .map(|paragraph| cataphoric_kinds(&paragraph, anchor))
+        .unwrap_or_default()
+}
+
 /// The operation classes the guide's own sentences state about `anchor`. The
 /// claim is read by the same `project_prose` the body uses; a sentence that
 /// does not project states no mechanism, so it names no class. No cue table.
@@ -925,6 +966,21 @@ fn class_label(class: &rheo_rust::census::Class) -> String {
 }
 
 #[cfg(test)]
+mod cataphoric_tests {
+    use super::cataphoric_kinds;
+
+    #[test]
+    fn a_cataphoric_anchor_colon_projects_its_fenced_clause_sequence() {
+        let paragraph = "A body the shape laws refuse falls to `reader_seq::explain_sequence`: one clause per top-level statement — ``binds `x` to `v`; then `s`; when `c`, then `return v`; for each `p` in `i`, appends `v` to `t`; returns `y` ``. The composer runs after the specific laws.";
+        let kinds = cataphoric_kinds(paragraph, "reader_seq::explain_sequence");
+        assert!(kinds.contains(&"state"), "{kinds:?}");
+        // The colon follows `program`, not the anchor.
+        let assemble = "Assembly is composition. `assemble::assemble` turns a plan into a program: the value parts come from the laws.";
+        assert!(cataphoric_kinds(assemble, "assemble::assemble").is_empty());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::discover;
     use std::fs;
@@ -1017,6 +1073,7 @@ mod tests {
             ret: None,
             owner: None,
             chars: 0,
+            kinds: Vec::new(),
         };
         let body = rheo_reason::spec::Spec {
             claim: String::new(),

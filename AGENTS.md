@@ -2513,6 +2513,21 @@ review rules for every change.
     scan copy, or a second body-to-`CoreIR` helper is the regression. Falsifier:
     the scan and the census report different kinds for the same body.
 
+218. **A cataphoric anchor colon is the anchor's own clause example.** The
+    guide sentence "A body the shape laws refuse falls to
+    `reader_seq::explain_sequence`: one clause per top-level statement —
+    ``binds ...; appends `v` to `t`; ...``" states `state` only after the
+    anchor's colon, so the paragraph and opening-example readers missed it.
+    `cataphoric_kinds` now reads `<anchor>: ... ``<clause sequence>`` ...`,
+    requiring the anchor to be the token immediately before the colon, and
+    projects the fenced clause through the same clause grammar. Measured:
+    `composition law: explain_sequence ... (state)`; composition claims **1 law
+    / 15 gaps -> 2 laws / 14 gaps**. The `assemble` colon after `program` does
+    not fire. Test:
+    `a_cataphoric_anchor_colon_projects_its_fenced_clause_sequence`. Falsifier:
+    a colon after another word fires, or a fenced clause sequence is not
+    projected.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
