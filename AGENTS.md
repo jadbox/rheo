@@ -3905,6 +3905,31 @@ review rules for every change.
     pushed to `jadbox`. Falsifier: a term-removing wrapper is delegated, or a
     delegated product differs on the algebra suite.
 
+336. **A generated-code reduction is a first-class win.** The generator is the
+    super-compiler's projection; the emitted tree is the shipped code, so a
+    generator-level dedup that shrinks it or lowers its work/allocations is a
+    real optimization and a **default** target (`compact`/`simplify`/
+    `optimize`), not a lesser category. A reduction is discounted only when it
+    does not shrink or does not pass the suite, never because its source is
+    generated. The sandwich dedup (-15.8% lines) and the wrapper delegation
+    (-20,581 lines, -5.4% bytes) are wins of the same kind as a human cut.
+    Falsifier: a generated-code cut is discounted for being generated, or a
+    generated file is edited by hand instead of its generator.
+
+337. **A logic corpus states its premises; the conditional's comma is not
+    required.** The forallx Calgary arguments (CC BY 4.0, pinned at
+    `tests/gold/logic-forallx-arguments.md`) assert premises and a conclusion.
+    `If C then S` without a comma is the same conditional as `If C, then S`
+    (`then` is the boundary), and a negative consequent is modus tollens too
+    (`C -> not S`, asserted `S`, give `not C`). Measured: the valid forms
+    derive **3** (1 modus ponens, 2 modus tollens); denying the antecedent and
+    affirming the consequent derive nothing; the five remaining need a named
+    law (disjunction, definition, a class syllogism, an unconnected
+    conclusion). The natural books gain 0 (they do not assert conditionals).
+    `rheo-reason` 594, `modus_tollens_receipt` 8, `compact_render` 44, frozen
+    holdouts unchanged, clippy 0. Falsifier: a comma-less conditional refuses,
+    or an invalid form derives.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

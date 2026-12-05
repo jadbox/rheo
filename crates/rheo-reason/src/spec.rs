@@ -2199,11 +2199,28 @@ fn split_subordinate(body: &str) -> Option<(&str, &str)> {
             _ => {}
         }
     }
-    let comma = comma?;
-    let condition = body[..comma].trim();
+    let (condition, clause) = if let Some(comma) = comma {
+        (body[..comma].trim(), body[comma + 1..].trim())
+    } else {
+        // `If C then S` without a comma: the correlative `then` is the
+        // boundary. Only `if` has this shape; another subordinator needs its
+        // comma to separate the condition.
+        let first = body
+            .split_whitespace()
+            .next()
+            .map(|word| {
+                word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                    .to_ascii_lowercase()
+            })
+            .unwrap_or_default();
+        if first != "if" {
+            return None;
+        }
+        let (condition, clause) = body.split_once(" then ")?;
+        (condition.trim(), clause.trim())
+    };
     // `If C, then S`: the correlative `then` is syntax, not the matrix
     // clause's subject (`then John` is not an entity).
-    let clause = body[comma + 1..].trim();
     let clause = clause.strip_prefix("then ").unwrap_or(clause).trim();
     (!condition.is_empty() && !clause.is_empty()).then_some((condition, clause))
 }
@@ -2444,6 +2461,18 @@ pub fn modus_tollens_in(
             Some((negative_proposition(claim)?, spec))
         })
         .collect();
+    // The dual pool: asserted positive propositions, for a negative consequent.
+    let positives: Vec<((String, String), &Spec)> = specs
+        .iter()
+        .filter(|spec| !spec.effects.iter().any(|effect| effect.kind == "guard"))
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form == "conclusion" {
+                return None;
+            }
+            Some((positive_proposition(claim)?, spec))
+        })
+        .collect();
     let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for spec in specs {
@@ -2456,16 +2485,21 @@ pub fn modus_tollens_in(
         if claim.kind != "predicate" {
             continue;
         }
-        // The consequent must be a positive proposition; a consequent that is
-        // itself negative needs a double-negation the fragment cannot state.
-        let Some(consequent_key) = positive_proposition(claim) else {
-            continue;
-        };
         let condition = guard_condition(&guard.subject);
         if condition.is_empty() || has_negation(&condition) {
             continue;
         }
-        for (key, premise) in &negatives {
+        // A positive consequent matches an asserted negative (`C -> S`, `not
+        // S`); a negative consequent matches an asserted positive (`C -> not
+        // S`, `S`). Both are modus tollens.
+        let (consequent_key, pool) = if let Some(key) = positive_proposition(claim) {
+            (key, &negatives)
+        } else if let Some(key) = negative_proposition(claim) {
+            (key, &positives)
+        } else {
+            continue;
+        };
+        for (key, premise) in pool {
             if *key != consequent_key {
                 continue;
             }
@@ -2530,7 +2564,7 @@ pub fn demonstrative_implication_in(
         let Some(claim) = claim_effect(spec) else {
             continue;
         };
-        if claim.kind != "predicate" || claim.subject.trim().to_ascii_lowercase() != "this" {
+        if claim.kind != "predicate" || !claim.subject.trim().eq_ignore_ascii_case("this") {
             continue;
         }
         let relation = claim.relation.trim().to_ascii_lowercase();
@@ -2549,7 +2583,7 @@ pub fn demonstrative_implication_in(
         };
         if antecedent.kind != "predicate"
             || antecedent.form == "conclusion"
-            || antecedent.subject.trim().to_ascii_lowercase() == "this"
+            || antecedent.subject.trim().eq_ignore_ascii_case("this")
             || !complete_antecedent(antecedent)
         {
             continue;
