@@ -2530,6 +2530,68 @@ pub fn site_term(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Guards)>
     Some((term, guards))
 }
 
+/// The e-graph site term a two-adjacent-count run projects to: two folds over
+/// one collection, paired. The census lowers such a run to a glue `Seq` of
+/// quoted `stmt.let` statements, where no fold axiom can fire; this projection
+/// makes the pair explicit so the Banana-Split axiom can prove the 2 -> 1
+/// traversal.
+pub fn fold_pair_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
+    let lines: Vec<&str> = text.lines().collect();
+    for window in lines.windows(2) {
+        let (Some(a), Some(b)) = (count_scan(window[0]), count_scan(window[1])) else {
+            continue;
+        };
+        if a.coll != b.coll || a.param != b.param || a.name == b.name {
+            continue;
+        }
+        let term = crate::core_ir::CoreIR::app(
+            "pair",
+            vec![count_fold(&a), count_fold(&b)],
+        );
+        return Some((
+            term,
+            egraph::FusionGuards {
+                same_source: true,
+                pure_steps: true,
+                no_mutation: true,
+                order_preserved: true,
+            },
+        ));
+    }
+    None
+}
+
+/// One filtered count as the lowering builds it: `fold(0, source(coll,
+/// filter(coll, filter_expr(pred, binder))), "count")`.
+fn count_fold(scan: &CountScan<'_>) -> crate::core_ir::CoreIR {
+    use crate::core_ir::{CoreIR, Fold, Node};
+    CoreIR {
+        node: Node::Fold(Fold {
+            init: Some(Box::new(CoreIR::lit("0"))),
+            source: Box::new(CoreIR::app(
+                "source",
+                vec![
+                    CoreIR::place(scan.coll),
+                    CoreIR::app(
+                        "filter",
+                        vec![
+                            CoreIR::place(scan.coll),
+                            CoreIR::app(
+                                "filter_expr",
+                                vec![CoreIR::lit(scan.pred), CoreIR::var(scan.param)],
+                            ),
+                        ],
+                    ),
+                ],
+            )),
+            step: "count".to_string(),
+            params: Vec::new(),
+            guard: None,
+        }),
+        span: None,
+    }
+}
+
 /// The count fusion's live certificate: the law's own emitted body, compiled
 /// and compared with the two-pass reference over every pair vector. A law
 /// whose output does not compile, disagrees on one case, or lets a seeded
@@ -5402,6 +5464,27 @@ mod fold_tests {
     /// gives the same two counts in one loop as in two filtered passes. This
     /// is the live oracle for the law class; the text test pins the spelling
     /// and the crate check proves the emitted text compiles.
+
+    #[test]
+    fn a_two_count_run_projects_to_a_fold_pair() {
+        let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
+        let (term, guards) = crate::optimize::fold_pair_site(source)
+            .expect("the run is a fold pair");
+        let key = term.key();
+        assert!(key.starts_with("\"pair\"("), "{key}");
+        assert_eq!(key.matches("fold(").count(), 2, "{key}");
+        assert_eq!(key.matches("filter_expr").count(), 2, "{key}");
+        assert!(guards.all());
+    }
+
+    #[test]
+    fn a_fold_pair_needs_adjacency_and_one_collection() {
+        let apart = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet n = rows.len();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
+        assert!(crate::optimize::fold_pair_site(apart).is_none());
+        let other = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = other.iter().filter(|row| !row.ok).count();";
+        assert!(crate::optimize::fold_pair_site(other).is_none());
+    }
+
     #[test]
     fn the_count_fusion_is_a_differential_identity() {
         for len in 0..=6u32 {

@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
-    CoreIR, CoreNode, EGraph, Guards, Spec, apply_lgg, body_from_spec, code_mask, generalize_with,
-    project_prose, site_term,
+    CoreIR, CoreNode, EGraph, FusionGuards, Guards, Spec, apply_lgg, body_from_spec, code_mask,
+    fold_pair_site, generalize_with, project_prose, site_term,
 };
 
 use crate::code_prose::{explain_function, guard_chain_effects};
@@ -53,6 +53,10 @@ pub struct BodyFact {
     /// `sort_by(...).first()` chain), with the obligations that prove it.
     pub site: Option<CoreIR>,
     pub guards: Guards,
+    /// The two-scan count site: `pair(fold, fold)` over one collection, with
+    /// the fusion obligations. The Banana-Split axiom proves the fused form.
+    pub fusion: Option<CoreIR>,
+    pub fusion_guards: FusionGuards,
     /// The function slice's source lines: the receipt's line measure.
     pub source_lines: usize,
 }
@@ -239,6 +243,10 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
             };
+            let (fusion, fusion_guards) = match fold_pair_site(slice) {
+                Some((term, guards)) => (Some(term), guards),
+                None => (None, Default::default()),
+            };
             out.push(BodyFact {
                 file: file.clone(),
                 name,
@@ -251,6 +259,8 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 core,
                 site,
                 guards,
+                fusion,
+                fusion_guards,
                 source_lines: slice.lines().count(),
             });
         }

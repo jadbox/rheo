@@ -2891,6 +2891,18 @@ review rules for every change.
     Falsifier: `serde` is a finding, a technical `does not depend on its order`
     becomes an obligation, or a forbidden name is declared in the `value` sort.
 
+262. **A census body projects to its fold pair; the glue Seq is not the site.**
+    S2.1b: `optimize::fold_pair_site` reads two adjacent filtered counts over one
+    collection and returns `pair(fold, fold)` plus the fusion guards;
+    `BodyFact.fusion` carries it, so the Banana-Split axiom can fire on a real
+    body. Measured: the census accepts a two-count body, the axiom fires on the
+    projection (extract `fold2`, **1** pass), and it does **not** fire on the
+    body's glue `Seq` core (0); red-before with the projection returning None.
+    `rheo-reason` lib 550, `rheo-rust` sketch_scan 10, clippy 0. The text
+    splicers are not retired: the projection proves the rewrite, the splicer
+    still emits it. Falsifier: a non-adjacent run or a different collection
+    projects, or the axiom fires on the glue core.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

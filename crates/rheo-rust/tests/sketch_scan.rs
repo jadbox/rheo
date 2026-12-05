@@ -17,6 +17,41 @@ use std::path::Path;
 use rheo_reason::core_ir::{CoreIR, Node};
 
 #[test]
+fn a_two_count_body_has_a_fusion_site_the_axiom_proves() {
+    let source = "pub fn counts(rows: &[Row]) -> (usize, usize) {\n    let accepted = rows.iter().filter(|row| row.ok).count();\n    let rejected = rows.iter().filter(|row| !row.ok).count();\n    (accepted, rejected)\n}\n";
+    let dir = std::env::temp_dir().join("rheo-census-fusion");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(dir.join("src/lib.rs"), source).expect("lib");
+    let facts = rheo_rust::census::bodies(&dir);
+    let fact = facts
+        .iter()
+        .find(|fact| fact.name == "counts")
+        .expect("the two-count body is accepted");
+    let term = fact
+        .fusion
+        .as_ref()
+        .expect("a two-count run has a fusion site");
+    let mut graph = rheo_reason::egraph::EGraph::new();
+    let root = graph.add(term);
+    assert_eq!(graph.saturate_fusion(fact.fusion_guards, 8), 1);
+    let extracted = graph.extract(root).expect("extract");
+    assert!(
+        matches!(&extracted.node, Node::App { op, .. } if op == "fold2"),
+        "{extracted:?}"
+    );
+    assert_eq!(graph.extracted_profile(root).expect("profile").passes, 1);
+
+    // The census glue Seq of quoted statements is not a fold pair, so the
+    // axiom cannot fire on the body term itself.
+    let core = rheo_rust::code_prose::core_of(source).expect("core");
+    let mut raw = rheo_reason::egraph::EGraph::new();
+    let raw_root = raw.add(&core);
+    assert_eq!(raw.apply_banana_split(fact.fusion_guards), 0);
+    assert!(!matches!(raw.extract(raw_root).expect("extract").node, Node::App { ref op, .. } if op == "fold2"));
+}
+
+#[test]
 fn a_sum_and_a_count_loop_share_the_fold_and_specialize_back() {
     let sum = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
     let count = "pub fn count_values(values: &[i64]) -> i64 {\n    let mut n = 0;\n    for value in values {\n        n += 1;\n    }\n    n\n}\n";
@@ -111,6 +146,8 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         core: Some(core),
         site: None,
         guards: Default::default(),
+        fusion: None,
+        fusion_guards: Default::default(),
         source_lines: source.lines().count(),
     }
 }

@@ -45,8 +45,8 @@ pub fn declared_return(header: &str) -> Option<String> {
 }
 pub use crate::anti_unify::{apply as apply_lgg, generalize_with};
 pub use crate::core_ir::{CoreIR, Node as CoreNode};
-pub use crate::egraph::{EGraph, Guards};
-pub use crate::optimize::site_term;
+pub use crate::egraph::{EGraph, FusionGuards, Guards};
+pub use crate::optimize::{fold_pair_site, site_term};
 pub use crate::synth_body::{
     ArgTarget, Body, Filter, FoldBy, KeyDomain, KeyOrder, Leaf, LeafArg, LeafOp, NoWinner,
     Reduction, StateRelation, Tie, Transform, Type, body_from_spec, from_spec, signature,

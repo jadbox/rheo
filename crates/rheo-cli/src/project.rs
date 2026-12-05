@@ -195,7 +195,21 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
-    let hypotheses = crate::arch::hypotheses(dir);
+    let tests = crate::arch::test_findings(dir);
+    if tests.is_empty() {
+        println!("tests: none missing");
+    } else {
+        println!("tests: {} missing", tests.len());
+        for finding in tests.iter().take(20) {
+            println!(
+                "  {} vs {} ({})",
+                finding.claim, finding.file, finding.name
+            );
+        }
+        if tests.len() > 20 {
+            println!("  (+{} more)", tests.len() - 20);
+        }
+    }    let hypotheses = crate::arch::hypotheses(dir);
     if !hypotheses.is_empty() {
         println!("architecture hypotheses: {}", hypotheses.len());
         for hypothesis in &hypotheses {
@@ -1101,6 +1115,8 @@ mod tests {
             core: None,
             site: None,
             guards: Default::default(),
+            fusion: None,
+            fusion_guards: Default::default(),
             source_lines: 0,
         };
         let body = rheo_reason::spec::Spec {
