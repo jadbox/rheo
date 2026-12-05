@@ -3549,6 +3549,20 @@ review rules for every change.
     called lossless, a claim/event/number diff is hidden, or a copy is written
     to the source.
 
+310. **The seeded drift set is seven law shapes; the real report finds two
+    drifts.** S5.2: the S4.1 laws have seven seeded two-span violations — three
+    `NO_LINK` (`rheo-read -> plugin-lsp`, `rheo-read -> plugin-bash`,
+    `rheo-reason -> plugin-api`), one CPU closed set, one missing test, one
+    workspace orphan, one doc/body contract pair — and all seven are detected
+    (`rheo-cli` arch 11 tests, `rheo-read` contracts 2 tests). The real
+    `report ./crates` finds **1 architecture contradiction**
+    (`whitepaper.md:549` vs `rheo-read/Cargo.toml:16`), **490 missing public
+    tests**, 2 hypotheses, **0 contract pairs / 7 refusals**, 0 orphans, 0 CPU;
+    census **37 / 4,721 (0.78%)**. Named misses: the real `fracture.rs`
+    (inaccessible), the 7 contract refusals, and any prose claim outside the
+    five law shapes. Falsifier: a seeded violation is missed, or a refusal is
+    called a finding.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
