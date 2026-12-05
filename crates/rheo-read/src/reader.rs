@@ -497,6 +497,13 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     // section and hide the claim's subject.
     let mut out = Vec::new();
     let mut start = 0usize;
+    let fences = fenced_ranges(text);
+    let fence_end = |at: usize| {
+        fences
+            .iter()
+            .find(|(from, to)| (*from..*to).contains(&at))
+            .map(|(_, to)| *to)
+    };
     // A page's first short, unpunctuated line is a running head, not the
     // opening of the next sentence. Left in place it glues a folio and a
     // chapter label to the body (`88 Buddha Mind Are the …`), which then reads
@@ -505,6 +512,7 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     if let Some((line_start, line)) = lines.iter().find(|(_, line)| !line.trim().is_empty())
         && running_head(line)
         && !heading_line(line)
+        && fence_end(*line_start).is_none()
     {
         push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
         start = *line_start + line.len();
@@ -516,22 +524,47 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
         if line_start < start {
             continue;
         }
+        // A fenced block is quoted input, not prose. Skip past it instead of
+        // scanning it: a span that began at a fence used to swallow the prose
+        // before it and be dropped whole.
+        if let Some(end) = fence_end(line_start) {
+            scan_prose(text, start, line_start, &fences, &mut out);
+            start = end;
+            continue;
+        }
         let next = lines[index..]
             .iter()
             .find(|(_, line)| !line.trim().is_empty())
             .map(|(_, line)| *line);
         if heading_line(line) || title_line(line, next) {
-            scan_terminators(text, start, line_start, &mut out);
+            scan_prose(text, start, line_start, &fences, &mut out);
             push_trimmed_span(&mut out, text, line_start, line_start + line.len());
             start = line_start + line.len();
         }
     }
-    scan_terminators(text, start, text.len(), &mut out);
-    // A fenced block is data, not prose: its sentence spans are dropped, so a
-    // claim in a worked example is never read as the author asserting it.
-    let fences = fenced_ranges(text);
-    out.retain(|(start, _)| !fences.iter().any(|(from, to)| (*from..*to).contains(start)));
+    scan_prose(text, start, text.len(), &fences, &mut out);
     out
+}
+
+/// Scan the prose between `from` and `to`, skipping every fenced block. A
+/// fence is data: a span may end at its opening line, and the next span starts
+/// after its closing line. No span ever begins inside one.
+fn scan_prose(
+    text: &str,
+    from: usize,
+    to: usize,
+    fences: &[(usize, usize)],
+    out: &mut Vec<(usize, usize)>,
+) {
+    let mut cursor = from;
+    for (fence_from, fence_to) in fences {
+        if *fence_from < from || *fence_from >= to {
+            continue;
+        }
+        scan_terminators(text, cursor, *fence_from, out);
+        cursor = *fence_to;
+    }
+    scan_terminators(text, cursor, to, out);
 }
 
 /// The lines of a text with their byte starts.
@@ -819,6 +852,29 @@ mod tests {
                 "1. Running TypeScript in Node.js",
                 "Node.js does not support TypeScript natively."
             ]
+        );
+    }
+
+
+    #[test]
+    fn prose_before_and_after_a_fence_survives() {
+        let text = "Implicit borrows may be taken in the following expressions:\n\n```rust\nlet x = 1;\n```\n\nThe argument to `pin!` is a value expression context and creates a super temporary.";
+        let spans = sentence_spans(text);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &text[*start..*end])
+            .collect();
+        assert!(
+            sentences.iter().any(|sentence| sentence.contains("Implicit borrows")),
+            "the lead-in before the fence is lost: {sentences:?}"
+        );
+        assert!(
+            sentences.iter().any(|sentence| sentence.contains("pin!")),
+            "the prose after the fence is lost: {sentences:?}"
+        );
+        assert!(
+            sentences.iter().all(|sentence| !sentence.contains("let x = 1")),
+            "the fence is read as prose: {sentences:?}"
         );
     }
 

@@ -2984,7 +2984,9 @@ review rules for every change.
     conclusion, so there is nothing to drop. The gate stays open; the next move
     is a corpus that states its closure or a conditional/rule-chaining reader.
     Falsifier: a stated conclusion in the section yields 0 entailments, or a
-    definition is admitted as a derivation.
+    definition is admitted as a derivation. *(The partition was structural for
+    the spans it saw, but a fence-span bug had dropped the prose after fenced
+    blocks; rule 270 fixes it and the denominator is now 122 / 31.)*
 
 269. **A domain pack is a hashed theory over the one DSL; a witness is a span
     or a probe.** S3.1: `DomainPack::compile` sorts aliases and laws, declares
@@ -2997,6 +2999,19 @@ review rules for every change.
     pack round-trips and proves its first alias. Sorts/keys and pack-fed reading
     remain open. Falsifier: a pack without a witness compiles, a tampered body
     parses, or the bootstrap names a domain.
+
+270. **A fence is a boundary, not a dropped span.** The prose after a fenced
+    block vanished because a sentence span that began at the opening fence line
+    was dropped whole, taking the lead-in and the following prose with it. The
+    Rust Reference lost 8 sentences, including the only two conclusion-cue
+    sentences. `sentence_spans` now scans prose regions around each fence: no
+    span begins inside one, the lead-in survives, and the post-fence prose is
+    its own span. Measured: expressions **114 -> 122** spans, admitted **55 ->
+    60**; boolean **30 -> 31**; still 0 entailed, 0 contradictions, so the S3.2
+    refusal stands with the fuller denominator. The regression test
+    `prose_before_and_after_a_fence_survives` pins the lead-in, the post-fence
+    prose, and the excluded code. Falsifier: a post-fence prose sentence is
+    absent, or a fenced code line is read as prose.
 
 ## Working method
 
