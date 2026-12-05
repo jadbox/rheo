@@ -12,6 +12,7 @@
 //! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
+pub mod abduction;
 pub mod adapter;
 pub mod aliases;
 pub mod anti_unify;
@@ -73,6 +74,7 @@ pub mod translator;
 pub mod typo;
 pub mod whatif_shape;
 
+pub use abduction::{Abduction, abduce};
 pub use aliases::TermAliases;
 pub use canonical::{GroundAtom, fnv1a64, ground};
 pub use compaction::CanonicalRule;

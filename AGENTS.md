@@ -2694,6 +2694,20 @@ review rules for every change.
     clippy 0. Falsifier: a partial set yields a law, or the re-derived claims
     differ from the attested set.
 
+230. **An unknown query is repaired by one branch premise, never by mutating
+    the base.** S2.4: `abduce(knowledge, query, candidates)` returns
+    `AlreadyProven`, `Refused` (the query is already a contradiction),
+    `Found { missing, consequence, shared }`, or `NoSinglePremise`. Each
+    candidate is tried in a `BranchView`: a premise that contradicts the base
+    is skipped, and a premise that makes the query proven returns
+    `Hypothetical`/`Hypothesized` — never `Observed`. The base
+    `state_hash` is unchanged and the assumption is never admitted. Measured:
+    the synthetic `tmpagent/abduction` fixture finds `q(a)` for `h(a)` in a
+    **shared** overlay, **7.27µs per inquiry** over 1000 runs (gate
+    `<5ms`); a contradicted `q(a)` is skipped and reports no single premise.
+    `abduction` 5 tests, lib 537, clippy 0. Falsifier: an inquiry mutates the
+    base, admits the assumption, or returns a contradicting Δ.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
