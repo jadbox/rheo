@@ -3241,6 +3241,18 @@ review rules for every change.
     refusal is named, not hidden. Falsifier: a rescan is called a fold pair, or
     an emitted rescan is claimed without a tested site.
 
+291. **A synthetic witness substitutes only when it reproduces the exact
+    values and has a covering test.** S4.1: the real
+    `dzoglang2d/fracture.rs` is inaccessible and has no covering test naming
+    the guard (rule 44), so it is withdrawn, not failed.
+    `tmpagent/fracture-site` reproduces doc `energy >= 1.8` vs body `1.75`
+    with `cleave_threshold_is_the_documented_one`: red is **1** two-span pair
+    (`src/lib.rs:7 vs :8`, law `guard`) and a failing test; green (body 1.8) is
+    **0** pairs and a passing test. The self-run on `crates/` gives one no-link
+    finding (`whitepaper.md:549` vs `rheo-read/Cargo.toml:16`), **474** missing
+    tests, 0 pairs / 7 refusals, 0 orphans. Falsifier: the synthetic site's
+    values differ from the real ones, or its green state still pairs.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
