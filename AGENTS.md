@@ -2238,6 +2238,16 @@ review rules for every change.
     rewritten without the certificate, or the histogram disagrees on a label
     grid.
 
+199. **A natural logic page asserts its premises; `then` is syntax.** The
+    public Wikipedia *Modus ponens* extract (11,263 chars) projects **69
+    specs, 4 guarded, 2 derivations**: `If today is Tuesday, then John will go
+    to work.` + `Today is Tuesday.` -> `John will go to work`; and the
+    Shakespeare/Hobbes conditional. The four books remain **0 / 7,894** because
+    they never assert an antecedent. The correlative `then` in `If C, then S`
+    is stripped from the matrix clause (`then John` is not an entity); the
+    subject is `John`. Falsifier: a `then`-led matrix keeps `then` as the
+    subject, or a real modus ponens page yields no derivation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -2197,7 +2197,10 @@ fn split_subordinate(body: &str) -> Option<(&str, &str)> {
     }
     let comma = comma?;
     let condition = body[..comma].trim();
+    // `If C, then S`: the correlative `then` is syntax, not the matrix
+    // clause's subject (`then John` is not an entity).
     let clause = body[comma + 1..].trim();
+    let clause = clause.strip_prefix("then ").unwrap_or(clause).trim();
     (!condition.is_empty() && !clause.is_empty()).then_some((condition, clause))
 }
 
@@ -8000,6 +8003,20 @@ mod claim_refusal_tests {
 
     fn is(word: &str) -> bool {
         matches!(word, "is" | "are" | "runs" | "changes")
+    }
+
+    #[test]
+    fn a_correlative_then_is_not_the_subject() {
+        let spec = project_claim(
+            "doc",
+            "If today is Tuesday, then John will go to work.",
+            1,
+            &|word| matches!(word, "is" | "will"),
+        )
+        .expect("correlative");
+        let claim = claim_effect(&spec).expect("claim");
+        assert_eq!(claim.subject, "John", "{claim:?}");
+        assert_eq!(claim.object, "go to work", "{claim:?}");
     }
 
     #[test]
