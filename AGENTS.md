@@ -3143,6 +3143,17 @@ review rules for every change.
     **1/66**, boolean **0/17**); clippy 0. Falsifier: an unbound term resolves, a
     prose term names two symbols, or the symbol is not an identifier.
 
+282. **An aggregate floor closes a two-corpus gate only with each corpus
+    named.** S3.2: the pinned Rust Reference pair measures expressions **1/66**
+    (151.52 bps) and boolean **0/17**, aggregate **1/83 = 1.20%** over the
+    0.71% flat-book floor, with **0 contradictions**. The decision closes the
+    gate on the aggregate and records the boolean 0 as a corpus property
+    (schemas, no ground claims), the fresh-wording recall as **unmeasured and
+    withdrawn**, and the cross-sentence substitution as **refused** (the
+    `:324` bridge's class is *place expression*, `:267`'s is *place
+    expression contexts*). Falsifier: a corpus's zero is hidden in an aggregate,
+    or an unmeasured recall is claimed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
