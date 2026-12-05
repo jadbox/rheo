@@ -3800,13 +3800,15 @@ review rules for every change.
     `v_k * x_j * v_i` was a second term; one normalized key combines them. The
     gate `no_sandwich_field_repeats_a_commuted_monomial` is red-before (the old
     key repeats `("rx","rx","rz")`) and green-after. All 15 projections
-    regenerate: `traits.rs` **415,309 -> 349,819 lines (-15.8%), 21.9 -> 18.3
-    MB (-16.5%)**, `conformal3` 202,260 -> 154,282 (-23.7%); the `clifford`
-    lib is **1,630 passed**, fmt clean, and a clean clone agrees. `minkowski2`
-    `weight_expansion` exposes a pre-existing generator drift (8 failures) and
-    is kept at HEAD. The generated code, not the human source, is the
-    projection; the generator is the target. Falsifier: a commuted duplicate
-    returns, or a regenerated projection fails its suite.
+    regenerate: `traits.rs` **415,309 -> 349,705 lines (-15.8%), 21.94 -> 18.32
+    MB (-16.5%)**; `conformal3` 202,260 -> 154,282 (-23.7%); the `clifford` lib
+    is **1,630 passed**, fmt clean, and a clean clone agrees. The `minkowski2`
+    drift is closed: the spec declared the physics convention while the runtime
+    `Minkowski2 = Cl1_1_0` is the math order; the spec is aligned to the
+    runtime, regenerated, and **minkowski2 53 passed**; the physics convention
+    is deferred. The generated code, not the human source, is the projection;
+    the generator is the target. Falsifier: a commuted duplicate returns, or a
+    regenerated projection fails its suite.
 
 ## Working method
 
