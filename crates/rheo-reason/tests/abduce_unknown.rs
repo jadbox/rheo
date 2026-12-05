@@ -1,6 +1,7 @@
 //! S2.4: an unknown query derives its candidate premises from the rule that
 //! could prove it, without a caller-supplied list.
 
+use rheo_reason::abduction::{Action, classify};
 use rheo_reason::{Abduction, Answer, GroundAtom, Tier, evaluate, parse_program};
 use std::time::Duration;
 
@@ -44,6 +45,49 @@ fn an_unknown_query_derives_its_premises_from_the_rule() {
         "the assumption is never admitted"
     );
     assert!(elapsed < Duration::from_millis(5), "{elapsed:?}");
+}
+
+#[test]
+fn a_ground_premise_is_a_lookup() {
+    let knowledge = evaluate(&parse_program(BASE).expect("program")).expect("evaluate");
+    let query = GroundAtom::new("h", vec!["a".to_string()]);
+    let action = knowledge
+        .abduce_action(&query, 2)
+        .expect("inquiry")
+        .expect("an action");
+    assert_eq!(action.kind(), "lookup");
+    match action {
+        Action::Lookup { missing } => {
+            assert_eq!(
+                missing.iter().map(GroundAtom::key).collect::<Vec<_>>(),
+                vec!["q(a)".to_string(), "r(a)".to_string()]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_algebraic_obligation_is_a_probe() {
+    let source = "pred assoc(entity).\npred associative(entity).\nrule @src(\"t\") assoc(?op) :- associative(?op).";
+    let knowledge = evaluate(&parse_program(source).expect("program")).expect("evaluate");
+    let query = GroundAtom::new("assoc", vec!["add".to_string()]);
+    let action = knowledge
+        .abduce_action(&query, 2)
+        .expect("inquiry")
+        .expect("an action");
+    assert_eq!(
+        action,
+        Action::Probe {
+            property: "associative".to_string()
+        }
+    );
+}
+
+#[test]
+fn a_premise_with_a_variable_is_a_question() {
+    let missing = vec![GroundAtom::new("calls", vec!["?f".to_string(), "g".to_string()])];
+    assert_eq!(classify(&missing).kind(), "question");
 }
 
 #[test]

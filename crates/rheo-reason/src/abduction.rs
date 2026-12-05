@@ -31,6 +31,70 @@ pub enum Abduction {
     NoPremiseSet { tried: usize, depth: usize },
 }
 
+/// The typed next step an inquiry owes. A `Found` premise is not a request to
+/// guess: it is a lookup in a document or manifest, a deterministic property
+/// probe, or an exact question about a distinction the text does not state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// The premise is a ground fact: look it up in the cited source.
+    Lookup { missing: Vec<GroundAtom> },
+    /// The premise is an algebraic obligation: run the numeric probe.
+    Probe { property: String },
+    /// The premise is not ground or not a known obligation: ask exactly.
+    Question { missing: Vec<GroundAtom> },
+}
+
+impl Action {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Action::Lookup { .. } => "lookup",
+            Action::Probe { .. } => "probe",
+            Action::Question { .. } => "question",
+        }
+    }
+}
+
+/// The predicates a deterministic numeric probe can discharge. `pure` is a
+/// code fact, but the probe table names the obligations the engine can test
+/// without a process; a lookup is the fallback for a fact.
+const PROBE_PREDICATES: [&str; 4] = ["associative", "commutative", "idempotent", "pure"];
+
+/// The typed action for an inquiry, or `None` when there is nothing to ask.
+pub fn typed_action(abduction: &Abduction) -> Option<Action> {
+    match abduction {
+        Abduction::Found { missing, .. } => Some(classify(missing)),
+        _ => None,
+    }
+}
+
+/// Classify a missing-premise set: an algebraic predicate is a probe, a
+/// ground fact is a lookup, and a premise that still carries a variable is a
+/// question. The order is the engine's: probe, lookup, question.
+pub fn classify(missing: &[GroundAtom]) -> Action {
+    if let Some(property) = missing.iter().find_map(|atom| {
+        PROBE_PREDICATES
+            .iter()
+            .find(|predicate| **predicate == atom.pred)
+            .copied()
+    }) {
+        return Action::Probe {
+            property: property.to_string(),
+        };
+    }
+    if missing
+        .iter()
+        .all(|atom| atom.args.iter().all(|arg| !arg.starts_with('?')))
+    {
+        Action::Lookup {
+            missing: missing.to_vec(),
+        }
+    } else {
+        Action::Question {
+            missing: missing.to_vec(),
+        }
+    }
+}
+
 /// The fixed sample grid for the associativity probe. It includes the
 /// magnitudes where `f64` addition loses a small addend, so the probe has a
 /// real counterexample rather than a tautology.
@@ -184,6 +248,17 @@ impl Knowledge {
         candidates.sort_by_key(GroundAtom::key);
         candidates.dedup();
         self.abduce_set(query, &candidates, depth)
+    }
+
+    /// The same inquiry with the typed next step it owes. The action is a
+    /// classification of the premise, never a promotion: the consequence stays
+    /// `Hypothetical`.
+    pub fn abduce_action(
+        &self,
+        query: &GroundAtom,
+        depth: usize,
+    ) -> Result<Option<Action>, String> {
+        Ok(typed_action(&self.abduce_unknown(query, depth)?))
     }
 }
 

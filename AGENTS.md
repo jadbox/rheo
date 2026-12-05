@@ -2960,6 +2960,19 @@ review rules for every change.
     Falsifier: a repeated pair gets two metavariables, or a different shape
     generalizes.
 
+267. **An inquiry's premise is typed before it is asked.** S2.4:
+    `Action::{Lookup, Probe, Question}`; `typed_action(Abduction)` and
+    `Knowledge::abduce_action` classify the missing premise by the algebraic
+    probe table (`associative`, `commutative`, `idempotent`, `pure`); a ground
+    premise is a lookup, and a premise that still carries a variable is a
+    question. The consequence stays `Hypothetical`; an action never admits the
+    premise. Measured: 5 tests (ground q/r lookup, `associative(add)` probe,
+    variable-bearing question), `rheo-reason` lib 561, clippy 0. The probe is
+    the deterministic `probe_associativity`; `SandboxPolicy::Bwrap` is the
+    process boundary for an external probe. Falsifier: a lookup is called a
+    proof, an algebraic premise is called a question, or an action admits the
+    premise.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
