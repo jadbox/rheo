@@ -3778,19 +3778,20 @@ review rules for every change.
     theorem, unproven. Falsifier: the census still reports a site after its
     rewrite, or the covering test fails.
 
-327. **A nondegenerate cancellation is an overlap-parity law; the table stops
-    at MAX_DIM.** For a nondegenerate signature, the achievable overlap of two
-    grade-g blades is `max(0, 2g-n)..=g-1`; for cross grades
-    `max(0, ga+gb-n)..=min(ga,gb)`. The pair cancels iff the overlap parity
-    matches the reverse/koszul parity; a range with both parities contains a
-    conflict. The formula agrees with `ProductTable` for every grade pair up to
-    `MAX_DIM = 6` and is **2.2us vs 140.4us at dim 6** (5.7 vs 47.5 at dim 5);
-    it extends past the table, whose swap loop stops at bit 6 (`e7*e8` signs
-    are wrong). The degenerate case keeps the table. The PR is merged into
-    `main` (`8a4ddd5`) after a clean-clone audit and pushed to
-    `jadbox/clifford`; the clean audit caught the `rustfmt` diff the working
-    tree hid. Falsifier: a grade pair where the formula and a primitive product
-    disagree, or a conflict built from the table's high-dim bug.
+327. **A cancellation is an overlap-parity law; the non-null overlap is the
+    bound.** For any signature, the achievable non-null overlap of two grade-g
+    blades is `max(0, 2g-n)..=min(g-1, m)` (cross:
+    `max(0, ga+gb-n)..=min(ga, gb, m)`), where `m` is the nondegenerate
+    dimension; a null shared index zeroes the pair. The pair cancels iff the
+    overlap parity matches the reverse/koszul parity; a range with both
+    parities contains a conflict. `analyze_constraints` uses the formula for
+    every signature; `ProductTable` is the differential oracle. It agrees for
+    Euclidean/Minkowski dims 2..=6 and for PGA(3)/CGA(3)/a custom null metric;
+    **2.1us vs 138.9us at dim 6**. The table's swap loop stops at bit 6
+    (`e7*e8` signs are wrong); the formula extends. The PRs are merged into
+    `main` (`4567c7d`) after a clean-clone audit and pushed to
+    `jadbox/clifford`. Falsifier: a grade pair or signature where the formula
+    and the table disagree, or a conflict built from the table's high-dim bug.
 
 ## Working method
 
