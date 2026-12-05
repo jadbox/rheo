@@ -2272,6 +2272,15 @@ fn guard_condition(text: &str) -> String {
 /// condition is asserted elsewhere derives its consequent. The premise must be
 /// a guard-free predicate claim; a second guarded claim is not an assertion.
 pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
+    modus_ponens_in(specs, |_, _| true)
+}
+
+/// Modus ponens restricted to one argument block: a premise in another
+/// paragraph is another argument or worked example, not a premise of this one.
+pub fn modus_ponens_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
     // A `∴ S` sentence states the conclusion to be derived, not a premise.
     let conclusions: std::collections::BTreeSet<String> = specs
         .iter()
@@ -2328,6 +2337,9 @@ pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
                 continue;
             };
             if premise_claim.span == guard.span && premise.claim == spec.claim {
+                continue;
+            }
+            if !same_block(&guard.span, &premise_claim.span) {
                 continue;
             }
             let condition = guard_condition(&guard.subject);

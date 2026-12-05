@@ -23,6 +23,18 @@ pub struct Skip {
 pub struct Document {
     pub specs: Vec<Spec>,
     pub skipped: Vec<Skip>,
+    /// Line ranges of the paragraphs. A derivation is local to one argument:
+    /// a premise from another paragraph is another argument or worked example.
+    pub blocks: Vec<(usize, usize)>,
+}
+
+impl Document {
+    /// Whether both spans fall in the same paragraph.
+    pub fn same_block(&self, a: &Span, b: &Span) -> bool {
+        self.blocks.iter().any(|(start, end)| {
+            (*start..=*end).contains(&a.line) && (*start..=*end).contains(&b.line)
+        })
+    }
 }
 
 /// Read `text` as claim effects. `is_verb` is the caller's declared verb
@@ -188,6 +200,9 @@ fn flush(
     is_verb: &dyn Fn(&str) -> bool,
 ) {
     let text = std::mem::take(&mut *paragraph);
+    if let (Some((_, first)), Some((_, last))) = (text.origins.first(), text.origins.last()) {
+        document.blocks.push((*first, *last));
+    }
     for (start, end) in sentence_ranges(&text.text) {
         let Some(raw) = text.text.get(start..end) else {
             continue;

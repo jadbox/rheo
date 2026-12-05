@@ -2265,6 +2265,35 @@ review rules for every change.
     conclusion is used as a premise, or an invalid argument's conclusion is
     reported as a derivation.
 
+201. **A derivation is local to its argument.** `read_document` records each
+    paragraph's line range; `modus_ponens_in` takes a same-block predicate and
+    the compact report scopes a derivation to one paragraph. Measured: forallx
+    **6 -> 2 derivations, both stated** (the rain and anarcho arguments); the
+    four cross-example premises are gone. The WPI slides **2 -> 1**; the
+    Wikipedia *Modus ponens* page 2 (both arguments self-contained); the
+    Undivided 0. `modus_ponens` stays document-wide for callers without blocks;
+    the report uses the scoped form. `stated` is surface-exact, so it is a lower
+    bound (Wikipedia's McGee conclusion says `did it` where the premise says
+    `did`). Falsifier: a premise from another paragraph derives, or a real
+    argument's premise in the same paragraph refuses.
+
+202. **A logic textbook states its syllogism forms; the chain rule fires.**
+    forallx (8,063 sentences, 2,142 essential): **19 entailed claims** (10
+    definitional-chain, 7 transitive-reduction, 1 dimatis, 1
+    negative-inheritance, 92 identity), core **2,121 roots of 2,140 admitted**,
+    UDR 0, status `checked`; closure 215 direct / 27 derived / 242 covered,
+    reduction 208, redundant 7; condensation **71.2%** and core **98.5%**, the
+    lossless witness sound (claims 1,845/1,845, events and numbers 0 diff).
+    **0 entailment cuts**: the p220 schematic table states reciprocal forms, so
+    a conclusion is also a premise and the cut refuses it — sound. The
+    witnesses are largely schematic letters (H/G/F) on p220; the one natural
+    chain is `Nothing else is an atomic formula.` + `Every atomic formula is a
+    formula.` -> `Nothing else is a formula.` (p246-247). Named boundary: four
+    chains join a worked example (p315/p323) to the p220 table across chapters;
+    a document-wide theory may span pages, but a schematic form is not a
+    factual premise. Falsifier: an entailed claim is cut while its premise is
+    itself entailed, or a stated conclusion is not counted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

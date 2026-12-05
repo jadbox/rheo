@@ -1,5 +1,5 @@
 use rheo_read::query::prose::read_document;
-use rheo_reason::spec::modus_ponens;
+use rheo_reason::spec::{modus_ponens, modus_ponens_in};
 
 fn is_verb(word: &str) -> bool {
     matches!(word, "is" | "will" | "go")
@@ -36,6 +36,17 @@ fn a_written_therefore_marks_the_conclusion() {
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].consequent, "John will go to work", "{derived:?}");
     assert!(derived[0].stated);
+}
+
+#[test]
+fn a_premise_from_another_paragraph_is_not_used() {
+    // The conditional is in one argument; the assertion is in another passage.
+    // The document-wide scan still finds it; the argument scope refuses it.
+    let text = "If it is raining outside, then Jenny is miserable.\n\nIt is raining outside.\n";
+    let doc = read_document("doc", text, &is_verb);
+    assert_eq!(modus_ponens(&doc.specs).len(), 1);
+    let scoped = modus_ponens_in(&doc.specs, |a, b| doc.same_block(a, b));
+    assert!(scoped.is_empty(), "{scoped:?}");
 }
 
 #[test]

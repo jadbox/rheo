@@ -4113,7 +4113,8 @@ pub fn compact_prose(
         .iter()
         .map(|spec| sentence_key(&spec.claim))
         .collect();
-    let derivations = rheo_reason::spec::modus_ponens(&reading.specs);
+    let derivations =
+        rheo_reason::spec::modus_ponens_in(&reading.specs, |a, b| reading.same_block(a, b));
     let candidate_sentences: BTreeSet<String> = slice_graph
         .claims
         .iter()
