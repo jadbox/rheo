@@ -80,6 +80,24 @@ fn a_count_level_pair_generalizes_to_one_fold() {
 }
 
 #[test]
+fn a_predicate_and_value_pair_generalizes_to_one_fold() {
+    // The 12-site order corpus: the predicate and the value column can differ
+    // independently. A pair that differs in both leaves two metavariables and
+    // specializes back; `total_by(orders, keep, value)` is the target.
+    let eu = "pub fn eu_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.region == \"EU\").map(|o| o.amount).sum()\n}\n";
+    let enterprise = "pub fn enterprise_eur_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.tier == \"enterprise\").map(|o| o.amount_eur).sum()\n}\n";
+    let a = rheo_rust::code_prose::core_of(eu).expect("core");
+    let b = rheo_rust::code_prose::core_of(enterprise).expect("core");
+    let g = rheo_reason::anti_unify::generalize(&a, &b).expect("one fold, two parameters");
+    assert!(matches!(g.term.node, Node::Fold(_)), "{:?}", g.term);
+    assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.left), a);
+    assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.right), b);
+    let term = format!("{:?}", g.term);
+    assert!(term.contains("?0"), "{term}");
+    assert!(term.contains("?1"), "the value is the second parameter: {term}");
+}
+
+#[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);

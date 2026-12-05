@@ -2528,6 +2528,20 @@ review rules for every change.
     a colon after another word fires, or a fenced clause sequence is not
     projected.
 
+219. **A 12-site two-parameter total is one function.** `tmpagent/order-corpus`
+    has twelve order totals differing in the predicate and the value column,
+    with **13 tests green**. The census sketch scan sees one `filter,map,reduce`
+    cluster of **12**. The LGG uses **1 variable** for a predicate-only pair,
+    **1** for a value-only pair, and **2** for both; every specialization
+    restores the originals. `total_by(orders, keep, value)` replaces all twelve;
+    per-site tests stay green; `check` is **14/14 exact (13 byte)**; the corpus
+    `op_coverage` goes **14 accepted / 12 operations / 12 distinct** to
+    **15 / 1 / 1**; the shared work is **12 -> 1**, the caller count **12**, the
+    generalized cluster quotient **11/12**; the exact `R_dist`/`R_surf` are 0
+    (the predicates and values differ). The corpus is controlled: this proves
+    the two-parameter law at scale, not a product reduction. Falsifier: a pair
+    refuses the LGG, a site test fails, or the function has one caller.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
