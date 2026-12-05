@@ -2350,6 +2350,20 @@ review rules for every change.
     artifact's redundant feature. Falsifier: a mapped sum with a filter falls
     to the chain, or the explain changes the round trip.
 
+207. **A loop with an early return is the first element; the explain names it
+    in both closure spellings.** `find_value` accepted only `.find(|&x|`, but
+    the `first` law emits `.find(|x| ...)`, so the core said `a call`. Both
+    spellings now read as `first_sentence`. Measured on
+    `tmpagent/gen-tool4:first_even`: the 6-line loop rewrites to
+    `xs.iter().copied().find(|x| x % 2 == 0)` (1 rewritten, 0 refused, 0 no
+    test; the covering `finds_the_first_even` green); the core says
+    `mechanism: the first x in xs when x % 2 == 0` (293 -> 197 chars);
+    `op_coverage` tmpagent sentence **130 -> 131 / 884 (14.81%)**, AST **132 ->
+    133 (15.04%)**. `check` is exact **1/1** but **0 byte-exact**: the prose
+    writer canonicalizes the closure to `|&x|` while the law emits `|x|`; the
+    operation is identical, the spelling is a stated loss (rule 16). Falsifier:
+    a by-value find falls to the chain, or the check becomes wrong.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

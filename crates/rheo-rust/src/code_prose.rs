@@ -2175,11 +2175,21 @@ fn find_index_value(flat: &str) -> Option<(&str, &str, &str, &str)> {
 
 /// `values.iter().copied().find(|&value| value < 0)`: the construct row.
 fn find_value(flat: &str) -> Option<(&str, &str, &str)> {
-    let at = flat.find(".iter().copied().find(|&")?;
+    // The emitter spells the closure by value (`|x|`) or by reference
+    // (`|&x|`); the sentence is the same first element either way.
+    let (at, prefix) = if let Some(at) = flat.find(".iter().copied().find(|&") {
+        (at, ".iter().copied().find(|&")
+    } else {
+        (
+            flat.find(".iter().copied().find(|")?,
+            ".iter().copied().find(|",
+        )
+    };
     let base = flat[..at].trim();
-    let rest = &flat[at + ".iter().copied().find(|&".len()..];
+    let rest = &flat[at + prefix.len()..];
     let rest = rest.strip_suffix(')')?;
     let (item, condition) = rest.split_once("| ")?;
+    let item = item.trim_start_matches('&');
     let name = |text: &str| {
         !text.is_empty()
             && text
