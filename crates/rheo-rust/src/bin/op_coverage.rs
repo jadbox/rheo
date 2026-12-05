@@ -83,10 +83,27 @@ fn main() {
                     .take(3)
                     .map(|fact| format!("{}:{}", fact.file.display(), fact.name))
                     .collect();
+                let receipt = match &cluster.receipt {
+                    Some(receipt) => format!(
+                        "candidate={} skeleton={} domain={} group={} params={} restores={} lines={}->{}+{} saved={}",
+                        receipt.candidate,
+                        receipt.skeleton,
+                        receipt.domain,
+                        receipt.group,
+                        receipt.params,
+                        receipt.restores,
+                        receipt.source_lines,
+                        receipt.shared_lines,
+                        receipt.call_lines,
+                        receipt.saved_lines,
+                    ),
+                    None => "no receipt (fewer than two cores)".to_string(),
+                };
                 println!(
-                    "sketch\t{}\t{}\t{}",
+                    "sketch\t{}\t{}\t{}\t{}",
                     cluster.members.len(),
                     cluster.sketch,
+                    receipt,
                     names.join(", ")
                 );
             }

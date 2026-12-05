@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{Spec, body_from_spec, code_mask, project_prose};
+use rheo_reason::anti_unify::{apply, generalize};
+use rheo_reason::core_ir::{CoreIR, Node};
 
 use crate::code_prose::{explain_function, guard_chain_effects};
 
@@ -44,6 +46,10 @@ pub struct BodyFact {
     pub chars: usize,
     /// The `Spec` effect-kind sketch: spans, subjects, and literals dropped.
     pub kinds: Vec<&'static str>,
+    /// The lowered body, when it built: the reduction receipt's LGG input.
+    pub core: Option<CoreIR>,
+    /// The function slice's source lines: the receipt's line measure.
+    pub source_lines: usize,
 }
 
 /// The census totals. `accepted` is the denominator: the bodies the reader
@@ -166,6 +172,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 continue;
             }
             let mut body_key = None;
+            let mut core = None;
             let mut kinds: Vec<&'static str> = Vec::new();
             let mut class = match explain_function(slice) {
                 Err(reason) => Class::Refused(first_reason(&reason)),
@@ -181,13 +188,16 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                         kinds = spec.effects.iter().map(|effect| effect.kind).collect();
                     }
                     match spec.and_then(|spec| body_from_spec(&spec)) {
-                        Ok(body) => match body.operation() {
-                            Ok(op) => {
-                                body_key = Some(body.key());
-                                Class::Operation(op)
+                        Ok(body) => {
+                            core = Some(body.lower());
+                            match body.operation() {
+                                Ok(op) => {
+                                    body_key = Some(body.key());
+                                    Class::Operation(op)
+                                }
+                                Err(reason) => Class::NonOperation(reason),
                             }
-                            Err(reason) => Class::NonOperation(reason),
-                        },
+                        }
                         Err(reason) => Class::Unbuilt(first_reason(&reason)),
                     }
                 }
@@ -198,6 +208,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 && let Ok(op) = body.operation()
             {
                 body_key = Some(body.key());
+                core = Some(body.lower());
                 class = Class::Operation(op);
             }
             let key = match &class {
@@ -223,10 +234,43 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 owner,
                 chars,
                 kinds,
+                core,
+                source_lines: slice.lines().count(),
             });
         }
     }
     out
+}
+
+/// The reduction receipt the sketch scan owes: a cluster is a reusable-function
+/// candidate only when the LGG restores every member **and** the shared
+/// skeleton is a domain operation **and** the call sites shrink. A control
+/// skeleton (`Seq`/`Branch`/`Let`) is glue: the lazy `guarded(...)` rewrite of
+/// 34 such bodies measured **+92 net lines** (rule 224), so shape similarity is
+/// not a reduction.
+#[derive(Clone, Debug)]
+pub struct ReductionReceipt {
+    /// The LGG root: `fold`, `app`, `seq`, `branch`, `let`, `loop`, or `literal`.
+    pub skeleton: &'static str,
+    /// The skeleton's work is a collection operation (`fold`/`app`), not a
+    /// statement run.
+    pub domain: bool,
+    /// The metavariables the LGG leaves: the reusable function's parameters.
+    pub params: usize,
+    /// Every member pair's specializations restore both originals.
+    pub restores: bool,
+    /// The typed subgroup's size: members with one declared return type.
+    pub group: usize,
+    /// The members' source lines, summed.
+    pub source_lines: usize,
+    /// The shared body's lines: the smallest member (the reusable body).
+    pub shared_lines: usize,
+    /// One line per call site: the target shape, re-checked on the real rewrite.
+    pub call_lines: usize,
+    /// `source_lines - (shared_lines + call_lines)`: the projected saving.
+    pub saved_lines: isize,
+    /// `restores && domain && saved_lines > 0`.
+    pub candidate: bool,
 }
 
 /// A near-duplicate cluster: bodies that share one effect-kind sketch and
@@ -237,6 +281,8 @@ pub struct SketchCluster {
     /// A single-effect operation cluster, not a multi-clause glue skeleton.
     pub operation: bool,
     pub members: Vec<BodyFact>,
+    /// The reduction receipt; `None` when fewer than two members built a core.
+    pub receipt: Option<ReductionReceipt>,
 }
 
 /// Group the accepted bodies by their `Spec` effect-kind sketch. The exact
@@ -269,14 +315,109 @@ pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
     let mut out: Vec<SketchCluster> = groups
         .into_iter()
         .filter(|(_, members)| members.len() >= 2)
-        .map(|(sketch, members)| SketchCluster {
-            operation: sketch.split(',').count() == 1,
-            sketch,
-            members,
+        .map(|(sketch, members)| {
+            let receipt = reduction_receipt(&members, &sketch);
+            SketchCluster {
+                operation: sketch.split(',').count() == 1,
+                sketch,
+                members,
+                receipt,
+            }
         })
         .collect();
-    out.sort_by_key(|cluster| std::cmp::Reverse(cluster.members.len()));
+    // Rank the actionable receipts above the raw member count: a large control
+    // cluster is not a larger reduction.
+    out.sort_by(|a, b| {
+        let key = |c: &SketchCluster| {
+            let candidate = c.receipt.as_ref().is_some_and(|r| r.candidate);
+            let saved = c.receipt.as_ref().map_or(0, |r| r.saved_lines);
+            (candidate, saved, c.members.len())
+        };
+        key(b).cmp(&key(a))
+    });
     out
+}
+
+/// The projected line delta of unifying a cluster into one reusable function.
+/// The shared body is the smallest member; each call keeps its two-line
+/// wrapper and a one-line call. The projection is optimistic by design: a
+/// rewrite that does not shrink the call sites is refused on the real source,
+/// not blessed by this estimate.
+pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<ReductionReceipt> {
+    // The quotient is typed (rule 137): two bodies with different declared
+    // returns are not one reusable function, whatever their shared shape.
+    let mut groups: BTreeMap<(String, String), Vec<(&CoreIR, usize)>> = BTreeMap::new();
+    for fact in members {
+        let Some(core) = fact.core.as_ref() else {
+            continue;
+        };
+        groups
+            .entry((
+                fact.ret.clone().unwrap_or_default(),
+                fact.owner.clone().unwrap_or_default(),
+            ))
+            .or_default()
+            .push((core, fact.source_lines));
+    }
+    let entries = groups
+        .into_values()
+        .filter(|group| group.len() >= 2)
+        .max_by_key(|group| group.len())?;
+    let mut params = 0usize;
+    let mut skeleton = None;
+    let mut restores = true;
+    for (index, (left, _)) in entries.iter().enumerate() {
+        for (right, _) in entries.iter().skip(index + 1) {
+            let Some(generalization) = generalize(left, right) else {
+                restores = false;
+                continue;
+            };
+            params = params.max(generalization.left.0.len());
+            skeleton.get_or_insert_with(|| skeleton_kind(&generalization.term));
+            if apply(&generalization.term, &generalization.left) != **left
+                || apply(&generalization.term, &generalization.right) != **right
+            {
+                restores = false;
+            }
+        }
+    }
+    let skeleton = skeleton?;
+    // A bare std combinator is the reusable function already: `map`, `filter`,
+    // and `first` do not need a wrapper (rule 131). A composition (`filter` +
+    // `map`) or a reduction (`reduce`) does. A control skeleton (`Seq`/`Let`/
+    // `Branch`) is glue, not a domain operation (rule 224).
+    let std_combinator = matches!(sketch, "map" | "filter" | "first" | "empty_default");
+    let domain = matches!(skeleton, "fold" | "app") && !std_combinator;
+    let source_lines: usize = entries.iter().map(|(_, lines)| *lines).sum();
+    let shared_lines = entries.iter().map(|(_, lines)| *lines).min().unwrap_or(0);
+    // A caller keeps its signature and closing brace (+2) and pays one call.
+    let call_lines = entries.len() * 3;
+    let saved_lines = source_lines as isize - (shared_lines as isize + call_lines as isize);
+    Some(ReductionReceipt {
+        skeleton,
+        domain,
+        params,
+        restores,
+        group: entries.len(),
+        source_lines,
+        shared_lines,
+        call_lines,
+        saved_lines,
+        candidate: restores && domain,
+    })
+}
+
+fn skeleton_kind(term: &CoreIR) -> &'static str {
+    match &term.node {
+        Node::Fold(_) => "fold",
+        Node::App { .. } => "app",
+        Node::Seq(_) => "seq",
+        Node::Let { .. } => "let",
+        Node::Branch { .. } => "branch",
+        Node::Loop(_) => "loop",
+        Node::Law(_) => "law",
+        Node::Atom(_) => "literal",
+    }
 }
 
 pub fn summarize(facts: &[BodyFact]) -> Summary {

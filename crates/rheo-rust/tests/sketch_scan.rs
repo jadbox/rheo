@@ -97,6 +97,79 @@ fn a_predicate_and_value_pair_generalizes_to_one_fold() {
     assert!(term.contains("?1"), "the value is the second parameter: {term}");
 }
 
+fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census::BodyFact {
+    let core = rheo_rust::code_prose::core_of(source).expect("core");
+    rheo_rust::census::BodyFact {
+        file: std::path::PathBuf::from(format!("{name}.rs")),
+        name: name.to_string(),
+        class: rheo_rust::census::Class::Operation("reduce"),
+        key: Some(core.key()),
+        ret: Some("i64".into()),
+        owner: None,
+        chars: source.chars().count(),
+        kinds,
+        core: Some(core),
+        source_lines: source.lines().count(),
+    }
+}
+
+#[test]
+fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
+    // A domain skeleton (fold) is a reusable-function candidate: the LGG
+    // restores both totals, the predicate is a parameter, and the call sites
+    // shrink. This is the S2.2a shape.
+    let totals = vec![
+        fact(
+            "eu_total",
+            "pub fn eu_total(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.region == \"EU\")\n        .map(|o| o.amount)\n        .sum()\n}\n",
+            vec!["reduce"],
+        ),
+        fact(
+            "big_total",
+            "pub fn big_total(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.amount > 100)\n        .map(|o| o.amount)\n        .sum()\n}\n",
+            vec!["reduce"],
+        ),
+    ];
+    let clusters = rheo_rust::census::sketch_scan(&totals);
+    let receipt = clusters
+        .iter()
+        .find(|cluster| cluster.sketch == "reduce")
+        .and_then(|cluster| cluster.receipt.as_ref())
+        .expect("fold receipt");
+    assert!(receipt.restores, "{receipt:?}");
+    assert_eq!(receipt.skeleton, "fold", "{receipt:?}");
+    assert!(receipt.domain, "{receipt:?}");
+    assert!(receipt.params >= 1, "the predicate is a parameter: {receipt:?}");
+    assert!(receipt.saved_lines > 0, "{receipt:?}");
+    assert!(receipt.candidate, "{receipt:?}");
+
+    // A control skeleton (`Seq[return_if, value]`) is glue, not a domain
+    // operation. The real guard cut measured +92 net lines (rule 224), so the
+    // receipt must refuse it even though the LGG restores both members.
+    let guards = vec![
+        fact(
+            "wood_pieces",
+            "pub fn wood_pieces(&self) -> usize {\n    if self.wood_material == usize::MAX {\n        return 0;\n    }\n    self.wood_mesh(self.wood_material).len()\n}\n",
+            vec!["retif", "return"],
+        ),
+        fact(
+            "ceiling_triangles",
+            "pub fn ceiling_triangles(&self) -> usize {\n    if self.ceiling_material == usize::MAX {\n        return 0;\n    }\n    self.ceiling_mesh(self.ceiling_material).iter().map(|p| p.triangles.len()).sum()\n}\n",
+            vec!["retif", "return"],
+        ),
+    ];
+    let clusters = rheo_rust::census::sketch_scan(&guards);
+    let receipt = clusters
+        .iter()
+        .find(|cluster| cluster.sketch == "retif,return")
+        .and_then(|cluster| cluster.receipt.as_ref())
+        .expect("guard receipt");
+    assert!(receipt.restores, "the guard LGG does restore: {receipt:?}");
+    assert_eq!(receipt.skeleton, "seq", "{receipt:?}");
+    assert!(!receipt.domain, "a control skeleton is not a domain operation");
+    assert!(!receipt.candidate, "{receipt:?}");
+}
+
 #[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
@@ -126,4 +199,19 @@ fn the_workspace_sketch_scan_reports_its_clusters() {
         clusters.iter().any(|cluster| cluster.operation),
         "at least one single-operation cluster"
     );
+    assert!(
+        clusters.iter().any(|cluster| cluster.receipt.is_some()),
+        "at least one typed receipt"
+    );
+    for cluster in &clusters {
+        if let Some(receipt) = &cluster.receipt
+            && !receipt.domain
+        {
+            assert!(
+                !receipt.candidate,
+                "a control skeleton is never a candidate: {} {receipt:?}",
+                cluster.sketch
+            );
+        }
+    }
 }

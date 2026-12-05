@@ -2620,6 +2620,29 @@ review rules for every change.
     lands. Falsifier: a guard unification that reduces lines, preserves
     laziness, and passes the crate tests.
 
+225. **The reduction receipt is typed, kind-gated, and a closure pair is not
+    a win.** `census::sketch_scan` now carries a `ReductionReceipt` per cluster:
+    the typed subgroup (declared return **and** owner), the pairwise LGG arity,
+    whether every specialization restores, the skeleton kind, and a projected
+    line delta (`source - (shared + 3*calls)`). A cluster is a `candidate` only
+    when the typed group restores and the skeleton is a domain operation
+    (`fold`/`app`); `Seq`/`Let`/`Branch` are glue (rule 224), and a bare
+    `map`/`filter`/`first`/`empty_default` is the standard combinator itself.
+    The core is captured in the census's one explain pass (rule 217). Measured
+    on `crates/`: the 279 `bind,return`, 36 `retif,return`, and 105
+    `bind,bind,return` clusters are refused (`skeleton=let/seq`); `map,join`
+    (group 2, saved 12) and `filter,map` (group 2, saved 0) are the only
+    candidates. The `filter,map` pair (`identifiers_of`/`literals_of` in
+    `plugin-lsp`) was landed as `token_texts` and measured **+5 source lines**:
+    rustfmt expands the closure argument, so the call site did not shrink,
+    though `check` was 34/34 byte-exact and the plugin-lsp suite green. It was
+    **reverted**. The `map,join` pair is cross-crate (`plugin-lsp` does not
+    depend on `rheo-reason`), so a shared helper needs a new crate for two
+    sites: the `dzog-util` trap. The receipt ranks candidates; a landing still
+    measures the real source delta and must shrink it. Falsifier: a
+    closure-parameter candidate whose real delta is not negative lands, or a
+    control/std skeleton is reported as a candidate.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
