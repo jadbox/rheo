@@ -71,6 +71,30 @@ pub struct Partition {
     pub span: String,
 }
 
+/// A relation the pack declares: `pred name(entity, ...)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relation {
+    pub name: String,
+    pub arity: usize,
+    pub span: String,
+}
+
+/// A model fact: the domain data a declared rule derives over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fact {
+    pub pred: String,
+    pub args: Vec<String>,
+    pub span: String,
+}
+
+/// A rule the pack states in the one DSL. The rule is domain data: the pack
+/// author writes the sentence-to-rule binding, the engine evaluates it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDecl {
+    pub text: String,
+    pub span: String,
+}
+
 /// Everything a pack declares. `compile` is the aliases-and-laws shorthand.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PackParts<'a> {
@@ -79,6 +103,9 @@ pub struct PackParts<'a> {
     pub laws: &'a [Law],
     pub keys: &'a [Key],
     pub partitions: &'a [Partition],
+    pub relations: &'a [Relation],
+    pub facts: &'a [Fact],
+    pub rules: &'a [RuleDecl],
 }
 
 /// The properties a pack admits. A probe table, not free text: a property the
@@ -169,6 +196,40 @@ impl DomainPack {
                 return Err("a partition needs a name, two members, and a span".to_string());
             }
         }
+        let mut relations = parts.relations.to_vec();
+        relations.sort_by(|a, b| (&a.name, &a.span).cmp(&(&b.name, &b.span)));
+        for relation in &relations {
+            if !identifier(&relation.name)
+                || !(1..=3).contains(&relation.arity)
+                || relation.span.trim().is_empty()
+            {
+                return Err(format!("`{}` is not a declared relation", relation.name));
+            }
+        }
+        let arity: std::collections::BTreeMap<&str, usize> = relations
+            .iter()
+            .map(|relation| (relation.name.as_str(), relation.arity))
+            .collect();
+        let mut facts = parts.facts.to_vec();
+        facts.sort_by(|a, b| (&a.pred, &a.args, &a.span).cmp(&(&b.pred, &b.args, &b.span)));
+        for fact in &facts {
+            let Some(expected) = arity.get(fact.pred.as_str()) else {
+                return Err(format!("fact `{}` uses an undeclared relation", fact.pred));
+            };
+            if fact.args.len() != *expected
+                || fact.args.iter().any(|arg| arg.trim().is_empty())
+                || fact.span.trim().is_empty()
+            {
+                return Err(format!("fact `{}` has the wrong arity or no span", fact.pred));
+            }
+        }
+        let mut rules = parts.rules.to_vec();
+        rules.sort_by(|a, b| (&a.text, &a.span).cmp(&(&b.text, &b.span)));
+        for rule in &rules {
+            if rule.text.trim().is_empty() || rule.span.trim().is_empty() {
+                return Err("a rule needs a text and a span".to_string());
+            }
+        }
         let mut aliases = aliases.to_vec();
         aliases.sort_by(|a, b| {
             (&a.from, &a.to, &a.span).cmp(&(&b.from, &b.to, &b.span))
@@ -190,6 +251,10 @@ impl DomainPack {
         let mut body = String::from(
             "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\n",
         );
+        for relation in &relations {
+            let args = vec!["entity"; relation.arity].join(", ");
+            body.push_str(&format!("pred {}({args}).\n", relation.name));
+        }
         for decl in &terms {
             body.push_str(&format!(
                 "fact @src({}) kind({}, {}).\n",
@@ -237,6 +302,26 @@ impl DomainPack {
                 quote(law.witness.key()),
                 law.property,
                 term(&law.subject)
+            ));
+        }
+        for fact in &facts {
+            let args = fact
+                .args
+                .iter()
+                .map(|arg| term(arg))
+                .collect::<Vec<_>>()
+                .join(", ");
+            body.push_str(&format!(
+                "fact @src({}) {}({args}).\n",
+                quote(&fact.span),
+                fact.pred
+            ));
+        }
+        for rule in &rules {
+            body.push_str(&format!(
+                "rule @src({}) {}.\n",
+                quote(&rule.span),
+                rule.text.trim().trim_end_matches('.')
             ));
         }
         // One trailing newline is presentation, not body: `lines()` must
@@ -332,6 +417,25 @@ impl DomainPack {
             .collect()
     }
 
+    /// Whether the pack's model and rules prove a ground atom. The rules are
+    /// domain data; the engine derives the answer.
+    pub fn derives(&self, pred: &str, args: &[&str]) -> bool {
+        let Ok(program) = self.program() else {
+            return false;
+        };
+        let Ok(knowledge) = crate::evaluate(&program) else {
+            return false;
+        };
+        let query = crate::GroundAtom::new(
+            pred,
+            args.iter().map(|arg| arg.to_string()).collect(),
+        );
+        matches!(
+            knowledge.answer(&query),
+            crate::Answer::Proven { .. }
+        )
+    }
+
     /// The pack's term for a prose name, case-insensitive and punctuation-free.
     /// A term the pack does not declare is `None`; the reader must not invent
     /// one.
@@ -388,6 +492,14 @@ fn term(name: &str) -> String {
     } else {
         quote(name)
     }
+}
+
+/// A plain relation identifier.
+fn identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// A `.rhl` string literal.
@@ -502,6 +614,94 @@ mod tests {
             knowledge.answer(&query),
             crate::Answer::Proven { .. }
         ));
+    }
+
+
+    #[test]
+    fn the_pack_rules_derive_from_the_type_model() {
+        let pack = DomainPack::compile_parts(
+            "rust-types",
+            &PackParts {
+                terms: &[
+                    Term {
+                        name: "copy".to_string(),
+                        kind: "trait".to_string(),
+                        span: "docs/types.md:1".to_string(),
+                    },
+                    Term {
+                        name: "sized".to_string(),
+                        kind: "trait".to_string(),
+                        span: "docs/types.md:2".to_string(),
+                    },
+                ],
+                keys: &[Key {
+                    relation: "type_of".to_string(),
+                    span: "docs/types.md:3".to_string(),
+                }],
+                relations: &[
+                    Relation {
+                        name: "type_of".to_string(),
+                        arity: 2,
+                        span: "docs/types.md:4".to_string(),
+                    },
+                    Relation {
+                        name: "implements".to_string(),
+                        arity: 2,
+                        span: "docs/types.md:5".to_string(),
+                    },
+                    Relation {
+                        name: "copied".to_string(),
+                        arity: 1,
+                        span: "docs/types.md:6".to_string(),
+                    },
+                    Relation {
+                        name: "movable".to_string(),
+                        arity: 1,
+                        span: "docs/types.md:7".to_string(),
+                    },
+                ],
+                facts: &[
+                    Fact {
+                        pred: "type_of".to_string(),
+                        args: vec!["handle".to_string(), "i32".to_string()],
+                        span: "docs/types.md:8".to_string(),
+                    },
+                    Fact {
+                        pred: "implements".to_string(),
+                        args: vec!["i32".to_string(), "copy".to_string()],
+                        span: "docs/types.md:9".to_string(),
+                    },
+                    Fact {
+                        pred: "type_of".to_string(),
+                        args: vec!["buf".to_string(), "u32".to_string()],
+                        span: "docs/types.md:10".to_string(),
+                    },
+                    Fact {
+                        pred: "implements".to_string(),
+                        args: vec!["u32".to_string(), "sized".to_string()],
+                        span: "docs/types.md:11".to_string(),
+                    },
+                ],
+                rules: &[
+                    RuleDecl {
+                        text: "copied(?v) :- type_of(?v, ?t), implements(?t, copy).".to_string(),
+                        span: "expressions.md:200".to_string(),
+                    },
+                    RuleDecl {
+                        text: "movable(?v) :- type_of(?v, ?t), implements(?t, sized).".to_string(),
+                        span: "expressions.md:203".to_string(),
+                    },
+                ],
+                ..PackParts::default()
+            },
+        )
+        .expect("the type pack");
+        assert!(pack.derives("copied", &["handle"]));
+        assert!(pack.derives("movable", &["buf"]));
+        assert!(!pack.derives("copied", &["buf"]));
+        let parsed = DomainPack::parse(&pack.to_text()).expect("round trip");
+        assert!(parsed.derives("copied", &["handle"]));
+        assert!(!parsed.derives("movable", &["handle"]));
     }
 
     #[test]

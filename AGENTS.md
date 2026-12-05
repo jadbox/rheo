@@ -3075,6 +3075,19 @@ review rules for every change.
     declared, not yet enforced by a validator — a named gap. Falsifier: an
     undeclared term resolves, or a reader invents a key or a partition.
 
+276. **A pack rule is domain data; the engine derives over the model.** S3.1:
+    `compile_parts` compiles declared relations (`pred name(entity, ...)`),
+    model facts, and rules beside the terms/keys/partitions; `derives` evaluates
+    the one program and answers a ground query. The two expressions.md
+    conditionals carry terms `copy`/`sized`, and the type pack's rules
+    `copied(?v) :- type_of(?v,?t), implements(?t,copy)` and
+    `movable(?v) :- type_of(?v,?t), implements(?t,sized)` derive
+    `copied(handle)` and `movable(buf)`, and refuse `copied(buf)`. Measured:
+    pack 6 tests; boolean_schema 1; `rheo-reason` 567, clippy 0. **The
+    sentence-to-rule binding is authored in the pack, not parsed from English**
+    — a named boundary. Falsifier: an undeclared relation is used, a rule fires
+    without its facts, or the reader claims it translated the sentence itself.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
