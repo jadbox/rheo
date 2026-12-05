@@ -3427,6 +3427,261 @@ fn prove_rescan() -> Option<RescanCertificate> {
     })
 }
 
+/// One key-count histogram, with the compiled cases and mutants that proved it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyHistogramCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn key_histogram_certificate() -> Option<KeyHistogramCertificate> {
+    static CERT: std::sync::OnceLock<Option<KeyHistogramCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_key_histogram)
+}
+
+/// A per-key count rescan is one pass into a histogram. The fixture is the
+/// same shape the law emits; the compiled differential and two mutants are the
+/// proof. A shape that does not read as the law refuses before the oracle.
+fn prove_key_histogram() -> Option<KeyHistogramCertificate> {
+    const FIXTURE: &str = "let (blades, grades) = x;\nlet mut total = 0usize;\nfor &grade in grades {\n    let actual_count = blades.iter().filter(|b| b.count_ones() as usize == grade).count();\n    total += actual_count;\n}\ntotal";
+    let (emitted, count) = rewrite_key_histogram(FIXTURE, &|| {
+        Some(KeyHistogramCertificate {
+            cases: 0,
+            mutants: 0,
+        })
+    });
+    if count != 1 {
+        return None;
+    }
+    let cases: Vec<String> = vec![
+        "(&[], &[])".to_string(),
+        "(&[0usize], &[0usize])".to_string(),
+        "(&[0, 1, 1], &[0, 1, 2])".to_string(),
+        "(&[3, 7, 1, 7], &[0, 1, 2, 3])".to_string(),
+    ];
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference: FIXTURE,
+            candidate: &emitted,
+            input: "(&[usize], &[usize])",
+            output: "usize",
+            cases: &cases,
+        },
+    );
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mut mutants = 0usize;
+    for mutant in [
+        emitted.replacen("+= 1;", "+= 2;", 1),
+        emitted.replacen(".or_insert(0usize)", ".or_insert(1usize)", 1),
+    ] {
+        if matches!(
+            crate::text_oracle::judge(
+                crate::text_oracle::OracleKind::Rust,
+                &crate::text_oracle::Differential {
+                    reference: FIXTURE,
+                    candidate: &mutant,
+                    input: "(&[usize], &[usize])",
+                    output: "usize",
+                    cases: &cases,
+                },
+            ),
+            crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+        ) {
+            mutants += 1;
+        }
+    }
+    (mutants >= 2).then_some(KeyHistogramCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
+/// A per-key count rescan in one function body: replace
+/// `for k in keys { let n = coll.iter().filter(|x| f(x) == k).count(); ... }`
+/// with one histogram pass and a lookup per key.
+pub fn key_count_histogram(text: &str) -> (String, usize) {
+    rewrite_key_histogram(text, &key_histogram_certificate)
+}
+
+/// The same law with an injected certificate. The no-bypass test passes
+/// `|| None`: a rescan that cannot be proved must not rewrite.
+pub fn key_count_histogram_with(
+    text: &str,
+    certify: impl Fn() -> Option<KeyHistogramCertificate>,
+) -> (String, usize) {
+    rewrite_key_histogram(text, &certify)
+}
+
+fn rewrite_key_histogram(
+    text: &str,
+    certify: &dyn Fn() -> Option<KeyHistogramCertificate>,
+) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((consumed, block)) =
+            key_histogram_at(&lines[at..]).filter(|_| certify().is_some())
+        {
+            out.push(block);
+            rewritten += 1;
+            at += consumed;
+        } else {
+            out.push(lines[at].to_string());
+            at += 1;
+        }
+    }
+    (out.join("\n"), rewritten)
+}
+
+/// One loop whose body counts a filtered collection per key. The loop must be
+/// a `for &k in keys` over a path, the count a single `let n = coll.iter()
+/// .filter(|x| key == k).count()`, and the key a pure expression of the
+/// binder. Anything else refuses by returning `None`.
+fn key_histogram_at(window: &[&str]) -> Option<(usize, String)> {
+    let first = *window.first()?;
+    let indent = &first[..first.len() - first.trim_start().len()];
+    let header = first.trim().strip_prefix("for ")?;
+    let (pattern, keys) = header.split_once(" in ")?;
+    let keys = keys.strip_suffix(" {")?;
+    let binding = pattern.strip_prefix('&')?;
+    if !identifier(binding) || !is_path(keys) {
+        return None;
+    }
+    let mut depth = 1usize;
+    let mut end = None;
+    for (index, line) in window.iter().enumerate().skip(1) {
+        depth += line.matches('{').count();
+        depth -= line.matches('}').count();
+        if depth == 0 {
+            end = Some(index);
+            break;
+        }
+    }
+    let end = end?;
+    let mut at = 1usize;
+    while at < end {
+        if window[at].trim_start().starts_with("let ") {
+            let mut last = at;
+            let mut statement = String::new();
+            while last < end {
+                statement.push_str(window[last].trim());
+                if window[last].trim_end().ends_with(';') {
+                    break;
+                }
+                last += 1;
+            }
+            if last < end
+                && let Some((name, coll, binder, key)) = parse_key_count(&statement, binding)
+            {
+                let hist = format!("by_{binding}");
+                if window[..=end]
+                    .iter()
+                    .any(|line| line.contains(&format!("{hist}.")) || line.contains(&format!("{hist} ")))
+                {
+                    return None;
+                }
+                let mut block = String::new();
+                block.push_str(&format!(
+                    "{indent}let mut {hist} = std::collections::BTreeMap::new();\n"
+                ));
+                block.push_str(&format!("{indent}for &{binder} in {coll}.iter() {{\n"));
+                block.push_str(&format!(
+                    "{indent}    *{hist}.entry({key}).or_insert(0usize) += 1;\n"
+                ));
+                block.push_str(&format!("{indent}}}\n"));
+                let mut index = 0usize;
+                while index <= end {
+                    if index == at {
+                        block.push_str(&format!(
+                            "{indent}    let {name} = {hist}.get(&{binding}).copied().unwrap_or(0);\n"
+                        ));
+                        index = last + 1;
+                        continue;
+                    }
+                    block.push_str(window[index]);
+                    block.push('\n');
+                    index += 1;
+                }
+                return Some((end + 1, block.trim_end_matches('\n').to_string()));
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The count statement's `(name, collection, binder, key)` when it is the one
+/// shape the histogram law owns.
+fn parse_key_count(statement: &str, binding: &str) -> Option<(String, String, String, String)> {
+    let (name, rest) = statement.strip_prefix("let ")?.split_once(" = ")?;
+    let (coll, rest) = rest.split_once(".iter().filter(|")?;
+    let (binder, rest) = rest.split_once("| ")?;
+    let (condition, rest) = rest.split_once(").count();")?;
+    if !rest.is_empty() {
+        return None;
+    }
+    let (key, seen) = condition.rsplit_once(" == ")?;
+    if seen.trim() != binding
+        || !identifier(name)
+        || !is_path(coll)
+        || !identifier(binder)
+        || !key.contains(binder)
+        || !pure_hist_key(key)
+    {
+        return None;
+    }
+    Some((
+        name.to_string(),
+        coll.to_string(),
+        binder.to_string(),
+        key.to_string(),
+    ))
+}
+
+/// A key expression is data over the binder: no comparison, call separator,
+/// assignment, block, closure, or statement. A method call is admitted (the
+/// key itself is pure), unlike a count predicate.
+fn pure_hist_key(expr: &str) -> bool {
+    !expr.is_empty()
+        && !expr.contains("==")
+        && !expr.contains(';')
+        && !expr.contains('{')
+        && !expr.contains('}')
+        && !expr.contains('|')
+        && !expr.contains(',')
+        && !expr.contains('?')
+        && expr.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '_' | '.'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | ' '
+                        | '+'
+                        | '-'
+                        | '*'
+                        | '/'
+                        | '%'
+                        | '&'
+                        | '<'
+                        | '>'
+                        | '!'
+                        | '\''
+                        | '"'
+                        | ':'
+                )
+        })
+}
+
 /// A later op that observes the removed sort's order.
 fn order_sensitive(chain: &str) -> bool {
     [
@@ -5839,7 +6094,7 @@ mod dead_store_tests {
 
 #[cfg(test)]
 mod fold_tests {
-    use super::{CountCertificate, FoldCertificate, MapCountCertificate, RescanCertificate, SumCertificate};
+    use super::{CountCertificate, FoldCertificate, KeyHistogramCertificate, MapCountCertificate, RescanCertificate, SumCertificate};
 
     // The engine is process-free. These engine tests exercise the guards and
     // the emission with a fixture certificate; the compiled proof and the
@@ -6121,6 +6376,42 @@ mod fold_tests {
                 "}",
             )
         );
+    }
+
+    /// A per-key count rescan is one histogram pass, not one scan per key.
+    #[test]
+    fn a_per_key_count_rescan_is_one_histogram() {
+        let source = "    for &grade in grades {\n        let expected_count = expected(grade);\n        let actual_count = blades\n            .iter()\n            .filter(|b| b.count_ones() as usize == grade)\n            .count();\n        if actual_count != expected_count {\n            return false;\n        }\n    }\n    true";
+        let (out, n) = super::key_count_histogram_with(source, || {
+            Some(KeyHistogramCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        });
+        assert_eq!(n, 1, "{out}");
+        assert!(
+            out.contains("let mut by_grade = std::collections::BTreeMap::new();"),
+            "{out}"
+        );
+        assert!(out.contains("for &b in blades.iter()"), "{out}");
+        assert!(
+            out.contains("*by_grade.entry(b.count_ones() as usize).or_insert(0usize) += 1;"),
+            "{out}"
+        );
+        assert!(
+            out.contains("let actual_count = by_grade.get(&grade).copied().unwrap_or(0);"),
+            "{out}"
+        );
+        assert!(out.contains("let expected_count = expected(grade);"), "{out}");
+        assert!(out.contains("return false;"), "{out}");
+    }
+
+    #[test]
+    fn a_disabled_key_histogram_certificate_refuses_the_rescan() {
+        let source = "    for &grade in grades {\n        let actual_count = blades.iter().filter(|b| b.count_ones() as usize == grade).count();\n        total += actual_count;\n    }\n    total";
+        let (out, n) = super::key_count_histogram_with(source, || None);
+        assert_eq!(n, 0, "{out}");
+        assert!(out.contains("let actual_count = blades.iter()"), "{out}");
     }
 
     /// A filter over `iter()` passes `&Item`, so `|&&m|` is the common

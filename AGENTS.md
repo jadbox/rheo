@@ -3656,6 +3656,22 @@ review rules for every change.
     not redundant operations. Falsifier: a compile-only test is accepted as a
     covering oracle, or a peephole is counted as an essential reduction.
 
+318. **A per-key count rescan is one histogram pass.** `key_count_histogram`
+    reads `for &k in keys { let n = coll.iter().filter(|x| f(x) == k).count();
+    ... }` and emits one `BTreeMap` pass over `coll` plus a lookup per key. The
+    guard is a path collection, a plain binder, a pure key expression of the
+    binder, the loop variable as the key, and no histogram-name collision; a
+    different predicate, a mutated collection, a range, or a reference pattern
+    refuses. The certificate is a compiled differential (4 cases, 2 mutants
+    dead) and `|| None` refuses (no bypass). The first production site is the
+    authorized Clifford `discovery/products.rs:spans_all_grades`:
+    **O(grades * blades) -> O(blades + grades)**, 5 insertions / 4 deletions,
+    `check` exact, 50/50 discovery tests and the two `entity_blade_set` tests
+    green, branch `rheo/histogram` (`44d37f6`). The claim is algorithmic
+    passes, not lines. Falsifier: a non-pure key is admitted, a mutated
+    collection is hoisted, or the histogram disagrees with the rescan on a
+    compiled case.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -2063,6 +2063,7 @@ fn rust_source_laws(
     let (text, counts) = rheo_reason::optimize::two_pass_counts(&text);
     let (text, mapped) = rheo_reason::optimize::map_count(&text);
     let (text, hist) = rheo_reason::optimize::rescan_to_histogram(&text);
+    let (text, key_hist) = rheo_reason::optimize::key_count_histogram(&text);
     let (text, arg) = rheo_reason::optimize::argmin_loop(&text);
     // The site's own proof: the law returns the certificate that gated it, so
     // the printed proof is the rewrite's, not a fixed fixture.
@@ -2081,7 +2082,7 @@ fn rust_source_laws(
     let (text, k) = rheo_reason::optimize::find_loops(&text);
     (
         text,
-        hist + sums + counts + mapped + arg + sort + a + b + c + d + e + f + g + h + i + j + k,
+        hist + sums + counts + mapped + arg + sort + a + b + c + d + e + f + g + h + i + j + k + key_hist,
         certificate,
     )
 }

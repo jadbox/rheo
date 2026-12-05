@@ -200,6 +200,47 @@ fn the_implied_guard_is_live_on_compiled_code() {
 }
 
 #[test]
+fn the_key_histogram_law_is_live_on_compiled_code() {
+    let _ = rheo_rust::oracle::install();
+    let source = "    let mut total = 0usize;\n    for &grade in grades {\n        let actual_count = blades.iter().filter(|b| b.count_ones() as usize == grade).count();\n        total += actual_count;\n    }\n    total";
+    let (emitted, count) = rheo_reason::optimize::key_count_histogram(source);
+    assert_eq!(count, 1, "the law did not fire\n{emitted}");
+    let reference = format!("let (blades, grades) = x;\n{source}");
+    let candidate = format!("let (blades, grades) = x;\n{emitted}");
+    let cases: Vec<String> = vec![
+        "(&[], &[])".to_string(),
+        "(&[0usize], &[0usize])".to_string(),
+        "(&[0, 1, 1], &[0, 1, 2])".to_string(),
+        "(&[3, 7, 1, 7], &[0, 1, 2, 3])".to_string(),
+    ];
+    let verdict = differential(&Differential {
+        reference: &reference,
+        candidate: &candidate,
+        input: "(&[usize], &[usize])",
+        output: "usize",
+        cases: &cases,
+    });
+    assert!(matches!(verdict, Verdict::Live { .. }), "{verdict:?}");
+    for mutant in [
+        emitted.replace("+= 1;", "+= 2;"),
+        emitted.replace(".or_insert(0usize)", ".or_insert(1usize)"),
+    ] {
+        let candidate = format!("let (blades, grades) = x;\n{mutant}");
+        let verdict = differential(&Differential {
+            reference: &reference,
+            candidate: &candidate,
+            input: "(&[usize], &[usize])",
+            output: "usize",
+            cases: &cases,
+        });
+        assert!(
+            matches!(verdict, Verdict::UnknownWeakOracle { .. }),
+            "a mutant survived: {verdict:?}\n{mutant}"
+        );
+    }
+}
+
+#[test]
 fn the_law_output_matches_the_two_pass_reference_on_compiled_code() {
     // The engine is process-free; this boundary installs the Rust oracle.
     let _ = rheo_rust::oracle::install();
