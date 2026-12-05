@@ -521,6 +521,13 @@ impl EGraph {
         self.best_member_of(root).map(|best| self.reconstruct(best))
     }
 
+    /// The profile of the realization `extract` would choose. The certificate
+    /// reports this, not the class's best-case member.
+    pub fn extracted_profile(&mut self, root: usize) -> Option<ResourceProfile> {
+        self.best_member_of(root)
+            .map(|best| self.profiles[best])
+    }
+
     fn best_member_of(&mut self, root: usize) -> Option<usize> {
         let root = self.find(root);
         let mut members = Vec::new();
@@ -606,25 +613,33 @@ impl EGraph {
 
     fn node_profile(&self, node: &ENode) -> ResourceProfile {
         let zero = ResourceProfile {
-            passes: Cost::Zero,
+            passes: 0,
             comparisons: Cost::Zero,
             allocs: Cost::Zero,
             extra_space: Cost::Zero,
         };
-        let mut result = match node {
+        let own = match node {
             ENode::App { op, .. } => op_profile(op),
             ENode::Fold { step, .. } => op_profile(step),
             ENode::Leaf(_) | ENode::Let { .. } | ENode::Seq(_) => zero,
         };
-        for arg in node.children() {
-            let arg = self.profiles.get(arg).copied().unwrap_or(zero);
-            result = ResourceProfile {
-                passes: result.passes.max(arg.passes),
-                comparisons: result.comparisons.max(arg.comparisons),
-                allocs: result.allocs.max(arg.allocs),
-                extra_space: result.extra_space.max(arg.extra_space),
-            };
+        let mut result = own;
+        let mut summed = 0u32;
+        for child in node.children() {
+            let child = self.profiles.get(child).copied().unwrap_or(zero);
+            summed += child.passes;
+            result.comparisons = result.comparisons.max(child.comparisons);
+            result.allocs = result.allocs.max(child.allocs);
+            result.extra_space = result.extra_space.max(child.extra_space);
+            result.passes = result.passes.max(child.passes);
         }
+        result.passes = match node {
+            // A sequence of effects traverses once per effect; a binding's
+            // value and its body both run. An application or a fold is one
+            // traversal of its source, so its own count bounds its children.
+            ENode::Seq(_) | ENode::Let { .. } => summed,
+            _ => result.passes,
+        };
         result
     }
 }
@@ -758,21 +773,21 @@ fn op_profile(op: &str) -> ResourceProfile {
         "sort_by" => profile(RealizationForm::SortThenFirst),
         "argmin" => profile(RealizationForm::SingleScanMin),
         "first" => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Const,
             extra_space: Cost::Const,
         },
         "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all" => {
             ResourceProfile {
-                passes: Cost::Const,
+                passes: 1,
                 comparisons: Cost::Linear,
                 allocs: Cost::Const,
                 extra_space: Cost::Const,
             }
         }
         _ => ResourceProfile {
-            passes: Cost::Zero,
+            passes: 0,
             comparisons: Cost::Zero,
             allocs: Cost::Zero,
             extra_space: Cost::Zero,
@@ -1080,6 +1095,24 @@ mod tests {
         graph.saturate(guards(), 8);
         assert_eq!(graph.find(l), graph.find(r));
         graph.verify(l, r).expect("the let congruence checks");
+    }
+
+
+    #[test]
+    fn a_sequence_of_two_folds_costs_two_passes() {
+        let mut graph = EGraph::new();
+        let sequence = CoreIR::seq(vec![
+            fold("count", CoreIR::place("xs")),
+            fold("sum", CoreIR::place("xs")),
+        ]);
+        let id = graph.add(&sequence);
+        assert_eq!(
+            graph.extracted_profile(id).expect("profile").passes,
+            2,
+            "two effects traverse twice"
+        );
+        let one = graph.add(&fold("count", CoreIR::place("xs")));
+        assert_eq!(graph.extracted_profile(one).expect("profile").passes, 1);
     }
 
     #[test]

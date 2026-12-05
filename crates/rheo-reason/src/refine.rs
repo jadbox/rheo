@@ -49,8 +49,10 @@ pub enum Cost {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct ResourceProfile {
-    /// Full traversals of the collection by the law's steps.
-    pub passes: Cost,
+    /// Full traversals of the collection by the law's steps. An exact count,
+    /// not a ladder: two passes and one pass are both O(n), and the fusion
+    /// law's whole claim is that the count falls from 2 to 1.
+    pub passes: u32,
     /// Key/equality comparisons as a function of n.
     pub comparisons: Cost,
     /// Allocation events (0, 1, …).
@@ -64,15 +66,14 @@ impl ResourceProfile {
     /// better; `Some(false)` if any axis is worse; `None` if the axes trade.
     pub fn dominates(&self, before: &Self) -> Option<bool> {
         let axes = [
-            (self.passes, before.passes),
             (self.comparisons, before.comparisons),
             (self.allocs, before.allocs),
             (self.extra_space, before.extra_space),
         ];
-        if axes.iter().any(|(after, before)| after > before) {
+        if self.passes > before.passes || axes.iter().any(|(after, before)| after > before) {
             return Some(false);
         }
-        if axes.iter().any(|(after, before)| after < before) {
+        if self.passes < before.passes || axes.iter().any(|(after, before)| after < before) {
             Some(true)
         } else {
             None
@@ -121,37 +122,37 @@ impl RealizationForm {
 pub fn profile(form: RealizationForm) -> ResourceProfile {
     match form {
         RealizationForm::SortThenFirst => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::NLogN,
             allocs: Cost::Const,
             extra_space: Cost::Linear,
         },
         RealizationForm::SingleScanMin => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
         },
         RealizationForm::ImperativeArgMin | RealizationForm::SingleScanArgMin => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
         },
         RealizationForm::TwoPass => ResourceProfile {
-            passes: Cost::Const,
+            passes: 2,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
         },
         RealizationForm::FusedOnePass => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
         },
         _ => ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
@@ -185,12 +186,12 @@ impl Refinement {
     /// `accepted`.
     pub fn accepted_normalization(&self) -> bool {
         let axes = [
-            (self.after.passes, self.before.passes),
             (self.after.comparisons, self.before.comparisons),
             (self.after.allocs, self.before.allocs),
             (self.after.extra_space, self.before.extra_space),
         ];
         self.to.canonical_rank() > self.from.canonical_rank()
+            && self.after.passes <= self.before.passes
             && axes.iter().all(|(after, before)| after <= before)
             && self
                 .obligations
@@ -328,16 +329,26 @@ mod tests {
     }
 
     #[test]
+    fn two_passes_and_one_pass_are_distinct() {
+        let two = profile(RealizationForm::TwoPass);
+        let fused = profile(RealizationForm::FusedOnePass);
+        assert_eq!(two.passes, 2);
+        assert_eq!(fused.passes, 1);
+        assert_eq!(fused.dominates(&two), Some(true));
+        assert_eq!(two.dominates(&fused), Some(false));
+    }
+
+    #[test]
     fn an_equal_or_worse_profile_is_not_a_refinement() {
         let equal = ResourceProfile {
-            passes: Cost::Const,
+            passes: 1,
             comparisons: Cost::Linear,
             allocs: Cost::Zero,
             extra_space: Cost::Const,
         };
         assert_eq!(equal.dominates(&equal), None);
         let worse = ResourceProfile {
-            passes: Cost::Const,
+            passes: 2,
             comparisons: Cost::Quad,
             allocs: Cost::Const,
             extra_space: Cost::Linear,

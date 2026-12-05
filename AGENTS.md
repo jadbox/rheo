@@ -2835,6 +2835,17 @@ review rules for every change.
     clippy 0. Falsifier: an adapter names an engine module outside the API, or a
     stale spelling assertion passes a duplicate definition.
 
+258. **A pass count is exact, not a cost class.** S1.3: `ResourceProfile.passes`
+    was a `Cost` ladder, so `TwoPass` and `FusedOnePass` had **identical**
+    profiles and the 2 -> 1 fusion claim was unprovable. `passes` is now an
+    exact `u32`: a sequence of effects sums its traversals (two folds cost
+    two), a binding's value and body both run, and an application or fold is
+    one traversal of its source (an iterator chain's children do not add a
+    second). Measured: `TwoPass` 2 vs `FusedOnePass` 1 dominates; a `Seq` of
+    two folds profiles 2; `rheo-reason` lib 544, `rheo-host` 78, workspace
+    check clean, clippy 0. Falsifier: two realization forms with different
+    traversal counts share a profile, or a sequence of two scans profiles one.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
