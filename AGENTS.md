@@ -2788,6 +2788,8 @@ review rules for every change.
 
 249. **The whitespace collapse has one definition.** `contract::canonical` (the free fn) and `reader_cert::normalize` were byte-identical (`split_whitespace().join(" ")`); they are one `block::collapse_whitespace`, `one_collapse_whitespace` red-before/green-after, **net -1**, quotient **6 -> 5**. The `contract` `self.canonical` method is a different law and stays. `rheo-reason` lib 537, clippy 0. Falsifier: the free helper returns, or the method is merged with it.
 
+250. **A natural closed spec factors one group losslessly.** S2.3: the fetched Koragraph `type-hierarchies` page (13,090 chars after tag stripping; saved under `tmpagent/normative/`) yields **86 specs / 1 group** — `a type` over `whole number` and `piece of text` — with `covered == rederived == 2` (zero ledger diff). This is the first **natural** (fetched) corpus that `factor_document` factors cleanly; the group is small and prevalence is not claimed. `a_natural_closed_spec_factors_losslessly` pins it. Falsifier: the natural group is not lossless, or a fragment is counted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
