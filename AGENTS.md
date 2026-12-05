@@ -3902,7 +3902,11 @@ review rules for every change.
     wrapper was the remaining duplicated body. Measured: **3,883 insertions /
     24,464 deletions = net -20,581 lines**, **18.32 -> 17.33 MB (-5.4%)**;
     `clifford` **1,630 + 236** green, clippy 0, fmt clean; `main` `be59ec5`,
-    pushed to `jadbox`. Falsifier: a term-removing wrapper is delegated, or a
+    pushed to `jadbox`. **Sandwich/Antisandwich** (a 3-factor product) is the
+    same law: a non-specializing versor wrapper delegates, **net -169 lines**
+    across the four versor algebras, `main` `f835486`, suite green. The
+    `Transform` wrapper is required impl scaffolding (a one-line delegation),
+    not waste. Falsifier: a term-removing wrapper is delegated, or a
     delegated product differs on the algebra suite.
 
 336. **A generated-code reduction is a first-class win.** The generator is the
