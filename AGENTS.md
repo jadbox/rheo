@@ -2776,6 +2776,8 @@ review rules for every change.
 
 243. **A site body projects to the e-graph terms; the quoted statement is not the site.** S2.1b: `optimize::site_term(slice)` returns `first(sort_by(place, key))` plus the obligations `proven_guards` proved, and `BodyFact` carries `site: Option<CoreIR>` and `guards: Guards`. The receipt uses the site term when present, canonicalizes with the intersection of the pair guards, and compares the specializations to the canonical forms. Measured: two `sort_by().first()` bodies (keys `|x| *x` and `|x| *x * 2`) are a **quoted `Seq`** pair with no site (not a candidate) and an **`argmin`** pair with the site projection (`skeleton=app`, `params=1`, `candidate=true`); the witness is `the_site_projection_lets_an_eclass_pair_restore`. Meanwhile the copula pair `patterns::is_copula_token`/`consistency::is_copula` is one definition: **net -6**, quotient **10 -> 9**. Falsifier: a quoted body is called a site, or a site pair is not a candidate.
 
+244. **The site projection is measured on a real green-suite corpus.** The synthetic `tmpagent/site-pair` crate (one test, three functions) has two `sort_by().first()` bodies (`|x| *x`, `|x| *x * 2`) and an `argmin` body. The census groups the two sort bodies (`stmt,retif,return`) and the site projection turns them into an `argmin` pair: `skeleton=app`, `group=2`, `params=1`, `restores=true`, `saved=1`, `dr=0`, **candidate=true**. Without the projection the same pair is a quoted `Seq` (the hermetic red-before) and not a candidate. The corpus is authored; the candidate is real, prevalence is not claimed. Falsifier: the real corpus pair is not a candidate, or the projection is only a fixture.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
