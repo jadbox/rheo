@@ -44,6 +44,7 @@ pub mod plan;
 pub mod program_plan;
 pub mod project_complex;
 pub mod proof;
+pub mod propose;
 pub mod prose;
 pub mod prose_plan;
 pub mod reader_cert;
@@ -78,6 +79,7 @@ pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use error::EngineError;
 pub use evidence::{Ledger, Observation, RulePack, RuleVerifier, Step};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
+pub use propose::RuleProposal;
 pub use reason::{
     Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,
     Stats, evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,

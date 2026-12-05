@@ -2666,6 +2666,18 @@ review rules for every change.
     real `filter,map` pair stays refused. Falsifier: a zero/negative projection
     is a candidate, or a landed cluster's real delta is not measured.
 
+228. **A proposed rule is scanned, never admitted.** S2.3(ii): a candidate
+    `P(?x) :- C(?x)` is read over every attested `C(y)`. A proven `!P(y)` is a
+    counterexample and rejects immediately; a lone `!p` is not an
+    `Answer::Contradiction` (the positive query is `Unknown`), so the scan asks
+    the negative orientation. An unattested `P(y)` is an explicit `Unknown`
+    query, never an inference. Only a fully attested rule is `Consistent`, and
+    even then it is a proposal, never `Observed` (decision 0029). A join, a
+    constant, or a negated head is a named refusal. Measured: `propose_rule`
+    **5 tests**, `rheo-reason` lib **537**, clippy 0. Falsifier: a
+    counterexample-bearing candidate is proposed, or an unattested case is
+    inferred.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
