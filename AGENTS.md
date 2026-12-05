@@ -3505,10 +3505,12 @@ review rules for every change.
     (`return entries.reduce((total, entry) => total + entry.score, 0);`); the
     covering node test is green and a doubled-score mutant fails it;
     `rheo-ts` 141 + fold 2 + node_oracle 2, engine 591, ratchet 2, clippy 0.
-    Boundary: the `inbox` app has no package test, so the host's write path
-    (which requires a package) is not run there; the law's node test is the
-    covering oracle. Falsifier: a non-sum expression rewrites, a surviving
-    mutant passes, or a process can hold only one language's oracle.
+    A controlled package (`tmpagent/ts-sum-package`, `package.json` +
+    `node --test`) is **written** by `optimize … and overwrite`: `inbox.ts`
+    becomes the reduce, `node --test` is green, and a doubled-score mutant
+    fails. The package is gitignored, not a product. Falsifier: a non-sum
+    expression rewrites, a surviving mutant passes, a preview writes, or a
+    process can hold only one language's oracle.
 
 ## Working method
 
