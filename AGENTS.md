@@ -2643,6 +2643,17 @@ review rules for every change.
     closure-parameter candidate whose real delta is not negative lands, or a
     control/std skeleton is reported as a candidate.
 
+226. **The census is production bodies; a test module is not a body.** `bodies`
+    skipped `#[test]`/`tokio::test` attributes but counted helpers inside
+    `#[cfg(test)] mod tests`, so three byte-identical `activate_all` bodies in
+    `rheo-dzog-render` invented a 3-member cluster and inflated the denominator.
+    `in_test_module` now skips any body inside a `#[cfg(test)]` module (rule 99
+    excludes tests from the dead-code audit for the same reason). Measured:
+    `crates/` **4606 -> 4484** accepted (36 operations, 0.78% -> **0.80%**); the
+    dzog HEAD **1875 -> 1725** (5 operations, **0.28%**); the `activate_all`
+    cluster is gone. Falsifier: a production body is skipped as a test, or a
+    test helper is counted as production.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

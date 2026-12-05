@@ -167,6 +167,9 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             if preamble.contains("#[test]") || preamble.contains("#[tokio::test]") {
                 continue;
             }
+            if in_test_module(&text, at) {
+                continue;
+            }
             let slice = &text[at..=close];
             if slice.contains("use super::*") {
                 continue;
@@ -509,6 +512,36 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// A body inside a `#[cfg(test)]` module is test scaffolding, not user code.
+/// The census previously counted `mod tests` helpers (three byte-identical
+/// `activate_all` bodies in `rheo-dzog-render`), inflating the denominator and
+/// inventing a cluster.
+fn in_test_module(text: &str, at: usize) -> bool {
+    let mut from = 0usize;
+    while from < at {
+        let Some(found) = text[from..at].find("#[cfg(test)]") else {
+            break;
+        };
+        let after = from + found + "#[cfg(test)]".len();
+        let Some(relative) = text[after..at].find("mod ") else {
+            break;
+        };
+        let module = after + relative;
+        let Some(brace) = text[module..].find('{') else {
+            break;
+        };
+        let open = module + brace;
+        let Some(close) = matching(text, open) else {
+            break;
+        };
+        if open < at && at < close {
+            return true;
+        }
+        from = close + 1;
+    }
+    false
+}
+
 fn function_item(text: &str, at: usize) -> bool {
     let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let prefix = text[line_start..at].trim();
@@ -558,6 +591,13 @@ mod tests {
         let spec = project_prose("census", "returns `x`.").expect("quote");
         let body = body_from_spec(&spec).expect("body");
         assert_eq!(body.operation(), Err("quote"));
+    }
+
+    #[test]
+    fn a_test_module_helper_is_not_a_body() {
+        let text = "#[cfg(test)]\nmod tests {\n    fn helper() {}\n}\nfn real() {}\n";
+        assert!(in_test_module(text, text.find("helper").unwrap()));
+        assert!(!in_test_module(text, text.find("real").unwrap()));
     }
 
     #[test]
