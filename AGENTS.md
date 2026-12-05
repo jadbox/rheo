@@ -3727,16 +3727,18 @@ review rules for every change.
     check.
 
 323. **A satisfied contract is a two-span proof, not silence.** The contract
-    locator exposes `ContractProof { doc, body, law }` for `Verdict::Satisfied`;
-    a proof is not a finding and a refusal is not a proof. Measured:
-    `tmpagent/fracture-site` `src/lib.rs:7` (doc `energy >= 1.8`) vs `:8`
-    (body `energy >= 1.8`), law `guard`, with
-    `cleave_threshold_is_the_documented_one` as the site's covering test and
-    `a_satisfied_pair_cites_both_sides` as the library gate. The real `./crates`
-    is **0 proven / 0 pairs / 4 refusals** (the shared skip removed
-    tests/examples); Clifford is **0/0/0**. The fixture is controlled, not yet
-    a product pair. Falsifier: a satisfied pair cites one side, a refusal is
-    called a proof, or silence is reported as a proof.
+    locator exposes `ContractProof { name, doc, body, law }` for
+    `Verdict::Satisfied`; a proof is not a finding and a refusal is not a
+    proof. The locator skips attributes (`#[inline]`, `#[must_use]`) between
+    the doc block and the `fn`: Clifford's `#[inline]` hid every contract and
+    the scan was 0/0/0. Measured after the fix: `crates/clifford` **5 proven,
+    7 pairs, 8 refusals**, `clifford-codegen` **2 proven, 0, 0**. First product
+    proof: `Multivector::basis_vector`, doc `# Panics Panics if i >= S::DIM` at
+    `algebra/multivector.rs:221` vs `assert!(i < S::DIM, ...)` at `:247`, law
+    `guard`; covering test `test_basis_vector` green. The 7 pairs are real
+    `# Safety`-on-safe-fn findings (`wrappers.rs` `new_unchecked` family), not
+    proofs. Falsifier: a satisfied pair cites one side, a refusal is called a
+    proof, an attribute hides a contract, or silence is reported as a proof.
 
 ## Working method
 

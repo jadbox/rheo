@@ -259,7 +259,10 @@ fn report(dir: &Path) -> Result<(), String> {
             refusals.len()
         );
         for proof in proofs.iter().take(5) {
-            println!("  proven: {} vs {} ({})", proof.doc, proof.body, proof.law);
+            println!(
+                "  proven: {} {} vs {} ({})",
+                proof.name, proof.doc, proof.body, proof.law
+            );
         }
         for (doc, body, law) in pairs.iter().take(5) {
             println!("  {doc} vs {body} ({law})");

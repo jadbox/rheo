@@ -29,6 +29,7 @@ pub struct ContractRefusal {
 /// it. This is the positive cross-projection receipt; both sides are cited.
 #[derive(Clone, Debug)]
 pub struct ContractProof {
+    pub name: String,
     pub doc: String,
     pub body: String,
     pub law: String,
@@ -147,6 +148,10 @@ fn scan(path: &Path, report: &mut ContractReport) {
                 doc_lines.push(doc.trim());
                 doc_line = cursor - 1;
                 cursor -= 1;
+            } else if above.starts_with("#[") && above.ends_with(']') {
+                // An attribute (`#[inline]`, `#[must_use]`) sits between the
+                // doc block and the `fn`; it does not detach the contract.
+                cursor -= 1;
             } else {
                 break;
             }
@@ -183,6 +188,7 @@ fn scan(path: &Path, report: &mut ContractReport) {
             }
             rheo_reason::contract::Verdict::Satisfied => {
                 report.proofs.push(ContractProof {
+                    name: name.to_string(),
                     doc: doc_span.clone(),
                     body: body.clone(),
                     law: contract_law(&doc).to_string(),
@@ -252,9 +258,26 @@ mod tests {
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert_eq!(proofs[0].name, "cleave");
         assert!(proofs[0].doc.contains("lib.rs:"), "{proofs:?}");
         assert!(proofs[0].body.contains("lib.rs:"), "{proofs:?}");
         assert_eq!(proofs[0].law, "guard");
         assert!(findings(&dir).is_empty());
+    }
+
+    /// `#[inline]` between the doc block and the `fn` does not detach the
+    /// contract; Clifford's `# Panics`/`# Safety` docs sit behind it.
+    #[test]
+    fn a_doc_attribute_does_not_hide_the_contract() {
+        let dir = std::env::temp_dir().join("rheo-contracts-attr");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\n#[inline]\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+        );
+        let proofs = proofs(&dir);
+        assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert_eq!(proofs[0].law, "guard");
+        assert_eq!(proofs[0].name, "cleave");
     }
 }
