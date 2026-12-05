@@ -2654,6 +2654,18 @@ review rules for every change.
     cluster is gone. Falsifier: a production body is skipped as a test, or a
     test helper is counted as production.
 
+227. **A projected reduction must shrink, and a landing measures the delta.**
+    `ReductionReceipt.candidate` ignored its own documented `saved_lines > 0`
+    gate, so a non-shrinking cluster was blessed: the `filter,map` pair
+    projected `saved=0` and the landed rewrite measured **+5** lines (rustfmt
+    expands the closure). The gate now refuses a zero-or-negative projection;
+    the receipt ranks, the landing measures. Measured: the synthetic
+    `tmpagent/width-corpus` (five region totals, one `filter,map,reduce` fold,
+    `saved=13`) lands as `region_revenue` at **10 insertions / 22 deletions
+    (net -12)**, suite green, `check` **6/6 byte-exact**, operations 5 -> 1; the
+    real `filter,map` pair stays refused. Falsifier: a zero/negative projection
+    is a candidate, or a landed cluster's real delta is not measured.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

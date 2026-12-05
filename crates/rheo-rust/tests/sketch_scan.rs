@@ -171,6 +171,36 @@ fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
 }
 
 #[test]
+fn a_projection_that_does_not_shrink_is_not_a_candidate() {
+    // The real `filter,map` pair (`identifiers_of`/`literals_of`) projected
+    // `saved=0` and the landed rewrite measured **+5** source lines: rustfmt
+    // expanded the closure argument, so each call site grew. The receipt must
+    // refuse a zero-or-negative projection; only a landing measures the delta.
+    let short = vec![
+        fact(
+            "identifiers_of",
+            "pub fn identifiers_of(toks: &[Token]) -> i64 {\n    toks.iter().filter(|t| t.is_id).map(|t| t.text).sum()\n}\n",
+            vec!["reduce"],
+        ),
+        fact(
+            "literals_of",
+            "pub fn literals_of(toks: &[Token]) -> i64 {\n    toks.iter().filter(|t| t.is_literal).map(|t| t.text).sum()\n}\n",
+            vec!["reduce"],
+        ),
+    ];
+    let clusters = rheo_rust::census::sketch_scan(&short);
+    let receipt = clusters
+        .iter()
+        .find(|cluster| cluster.sketch == "reduce")
+        .and_then(|cluster| cluster.receipt.as_ref())
+        .expect("fold receipt");
+    assert!(receipt.restores, "{receipt:?}");
+    assert_eq!(receipt.skeleton, "fold", "{receipt:?}");
+    assert!(receipt.saved_lines <= 0, "the projection does not shrink: {receipt:?}");
+    assert!(!receipt.candidate, "a non-shrinking projection is refused: {receipt:?}");
+}
+
+#[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);

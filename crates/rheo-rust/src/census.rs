@@ -270,9 +270,14 @@ pub struct ReductionReceipt {
     pub shared_lines: usize,
     /// One line per call site: the target shape, re-checked on the real rewrite.
     pub call_lines: usize,
-    /// `source_lines - (shared_lines + call_lines)`: the projected saving.
+    /// `source_lines - (shared_lines + call_lines)`: the projected saving. It
+    /// is a lower bound: a call site that rustfmt expands can shrink it, even
+    /// past zero. The `filter,map` pair projected `saved=0` and the landed
+    /// rewrite measured **+5** lines (rule 225); a projection is never a
+    /// landing.
     pub saved_lines: isize,
-    /// `restores && domain && saved_lines > 0`.
+    /// `restores && domain && saved_lines > 0`. A zero or negative projection
+    /// is refused: the estimator cannot see a call site it would lengthen.
     pub candidate: bool,
 }
 
@@ -406,7 +411,7 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
         shared_lines,
         call_lines,
         saved_lines,
-        candidate: restores && domain,
+        candidate: restores && domain && saved_lines > 0,
     })
 }
 
