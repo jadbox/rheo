@@ -1449,6 +1449,47 @@ fn the_combined_closed_corpus_has_a_quarter_core() {
 }
 
 #[test]
+fn the_syllogism_corpus_has_a_core() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-syllogism.md");
+    let text = fs::read_to_string(path).expect("syllogism corpus");
+    let report = compact_prose(&text, wordnet, None, CompactOptions::default())
+        .expect("compact syllogism corpus");
+    let forms = [
+        "negative-inheritance",
+        "cesare",
+        "darii",
+        "ferio",
+        "festino",
+        "baroco",
+        "dimatis",
+    ];
+    let chains = report
+        .entailments
+        .iter()
+        .filter(|edge| forms.contains(&edge.rule_id.as_str()))
+        .count();
+    let admitted = report
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .count();
+    assert!(
+        chains >= 28,
+        "at least 28 syllogism chains: {chains}, {:?}",
+        report.entailments
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "syllogism corpus: {chains} chains / {admitted} admitted = {:.1}% core, {} removed",
+        100.0 * chains as f64 / admitted as f64,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_closure_derives_unstated_class_links() {
     let Some(wordnet) = wordnet() else {
         return;

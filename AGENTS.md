@@ -3810,6 +3810,20 @@ review rules for every change.
     the generator is the target. Falsifier: a commuted duplicate returns, or a
     regenerated projection fails its suite.
 
+329. **A noun/verb homograph is a noun in a class clause; a plural
+    noun/adjective object is a class.** The negative/particular parsers used the
+    raw verb set, so `No trees are animals`, `All cats are felines`, and
+    `Some plants ...` were refused as event clauses. A token that is also a
+    noun is the noun; a real verb still refuses. A plural noun+adjective object
+    after `are` is a definition (`All cats are felines`), while a singular bare
+    adjective stays a property (`Variables are local`). Measured on the closed
+    syllogism corpus (29 triples, `claim-syllogism.md`): **10 -> 32 chains**,
+    87 admitted, **36.8% core**, 28 removed, sound. The class/property control
+    is 41.9%, the natural book 0/100. The 40-doc gold (43) and the lib (173)
+    stay green; the bohm 9 wrong is pre-existing. Falsifier: a noun homograph
+    refuses a class clause, a real verb is admitted, or a singular bare
+    adjective becomes a definition.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

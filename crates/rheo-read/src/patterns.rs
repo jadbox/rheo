@@ -145,11 +145,11 @@ fn parse_clause(
         parse.clause = clause.to_string();
         return vec![parse];
     }
-    if let Some(mut parse) = particular_claim(sentence, page, &lower, verbs) {
+    if let Some(mut parse) = particular_claim(sentence, page, &lower, verbs, nouns) {
         parse.clause = clause.to_string();
         return vec![parse];
     }
-    if let Some(mut parse) = negative_universal(sentence, page, &lower, verbs) {
+    if let Some(mut parse) = negative_universal(sentence, page, &lower, verbs, nouns) {
         parse.clause = clause.to_string();
         return vec![parse];
     }
@@ -177,10 +177,7 @@ fn parse_clause(
 /// a comma before but/so/and/just-as splits only when both sides carry a verb;
 /// a colon splits only after a cataphoric lead-in. The sentence is the
 /// clause's provenance parent, never a second claim.
-pub(crate) fn split_clauses_with(
-    sentence: &str,
-    is_verb: &dyn Fn(&str) -> bool,
-) -> Vec<String> {
+pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<String> {
     let has_verb = |text: &str| {
         tokenize(text)
             .iter()
@@ -209,32 +206,32 @@ pub(crate) fn split_clauses_with(
                 " and are therefore ",
                 " and is therefore ",
             ]
-                .iter()
-                .filter_map(|sep| {
-                    rest.find(sep).and_then(|idx| {
-                        let left = &rest[..idx];
-                        let right = &rest[idx + sep.len()..];
-                        let guarded = match *sep {
-                            " and are therefore " | " and is therefore " => {
-                                has_verb(left) && right.split_whitespace().count() >= 2
-                            }
-                            ", and " | " just as " => has_verb(left) && has_verb(right),
-                            // A colon introduces a claim only after a
-                            // cataphoric lead-in (`the following syllogism:`),
-                            // never a dialogue or thought frame (`He thought:`).
-                            ": " => {
-                                !rest.contains('"')
-                                    && !rest.contains('\u{201c}')
-                                    && !rest.contains('\u{201d}')
-                                    && is_cataphoric_lead_in(left)
-                                    && has_verb(right)
-                            }
-                            _ => true,
-                        };
-                        guarded.then_some((idx, sep.len()))
-                    })
+            .iter()
+            .filter_map(|sep| {
+                rest.find(sep).and_then(|idx| {
+                    let left = &rest[..idx];
+                    let right = &rest[idx + sep.len()..];
+                    let guarded = match *sep {
+                        " and are therefore " | " and is therefore " => {
+                            has_verb(left) && right.split_whitespace().count() >= 2
+                        }
+                        ", and " | " just as " => has_verb(left) && has_verb(right),
+                        // A colon introduces a claim only after a
+                        // cataphoric lead-in (`the following syllogism:`),
+                        // never a dialogue or thought frame (`He thought:`).
+                        ": " => {
+                            !rest.contains('"')
+                                && !rest.contains('\u{201c}')
+                                && !rest.contains('\u{201d}')
+                                && is_cataphoric_lead_in(left)
+                                && has_verb(right)
+                        }
+                        _ => true,
+                    };
+                    guarded.then_some((idx, sep.len()))
                 })
-                .min_by_key(|(idx, _)| *idx);
+            })
+            .min_by_key(|(idx, _)| *idx);
             let Some((idx, sep_len)) = split_at else {
                 parts.push(rest.trim().to_string());
                 break;
@@ -256,7 +253,11 @@ pub(crate) fn split_clauses_with(
                     // sentence states its own conclusion. The subject is the
                     // left clause's subject, and the marker makes the second
                     // clause provenance (rule 200), not a premise.
-                    let copula = if separator.contains(" are ") { "are" } else { "is" };
+                    let copula = if separator.contains(" are ") {
+                        "are"
+                    } else {
+                        "is"
+                    };
                     let tokens: Vec<&str> = left.split_whitespace().collect();
                     if let Some(verb_at) = tokens
                         .iter()
@@ -343,6 +344,7 @@ fn negative_universal(
     page: usize,
     tokens: &[String],
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Option<PatternParse> {
     if tokens.first().map(String::as_str) != Some("no") {
         return None;
@@ -352,11 +354,12 @@ fn negative_universal(
         return None;
     }
     // The subject and predicate of a class negative are noun phrases, not
-    // clauses: another verb means the sentence describes an event.
-    if tokens[1..copula].iter().any(|token| verbs.contains(token))
-        || tokens[copula + 1..]
-            .iter()
-            .any(|token| verbs.contains(token))
+    // clauses: another verb means the sentence describes an event. A token
+    // that is also a noun (`trees`, `birds`) is the noun, not a verb.
+    let class_verb =
+        |token: &str| verbs.contains(token) && !nouns.is_some_and(|wordnet| wordnet.is_noun(token));
+    if tokens[1..copula].iter().any(|token| class_verb(token))
+        || tokens[copula + 1..].iter().any(|token| class_verb(token))
     {
         return None;
     }
@@ -388,6 +391,7 @@ fn particular_claim(
     page: usize,
     tokens: &[String],
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Option<PatternParse> {
     if !particular_subject(tokens) {
         return None;
@@ -396,7 +400,9 @@ fn particular_claim(
     if copula < 2 {
         return None;
     }
-    if tokens[1..copula].iter().any(|token| verbs.contains(token)) {
+    let class_verb =
+        |token: &str| verbs.contains(token) && !nouns.is_some_and(|wordnet| wordnet.is_noun(token));
+    if tokens[1..copula].iter().any(|token| class_verb(token)) {
         return None;
     }
     let negation = tokens
@@ -404,10 +410,7 @@ fn particular_claim(
         .position(|token| matches!(token.as_str(), "not" | "never" | "no"));
     let negative = negation.is_some_and(|at| at > copula);
     let object_start = if negative { negation? + 1 } else { copula + 1 };
-    if tokens[object_start..]
-        .iter()
-        .any(|token| verbs.contains(token))
-    {
+    if tokens[object_start..].iter().any(|token| class_verb(token)) {
         return None;
     }
     let subject = subject_phrase(&tokens[1..copula]);
@@ -845,13 +848,16 @@ fn definitions(
             )
         });
         // A plural copula with a bare noun object is still a definition
-        // (`Mammals are animals`), but a bare adjective is a property
-        // (`Variables are local`). A word that is both stays a property.
+        // (`Mammals are animals`, `All cats are felines`); a singular bare
+        // adjective is a property (`Variables are local`). A plural noun that
+        // is also an adjective takes the noun sense.
         let object_words = object.split_whitespace().count();
         let bare_noun = tokens[index] == "are"
             && object_words == 1
-            && nouns
-                .is_some_and(|wordnet| wordnet.is_noun(&object) && !wordnet.is_adjective(&object));
+            && nouns.is_some_and(|wordnet| {
+                wordnet.is_noun(&object)
+                    && (!wordnet.is_adjective(&object) || object.ends_with('s'))
+            });
         let noun_phrase =
             tokens[index] == "are" && (object_words >= 2 || bare_noun) && !adverb && !preposition;
         if words.len() <= 4
