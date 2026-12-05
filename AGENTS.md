@@ -3877,6 +3877,21 @@ review rules for every change.
     `possible that` frame asserts its complement, or the purpose form is read
     as the matrix clause.
 
+334. **`This implies that S` is the nearest claim plus a stated implication.** A
+    demonstrative implication takes the nearest preceding complete declarative
+    claim as its antecedent (the render's nearest-sentence rule); a
+    relative-clause fragment or an imperative is not an antecedent. The matrix
+    selector now reads a content verb directly before `that` as the clause's
+    verb (`This implies that the particle can ...` is about `implies`, not the
+    complement's `can`), and a bare demonstrative is a valid subject. Measured
+    on nine books / 30,154 specs: **45 derivations** (book 20, implicate 19,
+    bash 4, rust 2; whitepaper/html5/dzogchen 0), up from 3. The B29 modus
+    tollens survives. `compact_render` 44, `rheo-reason` 594, frozen holdouts
+    unchanged, clippy 0. The antecedent is a heuristic (the nearest sentence),
+    not a resolved referent; `stated` is surface-exact. Falsifier: a fragment
+    or an imperative is an antecedent, or the matrix is the complement's
+    auxiliary.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -749,6 +749,17 @@ fn the_undivided_book_natural_derivations_are_measured() {
         "the B29 condition is `consistent`: {:#?}",
         report.derivations
     );
+    // The book's expository `This implies that S` chains fire at scale: the
+    // nearest complete claim is the antecedent.
+    let demonstrative = report
+        .derivations
+        .iter()
+        .filter(|d| d.rule == "demonstrative implication")
+        .count();
+    assert!(
+        demonstrative >= 10,
+        "the book's demonstrative implications fire: {demonstrative}"
+    );
 }
 
 fn compact_key(text: &str) -> String {

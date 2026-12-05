@@ -575,6 +575,15 @@ asserts `S`; the evidential frame is meta-discourse, not the claim. A
 parenthetical adverb inside a negation (`not, in general, X`) and a reference
 adjunct on the subject (`X as given in (11.2)`) are provenance, not identity.
 
+**A demonstrative implication is the nearest claim plus a stated
+implication.** `This implies that S` takes the nearest preceding complete
+declarative claim as its antecedent; a relative-clause fragment or an
+imperative is not a claim, so the antecedent refuses. The antecedent is the
+nearest sentence, not a resolved semantic referent, and the page states the
+implication. The matrix verb is the content verb before `that`, not the
+auxiliary inside the complement (`This implies that the particle can ...` is
+about `implies`).
+
 **A requirement is a distinction, not a hedge.** The claim class's candidate
 gate is epistemic (`would`, `could`, `might`, `perhaps`, and reported/thought
 frames); a deontic `must`/`shall`/`should` asserts a requirement, so it is

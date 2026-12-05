@@ -2499,8 +2499,93 @@ pub fn modus_tollens_in(
     out
 }
 
-/// Every prose derivation: modus ponens, then modus tollens. One entry per
-/// rule and conclusion, each carrying its form and both citations.
+/// A demonstrative implication: `This implies that S` states `C -> S`, where
+/// `C` is the nearest preceding admitted claim. The antecedent is the nearest
+/// complete sentence (the render's own rule), not a resolved semantic
+/// referent; the page asserts the implication, and the engine follows it.
+pub fn demonstrative_implication(specs: &[Spec]) -> Vec<Derivation> {
+    demonstrative_implication_in(specs, |_, _| true)
+}
+
+pub fn demonstrative_implication_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let conclusions: std::collections::BTreeSet<String> = specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            (claim.form == "conclusion").then(|| {
+                condition_key(&format!(
+                    "{} {} {}",
+                    claim.subject, claim.relation, claim.object
+                ))
+            })
+        })
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for at in 1..specs.len() {
+        let spec = &specs[at];
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" || claim.subject.trim().to_ascii_lowercase() != "this" {
+            continue;
+        }
+        let relation = claim.relation.trim().to_ascii_lowercase();
+        if !matches!(
+            relation.as_str(),
+            "implies" | "imply" | "means" | "entails" | "entail" | "suggests" | "suggest"
+        ) {
+            continue;
+        }
+        let previous = &specs[at - 1];
+        if previous.effects.iter().any(|effect| effect.kind == "guard") {
+            continue;
+        }
+        let Some(antecedent) = claim_effect(previous) else {
+            continue;
+        };
+        if antecedent.kind != "predicate"
+            || antecedent.form == "conclusion"
+            || antecedent.subject.trim().to_ascii_lowercase() == "this"
+            || !complete_antecedent(antecedent)
+        {
+            continue;
+        }
+        if !same_block(&claim.span, &antecedent.span) {
+            continue;
+        }
+        let consequent = claim.object.trim();
+        let consequent = consequent.strip_prefix("that ").unwrap_or(consequent);
+        if consequent.is_empty() {
+            continue;
+        }
+        let condition = format!(
+            "{} {} {}",
+            antecedent.subject, antecedent.relation, antecedent.object
+        );
+        if !seen.insert((condition.clone(), consequent.to_string())) {
+            continue;
+        }
+        let stated = conclusions.contains(&condition_key(consequent));
+        out.push(Derivation {
+            condition,
+            premise: previous.claim.clone(),
+            consequent: consequent.to_string(),
+            rule_span: claim.span.clone(),
+            premise_span: antecedent.span.clone(),
+            stated,
+            rule: "demonstrative implication",
+        });
+    }
+    out
+}
+
+/// Every prose derivation: modus ponens, then modus tollens, then a
+/// demonstrative implication. One entry per rule and conclusion, each carrying
+/// its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
 }
@@ -2510,8 +2595,48 @@ pub fn derivations_in(
     same_block: impl Fn(&Span, &Span) -> bool,
 ) -> Vec<Derivation> {
     let mut out = modus_ponens_in(specs, &same_block);
-    out.extend(modus_tollens_in(specs, same_block));
+    out.extend(modus_tollens_in(specs, &same_block));
+    out.extend(demonstrative_implication_in(specs, same_block));
     out
+}
+
+/// A demonstrative implication's antecedent must be a complete declarative
+/// claim, not a relative/subordinate fragment (`that it too changes ...`) or
+/// an imperative (`Assume further ...`). The nearest sentence is only an
+/// antecedent when it states a proposition.
+fn complete_antecedent(claim: &Effect) -> bool {
+    let subject = claim.subject.trim().to_ascii_lowercase();
+    let first = subject.split_whitespace().next().unwrap_or("");
+    !matches!(
+        first,
+        "that"
+            | "which"
+            | "who"
+            | "whom"
+            | "whose"
+            | "and"
+            | "but"
+            | "or"
+            | "so"
+            | "because"
+            | "if"
+            | "while"
+            | "when"
+            | "where"
+            | "as"
+            | "then"
+            | "thus"
+            | "therefore"
+            | "assume"
+            | "let"
+            | "consider"
+            | "suppose"
+            | "take"
+            | "note"
+            | "see"
+            | "imagine"
+            | "to"
+    )
 }
 
 /// The `(subject, object)` of a positive proposition with an auxiliary
@@ -2683,6 +2808,11 @@ fn clean_condition(left: &str) -> Option<&str> {
             text = stripped.trim_end();
             break;
         }
+    }
+    // A bare demonstrative is an anaphor, not a condition: `This implies that
+    // S` is the anaphoric law's input, never a purpose conditional.
+    if matches!(text.to_ascii_lowercase().as_str(), "this" | "that" | "it") {
+        return None;
     }
     if text.is_empty() || text.contains(',') || text.split_whitespace().count() > 12 {
         return None;
@@ -7005,10 +7135,17 @@ fn claim_frame_with(
         // `replaces`, not `sequence`, because `sequence`'s object starts
         // with `replaces`. A copula's complement may be a verb (a progressive
         // state), so the object-start gate applies only to a content verb.
+        // A bare demonstrative (`This implies ...`) is a valid subject.
+        let demonstrative_subject = subject.split_whitespace().count() == 1
+            && matches!(
+                subject.trim().to_ascii_lowercase().as_str(),
+                "this" | "that" | "it"
+            );
         if subject
             .split_whitespace()
             .last()
             .is_some_and(is_function_word)
+            && !demonstrative_subject
         {
             continue;
         }
@@ -7032,6 +7169,16 @@ fn claim_frame_with(
         // caller's verb set still decides a content verb when no auxiliary
         // is present.
         if auxiliary(bare) {
+            return Some(frame);
+        }
+        // A content verb directly before a complementizer takes the clause:
+        // `This implies that the particle can ...` is about `implies`, not
+        // the auxiliary inside the complement.
+        let complementizer = words.get(index + 1).is_some_and(|next| {
+            next.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .eq_ignore_ascii_case("that")
+        });
+        if complementizer {
             return Some(frame);
         }
         if first.is_none() {
