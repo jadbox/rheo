@@ -44,6 +44,10 @@ Accept a strictly ordered pair, **corrected by the C1 source audit**:
    for true `UDR = 0` derivability. Only at **>= 5%** add `def_eq` term-alias
    spiders and structural clause projection in `project_complex.rs`; otherwise
    record the natural-prose floor as a measured ontological boundary.
+   **D1 result (2026-12-05): 0/100 derivable (0%; 12 close-misses; modus
+   tollens alone 1%). Below the trigger; the natural-book core is frozen at
+   0% and prose entailment moves to prose↔code/manifest specs (decision
+   0193).**
 3. **Hygiene (independent of C1):** add the `const_fn` refusal, gate
    single-use de-bindings behind `--peephole` (default off), and exclude
    trait/API seams from `duplicate_groups`.

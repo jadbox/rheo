@@ -123,6 +123,9 @@ the regression.
 2. **(d) Audit 100 stratified sentences** (50 whitepaper, 50 Undivided) for the
    true `UDR = 0` derivable ceiling. At >= 5%, add `def_eq` term-alias spiders
    and structural clause projection; otherwise record the natural-prose floor.
+   **D1 result (2026-12-05): 0/100 (0%; 12 close-misses; modus tollens alone
+   1%). Below the trigger. Freeze the natural-book core at 0%; move prose
+   entailment to prose↔code/manifest specs (decision 0193).**
 3. **Hygiene:** `const_fn` refusal, `--peephole` default off, trait/API seams
    excluded from `duplicate_groups`.
 

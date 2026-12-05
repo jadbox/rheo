@@ -1,0 +1,63 @@
+# 0193 — The natural-prose floor and the cross-projection focus
+
+**Status:** accepted (D1 audit, 2026-12-05)
+**Scope:** prose entailment after S5.2 and decision 0192
+
+## Evidence
+
+A stratified 100-sentence audit (50 `docs/whitepaper.md`, 50 *The Undivided
+Universe*) under the six-rule closed set (definitional chain, property
+inheritance, negative inheritance/Cesare, transitive reduction,
+sentence-local `therefore`, modus ponens with an asserted antecedent) found:
+
+- **0 / 100 derivable** (0.0%); 12 close-misses, 88 not derivable.
+- The strongest close-miss is **modus tollens** (book p244); adding it alone
+  gives **1 / 100 = 1%**, still below 5%.
+- The other close-misses need unstated physics/math bridges, a cross-sentence
+  causal rule, an unasserted or reversed antecedent, or a normative
+  conclusion.
+- The nearest genuine definitional chain ("the quantum world is subtle" +
+  "subtle means finely woven" -> "finely woven") is **never stated as a
+  conclusion**.
+- The combined 0/100 gives a rule-of-three 95% upper bound near **3%** for
+  this rule set (a stratified sample, not a random one).
+
+This matches the identity correction: the recorded **18 / 2,533 (0.7%)** is
+**18 `identity` pairs**, not derivations; the natural book's real derived core
+is **0%**. The authored closed corpus `claim-combined.md` is **111 / 265 =
+41.9%**, UDR 0.
+
+## Decision
+
+1. **Freeze natural-book core coverage at the measured floor.** Do not add
+   `def_eq` term-alias spiders or structural clause projection for natural
+   expository prose; the D2 trigger (< 5%) is not met. A natural book states
+   each fact once, not its closure.
+2. **Direct prose entailment at prose ↔ code/manifest specs.** The derivation
+   that does fire is the one-order join: a document's definitional/contract
+   claims against the code's declarations, manifests, and tests, where the
+   closure is stated. The arch/contract laws already prove this shape with
+   two citations. The next corpus is a **cross-projection pair** (spec prose +
+   code/manifest), not another book chapter.
+3. **Keep the closed-corpus derivation gate.** `claim-combined.md` 41.9%,
+   UDR 0 is the positive control; a new prose rule must not lower it.
+4. **Code side:** a true equi-join site (two distinct collections, an equality
+   key) or the per-grade memoization pair-fold; the generator and LGG remain
+   deferred with their triggers.
+
+## Losers
+
+- **Natural-book 40% lossless render:** dead (candidate 26.7% is kept by
+  rule 29; lossless ceiling 8.9%).
+- **`def_eq`/clause projection for natural prose:** deferred; trigger is a
+  natural corpus with a stated chain that measures >= 5%.
+- **Modus tollens alone:** 1/100; not enough to change the floor.
+- **`analyze_constraints` as a join:** refused (correlated inner, no key,
+  cost in callees).
+
+## Falsifier
+
+A natural text with a stated two-premise chain still derives 0; or a
+prose↔code/manifest pair with a stated contract fails the two-citation check;
+or a new prose rule lowers the `claim-combined.md` 41.9% gate or emits a cut
+with `UDR > 0`.

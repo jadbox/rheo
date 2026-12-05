@@ -3714,6 +3714,18 @@ review rules for every change.
     reason; the audit finds >= 5% derivable but only ad-hoc English rules can
     reach it; a const fn gets an iterator proposal.
 
+322. **Natural expository prose states facts once, not their closure.** The D1
+    audit (50 whitepaper + 50 Undivided sentences) found **0/100 derivable**
+    under the six-rule closed set; 12 close-misses, the strongest modus tollens
+    (adding it gives 1%). The natural-book core is **frozen at 0%** (the
+    recorded 18 are identity pairs), and `def_eq`/clause projection for natural
+    prose is deferred. The derivation that does fire is the **one-order join**:
+    prose ↔ code/manifest specs, where the closure is stated, with two
+    citations; `claim-combined.md` **41.9%, UDR 0** is the positive control.
+    Falsifier: a natural text with a stated two-premise chain derives 0, or a
+    prose↔code/manifest pair with a stated contract fails the two-citation
+    check.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
