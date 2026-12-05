@@ -4,6 +4,7 @@
 //! Accepted proposals become a relation line, event attestation, role bindings,
 //! and `.rhl` facts. Rejected proposals stay in the ledger as negative evidence.
 
+use crate::tsv::{clean, escape};
 use crate::cues;
 use crate::patterns::PatternParse;
 use crate::wordnet::WordNet;
@@ -949,14 +950,6 @@ fn event_id(proposal: &Proposal) -> String {
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
         .collect();
     format!("e_{relation}_{}_{}", proposal.page, proposal.id)
-}
-
-fn clean(text: &str) -> String {
-    text.replace(['\t', '\n'], " ")
-}
-
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 #[cfg(test)]

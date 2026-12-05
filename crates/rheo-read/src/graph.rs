@@ -3,6 +3,7 @@
 //! The graph is candidate-first. An event is admitted only when both roles
 //! resolve to admitted entities and the sentence is not speculative.
 
+use crate::tsv::{clean, escape};
 use crate::cues;
 use crate::index::{self, IndexReport};
 use crate::patterns;
@@ -670,14 +671,6 @@ fn slug(text: &str) -> String {
         }
     }
     out.trim_matches('_').to_string()
-}
-
-fn clean(text: &str) -> String {
-    text.replace(['\t', '\n'], " ")
-}
-
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 #[cfg(test)]

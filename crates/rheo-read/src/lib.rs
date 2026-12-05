@@ -25,6 +25,7 @@ pub use rheo_reason::schema;
 pub mod scope;
 pub mod state;
 pub mod states;
+mod tsv;
 pub mod structure;
 pub mod verbnet;
 pub mod wordnet;

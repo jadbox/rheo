@@ -223,7 +223,9 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             } else {
                 0
             };
-            let owner = if key.is_some() {
+            // The owner types every built body, not only an operation: two
+            // `new` constructors of different types must not merge.
+            let owner = if core.is_some() {
                 rheo_reason::adapter::enclosing_owner_at(&text, at)
             } else {
                 None
@@ -291,6 +293,84 @@ pub struct SketchCluster {
     pub members: Vec<BodyFact>,
     /// The reduction receipt; `None` when fewer than two members built a core.
     pub receipt: Option<ReductionReceipt>,
+}
+
+/// One exact-duplicate group: bodies with the same lowered key, declared
+/// return, and enclosing owner, within one artifact (crate). The artifact
+/// boundary is rule 137: two apps that each carry a copy are not one
+/// artifact's overcomplexity.
+#[derive(Clone, Debug)]
+pub struct DuplicateGroup {
+    pub artifact: String,
+    pub key: String,
+    pub ret: String,
+    pub owner: String,
+    pub members: Vec<String>,
+}
+
+/// The typed exact quotient over **every** built body, not only classified
+/// operations. The operation quotient (`--dups` historically) hid the
+/// non-operation bodies; this is the honest per-artifact set.
+pub fn duplicate_groups(facts: &[BodyFact]) -> Vec<DuplicateGroup> {
+    let mut groups: BTreeMap<(String, String, String, String), Vec<String>> = BTreeMap::new();
+    for fact in facts {
+        let Some(core) = &fact.core else {
+            continue;
+        };
+        groups
+            .entry((
+                artifact_of(&fact.file),
+                core.key(),
+                fact.ret.clone().unwrap_or_default(),
+                fact.owner.clone().unwrap_or_default(),
+            ))
+            .or_default()
+            .push(format!("{}:{}", fact.file.display(), fact.name));
+    }
+    let mut out: Vec<DuplicateGroup> = groups
+        .into_iter()
+        .filter(|(_, members)| members.len() > 1)
+        .map(|((artifact, key, ret, owner), mut members)| {
+            members.sort();
+            DuplicateGroup {
+                artifact,
+                key,
+                ret,
+                owner,
+                members,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.members
+            .len()
+            .cmp(&a.members.len())
+            .then(a.artifact.cmp(&b.artifact))
+    });
+    out
+}
+
+/// The crate (or app) a body lives in: the directory before `src`, else the
+/// component after `crates`, else the file's parent.
+fn artifact_of(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if let Some(index) = parts.iter().rposition(|part| part == "src")
+        && index > 0
+    {
+        return parts[index - 1].clone();
+    }
+    if let Some(index) = parts.iter().rposition(|part| part == "crates")
+        && let Some(next) = parts.get(index + 1)
+    {
+        return next.clone();
+    }
+    parts
+        .get(parts.len().saturating_sub(2))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Group the accepted bodies by their `Spec` effect-kind sketch. The exact

@@ -3,6 +3,7 @@
 //! Deterministic first pass. Candidates are explicit; only strong identities are
 //! admitted. No model, no fuzzy merge without evidence.
 
+use crate::tsv::{clean, escape};
 use crate::reader::{pages, sentences, stopword, tokenize};
 use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1310,14 +1311,6 @@ pub fn document_hash(text: &str) -> u64 {
         hash = hash.wrapping_mul(1099511628211);
     }
     hash
-}
-
-fn clean(text: &str) -> String {
-    text.replace(['\t', '\n'], " ")
-}
-
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 #[cfg(test)]

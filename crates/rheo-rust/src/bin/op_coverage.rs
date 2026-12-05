@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{Class, bodies, bodies_ast, sketch_scan, summarize};
+use rheo_rust::census::{Class, bodies, bodies_ast, duplicate_groups, sketch_scan, summarize};
 
 fn main() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -109,24 +109,14 @@ fn main() {
             }
         }
         if dups {
-            let mut groups: std::collections::BTreeMap<(String, String, String), Vec<String>> =
-                std::collections::BTreeMap::new();
-            for fact in &facts {
-                if let Some(key) = &fact.key {
-                    let typed = (
-                        key.clone(),
-                        fact.ret.clone().unwrap_or_default(),
-                        fact.owner.clone().unwrap_or_default(),
-                    );
-                    groups.entry(typed).or_default().push(format!(
-                        "{}:{}",
-                        fact.file.display(),
-                        fact.name
-                    ));
-                }
-            }
-            for (_, names) in groups.iter().filter(|(_, names)| names.len() > 1) {
-                println!("dup\t{}", names.join(", "));
+            for group in duplicate_groups(&facts) {
+                println!(
+                    "dup\t{}\tret={}\towner={}\t{}",
+                    group.artifact,
+                    group.ret,
+                    group.owner,
+                    group.members.join(", ")
+                );
             }
         }
         if nonops {

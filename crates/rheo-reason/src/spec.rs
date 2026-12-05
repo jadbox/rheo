@@ -6840,10 +6840,10 @@ fn is_verb_form(word: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
     if stem("ies").is_some_and(|base| is_verb(&format!("{base}y"))) {
         return true;
     }
-    if stem("s").is_some_and(|s| is_verb(s))
-        || stem("es").is_some_and(|s| is_verb(s))
-        || stem("ed").is_some_and(|s| is_verb(s))
-        || stem("d").is_some_and(|s| is_verb(s))
+    if stem("s").is_some_and(is_verb)
+        || stem("es").is_some_and(is_verb)
+        || stem("ed").is_some_and(is_verb)
+        || stem("d").is_some_and(is_verb)
     {
         return true;
     }
