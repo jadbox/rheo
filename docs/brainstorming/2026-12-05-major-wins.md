@@ -44,13 +44,14 @@ so this repetition is invisible to the current census.
 ### Prose
 
 On the authored closed corpus `claim-combined.md`: **265 admitted, 111
-entailed, 41.9% core, UDR 0**, status `checked`. On *The Undivided Universe*:
-the `--condense` core reports **0 / 2,533 (status unknown)**, and the plain
-compact run is being re-measured; the recorded 18 / 2,533 (0.7%) is not
-reproduced by the current CLI path and needs a regression check. The closed
-corpus states its closure; the natural book states each fact once. The 40%
-lossless render is unreachable (candidate 26.7% is kept by rule 29); the
-span-cut is sound at 8.18% mean over 40 docs.
+entailed, 41.9% core, UDR 0**, status `checked`. On *The Undivided Universe*
+the current run is **0 / 2,533**: `entails` has **18 pairs, all `identity`**
+(the same claim at two pages), `core.entailed = 0`, `status = unknown`,
+`closure.derived = 0`. The recorded **18 / 2,533 (0.7%)** is therefore **not a
+deduction**; the natural book's real derived core is **0%**, and the 0.7% was a
+duplicate-identity count. The closed corpus states its closure; the natural
+book states each fact once. The 40% lossless render is unreachable (candidate
+26.7% is kept by rule 29); the span-cut is sound at 8.18% mean over 40 docs.
 
 ## Constraints
 
@@ -109,22 +110,28 @@ the regression.
 
 ## Decision
 
-**Measure, do not yet accept.** Run the two cheap measurements in parallel:
-the generator's repeated-body LGG and the book's entailment regression. The
-winner is the one with a real corpus and a gate. The peephole line-law class is
-**retired**; the next feature must be a higher law (generator template or
-prose derivation), not another de-binding.
+**The next major capability is the natural-prose derivation reader; the
+generator template is its code analogue.** The measured 0.7% is an identity
+count, so the natural book's real derived core is **0%** while the closed
+corpus is **41.9%**. The cut is sound; the missing law is the reader that
+finds the closure in natural text. The peephole class is **retired**. On the
+code side, 97% of Clifford is generated and one generator emits 400
+`transform`/`sandwich` copies; the higher law is the generator, not the shadow.
+Neon's dialectic (when it returns) decides which of the two is the single next
+move.
 
 ## Tasks
 
-- [ ] LGG two generated `transform` bodies; report the shared template and the
-      generator site that emits them. Falsifier: no shared structure.
-- [ ] Re-run the book's recorded entailment path; if 18 -> 0 is real, name the
-      regression and its span. Falsifier: the 18 is reproduced.
-- [ ] If the template is real, measure one operation's generated line count and
-      compile time behind the library suite.
-- [ ] If the prose path is real, name the missing derivation rule and its
-      corpus.
+- [ ] Find a natural text that states a chain (premise, bridge, conclusion) and
+      run the core; if it still derives 0, name the missing rule and its span.
+      Falsifier: a stated natural chain derives 0.
+- [ ] LGG two generated `transform` bodies (identical `self.sandwich(operand)`)
+      and two `sandwich` bodies; report the generator site that emits them.
+      Falsifier: the bodies share no template.
+- [ ] If the natural rule is real, add it to the reader with a two-citation
+      receipt and a closed/natural pair.
+- [ ] If the generator template is real, measure one operation's generated line
+      count and compile time behind the Clifford library suite.
 
 ## Falsifier
 

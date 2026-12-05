@@ -3684,6 +3684,18 @@ review rules for every change.
     make its output compile. Falsifier: a rewrite that changes `const`/`async`/
     `unsafe`/visibility/signature, or a const body is claimed foldable.
 
+320. **An identity duplicate is not a derived claim.** The Undivided's recorded
+    **18 / 2,533 (0.7%)** "core" is **18 `identity` pairs** (the same claim at
+    two pages): `core.entailed = 0`, `core.status = unknown`,
+    `closure.derived = 0`, `entails.count = 0`. A deductive core is a checked
+    rule with distinct premises; an identity pair is a duplicate, not a
+    derivation. The natural book's **real derived core is 0%**; the authored
+    closed corpus `claim-combined.md` is **111 / 265 = 41.9%** chains, UDR 0,
+    `checked`. The next prose law is a **natural-prose derivation reader**, or
+    a corpus that states its closure; another duplicate count is not a core.
+    Falsifier: an identity pair is counted as an entailment, or a natural text
+    with a stated chain still derives 0.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
