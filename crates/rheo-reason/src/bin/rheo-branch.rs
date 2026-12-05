@@ -19,6 +19,8 @@ use rheo_reason::{
     parse_program,
 };
 use std::process::ExitCode;
+#[path = "shared/parse.rs"]
+mod args;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,11 +76,11 @@ fn run() -> Result<(), String> {
     while index < args.len() {
         match args[index].as_str() {
             "--facts" => {
-                facts = parse_usize(args.get(index + 1), "--facts")?;
+                facts = args::parse_usize(args.get(index + 1), "--facts")?;
                 index += 2;
             }
             "--branches" => {
-                branches = parse_usize(args.get(index + 1), "--branches")?;
+                branches = args::parse_usize(args.get(index + 1), "--branches")?;
                 index += 2;
             }
             "--kind" => {
@@ -526,11 +528,4 @@ fn workload(facts: usize) -> String {
     }
     input.push_str("rule @src(\"r\") two_hop(?x, ?z) :- edge(?x, ?y), edge(?y, ?z).\n");
     input
-}
-
-fn parse_usize(value: Option<&String>, flag: &str) -> Result<usize, String> {
-    value
-        .ok_or_else(|| format!("`{flag}` requires a number"))?
-        .parse()
-        .map_err(|_| format!("`{flag}` requires a number"))
 }

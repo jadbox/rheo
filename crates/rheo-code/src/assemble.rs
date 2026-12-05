@@ -834,15 +834,17 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     })
 }
 
+/// Whether the plan realizes `kind` from the named template.
+fn realized(plan: &ProgramPlan, kind: ComponentKind, name: &str) -> bool {
+    plan.components.iter().any(|component| {
+        component.kind == kind
+            && matches!(&component.realization, Realization::Template(template) if *template == name)
+    })
+}
+
 /// The maze family: walls, pellets, a player, and a chasing adversary. The
 /// level is a declared maze template, so the game is the components.
 fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    fn realized(plan: &ProgramPlan, kind: ComponentKind, name: &str) -> bool {
-        plan.components.iter().any(|component| {
-            component.kind == kind
-                && matches!(&component.realization, Realization::Template(template) if *template == name)
-        })
-    }
     for (kind, name) in [
         (ComponentKind::Motion, "maze_step"),
         (ComponentKind::Spawn, "scatter_pellets"),
@@ -934,12 +936,6 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
 /// The falling-block family: a cell grid, a piece that falls, locks, and
 /// clears full rows. Every part is a declared template or a law.
 fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    fn realized(plan: &ProgramPlan, kind: ComponentKind, name: &str) -> bool {
-        plan.components.iter().any(|component| {
-            component.kind == kind
-                && matches!(&component.realization, Realization::Template(template) if *template == name)
-        })
-    }
     for (kind, name) in [
         (ComponentKind::Motion, "gravity_step"),
         (ComponentKind::Spawn, "piece_spawn"),

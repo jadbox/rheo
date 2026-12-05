@@ -1,5 +1,6 @@
 //! Unified execution router for `TargetKind × AskIntent`.
 
+use crate::args::flag_value;
 use crate::intent::{AskIntent, TargetKind};
 use crate::save::offer_or_save_condensed;
 use serde_json::Value;
@@ -69,12 +70,6 @@ fn print_condensed_block(label: &str, content: &str) {
     }
     println!("\n--- {label} ---");
     println!("{trimmed}");
-}
-
-fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
-    rest.windows(2)
-        .find(|pair| pair[0] == flag)
-        .map(|pair| pair[1].as_str())
 }
 
 /// A function-explanation question: `what does fn add do?`, `explain add`.
@@ -698,7 +693,7 @@ pub fn execute(
             if req.intent != AskIntent::Compact {
                 return Ok(None);
             }
-            let doc_arg = rest_flag_value(req.rest, "--document")
+            let doc_arg = flag_value(req.rest, "--document")
                 .map(str::to_string)
                 .or_else(|| {
                     req.positionals

@@ -5,6 +5,8 @@
 //!   rheo-propose --base facts.rhl --factor def:mammal:animal
 
 use rheo_reason::{RuleProposal, evaluate, factor, parse_program, rederive};
+#[path = "shared/read.rs"]
+mod file;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -41,8 +43,7 @@ fn run() -> Result<(), String> {
         }
     }
     let base = base.ok_or("--base is required")?;
-    let knowledge = evaluate(&parse_program(&read(&base)?).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let knowledge = evaluate(&parse_program(&file::read(&base)?).map_err(|e| e.to_string())?)?;
     if let Some(spec) = factor_spec {
         let parts: Vec<&str> = spec.split(':').collect();
         let [head, value, members] = parts.as_slice() else {
@@ -71,7 +72,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let rule_path = rule.ok_or("--rule or --factor is required")?;
-    let candidate = parse_program(&read(&rule_path)?).map_err(|e| e.to_string())?;
+    let candidate = parse_program(&file::read(&rule_path)?).map_err(|e| e.to_string())?;
     let candidate = candidate.rules.first().ok_or("the candidate has no rule")?;
     match knowledge.propose_rule(candidate)? {
         RuleProposal::Consistent { support } => {
@@ -90,8 +91,3 @@ fn run() -> Result<(), String> {
     }
     Ok(())
 }
-
-fn read(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))
-}
-

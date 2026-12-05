@@ -19,6 +19,8 @@ use rheo_reason::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
+#[path = "shared/parse.rs"]
+mod args;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -71,19 +73,19 @@ fn run() -> Result<(), String> {
                 index += 2;
             }
             "--facts" => {
-                facts = parse_usize(args.get(index + 1), "--facts")?;
+                facts = args::parse_usize(args.get(index + 1), "--facts")?;
                 index += 2;
             }
             "--samples" => {
-                sample_count = parse_usize(args.get(index + 1), "--samples")?;
+                sample_count = args::parse_usize(args.get(index + 1), "--samples")?;
                 index += 2;
             }
             "--top-k" => {
-                top_k = parse_usize(args.get(index + 1), "--top-k")?;
+                top_k = args::parse_usize(args.get(index + 1), "--top-k")?;
                 index += 2;
             }
             "--depth" => {
-                depth = parse_usize(args.get(index + 1), "--depth")?;
+                depth = args::parse_usize(args.get(index + 1), "--depth")?;
                 index += 2;
             }
             "--truth" => {
@@ -466,13 +468,6 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Bm25 => "bm25",
         Mode::Bfs => "bfs",
     }
-}
-
-fn parse_usize(value: Option<&String>, flag: &str) -> Result<usize, String> {
-    value
-        .ok_or_else(|| format!("`{flag}` requires a number"))?
-        .parse()
-        .map_err(|_| format!("`{flag}` requires a number"))
 }
 
 fn ms(started: Instant) -> f64 {

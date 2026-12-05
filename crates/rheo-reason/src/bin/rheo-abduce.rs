@@ -8,6 +8,8 @@ use rheo_reason::{
     probe_associativity,
 };
 use std::collections::BTreeMap;
+#[path = "shared/read.rs"]
+mod file;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -75,8 +77,7 @@ fn run() -> Result<(), String> {
     }
     let base = base.ok_or("--base is required")?;
     let query = ground(&query.ok_or("--query is required")?)?;
-    let knowledge = evaluate(&parse_program(&read(&base)?).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let knowledge = evaluate(&parse_program(&file::read(&base)?).map_err(|e| e.to_string())?)?;
     match abduce_set(&knowledge, &query, &candidates, depth)? {
         Abduction::AlreadyProven { tier } => {
             println!("abduction: already proven tier={tier:?}");
@@ -103,8 +104,4 @@ fn run() -> Result<(), String> {
 fn ground(source: &str) -> Result<GroundAtom, String> {
     let atom = parse_atom(source).map_err(|error| error.to_string())?;
     rheo_reason::ground(&atom, &BTreeMap::new()).ok_or_else(|| format!("{source} is not ground"))
-}
-
-fn read(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))
 }

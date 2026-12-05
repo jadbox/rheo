@@ -1,5 +1,6 @@
 //! Safe persistence choices for condensed outputs: never overwrite silently.
 
+use crate::args::flag_value;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, IsTerminal, Write};
@@ -16,12 +17,6 @@ pub fn condensed_output_path(path: &Path) -> PathBuf {
         Some(ext) if !ext.is_empty() => parent.join(format!("{stem}.condensed.{ext}")),
         _ => parent.join(format!("{stem}.condensed")),
     }
-}
-
-fn flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
-    rest.windows(2)
-        .find(|pair| pair[0] == flag)
-        .map(|pair| pair[1].as_str())
 }
 
 /// Apply `--overwrite`, `--save-condensed`, `--out <FILE>`, or prompt in an

@@ -2863,6 +2863,18 @@ review rules for every change.
     slice. Falsifier: a pair over different collections, different steps, or
     with a disabled guard fuses; or the extraction returns the pair.
 
+260. **A bin helper is a shared module the bin imports by path.** Three
+    one-definition cuts: `rheo-code`'s two nested `realized` hoist to one module
+    fn (**-4**); `rheo-reason`'s `read` and `parse_usize` move to
+    `src/bin/shared/{read,parse}.rs`, each imported as
+    `#[path = "shared/read.rs"] mod file;` (**-6** with the new files; a
+    `src/bin/<dir>/` without a `main.rs` is not a bin target); `rheo-simplify`'s
+    `rest_flag_value`/`flag_value` become one `args::flag_value` (**-1**).
+    Measured: `crates/` typed quotient **5 -> 1** (the remaining group is the
+    `plugin-api` `StepKind` false positive), the three crates' suites green,
+    clippy 0. Falsifier: a second copy returns, a shared module becomes a bin
+    target, or a cut is not net-negative.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

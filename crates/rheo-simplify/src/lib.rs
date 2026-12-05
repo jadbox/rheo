@@ -1,6 +1,7 @@
 //! Unified condense/simplify routing and safe persistence across
 //! `.rhl` logic, source code, and prose documents.
 
+mod args;
 pub mod intent;
 pub mod join;
 pub mod plugin;
