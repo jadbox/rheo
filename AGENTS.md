@@ -3576,6 +3576,20 @@ review rules for every change.
     Falsifier: a condensation is called lossless while its re-read loses an
     event or number.
 
+312. **The 40% lossless gate is unreachable while the candidate class is kept.**
+    S5.2: of 312,384 whitepaper chars, **candidate 83,539 (26.74%)**,
+    **unparsed 53,246 (17.04%)**, scaffolding 762 (0.24%), duplicate 266
+    (0.09%). Rule 29 keeps every candidate (*visible, not admitted; counted,
+    kept*), so the only large legally cuttable class is unparsed, and its
+    event/number-bearing sentences must be retained (the re-read loses 8 events
+    and 17 numbers). The **lossless ceiling is ~17.37%** before those
+    retentions; the 45.06% condensation is candidate 26.74 + unparsed 17.04 +
+    0.33 + render. A >=40% lossless gate is refused **by design**, not by a
+    missing cut: it needs the candidate class admitted as a distinction (a
+    reading-law change) or a reworded gate (a lower lossless bound plus the
+    labelled lossy condensation). Falsifier: a lossless cut of the candidate
+    class is claimed without changing rule 29.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
