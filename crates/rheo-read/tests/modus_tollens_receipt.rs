@@ -115,3 +115,47 @@ fn the_two_forms_are_counted_separately() {
         "{derived:?}"
     );
 }
+
+/// The Undivided Universe's B29 argument (p244): "in order to be consistent
+/// this would require that j° be positive definite ... j° ... is not, in
+/// general, positive definite ... this approach cannot be made consistent."
+/// The purpose-conditional and the factive frame project the two premises; the
+/// negation of the consequent denies the condition.
+#[test]
+fn the_undivided_b29_argument_derives_by_modus_tollens() {
+    let text = "But, as we have already pointed out in chapter 10, section 10.4, \
+                in order to be consistent this would require that j° be positive \
+                definite. However, it is clear that j° as given in (11.2) is not, \
+                in general, positive definite. Thus if the energy is well defined \
+                and positive, j° is positive while if it is negative, then jO is \
+                also negative. It is therefore already clear that this approach \
+                cannot be made consistent.";
+    let is_verb = |word: &str| {
+        matches!(
+            word,
+            "pointed"
+                | "be"
+                | "require"
+                | "given"
+                | "is"
+                | "are"
+                | "made"
+                | "would"
+                | "cannot"
+                | "can"
+        )
+    };
+    let doc = read_document("doc", text, &is_verb);
+    let derived = derivations(&doc.specs);
+    assert_eq!(derived.len(), 1, "{derived:?}");
+    assert_eq!(derived[0].rule, "modus tollens", "{derived:?}");
+    assert_eq!(derived[0].condition, "be consistent", "{derived:?}");
+    assert!(
+        derived[0].consequent.contains("not"),
+        "the conclusion denies the condition: {derived:?}"
+    );
+    assert!(
+        derived[0].premise.contains("positive definite"),
+        "the premise denies the consequent: {derived:?}"
+    );
+}

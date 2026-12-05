@@ -734,6 +734,21 @@ fn the_undivided_book_natural_derivations_are_measured() {
         report.derivations.len() <= report.essential_count,
         "a derivation is not a claim"
     );
+    // The book's B29 argument (p244) is the first natural-prose derivation:
+    // a purpose-conditional plus a factive negation, by modus tollens.
+    assert!(
+        tollens >= 1,
+        "the B29 argument derives by modus tollens: {:#?}",
+        report.derivations
+    );
+    assert!(
+        report
+            .derivations
+            .iter()
+            .any(|d| d.rule == "modus tollens" && d.condition.contains("consistent")),
+        "the B29 condition is `consistent`: {:#?}",
+        report.derivations
+    );
 }
 
 fn compact_key(text: &str) -> String {

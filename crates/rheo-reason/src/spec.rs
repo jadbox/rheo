@@ -2522,7 +2522,7 @@ fn positive_proposition(claim: &Effect) -> Option<(String, String)> {
     if !auxiliary(&claim.relation.to_ascii_lowercase()) {
         return None;
     }
-    let subject = claim.subject.trim();
+    let subject = strip_reference(claim.subject.trim());
     let object = claim.object.trim();
     if subject.is_empty() || object.is_empty() {
         return None;
@@ -2541,18 +2541,50 @@ fn negative_proposition(claim: &Effect) -> Option<(String, String)> {
     if !auxiliary(&claim.relation.to_ascii_lowercase()) {
         return None;
     }
-    let subject = claim.subject.trim();
-    let object = claim.object.trim();
+    let subject = strip_reference(claim.subject.trim());
     if subject.is_empty() || has_negation(subject) {
         return None;
     }
-    let positive = object
-        .strip_prefix("not ")
-        .or_else(|| object.strip_prefix("never "))?;
+    let positive = positive_object(claim.object.trim())?;
     if positive.is_empty() || has_negation(positive) {
         return None;
     }
     Some((condition_key(subject), condition_key(positive)))
+}
+
+/// The predicate a negative object denies. `not X` and `never X` are direct;
+/// `not, in general, X` / `not, however, X` puts a parenthetical adverb pair
+/// between the negation and the predicate, and the adverb is not the
+/// proposition (`j° is not, in general, positive definite` denies `positive
+/// definite`).
+fn positive_object(object: &str) -> Option<&str> {
+    if let Some(rest) = object.strip_prefix("not ") {
+        return Some(rest);
+    }
+    if let Some(rest) = object.strip_prefix("never ") {
+        return Some(rest);
+    }
+    let rest = object.strip_prefix("not, ")?;
+    let (_, after) = rest.split_once(", ")?;
+    Some(after)
+}
+
+/// A trailing reference adjunct (`X as given in (11.2)`) is not the subject:
+/// the proposition is about `X`, and the reference is provenance.
+fn strip_reference(subject: &str) -> &str {
+    for cue in [
+        " as given in ",
+        " as shown in ",
+        " as defined in ",
+        " as described in ",
+        " as noted in ",
+        " as in ",
+    ] {
+        if let Some(at) = subject.find(cue) {
+            return subject[..at].trim();
+        }
+    }
+    subject
 }
 
 /// Whether a text carries an explicit negation cue. The cue is a whole word,
@@ -2571,6 +2603,93 @@ pub fn claim_effect(spec: &Spec) -> Option<&Effect> {
     spec.effects.iter().find(|effect| effect.kind != "guard")
 }
 
+/// A leading discourse connective is provenance, not the claim's subject.
+fn strip_discourse(body: &str) -> &str {
+    for cue in [
+        "But, ",
+        "However, ",
+        "Thus, ",
+        "So, ",
+        "Therefore, ",
+        "Hence, ",
+        "Consequently, ",
+        "Accordingly, ",
+        "Moreover, ",
+        "Nevertheless, ",
+        "Nonetheless, ",
+    ] {
+        if let Some(rest) = body.strip_prefix(cue) {
+            return rest.trim_start();
+        }
+    }
+    body
+}
+
+/// `It is clear that S` asserts `S`: the evidential frame is meta-discourse,
+/// not the claim. The cue set is closed and factive; `it is possible that S`
+/// is not one, so it stays a statement about possibility.
+fn split_factive(body: &str) -> Option<&str> {
+    let lower = body.to_ascii_lowercase();
+    for cue in [
+        "clear", "evident", "obvious", "certain", "true", "apparent", "plain",
+    ] {
+        let prefix = format!("it is {cue} that ");
+        if lower.starts_with(&prefix) {
+            return Some(body[prefix.len()..].trim());
+        }
+    }
+    None
+}
+
+/// A modal conditional: `C would require that S` / `C implies that S` is
+/// `C -> S`, a necessary condition. The purpose form (`in order to C ... would
+/// require that S`) names the condition after `in order to`; the matrix
+/// subject (`this`) is not the condition.
+fn split_modal(body: &str) -> Option<(&str, &str)> {
+    const CUES: [&str; 6] = [
+        " would require that ",
+        " would imply that ",
+        " requires that ",
+        " require that ",
+        " implies that ",
+        " imply that ",
+    ];
+    let mut found: Option<(usize, usize)> = None;
+    for cue in CUES {
+        if let Some(at) = body.find(cue) {
+            found = Some((at, cue.len()));
+            break;
+        }
+    }
+    let (at, len) = found?;
+    let clause = body[at + len..].trim();
+    let condition = clean_condition(&body[..at])?;
+    (!clause.is_empty()).then_some((condition, clause))
+}
+
+/// The condition of a modal conditional: a purpose clause (`in order to C`)
+/// names it; a trailing demonstrative is the matrix subject, not the
+/// condition. A comma or a long preamble is a different clause and refuses.
+fn clean_condition(left: &str) -> Option<&str> {
+    let mut text = left.trim();
+    for cue in ["in order to ", "so that "] {
+        if let Some(at) = text.rfind(cue) {
+            text = &text[at + cue.len()..];
+            break;
+        }
+    }
+    for tail in [" this", " that", " it"] {
+        if let Some(stripped) = text.strip_suffix(tail) {
+            text = stripped.trim_end();
+            break;
+        }
+    }
+    if text.is_empty() || text.contains(',') || text.split_whitespace().count() > 12 {
+        return None;
+    }
+    Some(text)
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
@@ -2580,6 +2699,11 @@ pub fn project_claim(
     let sentence = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = sentence.strip_suffix('.')?;
     let (body, conclusion) = conclusion_body(body);
+    let body = strip_discourse(body);
+    // A factive frame asserts its inner sentence; the claim is the inner one.
+    if let Some(inner) = split_factive(body) {
+        return project_claim(label, &format!("{inner}."), line, is_verb);
+    }
     let span = Span {
         source: label.to_string(),
         line,
@@ -2595,6 +2719,26 @@ pub fn project_claim(
         span: span.clone(),
     };
     if let Some((condition, clause)) = split_subordinate(body) {
+        let (subject, relation, object) = claim_frame_with(clause, is_verb)?;
+        let text = format!("{condition}, {subject} {relation} {object}.");
+        let mut claim = effect("predicate", subject, relation, object);
+        if conclusion {
+            claim.form = "conclusion".to_string();
+        }
+        return Some(Spec {
+            claim: text,
+            effects: vec![
+                effect(
+                    "guard",
+                    condition.to_string(),
+                    "when".to_string(),
+                    String::new(),
+                ),
+                claim,
+            ],
+        });
+    }
+    if let Some((condition, clause)) = split_modal(body) {
         let (subject, relation, object) = claim_frame_with(clause, is_verb)?;
         let text = format!("{condition}, {subject} {relation} {object}.");
         let mut claim = effect("predicate", subject, relation, object);

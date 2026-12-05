@@ -3863,6 +3863,20 @@ review rules for every change.
     Falsifier: a variant's pair enumeration returns, or a product differs on
     the algebra suite.
 
+333. **A purpose-conditional and a factive frame are premises.** `in order to
+    C ... would require that S` is `C -> S` (a necessary condition), and
+    `it is clear/evident/obvious that S` asserts `S` (the frame is
+    meta-discourse). A parenthetical adverb inside a negation (`not, in
+    general, X`) and a reference adjunct on the subject (`X as given in
+    (11.2)`) are provenance, not identity. Measured on the Undivided Universe's
+    B29 argument (p244): the book's first natural-prose derivation,
+    **0 -> 1 modus tollens** (`be consistent` denied); the whitepaper stays 0.
+    The page's conclusion is a paraphrase (`cannot be made consistent`), so
+    `stated = false`: the derivation is surface-exact. `rheo-reason` 594,
+    `compact_render` 44, frozen holdouts unchanged, clippy 0. Falsifier: a
+    `possible that` frame asserts its complement, or the purpose form is read
+    as the matrix clause.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

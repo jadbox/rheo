@@ -569,6 +569,12 @@ line is a named refusal, never a premise. Each derivation carries the
 conditional's span, the premise's span, and its form; a repeated rule is one
 atom with many spans, and a premise in another paragraph is another argument.
 
+**A purpose and an evidential frame are premises.** `In order to C, ... would
+require that S` is a necessary condition `C -> S`, and `It is clear that S`
+asserts `S`; the evidential frame is meta-discourse, not the claim. A
+parenthetical adverb inside a negation (`not, in general, X`) and a reference
+adjunct on the subject (`X as given in (11.2)`) are provenance, not identity.
+
 **A requirement is a distinction, not a hedge.** The claim class's candidate
 gate is epistemic (`would`, `could`, `might`, `perhaps`, and reported/thought
 frames); a deontic `must`/`shall`/`should` asserts a requirement, so it is
