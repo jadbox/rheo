@@ -17,6 +17,7 @@ mod cmd_help;
 mod code_prompts;
 mod crawl;
 mod docs;
+mod doctor;
 mod fix;
 mod ledger_io;
 mod library;
@@ -103,6 +104,19 @@ fn run() -> Result<ExitCode, String> {
                 "`rheo {name}` was removed; ask the question directly: \
                  rheo ask <source> \"<question>\""
             ));
+        }
+        Some("doctor") => {
+            let root = std::env::current_dir().map_err(|error| error.to_string())?;
+            let report = doctor::run(&doctor::Probe {
+                has: &doctor::on_path,
+                lexicon: doctor::find_lexicon(&root),
+            });
+            print!("{}", report.format());
+            return Ok(if report.failed() {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            });
         }
         Some("update") => return update_cmd::update_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),

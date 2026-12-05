@@ -3263,6 +3263,15 @@ review rules for every change.
     map refuses. Falsifier: an impure map counts, a skipped mutant survives, or
     the rewrite fires without the proof.
 
+293. **A doctor check is a named policy, not a guess.** P2 8.2: `doctor::run`
+    checks the lexicon (required), `cargo`/`rustc` (required), and
+    `bwrap`/`zimdump`/`kiwix-serve`/`obsidian` (optional warn), prints the
+    resolved policy and the gate command, and gives every failure a concrete
+    `next`; a required failure exits 1. Measured: 3 unit tests and 1 integration
+    test; the real run reports lexicon/cargo/rustc/bwrap/obsidian **ok** and
+    zimdump/kiwix **warn with next**, exit 0. Falsifier: a required failure with
+    no next step, or a missing required check that exits 0.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
