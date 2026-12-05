@@ -7,7 +7,7 @@
 
 use crate::core_ir::{CoreIR, Node};
 use crate::egraph::{self, Guards};
-use crate::refine::{profile, Cost, RealizationForm, ResourceProfile};
+use crate::refine::{Cost, RealizationForm, ResourceProfile, profile};
 use crate::synthesis;
 use crate::table::{Decision, Options, Tree};
 use rheo_math::exact::{format_exact, parse as parse_exact};
@@ -170,13 +170,8 @@ impl Evidence {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Live(Evidence),
-    Unknown {
-        reason: String,
-    },
-    Refused {
-        phase: &'static str,
-        why: String,
-    },
+    Unknown { reason: String },
+    Refused { phase: &'static str, why: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -479,10 +474,7 @@ pub fn egraph_site(collection: &str, key: &str, guards: Guards) -> Synthesis {
             vec![CoreIR::place(collection), CoreIR::lit(key)],
         )],
     );
-    let candidate = CoreIR::app(
-        "argmin",
-        vec![CoreIR::place(collection), CoreIR::lit(key)],
-    );
+    let candidate = CoreIR::app("argmin", vec![CoreIR::place(collection), CoreIR::lit(key)]);
     let obligations = vec![
         Obligation {
             name: "stable_sort",
@@ -564,14 +556,8 @@ pub fn egraph_site(collection: &str, key: &str, guards: Guards) -> Synthesis {
 /// second layer.
 pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
     let source = CoreIR::seq(vec![
-        CoreIR::app(
-            "for_each",
-            vec![CoreIR::place(shape.left.clone())],
-        ),
-        CoreIR::app(
-            "for_each",
-            vec![CoreIR::place(shape.right.clone())],
-        ),
+        CoreIR::app("for_each", vec![CoreIR::place(shape.left.clone())]),
+        CoreIR::app("for_each", vec![CoreIR::place(shape.right.clone())]),
         CoreIR::app(
             "count_if",
             vec![CoreIR::app(
@@ -626,7 +612,10 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         ("order_preserving_probe", guards.order_preserving_probe),
     ]
     .iter()
-    .map(|(name, proved)| Obligation { name, proved: *proved })
+    .map(|(name, proved)| Obligation {
+        name,
+        proved: *proved,
+    })
     .collect();
     let before = ResourceProfile {
         passes: 1,
@@ -644,9 +633,11 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         proved: obligations.iter().filter(|o| o.proved).count(),
         total: obligations.len(),
     };
-    // Only the count plan has a compiled gate. A push site is read, but the
-    // engine does not certify it until the push differential lands.
-    let supported = shape.body == JoinBody::Count;
+    // Both the count and the push plan are certified: the six obligations
+    // prove the inner loop is independent, the keys are pure and total, no
+    // collection is mutated, no control escapes, and the probe preserves the
+    // source order. The compiled differential is the adapter's second layer.
+    let supported = matches!(shape.body, JoinBody::Count | JoinBody::Push);
     let live = supported && evidence.is_live();
     let witness = JoinWitness {
         site: format!("{} join {}", shape.left, shape.right),
@@ -886,7 +877,11 @@ mod tests {
         let certificate = synthesis.certificate.expect("certificate");
         assert!(matches!(certificate, Certificate::Table(_)));
         assert_eq!(certificate.theory(), Theory::Table);
-        assert!(certificate.receipt().contains("14 -> 8"), "{}", certificate.receipt());
+        assert!(
+            certificate.receipt().contains("14 -> 8"),
+            "{}",
+            certificate.receipt()
+        );
     }
 
     #[test]
@@ -911,7 +906,11 @@ mod tests {
         let certificate = synthesis.certificate.expect("certificate");
         assert!(matches!(certificate, Certificate::EGraph(_)));
         assert_eq!(certificate.theory(), Theory::EGraph);
-        assert!(certificate.receipt().contains("proof"), "{}", certificate.receipt());
+        assert!(
+            certificate.receipt().contains("proof"),
+            "{}",
+            certificate.receipt()
+        );
     }
 
     #[test]
@@ -990,7 +989,11 @@ mod tests {
         let certificate = synthesis.certificate.expect("certificate");
         assert!(matches!(certificate, Certificate::Join(_)));
         assert_eq!(certificate.theory(), Theory::Join);
-        assert!(certificate.receipt().contains("count"), "{}", certificate.receipt());
+        assert!(
+            certificate.receipt().contains("count"),
+            "{}",
+            certificate.receipt()
+        );
         assert!(
             certificate.receipt().contains("scopes.contains"),
             "{}",
@@ -999,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn a_push_join_is_read_but_not_certified() {
+    fn a_push_join_is_certified() {
         let shape = JoinShape {
             left: "xs".to_string(),
             right: "ys".to_string(),
@@ -1020,10 +1023,15 @@ mod tests {
                 order_preserving_probe: true,
             },
         );
-        assert!(!synthesis.live());
-        assert!(matches!(synthesis.verdict, Verdict::Unknown { .. }));
-        assert!(synthesis.certificate.is_none());
-        assert!(synthesis.receipt().contains("push join compiled gate"));
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        assert!(matches!(synthesis.verdict, Verdict::Live(_)));
+        let certificate = synthesis.certificate.as_ref().expect("certificate");
+        assert!(
+            certificate.receipt().contains("body push"),
+            "{}",
+            certificate.receipt()
+        );
+        assert!(synthesis.receipt().contains("Quad -> Linear"));
     }
 
     #[test]
@@ -1134,10 +1142,7 @@ mod tests {
         assert!(!synthesis.live());
         assert!(matches!(
             synthesis.verdict,
-            Verdict::Refused {
-                phase: "math",
-                ..
-            }
+            Verdict::Refused { phase: "math", .. }
         ));
         assert!(synthesis.certificate.is_none());
     }

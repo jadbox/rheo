@@ -3949,6 +3949,19 @@ review rules for every change.
     frozen holdouts unchanged, clippy 0. Falsifier: an elliptical disjunct is
     reconstructed, or a full-clause disjunction refuses.
 
+339. **A push join is a probe plus an append; the order is the obligation.** The
+    same join theory certifies both bodies: a count plan probes and increments,
+    a push plan probes and appends the projection. The output order is the
+    nested loop's order (outer, then inner), so the `order_preserving_probe`
+    obligation and a compiled differential (169 pair lists; a reversed inner
+    probe and a wrong value die) are the proof, not a line count. Measured: the
+    push applier emits the `HashMap<_, Vec<_>>` build + probe (**lines 8 -> 14**,
+    `Quad -> Linear`, `obligations 6/6`, re-read ok), the fixture's covering
+    test is green, and the differential is `Live` with both mutants dead.
+    `rheo-reason` 594, `join_theory` 1, `join_apply` 2, clippy 0. Falsifier: a
+    push plan is accepted without the order obligation, or a reversed probe
+    survives the differential.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

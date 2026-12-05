@@ -2,7 +2,7 @@
 //! equi-join and re-read the emitted function. The engine's `cegis::join_site`
 //! owns the plan and obligations; this module owns the Rust spelling.
 
-use crate::core_ast::{join_site, JoinSite};
+use crate::core_ast::{JoinSite, join_site};
 
 /// The rewrite and its receipt. `source` is the whole file with the join
 /// region replaced; `digest` is the red-before commitment.
@@ -38,9 +38,6 @@ impl JoinApply {
 
 pub fn apply_join(source: &str, name: &str) -> Result<JoinApply, String> {
     let site = join_site(source, name)?;
-    if site.shape.body == rheo_reason::adapter::JoinBody::Push {
-        return Err("the push join emitter is not landed; only the count plan emits".to_string());
-    }
     let synthesis = rheo_reason::adapter::join_site(&site.shape, site.guards);
     if !synthesis.live() {
         return Err(format!("the join theory refused: {}", synthesis.receipt()));
@@ -52,7 +49,10 @@ pub fn apply_join(source: &str, name: &str) -> Result<JoinApply, String> {
         .take_while(|ch| *ch == ' ' || *ch == '\t')
         .collect();
     let before = source[start..end].to_string();
-    let after = emit_count_join(&site, &indent)?;
+    let after = match site.shape.body {
+        rheo_reason::adapter::JoinBody::Count => emit_count_join(&site, &indent)?,
+        rheo_reason::adapter::JoinBody::Push => emit_push_join(&site, &indent)?,
+    };
     let lines_before = before.lines().count();
     let lines_after = after.lines().count();
     let digest = fnv(&before);
@@ -105,13 +105,17 @@ fn emit_count_join(site: &JoinSite, indent: &str) -> Result<String, String> {
     out.push_str(&format!(
         "{indent}let mut index: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();\n"
     ));
-    out.push_str(&format!("{indent}for ({inner_a}, {inner_b}) in {right} {{\n"));
+    out.push_str(&format!(
+        "{indent}for ({inner_a}, {inner_b}) in {right} {{\n"
+    ));
     out.push_str(&format!(
         "{indent}    index.entry({right_key}.as_str()).or_default().push({inner_value}.as_str());\n"
     ));
     out.push_str(&format!("{indent}}}\n"));
     out.push_str(&format!("{indent}let mut {accumulator} = 0;\n"));
-    out.push_str(&format!("{indent}for ({outer_a}, {outer_b}) in {left} {{\n"));
+    out.push_str(&format!(
+        "{indent}for ({outer_a}, {outer_b}) in {left} {{\n"
+    ));
     out.push_str(&format!(
         "{indent}    if let Some(arguments) = index.get({left_key}.as_str()) {{\n"
     ));
@@ -123,6 +127,60 @@ fn emit_count_join(site: &JoinSite, indent: &str) -> Result<String, String> {
     ));
     out.push_str(&format!("{indent}            if {residual} {{\n"));
     out.push_str(&format!("{indent}                {accumulator} += 1;\n"));
+    out.push_str(&format!("{indent}            }}\n"));
+    out.push_str(&format!("{indent}        }}\n"));
+    out.push_str(&format!("{indent}    }}\n"));
+    out.push_str(&format!("{indent}}}\n"));
+    Ok(out)
+}
+
+/// The push plan: build a `HashMap<Key, Vec<Item>>` from the right collection,
+/// then probe for each left element in source order and push the projection.
+/// The output order is the nested loop's order (outer, then inner), which the
+/// `order_preserving_probe` obligation and the compiled differential check.
+fn emit_push_join(site: &JoinSite, indent: &str) -> Result<String, String> {
+    let shape = &site.shape;
+    let [outer_key, outer_value] = site.outer_pattern.as_slice() else {
+        return Err("the outer pattern is not a pair".to_string());
+    };
+    let [inner_key, inner_value] = site.inner_pattern.as_slice() else {
+        return Err("the inner pattern is not a pair".to_string());
+    };
+    let projection = shape
+        .projection
+        .as_deref()
+        .ok_or_else(|| "the push join has no projection".to_string())?;
+    let residual = shape.residual.as_deref().unwrap_or("true");
+    let left = &shape.left;
+    let right = &shape.right;
+    let left_key = &shape.left_key;
+    let right_key = &shape.right_key;
+    let out_name = &site.accumulator;
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{indent}let mut index: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();\n"
+    ));
+    out.push_str(&format!(
+        "{indent}for ({inner_key}, {inner_value}) in {right} {{\n"
+    ));
+    out.push_str(&format!(
+        "{indent}    index.entry(*{right_key}).or_default().push((*{inner_key}, *{inner_value}));\n"
+    ));
+    out.push_str(&format!("{indent}}}\n"));
+    out.push_str(&format!("{indent}let mut {out_name} = Vec::new();\n"));
+    out.push_str(&format!(
+        "{indent}for ({outer_key}, {outer_value}) in {left} {{\n"
+    ));
+    out.push_str(&format!(
+        "{indent}    if let Some(bucket) = index.get({left_key}) {{\n"
+    ));
+    out.push_str(&format!(
+        "{indent}        for ({inner_key}, {inner_value}) in bucket {{\n"
+    ));
+    out.push_str(&format!("{indent}            if {residual} {{\n"));
+    out.push_str(&format!(
+        "{indent}                {out_name}.push({projection});\n"
+    ));
     out.push_str(&format!("{indent}            }}\n"));
     out.push_str(&format!("{indent}        }}\n"));
     out.push_str(&format!("{indent}    }}\n"));
