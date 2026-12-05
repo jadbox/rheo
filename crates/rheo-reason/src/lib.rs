@@ -32,6 +32,7 @@ pub mod effect;
 pub mod egraph;
 pub mod error;
 pub mod evidence;
+pub mod factoring;
 pub mod fold;
 mod join;
 pub mod json;
@@ -78,6 +79,7 @@ pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use error::EngineError;
 pub use evidence::{Ledger, Observation, RulePack, RuleVerifier, Step};
+pub use factoring::{Factorization, factor, rederive};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use propose::RuleProposal;
 pub use reason::{

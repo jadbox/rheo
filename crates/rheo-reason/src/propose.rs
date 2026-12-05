@@ -57,9 +57,20 @@ impl Knowledge {
         if rule.head.negated {
             return Err("a proposal head is positive".to_string());
         }
+        // The head is the shared variable followed by constants: `def(?x, mammal)`
+        // is one law over the first argument, and the constant is part of the
+        // conclusion, not a join.
         let head_var = match rule.head.args.as_slice() {
-            [Term::Var(name)] => name,
-            _ => return Err("the head is one variable argument".to_string()),
+            [Term::Var(name), rest @ ..]
+                if rest.iter().all(|term| matches!(term, Term::Const(_))) =>
+            {
+                name
+            }
+            _ => {
+                return Err(
+                    "the head is one variable argument followed by constants".to_string(),
+                );
+            }
         };
         match body.args.as_slice() {
             [Term::Var(name)] if name == head_var => {}
@@ -79,7 +90,13 @@ impl Knowledge {
             let Some(value) = witness.atom.args.first() else {
                 continue;
             };
-            let query = GroundAtom::new(rule.head.pred.clone(), vec![value.clone()]);
+            let mut args = vec![value.clone()];
+            for arg in &rule.head.args[1..] {
+                if let Term::Const(constant) = arg {
+                    args.push(constant.clone());
+                }
+            }
+            let query = GroundAtom::new(rule.head.pred.clone(), args);
             match self.answer(&query) {
                 Answer::Proven { .. } => support += 1,
                 Answer::Contradiction { .. } => {

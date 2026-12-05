@@ -2678,6 +2678,22 @@ review rules for every change.
     counterexample-bearing candidate is proposed, or an unattested case is
     inferred.
 
+229. **A declared set factors into one law and a table; the law re-derives
+    it.** S2.3(i): `factor(knowledge, head, value, members)` builds
+    `head(?x, value) :- members(?x)` and validates it through
+    `Knowledge::propose_rule`, so a counterexample or an unattested member
+    refuses the whole law with its citation — there is no partial law. A
+    lossless factoring has every declared member re-derived and none refused;
+    `rederive` builds a fresh knowledge from the law plus the table and
+    re-derives exactly the attested claims (zero ledger diff). The consumer is
+    `rheo-propose --base <facts.rhl> --factor head:value:members` (or
+    `--rule <candidate.rhl>` for the raw scan). Measured: the synthetic
+    `tmpagent/declared-set` corpus factors **6 claims -> 1 law + 6-member
+    table, 6/6 re-derived**, and dropping one definition refuses at
+    `def(human,mammal)`. `factoring` 3 tests, `propose_rule` 5, lib 537,
+    clippy 0. Falsifier: a partial set yields a law, or the re-derived claims
+    differ from the attested set.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
