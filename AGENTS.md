@@ -2364,6 +2364,19 @@ review rules for every change.
     operation is identical, the spelling is a stated loss (rule 16). Falsifier:
     a by-value find falls to the chain, or the check becomes wrong.
 
+208. **A no-`.copied()` find is refused; the sentence does not carry the
+    reference form.** Admitting `.iter().find(|x| ...)` lifted rheo
+    op_coverage **32 -> 36** (quote 1339 -> 1335), but
+    `workspace_functions_explain_without_a_wrong` went from **0 to 4 wrong**
+    (`scene_for_page`, `discover`, `literal_at`, `get`): the writer emits a
+    `.copied()` the source does not have, because the sentence does not state
+    the reference form. Reverted: **0 wrong, 32 operations**. The safe
+    composition fix is `mechanism_summary` naming the `any`/`all` effect kinds
+    (`any_negative`: `whether any token in tokens satisfies ...`, was `none (the
+    mechanism is not in the declared table)`); it does not move the operation
+    count. The guide composition stays **13 derived / 16 quote / 1 law of 13**.
+    Falsifier: a no-copied find is admitted, or a quantifier core says none.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

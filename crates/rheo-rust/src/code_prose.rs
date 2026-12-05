@@ -2176,7 +2176,9 @@ fn find_index_value(flat: &str) -> Option<(&str, &str, &str, &str)> {
 /// `values.iter().copied().find(|&value| value < 0)`: the construct row.
 fn find_value(flat: &str) -> Option<(&str, &str, &str)> {
     // The emitter spells the closure by value (`|x|`) or by reference
-    // (`|&x|`); the sentence is the same first element either way.
+    // (`|&x|`); the sentence is the same first element either way. A
+    // no-`.copied()` receiver is refused: the sentence does not carry the
+    // reference form, so the writer would invent a `.copied()` (rule 16).
     let (at, prefix) = if let Some(at) = flat.find(".iter().copied().find(|&") {
         (at, ".iter().copied().find(|&")
     } else {

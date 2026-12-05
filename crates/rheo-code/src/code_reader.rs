@@ -603,6 +603,17 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             first.form, first.subject, first.relation
         ));
     }
+    if let Some(quantifier) = find(&["any", "all"]) {
+        let verb = if quantifier.kind == "any" {
+            "any"
+        } else {
+            "all"
+        };
+        return Ok(format!(
+            "whether {verb} `{}` in `{}` satisfies `{}`",
+            quantifier.subject, quantifier.relation, quantifier.object
+        ));
+    }
     if let Some(map) = find(&["map", "map_ref"]) {
         return Ok(format!(
             "maps each `{}` in `{}` to `{}`",
