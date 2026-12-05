@@ -2302,6 +2302,13 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             separator,
         ));
     }
+    // A map and a reduction of the mapped set: `xs.iter().map(|x| f).sum()`
+    // is the sum of `f` over `xs`, not a quoted chain.
+    if let Some(noun) = reduce_noun(after) {
+        return Some(rheo_reason::adapter::map_reduce_sentence(
+            name, base, &param, &value, noun,
+        ));
+    }
     if !collect_tail(after) {
         return None;
     }

@@ -2335,6 +2335,21 @@ review rules for every change.
     prints `SALVAGE-RETAIN` with the diff. Falsifier: the safe cut is restored,
     or the unsafe cut is kept.
 
+206. **A mapped reduction is a fold in the explain, and the code core names
+    it.** `explain_body` parsed `.map(...)` only before a `collect`, so
+    `xs.iter().map(|x| f).sum()` fell to a quoted chain and
+    `mechanism_summary` said `a call`. The `reduce_noun(after)` branch now emits
+    `map_reduce_sentence`, the inverse of the mapped fold. Measured on the real
+    `tmpagent/ledger/src/lib.rs:balance` (3 tests): the 5-line loop rewrites to
+    `entries.iter().map(|entry| entry.amount).sum()` (1 rewritten, 0 refused, 0
+    no test, suite green, `check` **2/2 byte-exact**); `receipt --assess --core`
+    now says `mechanism: sum of entries` (was `a call`), core 678 -> 262 chars.
+    `op_coverage` over tmpagent rises sentence **127 -> 130 / 884 (14.70%)**,
+    AST **129 -> 132 (14.93%)**. **The feature-cut audit is empty**: dead-code 0
+    across the top apps, and the duplicate groups are cross-app copies, not one
+    artifact's redundant feature. Falsifier: a mapped sum with a filter falls
+    to the chain, or the explain changes the round trip.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
