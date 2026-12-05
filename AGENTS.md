@@ -3824,6 +3824,19 @@ review rules for every change.
     refuses a class clause, a real verb is admitted, or a singular bare
     adjective becomes a definition.
 
+330. **Modus tollens is the dual law, and the auxiliary is not identity.** A
+    guarded claim (`When C, S` / `If C, then S`) and an asserted `not S`
+    derive `not C`. The proposition's identity is its subject and predicate
+    object; a copula/modal's tense is not identity, so `will bark` and
+    `did not bark` share `the dog barks`. A negated subject, a content-verb
+    negation (`cannot crack`), a negated consequent, or a conclusion line is a
+    named refusal. Measured: the Wikipedia *Modus tollens* dog argument is
+    **1 derivation**; the Undivided book and the whitepaper are **0**
+    (their arguments are modal paraphrases, not `If C, S` + `not S`), so the
+    natural-book floor stays 0. Test `modus_tollens_receipt` (7). Falsifier:
+    a denying-the-antecedent or affirming-the-consequent argument derives, or
+    a content-verb negation is admitted as the premise.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

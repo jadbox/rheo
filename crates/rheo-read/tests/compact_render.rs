@@ -702,6 +702,40 @@ fn the_undivided_universe_has_a_law_core() {
     );
 }
 
+#[test]
+fn the_undivided_book_natural_derivations_are_measured() {
+    let Some(report) = undivided_default() else {
+        return;
+    };
+    let ponens = report
+        .derivations
+        .iter()
+        .filter(|d| d.rule == "modus ponens")
+        .count();
+    let tollens = report
+        .derivations
+        .iter()
+        .filter(|d| d.rule == "modus tollens")
+        .count();
+    println!(
+        "Undivided derivations: {} ({} modus ponens, {} modus tollens), {} essential",
+        report.derivations.len(),
+        ponens,
+        tollens,
+        report.essential_count
+    );
+    for d in report.derivations.iter().take(10) {
+        println!(
+            "  [{}] L{} {} | L{} {} => {}",
+            d.rule, d.rule_span.line, d.condition, d.premise_span.line, d.premise, d.consequent
+        );
+    }
+    assert!(
+        report.derivations.len() <= report.essential_count,
+        "a derivation is not a claim"
+    );
+}
+
 fn compact_key(text: &str) -> String {
     text.chars()
         .filter(|ch| ch.is_alphanumeric())

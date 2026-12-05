@@ -2185,6 +2185,7 @@ impl CompactReport {
                 "text": c.text,
             })),
             "derivations": self.derivations.iter().map(|d| json!({
+                "rule": d.rule,
                 "condition": d.condition,
                 "premise": d.premise,
                 "consequent": d.consequent,
@@ -2218,23 +2219,36 @@ impl CompactReport {
             self.entailed_count, self.entailed_sentence_count
         ));
         let stated = self.derivations.iter().filter(|d| d.stated).count();
+        let ponens = self
+            .derivations
+            .iter()
+            .filter(|d| d.rule == "modus ponens")
+            .count();
+        let tollens = self
+            .derivations
+            .iter()
+            .filter(|d| d.rule == "modus tollens")
+            .count();
         if self.derivations.is_empty() {
-            out.push_str("  derivations: 0 (modus ponens)\n");
+            out.push_str("  derivations: 0 (modus ponens, modus tollens)\n");
         } else {
             out.push_str(&format!(
-                "  derivations: {} (modus ponens, {} stated conclusion(s))\n",
+                "  derivations: {} ({} modus ponens, {} modus tollens, {} stated conclusion(s))\n",
                 self.derivations.len(),
+                ponens,
+                tollens,
                 stated
             ));
             for d in self.derivations.iter().take(8) {
                 out.push_str(&format!(
-                    "    - L{} {} | L{} {} => {}{}\n",
+                    "    - L{} {} | L{} {} => {}{}  [{}]\n",
                     d.rule_span.line,
                     d.condition,
                     d.premise_span.line,
                     d.premise,
                     d.consequent,
-                    if d.stated { "  [stated]" } else { "" }
+                    if d.stated { "  [stated]" } else { "" },
+                    d.rule
                 ));
             }
         }
@@ -4339,7 +4353,7 @@ pub fn compact_prose_with_pack(
         .map(|spec| sentence_key(&spec.claim))
         .collect();
     let derivations =
-        rheo_reason::spec::modus_ponens_in(&reading.specs, |a, b| reading.same_block(a, b));
+        rheo_reason::spec::derivations_in(&reading.specs, |a, b| reading.same_block(a, b));
     let candidate_sentences: BTreeSet<String> = slice_graph
         .claims
         .iter()

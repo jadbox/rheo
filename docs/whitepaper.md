@@ -558,6 +558,17 @@ Current capabilities:
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.
 
+**Two inference forms, one fragment.** A guarded claim (`When C, S` or
+`If C, then S`) and an asserted condition `C` derive `S` (modus ponens); the
+same conditional and an asserted `not S` derive `not C` (modus tollens). A
+proposition's identity is its subject and its predicate object; the auxiliary
+(copula or modal) carries tense and mood, not identity, so `will bark` and
+`did not bark` are the same proposition `the dog barks`. A negated subject, a
+content-verb negation (`cannot crack`), a negated consequent, or a conclusion
+line is a named refusal, never a premise. Each derivation carries the
+conditional's span, the premise's span, and its form; a repeated rule is one
+atom with many spans, and a premise in another paragraph is another argument.
+
 **Public-function coverage.** `plugin-lsp::tested` extracts public `fn` items
 and `#[test]` functions, builds a same-file/unique-name call graph, and marks a
 public function tested only when a test reaches it. A bare cross-file call with

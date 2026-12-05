@@ -2231,6 +2231,11 @@ pub struct Derivation {
     /// `Therefore, S`): the page asserts the premises and the conclusion, and
     /// the engine derives it.
     pub stated: bool,
+    /// Which inference form fired: `modus ponens` (`C -> S`, asserted `C`)
+    /// or `modus tollens` (`C -> S`, asserted `not S`). One field because the
+    /// report counts each form honestly, and a caller never guesses from the
+    /// consequent's shape.
+    pub rule: &'static str,
 }
 
 /// A sentence's conclusion lead, if any: `∴` or the conclusion
@@ -2279,6 +2284,29 @@ fn guard_condition(text: &str) -> String {
     } else {
         text.to_string()
     }
+}
+
+/// The negation of a condition, in words: `it is raining` -> `it is not
+/// raining`. The cue goes after the first auxiliary, so the stated conclusion
+/// matches its own spelling; with no auxiliary the cue leads (`not P`).
+fn negate_condition(text: &str) -> String {
+    const AUX: [&str; 14] = [
+        "is", "are", "was", "were", "am", "can", "will", "would", "has", "have", "had", "does",
+        "do", "did",
+    ];
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (at, word) in words.iter().enumerate() {
+        let bare = word
+            .trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase();
+        if AUX.contains(&bare.as_str()) {
+            let mut out: Vec<String> = words[..=at].iter().map(|word| word.to_string()).collect();
+            out.push("not".to_string());
+            out.extend(words[at + 1..].iter().map(|word| word.to_string()));
+            return out.join(" ");
+        }
+    }
+    format!("not {text}")
 }
 
 /// Modus ponens over a document's projected claims: a guarded claim whose
@@ -2368,11 +2396,173 @@ pub fn modus_ponens_in(
                 rule_span: guard.span.clone(),
                 premise_span: premise_claim.span.clone(),
                 stated,
+                rule: "modus ponens",
             });
             break;
         }
     }
     out
+}
+
+/// Modus tollens: `C -> S` and an asserted `not S` give `not C`. The dual of
+/// `modus_ponens`, and the form the D1 audit named as the natural book's
+/// strongest sound close-miss.
+pub fn modus_tollens(specs: &[Spec]) -> Vec<Derivation> {
+    modus_tollens_in(specs, |_, _| true)
+}
+
+/// Modus tollens restricted to one argument block, for the same reason as
+/// `modus_ponens_in`: a premise in another paragraph is another argument.
+pub fn modus_tollens_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    // A `∴ S` sentence states the conclusion to be derived, not a premise.
+    let conclusions: std::collections::BTreeSet<String> = specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            (claim.form == "conclusion").then(|| {
+                condition_key(&format!(
+                    "{} {} {}",
+                    claim.subject, claim.relation, claim.object
+                ))
+            })
+        })
+        .collect();
+    // An asserted negative proposition: guard-free, not a conclusion, an
+    // auxiliary relation, and an explicit `not`/`never` object. A content
+    // verb (`I cannot crack`) is a different clause and refuses.
+    let negatives: Vec<((String, String), &Spec)> = specs
+        .iter()
+        .filter(|spec| !spec.effects.iter().any(|effect| effect.kind == "guard"))
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form == "conclusion" {
+                return None;
+            }
+            Some((negative_proposition(claim)?, spec))
+        })
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
+            continue;
+        };
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" {
+            continue;
+        }
+        // The consequent must be a positive proposition; a consequent that is
+        // itself negative needs a double-negation the fragment cannot state.
+        let Some(consequent_key) = positive_proposition(claim) else {
+            continue;
+        };
+        let condition = guard_condition(&guard.subject);
+        if condition.is_empty() || has_negation(&condition) {
+            continue;
+        }
+        for (key, premise) in &negatives {
+            if *key != consequent_key {
+                continue;
+            }
+            let Some(premise_claim) = claim_effect(premise) else {
+                continue;
+            };
+            if premise_claim.span == guard.span && premise.claim == spec.claim {
+                continue;
+            }
+            if !same_block(&guard.span, &premise_claim.span) {
+                continue;
+            }
+            let condition = guard_condition(&guard.subject);
+            let consequent = negate_condition(&condition);
+            if !seen.insert((condition.clone(), consequent.clone())) {
+                break;
+            }
+            let stated = conclusions.contains(&condition_key(&consequent));
+            out.push(Derivation {
+                condition,
+                premise: premise.claim.clone(),
+                consequent,
+                rule_span: guard.span.clone(),
+                premise_span: premise_claim.span.clone(),
+                stated,
+                rule: "modus tollens",
+            });
+            break;
+        }
+    }
+    out
+}
+
+/// Every prose derivation: modus ponens, then modus tollens. One entry per
+/// rule and conclusion, each carrying its form and both citations.
+pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
+    derivations_in(specs, |_, _| true)
+}
+
+pub fn derivations_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let mut out = modus_ponens_in(specs, &same_block);
+    out.extend(modus_tollens_in(specs, same_block));
+    out
+}
+
+/// The `(subject, object)` of a positive proposition with an auxiliary
+/// relation, or `None` if the clause is negative or its relation is a content
+/// verb. The auxiliary is the copula or modal, so its tense/mood is not the
+/// proposition's identity; the interval law owns a state change over time.
+fn positive_proposition(claim: &Effect) -> Option<(String, String)> {
+    if !auxiliary(&claim.relation.to_ascii_lowercase()) {
+        return None;
+    }
+    let subject = claim.subject.trim();
+    let object = claim.object.trim();
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    if has_negation(subject) || has_negation(object) {
+        return None;
+    }
+    Some((condition_key(subject), condition_key(object)))
+}
+
+/// The positive `(subject, object)` a negative proposition denies. The
+/// negation must be an explicit `not`/`never` before the object; a negated
+/// subject (`No trees ...`) or a content-verb negation (`cannot crack`) is a
+/// different clause and refuses.
+fn negative_proposition(claim: &Effect) -> Option<(String, String)> {
+    if !auxiliary(&claim.relation.to_ascii_lowercase()) {
+        return None;
+    }
+    let subject = claim.subject.trim();
+    let object = claim.object.trim();
+    if subject.is_empty() || has_negation(subject) {
+        return None;
+    }
+    let positive = object
+        .strip_prefix("not ")
+        .or_else(|| object.strip_prefix("never "))?;
+    if positive.is_empty() || has_negation(positive) {
+        return None;
+    }
+    Some((condition_key(subject), condition_key(positive)))
+}
+
+/// Whether a text carries an explicit negation cue. The cue is a whole word,
+/// never a substring (`notable` is not a denial).
+fn has_negation(text: &str) -> bool {
+    let lower = format!(" {} ", text.to_ascii_lowercase());
+    lower.contains(" not ")
+        || lower.contains(" never ")
+        || lower.contains("n't ")
+        || lower.contains("cannot ")
 }
 
 /// The effect that states the claim: a predicate or a return, never the guard
