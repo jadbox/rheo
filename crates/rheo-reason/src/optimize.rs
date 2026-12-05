@@ -2787,7 +2787,7 @@ fn count_fold(scan: &CountScan<'_>) -> crate::core_ir::CoreIR {
                             CoreIR::place(scan.coll),
                             CoreIR::app(
                                 "filter_expr",
-                                vec![CoreIR::lit(scan.pred), CoreIR::var(scan.param)],
+                                vec![CoreIR::lit(scan.pred), CoreIR::var(loop_binder(scan.param))],
                             ),
                         ],
                     ),
@@ -4082,13 +4082,29 @@ struct CountScan<'a> {
     pred: &'a str,
 }
 
+/// A filter closure parameter may destructure references: `|m|`, `|&m|`, and
+/// `|&&m|` all name the item. The prefix is syntax; the binder is the name.
+fn count_pattern(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(stripped) = rest.strip_prefix('&') {
+        rest = stripped;
+    }
+    identifier(rest)
+}
+
+/// The filter closure sees `&Item`, the fused loop binds `Item`, so one
+/// leading reference is the closure's own and is not part of the loop pattern.
+fn loop_binder(param: &str) -> &str {
+    param.strip_prefix('&').unwrap_or(param)
+}
+
 fn count_scan(line: &str) -> Option<CountScan<'_>> {
     let line = line.trim();
     let (name, rest) = line.strip_prefix("let ")?.split_once(" = ")?;
     let (coll, rest) = rest.split_once(".iter().filter(|")?;
     let (param, rest) = rest.split_once("| ")?;
     let pred = rest.strip_suffix(").count();")?;
-    if !identifier(name) || !is_path(coll) || !identifier(param) || !pure_count_pred(pred) {
+    if !identifier(name) || !is_path(coll) || !count_pattern(param) || !pure_count_pred(pred) {
         return None;
     }
     Some(CountScan {
@@ -6105,6 +6121,24 @@ mod fold_tests {
                 "}",
             )
         );
+    }
+
+    /// A filter over `iter()` passes `&Item`, so `|&&m|` is the common
+    /// destructuring spelling. The fused loop binds `Item`, so one reference
+    /// belongs to the closure; the emitted binder keeps the destructured name.
+    #[test]
+    fn a_reference_pattern_count_run_fuses() {
+        let source = concat!(
+            "let p = self.metrics.iter().filter(|&&m| m == 1).count();\n",
+            "let q = self.metrics.iter().filter(|&&m| m == -1).count();\n",
+            "let r = self.metrics.iter().filter(|&&m| m == 0).count();",
+        );
+        let (out, n) = two_pass_counts(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(out.contains("for &m in self.metrics.iter()"), "{out}");
+        assert!(out.contains("if m == 1 { p += 1; }"), "{out}");
+        assert!(out.contains("if m == -1 { q += 1; }"), "{out}");
+        assert!(out.contains("if m == 0 { r += 1; }"), "{out}");
     }
 
     /// The identity the count fusion states: every bit vector of length 0..=6

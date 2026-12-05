@@ -3606,6 +3606,31 @@ review rules for every change.
     whose claim/event/number ledger differs, or a table/heading boundary cut
     reclassifies its neighbour.
 
+314. **A condensation gate is a derivation, not a ratio.** S5.2's ">=40%
+    lossless" is withdrawn (decision 0191): it treats the shortest text as the
+    goal, but the dream is the smallest set of distinctions from which the rest
+    is derived. A cut is legal only when the sentence is **layout** (no
+    admitted claim/event/number and the rebuilt ledger is unchanged) or
+    **entailed** (a checked derivation whose premises are retained, UDR = 0,
+    two-citation receipt). The reduction is reported; the 40% ambition is a
+    **core-coverage** target, not a pass/fail. The 45.06%/60.2% render is the
+    labelled lossy reading condensation and never the core. Cutting the
+    candidate class requires admitting it first (a precision change with its
+    own corpus), not a gate tweak. Falsifier: a pass with UDR > 0, a cut of a
+    non-entailed admitted claim, or a lossy render reported as the core.
+
+315. **A filter closure's reference pattern is syntax; the fused loop binds
+    the item.** A count law's `|&&m|` closure sees `&Item`, while the fused
+    `for` binds `Item`; one leading `&` belongs to the closure. `count_scan`
+    accepts `|m|`, `|&m|`, and `|&&m|`, and `loop_binder` strips exactly one
+    reference before emitting the loop. The first production site is the
+    authorized Clifford `clifford-codegen::Algebra::signature` (3 filtered
+    count passes -> 1 loop, covering tests 9/9, `check` exact, branch
+    `rheo/signature-count-fusion`). The claim is passes, not lines: rustfmt
+    expands the loop. Falsifier: a pattern prefix is treated as a new law, a
+    fused loop binds the wrong reference level, or the emitted body disagrees
+    with the site's covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
