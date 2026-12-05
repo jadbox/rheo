@@ -3892,6 +3892,19 @@ review rules for every change.
     or an imperative is an antecedent, or the matrix is the complement's
     auxiliary.
 
+335. **A non-specializing wrapper delegates; it does not re-emit.** A wrapper
+    impl (`Unit`/`Bulk`/`Unitized`/`Ideal`/`Proper` over a type) is a
+    constraint-specialized product. When the constraint removes no term, the
+    body is the inner product with `as_inner()` access, so the generator
+    delegates (`self.as_inner().method(rhs)`); when it removes a term, the
+    specialized body stays. A per-function monomial scan over the 15 generated
+    `traits.rs` finds **0 duplicate products** beyond the sandwich, so the
+    wrapper was the remaining duplicated body. Measured: **3,883 insertions /
+    24,464 deletions = net -20,581 lines**, **18.32 -> 17.33 MB (-5.4%)**;
+    `clifford` **1,630 + 236** green, clippy 0, fmt clean; `main` `be59ec5`,
+    pushed to `jadbox`. Falsifier: a term-removing wrapper is delegated, or a
+    delegated product differs on the algebra suite.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
