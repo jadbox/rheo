@@ -74,7 +74,7 @@ impl Overlay {
         let mut overlay_nodes = 0usize;
         while !work.is_empty() {
             let mut next: Vec<(GroundAtom, Interval)> = Vec::new();
-            for (rule_index, rule) in base.rules().iter().enumerate() {
+            for (rule_index, rule) in base.canonical_rules().iter().enumerate() {
                 if rule.body.iter().any(|atom| atom.negated) || rule.spans.is_empty() {
                     return Err(EngineError::Branch(
                         "a shared branch requires positive rules with spans".to_string(),

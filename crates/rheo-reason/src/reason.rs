@@ -186,11 +186,7 @@ impl Knowledge {
         &self.seeds
     }
 
-    pub(crate) fn rules(&self) -> &[CanonicalRule] {
-        &self.rules
-    }
-
-    /// Canonical rule schemas used by the closure, in proof-index order.
+        /// Canonical rule schemas used by the closure, in proof-index order.
     pub fn canonical_rules(&self) -> &[CanonicalRule] {
         &self.rules
     }
@@ -786,7 +782,7 @@ impl<'a> BranchView<'a> {
         let shareable = delta.retractions().is_empty()
             && delta.assumptions().iter().all(|(atom, _)| !atom.negated)
             && base
-                .rules()
+                .canonical_rules()
                 .iter()
                 .all(|rule| rule.body.iter().all(|atom| !atom.negated));
         Self {
@@ -966,7 +962,7 @@ fn affected_predicates(base: &Knowledge, delta: &BranchDelta) -> BTreeSet<String
         .collect();
     loop {
         let before = affected.len();
-        for rule in base.rules() {
+        for rule in base.canonical_rules() {
             if rule.body.iter().any(|atom| affected.contains(&atom.pred)) {
                 affected.insert(rule.head.pred.clone());
             }

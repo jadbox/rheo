@@ -112,8 +112,8 @@ pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
         );
     }
 
-    let _ = writeln!(out, "rules {}", knowledge.rules().len());
-    for rule in knowledge.rules() {
+    let _ = writeln!(out, "rules {}", knowledge.canonical_rules().len());
+    for rule in knowledge.canonical_rules() {
         if rule.spans.is_empty() {
             return Err(format!(
                 "rule `{}` has no span; refusing to serialize",
@@ -563,8 +563,8 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         return Err("proof graph has an unreachable node".to_string());
     }
 
-    crate::reason::strata(knowledge.rules()).map_err(|error| format!("stratification: {error}"))?;
-    for (index, rule) in knowledge.rules().iter().enumerate() {
+    crate::reason::strata(knowledge.canonical_rules()).map_err(|error| format!("stratification: {error}"))?;
+    for (index, rule) in knowledge.canonical_rules().iter().enumerate() {
         check_canonical_atom(&knowledge.aliases, &rule.head)?;
         for atom in &rule.body {
             check_canonical_atom(&knowledge.aliases, atom)?;
@@ -631,7 +631,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         .map(|seed| (seed.span.source.clone(), seed.span.order))
         .collect::<BTreeSet<_>>();
     let rule_spans = knowledge
-        .rules()
+        .canonical_rules()
         .iter()
         .flat_map(|rule| {
             rule.spans
@@ -751,7 +751,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                 span,
             } => {
                 let rule_def = knowledge
-                    .rules()
+                    .canonical_rules()
                     .get(*rule)
                     .ok_or_else(|| format!("proof node {id} references missing rule #{rule}"))?;
                 if rule_def.spans.first() != Some(span) {
@@ -993,7 +993,7 @@ fn collect_spans(knowledge: &Knowledge) -> Result<SpanTable, String> {
         table.add(&seed.span)?;
         add_interval(&mut table, &seed.interval)?;
     }
-    for rule in knowledge.rules() {
+    for rule in knowledge.canonical_rules() {
         for span in &rule.spans {
             table.add(span)?;
         }

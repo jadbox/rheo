@@ -2782,6 +2782,8 @@ review rules for every change.
 
 246. **A normative reference states each definition once; the factoring gate is zero groups.** S2.3: the pinned Rust Reference sections (`expressions.md` 18,226 chars; `boolean.md` 4,653 chars) were fetched 2026-12-05 and measured with `factor_document`: expressions **45 specs / 0 groups** (small lexicon), **60 / 0** (WordNet); boolean **8 / 0** and **12 / 0**. The sections define each term once, so the repeated-definition gate has no candidate; `a_normative_reference_states_no_repeated_definition` pins the refusal (a group is a real repetition or a false positive). The S2.3 whitepaper and normative gate remains open; the corpus needs a closed taxonomy that states its closure (rule 86), not a reference. Falsifier: a repeated clean definition in the pinned section yields no group, or a fragment group is accepted.
 
+247. **The canonical-rule accessor has one definition.** `Knowledge` carried a `pub(crate) fn rules` and a `pub fn canonical_rules`, both returning `&self.rules`. `rules` is gone; the internal callers (`rheom`, `overlay`, `reason`) use `canonical_rules`; `one_canonical_rules` is red before and green after. Measured: **11 insertions / 15 deletions = net -4 source lines**; the typed quotient falls **8 -> 7**; `rheo-reason` lib 537, clippy 0. Falsifier: `rules` returns, or a rule-order read changes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
