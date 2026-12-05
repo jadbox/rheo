@@ -1,13 +1,16 @@
 //! Code compaction projection: compiler-attested dead code, workspace-wide
 //! `pub` reachability audit, and structural skeleton & dispatch analysis.
 
-use crate::client::{Session, Symbol};
+use crate::client::{Budget, Session, Symbol};
 use crate::json::Value;
 use crate::search;
 use plugin_api::{Position, Range, TextEdit, apply_edits, text_at};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 const DEAD_LINTS: &[&str] = &[
     "dead_code",
@@ -501,8 +504,19 @@ impl CodeCompactReport {
     }
 }
 
-/// Audit a Rust workspace or crate directory.
+/// Audit a Rust workspace or crate directory under the default external budget.
 pub fn compact_workspace(root: &Path, use_lsp: bool) -> Result<CodeCompactReport, String> {
+    compact_workspace_with(root, use_lsp, None)
+}
+
+/// Audit a workspace, bounding each external phase (cargo check, LSP index) by
+/// `budget`. A phase that exceeds the budget is a named note and the structural
+/// scan continues; nothing is written.
+pub fn compact_workspace_with(
+    root: &Path,
+    use_lsp: bool,
+    budget: Option<Duration>,
+) -> Result<CodeCompactReport, String> {
     if !root.is_dir() {
         return Err(format!("{} is not a directory", root.display()));
     }
@@ -512,7 +526,14 @@ pub fn compact_workspace(root: &Path, use_lsp: bool) -> Result<CodeCompactReport
 
     let mut notes = Vec::new();
     let (dead_code, compile_errors) = if root.join("Cargo.toml").is_file() {
-        collect_cargo_dead_code(&root)?
+        match collect_cargo_dead_code(&root, budget) {
+            Ok((dead_code, errors)) => (dead_code, errors),
+            Err(error) => {
+                // A cold or missing compiler must not hide the structural scan.
+                notes.push(error);
+                (Vec::new(), Vec::new())
+            }
+        }
     } else {
         notes.push("no Cargo.toml at root; skipped cargo check".to_string());
         (Vec::new(), Vec::new())
@@ -523,7 +544,8 @@ pub fn compact_workspace(root: &Path, use_lsp: bool) -> Result<CodeCompactReport
         notes.push("source file list truncated at search limit".to_string());
     }
 
-    let (pub_reachability, lsp_used) = audit_pub_reachability(&root, &files, use_lsp, &mut notes);
+    let (pub_reachability, lsp_used) =
+        audit_pub_reachability(&root, &files, use_lsp, &mut notes, budget);
     let shape_report = analyze_shapes(&root, &files)?;
 
     Ok(CodeCompactReport {
@@ -572,12 +594,78 @@ pub fn compact_file(path: &Path) -> Result<CodeCompactReport, String> {
     })
 }
 
-fn collect_cargo_dead_code(root: &Path) -> Result<(Vec<DeadCodeItem>, Vec<String>), String> {
-    let output = Command::new("cargo")
+/// Run a command, optionally killing it when `budget` elapses. Stdout and
+/// stderr are drained on separate threads, so a chatty compiler cannot deadlock
+/// the pipe and be mistaken for a timeout. A timeout names its phase and
+/// elapsed wall time.
+fn run_bounded(
+    mut command: Command,
+    budget: Option<Duration>,
+    phase: &str,
+) -> Result<std::process::Output, String> {
+    let Some(limit) = budget else {
+        return command
+            .output()
+            .map_err(|error| format!("failed to run `{phase}`: {error}"));
+    };
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("failed to run `{phase}`: {error}"))?;
+    let mut stdout = child.stdout.take().ok_or("no stdout pipe")?;
+    let mut stderr = child.stderr.take().ok_or("no stderr pipe")?;
+    let out_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let err_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("failed to wait for `{phase}`: {error}"));
+            }
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "`{phase}` exceeded its {}s budget (phase={phase}, elapsed={}s); \
+                 using the local structural scan",
+                limit.as_secs_f64(),
+                started.elapsed().as_secs_f64()
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn collect_cargo_dead_code(
+    root: &Path,
+    budget: Option<Duration>,
+) -> Result<(Vec<DeadCodeItem>, Vec<String>), String> {
+    let mut command = Command::new("cargo");
+    command
         .args(["check", "--message-format=json", "--quiet"])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("failed to run `cargo check`: {error}"))?;
+        .current_dir(root);
+    let output = run_bounded(command, budget, "cargo-check")?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut items = Vec::new();
@@ -786,6 +874,7 @@ fn audit_pub_reachability(
     files: &[PathBuf],
     use_lsp: bool,
     notes: &mut Vec<String>,
+    budget: Option<Duration>,
 ) -> (Vec<PubReachabilityItem>, bool) {
     let source_files: Vec<PathBuf> = files
         .iter()
@@ -798,7 +887,13 @@ fn audit_pub_reachability(
         return (items, false);
     }
 
-    let mut session = match Session::open(root) {
+    let opened = match budget {
+        Some(limit) => {
+            Session::open_with_budget(root, crate::profile::RUST, Budget::from_limit(limit))
+        }
+        None => Session::open(root),
+    };
+    let mut session = match opened {
         Ok(session) => session,
         Err(error) => {
             notes.push(format!("LSP unavailable: {error}"));
@@ -1733,6 +1828,33 @@ fn ensure_ascii_span(text: &str, range: &Range) -> Result<(), String> {
 mod tests {
     use super::*;
     use plugin_api::{Position, Range};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bounded_command_names_its_timeout_phase() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 2"]);
+        let started = Instant::now();
+        let error = run_bounded(command, Some(Duration::from_millis(200)), "cargo-check")
+            .expect_err("must time out");
+        assert!(error.contains("phase=cargo-check"), "{error}");
+        assert!(error.contains("elapsed="), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the child was not killed promptly"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bounded_command_under_budget_returns_its_output() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf done"]);
+        let output =
+            run_bounded(command, Some(Duration::from_secs(5)), "printf").expect("must finish");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "done");
+    }
 
     #[test]
     fn dead_code_location_and_status_labels_are_stable() {

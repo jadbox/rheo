@@ -514,7 +514,10 @@ fn open_answer_json(
                     ("query", Json::string(&key)),
                     ("status", Json::string("refused")),
                     ("reason", Json::string(error.to_string())),
-                    ("next", Json::string("rephrase the question or add a source")),
+                    (
+                        "next",
+                        Json::string("rephrase the question or add a source"),
+                    ),
                 ]),
                 2,
             );
@@ -526,7 +529,10 @@ fn open_answer_json(
                 ("query", Json::string(&key)),
                 ("status", Json::string("unknown")),
                 ("missing", Json::string(&key)),
-                ("next", Json::string("rephrase the question or add a source")),
+                (
+                    "next",
+                    Json::string("rephrase the question or add a source"),
+                ),
             ]),
             1,
         );
@@ -982,7 +988,7 @@ Ask options (debugging essentials):
       --through-scope ID Scope events through this profile scope
       --limit N          Entity proxy size
       --against FILE     Validate the answer against a narrative .rhl
-      --timeout SECS     Wall-clock budget for a repair
+      --timeout SECS     Wall-clock budget for one external phase (repair, LSP, cargo)
       --constants FILE   Rust source for a cross-domain join
       --map FILE         `term<TAB>SYMBOL` map for the join
       --json             Machine-readable answer: status, reason, rows

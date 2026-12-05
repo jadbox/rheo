@@ -3284,6 +3284,19 @@ review rules for every change.
     direct flip can bypass the constructor — a named gap. Falsifier: an empty
     refusal is constructible, or a refusal renders `next: []`.
 
+295. **An external phase is bounded, and its timeout falls back.** P2 8.2(iii):
+    `--timeout SECS` bounds one external phase (LSP index, one LSP request,
+    `cargo check`, a repair reproduction), not the whole run; a blunt global cap
+    remains `timeout rheo …`. `Budget` sets the LSP index/request limits,
+    `run_bounded` kills a child on the deadline and names `phase`/`elapsed`,
+    `compact_workspace_with` turns a timed-out cargo or LSP into a note and
+    continues the structural scan, and `compact_file` never starts an LSP.
+    Measured: a hung fake server under a 300 ms budget falls back in 0.39 s with
+    the source unchanged; a 200 ms cargo budget with a 3 s `build.rs` names
+    `phase=cargo-check` and still scans, `plugin-lsp` 50 + 4 + 1. Falsifier: a
+    timeout fails the audit, a timed-out phase writes a file, or a single-file
+    compact starts an LSP.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

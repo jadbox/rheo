@@ -1,7 +1,10 @@
 use plugin_lsp::json::Value;
-use plugin_lsp::{ImplDiffKind, ReachabilityStatus, compact_file, compact_workspace};
+use plugin_lsp::{
+    ImplDiffKind, ReachabilityStatus, compact_file, compact_workspace, compact_workspace_with,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 fn scratch_dir(name: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -37,6 +40,40 @@ fn require_rust_analyzer() -> bool {
     }
     eprintln!("skip: rust-analyzer not installed");
     false
+}
+
+#[test]
+fn a_budgeted_workspace_audit_falls_back_without_writing() {
+    let root = scratch_dir("budget-fallback");
+    let _cleanup = Cleanup(root.clone());
+
+    write_file(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"scratch_budget\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
+    let source = "pub fn active() -> i32 {\n    1\n}\n";
+    write_file(&root.join("src/lib.rs"), source);
+    // A build script that outlives the budget, so the timeout is deterministic.
+    write_file(
+        &root.join("build.rs"),
+        "fn main() { std::thread::sleep(std::time::Duration::from_secs(3)); }\n",
+    );
+
+    let report = compact_workspace_with(&root, false, Some(Duration::from_millis(200)))
+        .expect("the timeout is a note, not an error");
+    let notes = report.notes.join("\n");
+    assert!(notes.contains("phase=cargo-check"), "{notes}");
+    assert!(notes.contains("elapsed="), "{notes}");
+    assert!(report.dead_code.is_empty(), "{:?}", report.dead_code);
+    assert!(
+        report.total_functions >= 1,
+        "the structural scan did not continue: {report:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/lib.rs")).expect("source"),
+        source,
+        "a timeout wrote the source"
+    );
 }
 
 fn write_file(path: &Path, content: &str) {

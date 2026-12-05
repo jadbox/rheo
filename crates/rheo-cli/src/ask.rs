@@ -1430,6 +1430,7 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         rest: &common.rest,
         lsp: common.lsp.as_deref(),
         json: common.json,
+        timeout: common.timeout,
         prose_doc_path,
     };
     rheo_simplify::execute(&req, &CliProseRunner, &CliEditApplier)
@@ -4300,7 +4301,7 @@ Options:
       --through-scope ID Scope events through this profile scope
       --limit N          Entity proxy size (default: profile limit)
       --against FILE     Validate the answer against a narrative .rhl
-      --timeout SECS     Wall-clock budget for a repair
+      --timeout SECS     Wall-clock budget for one external phase (repair, LSP, cargo)
       --constants FILE   Rust source for a cross-domain join
       --map FILE         `term<TAB>SYMBOL` map for the join
       --refresh          Re-extract a PDF; ignore the text cache
@@ -6667,14 +6668,13 @@ fn print_json(answer: &Answer<'_>) {
             "support".to_string(),
             plugin_json(&answer.support_summary.json()),
         ));
-        let mut envelope =
-            rheo_effect::Envelope::refused(
-                Some(target),
-                source.clone(),
-                code,
-                reason,
-                rheo_effect::Next::command("add a source or rephrase the question"),
-            );
+        let mut envelope = rheo_effect::Envelope::refused(
+            Some(target),
+            source.clone(),
+            code,
+            reason,
+            rheo_effect::Next::command("add a source or rephrase the question"),
+        );
         envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
         if !refused {
             envelope.status = rheo_effect::Status::Unknown;

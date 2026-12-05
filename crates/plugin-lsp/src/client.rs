@@ -202,6 +202,37 @@ pub struct Session {
     versions: BTreeMap<PathBuf, u32>,
 }
 
+/// The wall-clock budget for each external phase: the index wait and one
+/// request. `--timeout` sets both; the environment is the default escape hatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budget {
+    pub ready: Duration,
+    pub request: Duration,
+}
+
+impl Budget {
+    /// One wall-clock limit for indexing and for each request.
+    pub fn from_secs(seconds: u64) -> Self {
+        Self::from_limit(Duration::from_secs(seconds.max(1)))
+    }
+
+    /// One wall-clock limit for indexing and for each request.
+    pub fn from_limit(limit: Duration) -> Self {
+        Self {
+            ready: limit,
+            request: limit,
+        }
+    }
+
+    /// The default policy, overridable per phase by environment.
+    pub fn from_env() -> Self {
+        Self {
+            ready: duration_env("RHEO_LSP_READY_MS", 20_000),
+            request: duration_env("RHEO_LSP_TIMEOUT_MS", 25_000),
+        }
+    }
+}
+
 impl Session {
     /// Start the default Rust server in `root` and complete the handshake.
     pub fn open(root: &Path) -> Result<Self, String> {
@@ -210,13 +241,22 @@ impl Session {
 
     /// Start the server named by `profile`.
     pub fn open_with(root: &Path, profile: LanguageProfile) -> Result<Self, String> {
-        Self::open_inner(root, None, profile)
+        Self::open_inner(root, None, profile, Budget::from_env())
+    }
+
+    /// Start the server named by `profile` under an explicit wall-clock budget.
+    pub fn open_with_budget(
+        root: &Path,
+        profile: LanguageProfile,
+        budget: Budget,
+    ) -> Result<Self, String> {
+        Self::open_inner(root, None, profile, budget)
     }
 
     /// Start with an unsaved buffer for `path`. The overlay is sent before the
     /// server indexes, so completions and hovers see it.
     pub fn open_with_buffer(root: &Path, path: &Path, text: String) -> Result<Self, String> {
-        Self::open_inner(root, Some((path, text)), profile::RUST)
+        Self::open_inner(root, Some((path, text)), profile::RUST, Budget::from_env())
     }
 
     pub fn open_with_buffer_profile(
@@ -225,7 +265,7 @@ impl Session {
         text: String,
         profile: LanguageProfile,
     ) -> Result<Self, String> {
-        Self::open_inner(root, Some((path, text)), profile)
+        Self::open_inner(root, Some((path, text)), profile, Budget::from_env())
     }
 
     pub fn profile(&self) -> LanguageProfile {
@@ -236,6 +276,7 @@ impl Session {
         root: &Path,
         overlay: Option<(&Path, String)>,
         profile: LanguageProfile,
+        budget: Budget,
     ) -> Result<Self, String> {
         let root = root
             .canonicalize()
@@ -285,8 +326,8 @@ impl Session {
             stdin,
             rx,
             next_id: 1,
-            timeout: duration_env("RHEO_LSP_TIMEOUT_MS", 25_000),
-            ready_timeout: duration_env("RHEO_LSP_READY_MS", 20_000),
+            timeout: budget.request,
+            ready_timeout: budget.ready,
             indexed: false,
             last_progress: Instant::now(),
             stderr: stderr_tail,
@@ -450,9 +491,11 @@ impl Session {
                 // A refusal names its remedy: a cold graph on a loaded machine
                 // needs more than the default budget, and the caller can say so.
                 return Err(format!(
-                    "{} did not finish indexing within {}s; raise RHEO_LSP_READY_MS to wait longer{detail}",
+                    "{} did not finish indexing within {}s (phase=lsp-index, elapsed={}s); \
+                     raise --timeout or RHEO_LSP_READY_MS to wait longer{detail}",
                     self.profile.index_label,
-                    self.ready_timeout.as_secs()
+                    self.ready_timeout.as_secs_f64(),
+                    self.ready_timeout.as_secs_f64()
                 ));
             }
             let remaining = deadline.saturating_duration_since(now);
@@ -944,7 +987,11 @@ impl Session {
                     return Err(self.hard_failure(format!("{} exited", self.profile.index_label)));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(self.hard_failure(format!("timed out on `{method}`")));
+                    return Err(self.hard_failure(format!(
+                        "timed out after {}s on `{method}` (phase=lsp-request, elapsed={}s)",
+                        self.timeout.as_secs_f64(),
+                        self.timeout.as_secs_f64()
+                    )));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(self

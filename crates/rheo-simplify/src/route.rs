@@ -59,6 +59,8 @@ pub struct SimplifyRequest<'a> {
     pub rest: &'a [String],
     pub lsp: Option<&'a str>,
     pub json: bool,
+    /// Wall-clock budget for one external phase (LSP index, cargo check).
+    pub timeout: Option<u64>,
     pub prose_doc_path: Option<String>,
 }
 
@@ -571,7 +573,8 @@ pub fn execute(
                 )));
             }
             let use_lsp = req.lsp != Some("none");
-            let report = plugin_lsp::compact::compact_workspace(root, use_lsp)?;
+            let budget = req.timeout.map(std::time::Duration::from_secs);
+            let report = plugin_lsp::compact::compact_workspace_with(root, use_lsp, budget)?;
             let status = if report.compile_errors.is_empty() {
                 "ok"
             } else {
@@ -831,6 +834,7 @@ mod tests {
             rest: &[],
             lsp: None,
             json: true,
+            timeout: None,
             prose_doc_path: None,
         };
         let code = execute(&request, &NoProse, &NoEditApplier).expect("execute");
