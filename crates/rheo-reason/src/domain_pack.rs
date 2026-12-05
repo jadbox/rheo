@@ -214,7 +214,7 @@ impl DomainPack {
         let mut relations = parts.relations.to_vec();
         relations.sort_by(|a, b| (&a.name, &a.span).cmp(&(&b.name, &b.span)));
         for relation in &relations {
-            if !identifier(&relation.name)
+            if !crate::block::identifier(&relation.name)
                 || !(1..=3).contains(&relation.arity)
                 || relation.span.trim().is_empty()
             {
@@ -649,14 +649,6 @@ fn symbol_ok(symbol: &str) -> bool {
         && !symbol.starts_with(':')
         && !symbol.ends_with(':')
         && !symbol.contains(":::")
-}
-
-/// A plain relation identifier.
-fn identifier(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// A `.rhl` string literal.

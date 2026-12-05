@@ -177,6 +177,22 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // S4.1: a doc/body contract pair is a finding with two citations. The
+    // locator is in rheo-read; the law is the contract checker's.
+    let (contracts, refusals) = rheo_read::contracts::report(dir);
+    if !contracts.is_empty() || !refusals.is_empty() {
+        println!(
+            "contracts: {} findings, {} refusals",
+            contracts.len(),
+            refusals.len()
+        );
+        for finding in contracts.iter().take(5) {
+            println!(
+                "  {} vs {} ({})",
+                finding.doc, finding.body, finding.law
+            );
+        }
+    }
     // The exact quotient is every built body, typed by artifact, owner, and
     // return (rule 236); an operation-only key hid the non-operation groups
     // and printed none.

@@ -6,6 +6,7 @@
 
 pub mod branch;
 pub mod closure;
+pub mod contracts;
 pub mod cues;
 pub mod domain;
 pub mod exclusive;

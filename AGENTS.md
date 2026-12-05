@@ -3154,6 +3154,27 @@ review rules for every change.
     expression contexts*). Falsifier: a corpus's zero is hidden in an aggregate,
     or an unmeasured recall is claimed.
 
+283. **A contract finding is a locator pair, not a second checker.** S4.1:
+    `rheo_read::contracts::report(dir)` locates each public function's doc block
+    and body, calls the contract checker, and projects a `Violated` verdict into
+    the one two-span receipt; a `Refused` check is a named refusal, not a
+    finding, and a plain return description is out of scope. Measured: the
+    threshold fixture (doc 1.8, body 1.75) is one finding with law `guard` and
+    two citations; the 1.80 pair is silent; `condense ./crates` reports
+    **0 findings, 7 refusals**; `rheo-read` lib 171, clippy 0. The declarative
+    `.rhl` query and the real `fracture.rs` citation remain open. Falsifier: a
+    refusal is reported as a finding, a finding cites one side, or the locator
+    re-implements the contract law.
+
+284. **A duplicate predicate names one definition.** S2.2a:
+    `domain_pack::identifier` was byte-identical to `optimize::identifier`;
+    the pack now calls the engine's `block::identifier` (stricter: a leading
+    alphanumeric is not an identifier), so a relation name is checked by the one
+    predicate. Measured: the typed quotient falls **2 -> 1** (the remaining
+    group is the `plugin-api` `StepKind` false positive); pack 9 tests;
+    `crates/` 4596 accepted. Falsifier: a second plain identifier predicate
+    returns, or a relation name is accepted with a leading digit.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
