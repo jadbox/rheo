@@ -1649,13 +1649,17 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     // `` `kind_rank` returns `0` when `kind` is `"definition"`; …; otherwise
     // `5`. `` It is parsed from the raw text so a ground literal keeps its
     // case (`"HTML5"`).
-    if let Some(dispatch) = dispatch(text)
-        && dispatch
+    if let Some(dispatch) = dispatch(text) {
+        // A ground literal dispatch is the `case` row the Rust writer spells
+        // as `key => value`. A non-literal arm (an enum pattern such as
+        // `Verdict::Count { count, .. }`) is the same shape with a pattern and
+        // an expression, so it rides as `match_value`/`match_default`.
+        let literal = dispatch
             .arms
             .iter()
-            .all(|(_, value)| literal_kind(value).is_some())
-        && literal_kind(&dispatch.default).is_some()
-    {
+            .all(|(key, value)| literal_kind(key).is_some() && literal_kind(value).is_some())
+            && literal_kind(&dispatch.default).is_some();
+        let scrutinee = dispatch.scrutinee;
         let mut effects = vec![Effect {
             form: String::new(),
             binders: String::new(),
@@ -1671,9 +1675,9 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 form: String::new(),
                 binders: String::new(),
                 declaration: String::new(),
-                kind: "case",
+                kind: if literal { "case" } else { "match_value" },
                 subject: key,
-                relation: dispatch.scrutinee.clone(),
+                relation: scrutinee.clone(),
                 object: value,
                 span: span.clone(),
             });
@@ -1682,8 +1686,8 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             form: String::new(),
             binders: String::new(),
             declaration: String::new(),
-            kind: "default",
-            subject: dispatch.scrutinee,
+            kind: if literal { "default" } else { "match_default" },
+            subject: scrutinee,
             relation: "otherwise".to_string(),
             object: dispatch.default,
             span,
@@ -4683,7 +4687,9 @@ fn dispatch(text: &str) -> Option<Dispatch> {
     let (last, arms_text) = clauses.split_last()?;
     let default = last.trim().strip_prefix("otherwise ")?.trim();
     let default = default.trim_matches('`').trim().to_string();
-    literal_kind(&default)?;
+    if literal_kind(&default).is_none() && !arm_token(&default) {
+        return None;
+    }
     let mut scrutinee: Option<String> = None;
     let mut arms = Vec::new();
     for clause in arms_text {
@@ -4698,7 +4704,9 @@ fn dispatch(text: &str) -> Option<Dispatch> {
         let value = value.trim().trim_matches('`').trim().to_string();
         let subject = subject.trim().trim_matches('`').trim().to_string();
         let key = key.trim().trim_matches('`').trim().to_string();
-        if literal_kind(&key).is_none() || literal_kind(&value).is_none() {
+        if (literal_kind(&key).is_none() && !pattern_token(&key))
+            || (literal_kind(&value).is_none() && !arm_token(&value))
+        {
             return None;
         }
         match &scrutinee {
@@ -4787,6 +4795,63 @@ fn dispatch_shaped(text: &str) -> bool {
         && clauses[..clauses.len() - 1]
             .iter()
             .any(|clause| clause.contains(" is "))
+}
+
+/// A dispatch arm's key or value token: a ground literal, an enum pattern
+/// (`Verdict::Count { count, .. }`), or a call expression (`Some(*count)`).
+/// The writer emits it verbatim; the read-back and the compiler check it.
+/// A match-arm pattern: a literal, a capitalized variant (`Some(x)`,
+/// `Verdict::Count { count, .. }`), a wildcard, or a bare binding. A
+/// lowercase call (`other(x)`) is an expression, not a pattern.
+fn pattern_token(text: &str) -> bool {
+    if literal_kind(text).is_some() {
+        return true;
+    }
+    if !arm_token(text) {
+        return false;
+    }
+    let text = text.trim();
+    let head = text.split(['{', '(', ' ', ':']).next().unwrap_or(text);
+    let Some(first) = head.chars().next() else {
+        return false;
+    };
+    if text.contains('(') || text.contains('{') {
+        first.is_ascii_uppercase()
+    } else {
+        first.is_ascii_uppercase()
+            || first == '_'
+            || text.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')
+    }
+}
+
+fn arm_token(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && text.len() <= 200
+        && text.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '_' | ':'
+                        | '{'
+                        | '}'
+                        | ','
+                        | '.'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | '|'
+                        | '&'
+                        | '*'
+                        | '\''
+                        | '"'
+                        | ' '
+                        | '!'
+                        | '-'
+                        | '+'
+                )
+        })
 }
 
 /// The primitive kind of a ground literal.

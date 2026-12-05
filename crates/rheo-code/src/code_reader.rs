@@ -603,6 +603,9 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             first.form, first.subject, first.relation
         ));
     }
+    if let Some(dispatch) = find(&["match_value", "case"]) {
+        return Ok(format!("cases on `{}`", dispatch.relation));
+    }
     if let Some(quantifier) = find(&["any", "all"]) {
         let verb = if quantifier.kind == "any" {
             "any"

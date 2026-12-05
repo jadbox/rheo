@@ -1695,8 +1695,10 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
                 rheo_reason::adapter::fence(&flat(body))
             ));
         };
-        if pattern.contains('{') || pattern.contains(" if ") {
-            // A guarded or block arm is a value: quote the whole match.
+        if pattern.contains(" if ") {
+            // A guarded arm is a value: quote the whole match. A struct-variant
+            // pattern (`Verdict::Count { count, .. }`) is a pattern, not a
+            // block, and the dispatch law reads it.
             return Ok(format!(
                 "`{name}` returns {}.",
                 rheo_reason::adapter::fence(&flat(body))

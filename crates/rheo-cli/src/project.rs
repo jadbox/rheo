@@ -654,6 +654,8 @@ fn is_operation_kind(kind: &str) -> bool {
             | "compute"
             | "case"
             | "default"
+            | "match_value"
+            | "match_default"
             | "str_cond"
             | "action"
             | "append"

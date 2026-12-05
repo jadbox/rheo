@@ -2407,6 +2407,22 @@ review rules for every change.
     product target. Falsifier: a quote pair is counted as an operation, or a
     body with a real operation clause is classed quote.
 
+211. **A non-literal match is a dispatch; a struct pattern is not a block.**
+    `match_body` quoted any arm pattern containing `{`, which is exactly an enum
+    struct pattern (`Verdict::Count { count, .. }`). The pattern is a dispatch
+    arm: the sentence cases on the scrutinee, the parser emits
+    `match_value`/`match_default`, and the writer re-emits the match. A literal
+    key still takes the `case`/`default` row; a lowercase call (`other(x)`) is
+    an expression, not a pattern. Measured: `count` is **byte-exact 39/39** in
+    `reply.rs`; the paired spec is **19 equal, 0 gaps**; the workspace explain
+    gate is **0 wrong (8111 exact, +6)**; `condense ./` is **13 -> 16 derived**
+    (82 operation clauses, was 74), quote 16 -> 15, composition claims **1 law /
+    15 gaps of 16**; `op_coverage` is **36 / 4605 (0.78%)** with quote 1336 ->
+    1310 and control 193 -> 220. The match is a control, not an operation, so
+    the operation count is unchanged; the derived compositions and the quote
+    class move. Falsifier: a struct pattern is quoted, a literal dispatch loses
+    its `default`, or a call is admitted as a pattern.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

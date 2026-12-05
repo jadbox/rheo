@@ -132,8 +132,8 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
-        name: "quote_count",
-        sentence: "`count` returns `match self { Verdict::Count { count, .. } => Some(*count), Verdict::Threshold { attested, .. } => Some(*attested), Verdict::Most { count, .. } => Some(*count as u128), _ => None, }`.",
+        name: "count_dispatch",
+        sentence: "`count` returns `Some(*count)` when `self` is `Verdict::Count { count, .. }`; `Some(*attested)` when `self` is `Verdict::Threshold { attested, .. }`; `Some(*count as u128)` when `self` is `Verdict::Most { count, .. }`; otherwise `None`.",
         source: "pub fn count(&self) -> Option<u128> {\n    match self {\n        Verdict::Count { count, .. } => Some(*count),\n        Verdict::Threshold { attested, .. } => Some(*attested),\n        Verdict::Most { count, .. } => Some(*count as u128),\n        _ => None,\n    }\n}\n",
         render: false,
     },
