@@ -4,6 +4,7 @@
 //! Hypothesized premise from the rule body.
 
 use rheo_reason::project_complex::{ComplexProgram, manifest_dependencies};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 type Manifest = (String, PathBuf, Vec<(String, usize)>);
@@ -43,6 +44,15 @@ pub struct ArchHypothesis {
     pub from: String,
     pub to: String,
     pub missing: Vec<String>,
+}
+
+/// One missing test: the guide's obligation citation and the public function's
+/// `file:line`. A same-name function in another file is a separate key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestFinding {
+    pub claim: String,
+    pub file: String,
+    pub name: String,
 }
 
 /// Every contradiction between a workspace manifest and a declared no-link.
@@ -85,6 +95,87 @@ pub fn hypotheses(dir: &Path) -> Vec<ArchHypothesis> {
             missing: missing.iter().map(rheo_reason::GroundAtom::key).collect(),
         })
         .collect()
+}
+
+/// Every public function the guide's "every public function must have a
+/// test" obligation names with no test that reaches it. The scanner is
+/// `plugin_lsp::scan_workspace`; the proof is the one ComplexProgram's closed
+/// `tested` refusal at the `file:line` key.
+pub fn test_findings(dir: &Path) -> Vec<TestFinding> {
+    let root = workspace_root(dir);
+    let Some((guide, text)) = guide(&root) else {
+        return Vec::new();
+    };
+    let Some(claim) = test_obligation(&guide, &text) else {
+        return Vec::new();
+    };
+    let Ok(report) = plugin_lsp::scan_workspace(&root) else {
+        return Vec::new();
+    };
+    let key = |function: &plugin_lsp::TestedFunction| {
+        format!("{}:{}", function.file.display(), function.line)
+    };
+    let names: BTreeMap<String, String> = report
+        .public
+        .iter()
+        .map(|function| (key(function), function.name.clone()))
+        .collect();
+    let mut program = ComplexProgram::new();
+    program.add_test_required(&claim);
+    for function in &report.public {
+        let key = key(function);
+        program.add_public_function(&key, &key);
+    }
+    for function in &report.tested {
+        program.add_tested(&key(function));
+    }
+    let strip = stripper(&root);
+    program
+        .missing_tests()
+        .into_iter()
+        .map(|(claim, key, _)| TestFinding {
+            claim: strip(&claim),
+            name: names.get(&key).cloned().unwrap_or_default(),
+            file: strip(&key),
+        })
+        .collect()
+}
+
+/// The global test obligation: the paragraph's unqualified "every public
+/// function must have a test" clause. The scoped sentence ("every public
+/// function in `crate` ... must have a test") names an API surface and is not
+/// this obligation. A paragraph with no such clause is not an obligation.
+fn test_obligation(guide: &Path, text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        if lines[index].trim().is_empty() {
+            index += 1;
+            continue;
+        }
+        let mut end = index;
+        while end + 1 < lines.len() && !lines[end + 1].trim().is_empty() {
+            end += 1;
+        }
+        let paragraph = lines[index..=end].join(" ");
+        if paragraph
+            .to_lowercase()
+            .contains("every public function must have a test")
+        {
+            // The citation opens the clause. The scoped sentence opens with
+            // `every public function in`, so it is skipped.
+            let cue_line = lines[index..=end]
+                .iter()
+                .position(|line| {
+                    let line = line.to_lowercase();
+                    line.contains("every public function") && !line.contains(" in `")
+                })
+                .unwrap_or(0);
+            return Some(format!("{}:{}", guide.display(), index + cue_line + 1));
+        }
+        index = end + 1;
+    }
+    None
 }
 
 fn stripper(root: &Path) -> impl Fn(&str) -> String + '_ {
@@ -322,7 +413,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn the_cpu_only_obligation_names_the_forbidden_modules() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -356,7 +446,10 @@ mod tests {
         .expect("manifest");
         let findings = findings(&root);
         assert_eq!(findings.len(), 1, "{findings:?}");
-        assert_eq!((findings[0].from.as_str(), findings[0].to.as_str()), ("other", "bevy"));
+        assert_eq!(
+            (findings[0].from.as_str(), findings[0].to.as_str()),
+            ("other", "bevy")
+        );
         assert!(findings[0].claim.contains("whitepaper.md:"), "{findings:?}");
         assert!(findings[0].manifest.contains("Cargo.toml:"), "{findings:?}");
     }
@@ -403,5 +496,75 @@ mod tests {
         std::fs::create_dir_all(&root).expect("temp root");
         assert!(findings(&root).is_empty());
         assert!(hypotheses(&root).is_empty());
+    }
+
+    #[test]
+    fn a_missing_test_is_a_two_span_finding() {
+        let root = std::env::temp_dir().join("rheo-arch-missing-test-seed");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).expect("docs");
+        std::fs::create_dir_all(root.join("crates/demo/src")).expect("crate");
+        std::fs::write(
+            root.join("docs/whitepaper.md"),
+            "The policy check joins a prose obligation (\"every public function must have a\ntest\") to each untested function.\n",
+        )
+        .expect("guide");
+        std::fs::write(
+            root.join("crates/demo/src/lib.rs"),
+            "pub fn orphan(x: u32) -> u32 {\n    x\n}\n",
+        )
+        .expect("source");
+        let findings = test_findings(&root);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(
+            findings[0].claim.contains("whitepaper.md:1"),
+            "{findings:?}"
+        );
+        assert!(findings[0].file.contains("lib.rs:1"), "{findings:?}");
+        assert_eq!(findings[0].name, "orphan");
+        // Red before: without the obligation the same untested function is
+        // silent, so the finding is the obligation's proof, not the scanner's.
+        std::fs::write(root.join("docs/whitepaper.md"), "No obligation here.\n").expect("guide");
+        assert!(test_findings(&root).is_empty());
+    }
+
+    #[test]
+    fn the_real_guide_states_the_test_obligation() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (guide, text) = guide(&root).expect("the guide");
+        let claim = test_obligation(&guide, &text).expect("the wrapped obligation");
+        assert!(claim.contains("whitepaper.md:"), "{claim}");
+        let line: usize = claim
+            .rsplit(':')
+            .next()
+            .and_then(|line| line.parse().ok())
+            .expect("a cited line");
+        let source = text.lines().nth(line - 1).unwrap_or("");
+        assert!(
+            source.to_lowercase().contains("every public function"),
+            "the citation does not open the clause: {source}"
+        );
+    }
+    #[test]
+    fn a_same_name_pair_in_two_files_keeps_the_untested_key() {
+        let root = std::env::temp_dir().join("rheo-arch-same-name-seed");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).expect("docs");
+        std::fs::create_dir_all(root.join("src")).expect("src");
+        std::fs::write(
+            root.join("docs/whitepaper.md"),
+            "Every public function must have a test.\n",
+        )
+        .expect("guide");
+        std::fs::write(
+            root.join("src/a.rs"),
+            "pub fn helper() -> u32 { 1 }\n\n#[test]\nfn checks() { assert_eq!(helper(), 1); }\n",
+        )
+        .expect("a");
+        std::fs::write(root.join("src/b.rs"), "pub fn helper() -> u32 { 2 }\n").expect("b");
+        let findings = test_findings(&root);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].file.contains("b.rs:1"), "{findings:?}");
+        assert!(!findings[0].file.contains("a.rs"), "{findings:?}");
     }
 }

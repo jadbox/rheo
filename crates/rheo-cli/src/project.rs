@@ -201,15 +201,13 @@ fn report(dir: &Path) -> Result<(), String> {
     } else {
         println!("tests: {} missing", tests.len());
         for finding in tests.iter().take(20) {
-            println!(
-                "  {} vs {} ({})",
-                finding.claim, finding.file, finding.name
-            );
+            println!("  {} vs {} ({})", finding.claim, finding.file, finding.name);
         }
         if tests.len() > 20 {
             println!("  (+{} more)", tests.len() - 20);
         }
-    }    let hypotheses = crate::arch::hypotheses(dir);
+    }
+    let hypotheses = crate::arch::hypotheses(dir);
     if !hypotheses.is_empty() {
         println!("architecture hypotheses: {}", hypotheses.len());
         for hypothesis in &hypotheses {

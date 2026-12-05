@@ -108,6 +108,12 @@ pub struct ComplexProgram {
     cpu_claims: Vec<String>,
     forbidden: BTreeSet<String>,
     dependencies: Vec<(String, String)>,
+    /// The declared "every public function must have a test" obligations, each
+    /// cited by its guide span.
+    test_claims: Vec<String>,
+    /// Public functions, keyed by `file:line` (never the bare name), with the
+    /// citation a finding prints.
+    public_functions: Vec<(String, String)>,
 }
 
 struct RawCall {
@@ -233,8 +239,7 @@ impl ComplexProgram {
     /// span. The architecture rule pairs it with a declared no-link.
     pub fn add_depends_on(&mut self, from: &str, to: &str, source: &str) {
         self.facts.insert(fact(source, "depends_on", &[from, to]));
-        self.dependencies
-            .push((from.to_string(), to.to_string()));
+        self.dependencies.push((from.to_string(), to.to_string()));
     }
 
     /// A normative CPU-only obligation: no manifest may depend on any of
@@ -249,6 +254,55 @@ impl ComplexProgram {
                 .insert(fact(claim, "forbidden_dependency", &[name]));
             self.forbidden.insert(name.to_string());
         }
+    }
+
+    /// A normative test obligation: every public function must have a test.
+    /// The claim is the guide span; the rule is the closed-world check against
+    /// the functions a test reaches.
+    pub fn add_test_required(&mut self, claim: &str) {
+        self.facts
+            .insert(fact(claim, "declares_test_required", &[claim]));
+        self.test_claims.push(claim.to_string());
+    }
+
+    /// A public function, keyed by `file:line` so a same-name pair in two files
+    /// stays two functions. `cite` is the span a finding prints.
+    pub fn add_public_function(&mut self, key: &str, cite: &str) {
+        self.facts
+            .insert(fact(cite, "public_function", &[key, cite]));
+        self.public_functions
+            .push((key.to_string(), cite.to_string()));
+    }
+
+    /// A public function a test reaches. The key must match its
+    /// `public_function`; absence is the closed-world refusal that proves a
+    /// missing test.
+    pub fn add_tested(&mut self, key: &str) {
+        self.facts.insert(fact(key, "tested", &[key]));
+    }
+
+    /// Every public function an obligation names with no test that reaches it.
+    /// The proof is `evaluate`, not a scan: the rule joins the obligation, the
+    /// function, and the closed `tested` refusal at the same `file:line` key.
+    pub fn missing_tests(&self) -> Vec<(String, String, String)> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for claim in &self.test_claims {
+            for (key, cite) in &self.public_functions {
+                let query = crate::GroundAtom::new(
+                    "missing_test",
+                    vec![claim.clone(), key.clone(), cite.clone()],
+                );
+                if matches!(knowledge.answer(&query), crate::Answer::Proven { .. }) {
+                    out.push((claim.clone(), key.clone(), cite.clone()));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// Every declared no-link the manifest does not (yet) contradict, with the
@@ -498,9 +552,10 @@ impl ComplexProgram {
              pred impure(function).\n\
              pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
-             pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n\
+             pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n             pred declares_test_required(claim).\n             pred public_function(value, value).\n             pred tested(value).\n             pred missing_test(claim, value, value).\n\
              closed multi_target/1.\n\
              closed impure/1.\n\
+             closed tested/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
              rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n\
              rule @src(\"panics-direct\") panics(?f) :- direct_panics(?f).\n\
@@ -509,6 +564,7 @@ impl ComplexProgram {
              rule @src(\"impure-callee\") impure(?f) :- calls(?f, ?g), impure(?g).\n\
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
+             rule @src(\"missing-test\") missing_test(?c, ?k, ?v) :- declares_test_required(?c), public_function(?k, ?v), !tested(?k).\n\
              rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n",
         );
         let mut facts = self.facts.clone();
@@ -1026,5 +1082,57 @@ mod tests {
         let noun = |word: &str| word == "open";
         assert!(program.add_definition("doc", &door, &noun));
         assert!(program.program().contains("is_a(\"door\", \"open\")"));
+    }
+
+    #[test]
+    fn an_untested_public_function_proves_missing_test() {
+        let claim = "docs/whitepaper.md:731";
+        let key = "crates/demo/src/lib.rs:3";
+        let mut program = ComplexProgram::new();
+        program.add_test_required(claim);
+        program.add_public_function(key, key);
+        assert_eq!(
+            program.missing_tests(),
+            vec![(claim.to_string(), key.to_string(), key.to_string())]
+        );
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "missing_test",
+                vec![claim.to_string(), key.to_string(), key.to_string()]
+            )),
+            crate::Answer::Proven { .. }
+        ));
+        // A test reaches the key: the closed `tested` refusal flips the proof.
+        program.add_tested(key);
+        assert!(program.missing_tests().is_empty());
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "missing_test",
+                vec![claim.to_string(), key.to_string(), key.to_string()]
+            )),
+            crate::Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn a_same_name_pair_in_two_files_is_not_cleared_by_one_test() {
+        let claim = "docs/whitepaper.md:731";
+        let mut program = ComplexProgram::new();
+        program.add_test_required(claim);
+        // Both functions are named `get`; only the file:line key distinguishes
+        // them, so one test must not clear the other.
+        program.add_public_function("a.rs:3", "a.rs:3 get");
+        program.add_public_function("b.rs:3", "b.rs:3 get");
+        program.add_tested("a.rs:3");
+        assert_eq!(
+            program.missing_tests(),
+            vec![(
+                claim.to_string(),
+                "b.rs:3".to_string(),
+                "b.rs:3 get".to_string()
+            )]
+        );
     }
 }
