@@ -2846,6 +2846,23 @@ review rules for every change.
     check clean, clippy 0. Falsifier: two realization forms with different
     traversal counts share a profile, or a sequence of two scans profiles one.
 
+259. **A fold fusion is a pair of folds and one traversal.** S1.2:
+    `apply_banana_split` joins `pair(fold a, fold b)` with
+    `fold2(base, fold a, fold b)` when both folds peel to one base e-class and
+    share one step. The pair profiles **2** passes and the fused term **1**, so
+    extraction returns `fold2`. `Step::Fusion` replays the shapes, the shared
+    base, and the guards (`same_source`, `pure_steps`, `no_mutation`,
+    `order_preserved`); a disabled guard leaves the terms distinct. Measured: 4
+    tests; red-before with the matcher returning 0; `rheo-reason` 548, clippy 0.
+    The equality is over the fold pair, not the whole body: `CoreIR` has no
+    tuple/projection, so the writer still emits the loop from the site text and
+    the live oracle remains the count/sum differential grid.
+    `rescan_to_histogram` is a different law (a loop-nest swap), not this axiom.
+    Measured boundary: the census lowers a multi-statement count run to a glue
+    `Seq` of quoted `stmt.let`, so a `fold_pair_site` projection is the next
+    slice. Falsifier: a pair over different collections, different steps, or
+    with a disabled guard fuses; or the extraction returns the pair.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

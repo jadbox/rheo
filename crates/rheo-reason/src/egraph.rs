@@ -95,12 +95,39 @@ impl Guards {
     }
 }
 
+/// The obligations a fold fusion must discharge. The structural half (one
+/// base place, one step, distinct folds) is checked by the matcher; this half
+/// is minted by the site reader, which is the only layer that sees mutation
+/// between the two folds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FusionGuards {
+    /// No write to the collection or to a place a step reads between the
+    /// folds and the last consumer read.
+    pub same_source: bool,
+    /// Each step is expression-only: no call, assignment, block, or capture.
+    pub pure_steps: bool,
+    /// The two folds are adjacent and no intervening statement mutates.
+    pub no_mutation: bool,
+    /// The merged loop visits elements in source order, so every accumulator
+    /// sees the same sequence (counts and bit-identical `f64` sums).
+    pub order_preserved: bool,
+}
+
+impl FusionGuards {
+    pub fn all(self) -> bool {
+        self.same_source && self.pure_steps && self.no_mutation && self.order_preserved
+    }
+}
+
 /// One recorded equality. `a` and `b` are the node ids the step joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Congruence { op: String, args: Vec<usize> },
     Rewrite { rule: String, guards: Guards },
     IdentityMap { pure_source: bool },
+    /// Two folds over one source are one fused traversal. The proof joins
+    /// `pair(fold a, fold b)` with `fold2(base, fold a, fold b)`.
+    Fusion { guards: FusionGuards },
 }
 
 #[derive(Debug, Clone)]
@@ -392,6 +419,89 @@ impl EGraph {
         applications
     }
 
+    /// The base place of a fold's source, peeling `source`, `filter`, and
+    /// `map` wrappers. Two folds over congruent bases fuse; two different
+    /// collections do not.
+    fn base_of(&self, fold: usize) -> Option<usize> {
+        let ENode::Fold { source, .. } = &self.nodes[fold] else {
+            return None;
+        };
+        let mut current = *source;
+        loop {
+            match &self.nodes[current] {
+                ENode::App { op, args }
+                    if (op == "source" || op == "filter" || op == "map")
+                        && !args.is_empty() =>
+                {
+                    current = args[0];
+                }
+                _ => return Some(current),
+            }
+        }
+    }
+
+    /// Fire `pair(fold a, fold b) = fold2(base, fold a, fold b)` when both
+    /// folds share one base and one step. The pair costs two traversals; the
+    /// fused term costs one.
+    pub fn apply_banana_split(&mut self, guards: FusionGuards) -> usize {
+        if !guards.all() {
+            return 0;
+        }
+        let ids: Vec<usize> = (0..self.nodes.len())
+            .filter(|id| self.find(*id) == *id)
+            .collect();
+        let mut applications = 0;
+        for id in ids {
+            let ENode::App { op, args } = self.nodes[id].clone() else {
+                continue;
+            };
+            if op != "pair" || args.len() != 2 || args[0] == args[1] {
+                continue;
+            }
+            let (Some(base_a), Some(base_b)) = (self.base_of(args[0]), self.base_of(args[1]))
+            else {
+                continue;
+            };
+            if self.find(base_a) != self.find(base_b) {
+                continue;
+            }
+            let (ENode::Fold { step: a, .. }, ENode::Fold { step: b, .. }) =
+                (&self.nodes[args[0]], &self.nodes[args[1]])
+            else {
+                continue;
+            };
+            if a != b {
+                continue;
+            }
+            let fused = self.intern(
+                ENode::App {
+                    op: "fold2".to_string(),
+                    args: vec![base_a, args[0], args[1]],
+                },
+                None,
+            );
+            if self.union(id, fused, Step::Fusion { guards }) {
+                applications += 1;
+            }
+        }
+        applications
+    }
+
+    /// Rebuild and fuse until a fixpoint (or the fuel cap).
+    pub fn saturate_fusion(&mut self, guards: FusionGuards, max_iters: usize) -> usize {
+        let mut rewrites = 0;
+        for _ in 0..max_iters {
+            let mut changed = self.rebuild();
+            let fused = self.apply_banana_split(guards);
+            rewrites += fused;
+            changed |= fused > 0;
+            if !changed {
+                break;
+            }
+        }
+        rewrites
+    }
+
     /// Rebuild and rewrite until a fixpoint (or the fuel cap).
     pub fn saturate(&mut self, guards: Guards, max_iters: usize) -> usize {
         let mut rewrites = 0;
@@ -475,6 +585,45 @@ impl EGraph {
                     }
                     if self.nodes[args[0]] != self.nodes[proof.b] {
                         return Err("an identity map's source differs".to_string());
+                    }
+                }
+                Step::Fusion { guards } => {
+                    if !guards.all() {
+                        return Err("a fusion fired without its obligations".to_string());
+                    }
+                    let (left, right) = (&self.nodes[proof.a], &self.nodes[proof.b]);
+                    let (
+                        ENode::App {
+                            op: pair_op,
+                            args: pair_args,
+                        },
+                        ENode::App {
+                            op: fused_op,
+                            args: fused_args,
+                        },
+                    ) = (left, right)
+                    else {
+                        return Err("a fusion joins a non-application".to_string());
+                    };
+                    if pair_op != "pair"
+                        || pair_args.len() != 2
+                        || fused_op != "fold2"
+                        || fused_args.len() != 3
+                    {
+                        return Err("a fusion's shapes are wrong".to_string());
+                    }
+                    if fused_args[1] != pair_args[0] || fused_args[2] != pair_args[1] {
+                        return Err("a fusion's steps differ from its pair".to_string());
+                    }
+                    let (Some(base), Some(other)) =
+                        (self.base_of(pair_args[0]), self.base_of(pair_args[1]))
+                    else {
+                        return Err("a fusion's fold has no base".to_string());
+                    };
+                    if union.find(base) != union.find(fused_args[0])
+                        || union.find(other) != union.find(fused_args[0])
+                    {
+                        return Err("a fusion's source differs from its base".to_string());
                     }
                 }
                 Step::Congruence { op, args } => {
@@ -635,9 +784,11 @@ impl EGraph {
         }
         result.passes = match node {
             // A sequence of effects traverses once per effect; a binding's
-            // value and its body both run. An application or a fold is one
-            // traversal of its source, so its own count bounds its children.
+            // value and its body both run; a pair evaluates both sides. An
+            // application or a fold is one traversal of its source, so its
+            // own count bounds its children.
             ENode::Seq(_) | ENode::Let { .. } => summed,
+            ENode::App { op, .. } if op == "pair" => summed,
             _ => result.passes,
         };
         result
@@ -778,7 +929,8 @@ fn op_profile(op: &str) -> ResourceProfile {
             allocs: Cost::Const,
             extra_space: Cost::Const,
         },
-        "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all" => {
+        "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all"
+        | "fold2" => {
             ResourceProfile {
                 passes: 1,
                 comparisons: Cost::Linear,
@@ -1113,6 +1265,105 @@ mod tests {
         );
         let one = graph.add(&fold("count", CoreIR::place("xs")));
         assert_eq!(graph.extracted_profile(one).expect("profile").passes, 1);
+    }
+
+
+    fn filtered_count(collection: &str, predicate: &str) -> CoreIR {
+        fold(
+            "count",
+            CoreIR::app(
+                "source",
+                vec![
+                    CoreIR::place(collection),
+                    CoreIR::app(
+                        "filter",
+                        vec![
+                            CoreIR::place(collection),
+                            CoreIR::app(
+                                "filter_expr",
+                                vec![CoreIR::lit(predicate), CoreIR::var("row")],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+    }
+
+    fn fusion() -> FusionGuards {
+        FusionGuards {
+            same_source: true,
+            pure_steps: true,
+            no_mutation: true,
+            order_preserved: true,
+        }
+    }
+
+    fn fused(collection: &str, a: &CoreIR, b: &CoreIR) -> CoreIR {
+        CoreIR::app(
+            "fold2",
+            vec![CoreIR::place(collection), a.clone(), b.clone()],
+        )
+    }
+
+    #[test]
+    fn a_pair_of_counts_over_one_source_fuses() {
+        let a = filtered_count("rows", "row.status == \"accepted\"");
+        let b = filtered_count("rows", "row.status == \"rejected\"");
+        let mut graph = EGraph::new();
+        let left = graph.add(&CoreIR::app("pair", vec![a.clone(), b.clone()]));
+        let right = graph.add(&fused("rows", &a, &b));
+        assert_eq!(graph.saturate_fusion(fusion(), 8), 1);
+        assert_eq!(graph.find(left), graph.find(right));
+        graph.verify(left, right).expect("the fusion proof checks");
+        let extracted = graph.extract(left).expect("extract");
+        assert!(
+            matches!(&extracted.node, CoreNode::App { op, .. } if op == "fold2"),
+            "{extracted:?}"
+        );
+    }
+
+    #[test]
+    fn a_pair_over_different_collections_does_not_fuse() {
+        let a = filtered_count("rows", "row.status == \"accepted\"");
+        let b = filtered_count("other", "row.status == \"rejected\"");
+        let mut graph = EGraph::new();
+        let left = graph.add(&CoreIR::app("pair", vec![a.clone(), b.clone()]));
+        let right = graph.add(&fused("rows", &a, &b));
+        assert_eq!(graph.saturate_fusion(fusion(), 8), 0);
+        assert_ne!(graph.find(left), graph.find(right));
+    }
+
+    #[test]
+    fn a_pair_with_different_steps_does_not_fuse() {
+        let a = filtered_count("rows", "row.status == \"accepted\"");
+        let b = fold(
+            "sum",
+            CoreIR::app(
+                "source",
+                vec![CoreIR::place("rows"), CoreIR::app("map", vec![CoreIR::place("rows"), CoreIR::var("row"), CoreIR::lit("*row")])],
+            ),
+        );
+        let mut graph = EGraph::new();
+        let left = graph.add(&CoreIR::app("pair", vec![a.clone(), b.clone()]));
+        let right = graph.add(&fused("rows", &a, &b));
+        assert_eq!(graph.saturate_fusion(fusion(), 8), 0);
+        assert_ne!(graph.find(left), graph.find(right));
+    }
+
+    #[test]
+    fn a_disabled_fusion_guard_refuses() {
+        let a = filtered_count("rows", "row.status == \"accepted\"");
+        let b = filtered_count("rows", "row.status == \"rejected\"");
+        let mut graph = EGraph::new();
+        let left = graph.add(&CoreIR::app("pair", vec![a.clone(), b.clone()]));
+        let right = graph.add(&fused("rows", &a, &b));
+        let refused = FusionGuards {
+            no_mutation: false,
+            ..fusion()
+        };
+        assert_eq!(graph.saturate_fusion(refused, 8), 0);
+        assert_ne!(graph.find(left), graph.find(right));
     }
 
     #[test]
