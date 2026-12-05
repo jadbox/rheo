@@ -889,6 +889,63 @@ fn the_definitional_chain_entails_the_conclusion() {
 }
 
 #[test]
+fn one_unsafe_entailment_cut_does_not_restore_the_safe_one() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    // Page 2 opens with an entailed conclusion. Cutting it makes the short
+    // line below it the page's running head, which changes the `sky is blue`
+    // claim. Page 3's conclusion is standalone and safe. The aggregate cut is
+    // unsound; the per-cut salvage must keep page 3 and retain page 2.
+    let text = concat!(
+        "All cats are mammals.\n",
+        "All mammals are animals.\n",
+        "\u{c}",
+        "So: All cats are animals.\n",
+        "A short line\n",
+        "The sky is blue.\n",
+        "\u{c}",
+        "All dogs are mammals.\n",
+        "All mammals are vertebrates.\n",
+        "So: All dogs are vertebrates.\n",
+    );
+    let report = compact_prose(
+        text,
+        wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+        },
+    )
+    .expect("two-conclusion fixture");
+    assert_eq!(report.entailed_count, 2, "{:?}", report.entailments);
+    assert_eq!(
+        report.entailed_sentence_count, 1,
+        "only the standalone conclusion is safe to cut"
+    );
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let unsafe_cut = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("All cats are animals"))
+        .expect("page-initial conclusion");
+    assert_ne!(
+        unsafe_cut.class.label(),
+        "entailed",
+        "a cut that changes the running-head claim is retained"
+    );
+    let safe_cut = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("All dogs are vertebrates"))
+        .expect("standalone conclusion");
+    assert_eq!(safe_cut.class.label(), "entailed");
+}
+
+#[test]
 fn the_claim_chain_corpus_entails_each_admitted_chain() {
     let Some(wordnet) = wordnet() else {
         return;

@@ -2324,6 +2324,17 @@ review rules for every change.
     conjunction) is retained. `RHEO_DEBUG_CUT=1` prints each retained cut with
     its diff. Falsifier: a sound cut is restored, or an unsafe cut is kept.
 
+205. **A repo fixture proves the per-cut salvage; the unsafe mechanism is a
+    page-initial cut.** `compact_render::one_unsafe_entailment_cut_does_not_restore_the_safe_one`
+    has two entailed conclusions. Page 2 opens with one; cutting it makes the
+    short line below it the page's running head, so the claim changes from
+    `short line the sky is blue` to `sky is blue` — the cut is retained. Page
+    3's standalone conclusion is cut. The aggregate cut is unsound, so the
+    class-wide restore leaves **0** cuts (red); the per-cut salvage keeps the
+    safe one and retains the unsafe one (**1**, green). `RHEO_DEBUG_CUT=1`
+    prints `SALVAGE-RETAIN` with the diff. Falsifier: the safe cut is restored,
+    or the unsafe cut is kept.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

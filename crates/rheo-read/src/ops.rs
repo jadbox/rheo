@@ -4744,6 +4744,12 @@ pub fn compact_prose(
             emitted = trial;
             inv = trial_inv;
         } else {
+            if std::env::var("RHEO_DEBUG_CUT").is_ok() {
+                eprintln!(
+                    "SALVAGE-RETAIN p{} {:?} claim_diff={:?}",
+                    sentences[index].page, sentences[index].sentence, trial_inv.claim_diff
+                );
+            }
             sentences[index].class = SentenceClass::Unparsed;
             span_index[index].2 = SentenceClass::Unparsed;
         }
