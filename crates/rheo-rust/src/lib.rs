@@ -5,6 +5,7 @@
 pub mod census;
 pub mod code_prose;
 pub mod core_ast;
+pub mod join_apply;
 pub mod lexicon;
 pub mod oracle;
 pub mod reader_seq;

@@ -3429,6 +3429,24 @@ review rules for every change.
     reads as independent, an impure residual is `Live`, or a float guard bound
     is claimed exact.
 
+303. **The join applier emits the plan and re-reads it behind a covering
+    test.** S4.2: `rheo_rust::join_apply::apply_join` reads the `JoinSite`
+    span, asks `cegis::join_site` for the certified plan, emits
+    `HashMap<&str, Vec<&str>>` index + probe with the residual, replaces
+    `let mut acc = 0;` through the outer loop, and re-reads the emitted
+    function with `explain_function`; a failed re-read refuses. The receipt
+    names the cost, the line delta, and a red-before FNV digest of the moved
+    region. Measured on the real `count_orphaned_holds`: the temp crate's
+    covering test is green before and after; the receipt is `join: 2 -> 1
+    distinctions; ... comparisons Quad -> Linear, space Const -> Linear;
+    obligations 6/6; lines 8 -> 15; red-before 47be918e0fef0679; re-read ok`.
+    The line count rises and the comparison class falls; the claim is
+    asymptotic, not a line reduction (rule 140). Boundary: the applier is a
+    library function, not yet wired into `optimize`/`ask`; the emitted body's
+    covering test is the oracle, not a synthesized proof. Falsifier: a rewrite
+    with no covering test, an emitted body that does not compile, or a re-read
+    that is skipped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

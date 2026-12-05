@@ -39,11 +39,37 @@ pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())
 }
 
+/// A join site: the engine shape and guards, plus the source span and the
+/// bindings the Rust emitter needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinSite {
+    pub shape: JoinShape,
+    pub guards: JoinGuards,
+    /// The `let mut acc = 0;` through the outer loop's closing brace.
+    pub span: (usize, usize),
+    pub outer_pattern: Vec<String>,
+    pub inner_pattern: Vec<String>,
+    pub accumulator: String,
+}
+
+/// The shape and guards, without the source span.
+/// The function's own source slice, for a re-read.
+pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let tree = tree(source)?;
+    let node = function_node(tree.root_node(), source, name)?;
+    Some(&source[node.byte_range()])
+}
+
+pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), String> {
+    let site = join_site(source, name)?;
+    Ok((site.shape, site.guards))
+}
+
 /// Read a nested equi-join from Rust source: `let mut acc = 0; for (...) in
 /// left { for (...) in right { if <key equality> [&& <pure residual>] {
 /// acc += 1; } } } acc`. The adapter owns the syntax; the engine's
 /// `join_site` owns the build-probe plan and the obligations.
-pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), String> {
+pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
     let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let function = function_node(tree.root_node(), source, name)
         .ok_or_else(|| format!("no function `{name}`"))?;
@@ -51,7 +77,7 @@ pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), S
         .child_by_field_name("body")
         .ok_or_else(|| "the function has no body".to_string())?;
     let statements = named_children(body);
-    let mut accumulator: Option<String> = None;
+    let mut accumulator: Option<(String, usize)> = None;
     let mut outer: Option<tree_sitter::Node> = None;
     for statement in &statements {
         if statement.kind() == "let_declaration"
@@ -63,13 +89,17 @@ pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), S
         {
             let mut names = Vec::new();
             pattern_vars(source, pattern, &mut names);
-            accumulator = names.into_iter().next();
+            accumulator = names
+                .into_iter()
+                .next()
+                .map(|name| (name, statement.start_byte()));
         }
         if expression(*statement).kind() == "for_expression" {
             outer = Some(expression(*statement));
         }
     }
-    let accumulator = accumulator.ok_or_else(|| "no `let mut acc = 0`".to_string())?;
+    let (accumulator, let_start) =
+        accumulator.ok_or_else(|| "no `let mut acc = 0`".to_string())?;
     let outer = outer.ok_or_else(|| "no outer loop".to_string())?;
     let outer_pattern = outer
         .child_by_field_name("pattern")
@@ -137,8 +167,9 @@ pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), S
             && !inner_text.contains('?'),
         order_preserving_probe: true,
     };
-    Ok((
-        JoinShape {
+    Ok(JoinSite {
+        span: (let_start, outer.end_byte()),
+        shape: JoinShape {
             left: outer_collection,
             right: inner_collection,
             left_key,
@@ -146,7 +177,10 @@ pub fn join_shape(source: &str, name: &str) -> Result<(JoinShape, JoinGuards), S
             residual,
         },
         guards,
-    ))
+        outer_pattern: outer_vars,
+        inner_pattern: inner_vars,
+        accumulator,
+    })
 }
 
 fn pattern_vars(source: &str, node: tree_sitter::Node, out: &mut Vec<String>) {
