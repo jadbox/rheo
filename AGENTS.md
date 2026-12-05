@@ -3308,12 +3308,14 @@ review rules for every change.
     decides, not `AskIntent::Compact`. The reader handshake
     (`rheo-effect::ENVELOPE_CONTRACT`, `--contract-version`) makes a sibling
     older than the host a `stale_reader` refusal with `next` instead of a
-    silent old-shape envelope. Envelope parity is a shared witness, not two
-    coincidences: `rheo-effect::ENVELOPE_KEYS` and one fixture
-    (`crates/rheo-effect/tests/fixtures/parity-envelope.json`) are asserted by
-    the CLI test (`envelope_keys.rs`) and the service test
-    (`a_json_request_passes_the_reader_envelope_through`), with
-    `rows[0].detail = three deaths` on both. Measured: `@README.md` → target
+    silent old-shape envelope. Envelope parity is one end-to-end test, not two
+    coincidences: `the_cli_and_the_service_return_the_same_envelope` starts
+    `rheo serve` with a fake reader, posts to `/v1/chat/completions`, and
+    compares the parsed CLI envelope to the service content (same
+    `rheo-effect::ENVELOPE_KEYS`, same `rows[0].detail = three deaths`); the
+    fixture `crates/rheo-effect/tests/fixtures/parity-envelope.json` pins the
+    contract. The serve profile half (8-A4) has no handler yet, so the proof is
+    the document-reader half. Measured: `@README.md` → target
     `README.md`; `'@crates/plugin-calc compact dead code'` → `code_workspace`
     (9 functions); a fake reader exiting 3 with `unknown option` yields
     `{status: refused, reason_code: stale_reader, next: [cargo build -p
