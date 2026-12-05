@@ -3175,6 +3175,18 @@ review rules for every change.
     `crates/` 4596 accepted. Falsifier: a second plain identifier predicate
     returns, or a relation name is accepted with a leading digit.
 
+285. **A contract pair is a rule over cited guards, not a second comparison.**
+    S4.1: `ComplexProgram::add_contract_pair` asserts `doc_guard`,
+    `body_guard`, and the contract oracle's `weaker` fact; the rule
+    `contract_pair(?d,?b) :- doc_guard(?d,?g), body_guard(?b,?h), weaker(?g,?h)`
+    emits both spans. `add_unproved_contract` records a pair without the oracle
+    and the rule refuses it; a different body guard is refused too. Measured:
+    the fracture fixture (doc 1.8, body 1.75) is one pair and the 1.80 body none;
+    `rheo-reason` 571, `condense ./crates` prints 0 pairs / 7 refusals,
+    clippy 0. The numeric comparison is the oracle's fact, not the rule's
+    arithmetic — a named boundary. Falsifier: a guard pair without `weaker`
+    proves, or the pair cites one span.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

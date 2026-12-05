@@ -180,17 +180,40 @@ fn report(dir: &Path) -> Result<(), String> {
     // S4.1: a doc/body contract pair is a finding with two citations. The
     // locator is in rheo-read; the law is the contract checker's.
     let (contracts, refusals) = rheo_read::contracts::report(dir);
-    if !contracts.is_empty() || !refusals.is_empty() {
+    // The pair is proved in the one ComplexProgram: the guards and the
+    // contract oracle's weaker fact joined by a rule. The locator only finds
+    // the spans.
+    let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
+    for finding in &contracts {
+        let doc_guard = finding
+            .receipt
+            .left
+            .as_ref()
+            .map(|citation| citation.quote.clone())
+            .unwrap_or_default();
+        let body_guard = finding
+            .receipt
+            .right
+            .as_ref()
+            .map(|citation| citation.quote.clone())
+            .unwrap_or_default();
+        contract_program.add_contract_pair(
+            &finding.doc,
+            &doc_guard,
+            &finding.body,
+            &body_guard,
+            &finding.law,
+        );
+    }
+    let pairs = contract_program.contract_pairs();
+    if !pairs.is_empty() || !refusals.is_empty() {
         println!(
-            "contracts: {} findings, {} refusals",
-            contracts.len(),
+            "contracts: {} pairs, {} refusals",
+            pairs.len(),
             refusals.len()
         );
-        for finding in contracts.iter().take(5) {
-            println!(
-                "  {} vs {} ({})",
-                finding.doc, finding.body, finding.law
-            );
+        for (doc, body, law) in pairs.iter().take(5) {
+            println!("  {doc} vs {body} ({law})");
         }
     }
     // The exact quotient is every built body, typed by artifact, owner, and

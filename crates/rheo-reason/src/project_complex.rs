@@ -102,6 +102,10 @@ pub struct ComplexProgram {
     /// Declared no-link invariants: (claim, from, to). The proof is the
     /// arch_contradiction rule over the manifest depends_on facts.
     arch_claims: Vec<(String, String, String)>,
+    /// Doc/body contract pairs: (doc span, body span, law). The pair is proved
+    /// by the contract_pair rule over the guards; the numeric comparison itself
+    /// is the contract oracle's `weaker` fact.
+    contracts: Vec<(String, String, String)>,
     /// Declared CPU-only obligations: one claim, its forbidden dependency
     /// names, and the dependencies read from every manifest. The second
     /// architecture rule quantifies the forbidden name.
@@ -235,6 +239,68 @@ impl ComplexProgram {
     /// A signed claim: quantifier, predicate, polarity, and modality. Two
     /// claims of the same subject and predicate with opposite polarity
     /// contradict.
+    /// One doc guard, one body guard, and the oracle's weaker relation. The
+    /// rule joins them; a call that never asserts `weaker` cannot pair.
+    pub fn add_contract_guard(&mut self, claim: &str, guard: &str) {
+        self.facts.insert(fact(claim, "doc_guard", &[claim, guard]));
+    }
+
+    /// A body guard, cited by its source span.
+    pub fn add_body_guard(&mut self, body: &str, guard: &str) {
+        self.facts.insert(fact(body, "body_guard", &[body, guard]));
+    }
+
+    /// The contract oracle's numeric witness: the doc guard is stronger than
+    /// the body guard. The rule cannot compute it; the fact is the checker's.
+    pub fn add_weaker(&mut self, doc_guard: &str, body_guard: &str) {
+        self.facts
+            .insert(fact("contract-oracle", "weaker", &[doc_guard, body_guard]));
+    }
+
+    /// Add a proven pair: the two guards, the oracle's relation, and the two
+    /// spans the contract_pair rule returns.
+    pub fn add_contract_pair(
+        &mut self,
+        doc: &str,
+        doc_guard: &str,
+        body: &str,
+        body_guard: &str,
+        law: &str,
+    ) {
+        self.add_contract_guard(doc, doc_guard);
+        self.add_body_guard(body, body_guard);
+        self.add_weaker(doc_guard, body_guard);
+        self.contracts
+            .push((doc.to_string(), body.to_string(), law.to_string()));
+    }
+
+    /// Record a pair without the oracle's relation. The contract_pair rule
+    /// refuses it; a caller that cannot prove the guards does not get a pair.
+    pub fn add_unproved_contract(&mut self, doc: &str, body: &str, law: &str) {
+        self.contracts
+            .push((doc.to_string(), body.to_string(), law.to_string()));
+    }
+
+    /// The contract pairs the one program proves, each with both spans.
+    pub fn contract_pairs(&self) -> Vec<(String, String, String)> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        self.contracts
+            .iter()
+            .filter(|(doc, body, _)| {
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new(
+                        "contract_pair",
+                        vec![doc.clone(), body.clone()]
+                    )),
+                    crate::Answer::Proven { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
     /// A manifest dependency: `from` depends on `to`, cited by the manifest
     /// span. The architecture rule pairs it with a declared no-link.
     pub fn add_depends_on(&mut self, from: &str, to: &str, source: &str) {
@@ -553,7 +619,7 @@ impl ComplexProgram {
              pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
              pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n             pred declares_test_required(claim).\n             pred public_function(value, value).\n             pred tested(value).\n             pred missing_test(claim, value, value).\n\
-             closed multi_target/1.\n\
+             pred doc_guard(claim, value).\n             pred body_guard(claim, value).\n             pred weaker(value, value).\n             pred contract_pair(claim, claim).\n             closed multi_target/1.\n\
              closed impure/1.\n\
              closed tested/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
@@ -565,7 +631,7 @@ impl ComplexProgram {
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
              rule @src(\"missing-test\") missing_test(?c, ?k, ?v) :- declares_test_required(?c), public_function(?k, ?v), !tested(?k).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n             rule @src(\"contract-pair\") contract_pair(?d, ?b) :- doc_guard(?d, ?g), body_guard(?b, ?h), weaker(?g, ?h).\n",
         );
         let mut facts = self.facts.clone();
         for function in &self.functions {
@@ -767,6 +833,43 @@ mod tests {
                 },
             }],
         }
+    }
+
+
+    #[test]
+    fn a_contract_pair_needs_both_guards_and_the_oracle() {
+        let mut program = ComplexProgram::new();
+        program.add_contract_pair(
+            "doc.rs:1",
+            "energy >= 1.8",
+            "src.rs:2",
+            "energy >= 1.75",
+            "guard",
+        );
+        assert_eq!(
+            program.contract_pairs(),
+            vec![(
+                "doc.rs:1".to_string(),
+                "src.rs:2".to_string(),
+                "guard".to_string()
+            )]
+        );
+
+        // The guards alone are not a proof: the oracle's weaker fact is
+        // missing, so the rule refuses the pair.
+        let mut unproved = ComplexProgram::new();
+        unproved.add_contract_guard("doc.rs:1", "energy >= 1.8");
+        unproved.add_body_guard("src.rs:2", "energy >= 1.75");
+        unproved.add_unproved_contract("doc.rs:1", "src.rs:2", "guard");
+        assert!(unproved.contract_pairs().is_empty());
+
+        // An oracle for one guard does not prove a different body guard.
+        let mut mismatch = ComplexProgram::new();
+        mismatch.add_weaker("energy >= 1.8", "energy >= 1.75");
+        mismatch.add_contract_guard("doc.rs:1", "energy >= 1.8");
+        mismatch.add_body_guard("src.rs:3", "energy >= 1.80");
+        mismatch.add_unproved_contract("doc.rs:1", "src.rs:3", "guard");
+        assert!(mismatch.contract_pairs().is_empty());
     }
 
     #[test]
