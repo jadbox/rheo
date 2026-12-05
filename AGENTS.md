@@ -2932,7 +2932,11 @@ review rules for every change.
     dzog3d's `run_bot`, which has no covering test). Falsifier: a k>2 rewrite
     is called a theorem, or a rewrite fires without the pair proof.
     *(Superseded boundary: rule 265 makes a fused component chain, so a
-    run site proves every component, not only the first pair.)*
+    run site proves every component, not only the first pair.)* The census over
+    `../dzog3d` projects **1** live fusion site:
+    `dzog-play/src/demo3d/mod.rs:run_bot` (two counts over `base_bits`). It is
+    proven by the axiom and **not applied**: the function has no covering test
+    (rule 187). `crates/` remains 0.
 
 265. **A fused component is a component; a run proof chains.** S2.1b: the
     fusion node is the n-ary `fused(base, folds...)`; `base_of`, `fold_step`,

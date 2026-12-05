@@ -156,6 +156,27 @@ fn report(dir: &Path) -> Result<(), String> {
         summary.distinct_keys(),
         summary.fusion_count(),
     );
+    // The fusion sites the census projected: a body where the e-graph can
+    // prove two (or more) scans are one traversal. A site is not an applied
+    // rewrite; the covering test and the writer are separate gates.
+    let fusions: Vec<&rheo_rust::census::BodyFact> = facts
+        .iter()
+        .filter(|fact| fact.fusion.is_some())
+        .collect();
+    if !fusions.is_empty() {
+        println!("fusion sites: {}", fusions.len());
+        for fact in fusions.iter().take(10) {
+            println!(
+                "  {}:{} ({} pass)",
+                fact.file.display(),
+                fact.name,
+                fact.fusion
+                    .as_ref()
+                    .map(|term| term.key())
+                    .unwrap_or_default()
+            );
+        }
+    }
     // The exact quotient is every built body, typed by artifact, owner, and
     // return (rule 236); an operation-only key hid the non-operation groups
     // and printed none.
