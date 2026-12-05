@@ -6664,13 +6664,39 @@ fn claim_frame_with(
         // The auxiliary is a closed table, not the caller's lexicon. `does` in
         // `It does not parse` was skipped because WordNet's verb forms do not
         // carry every auxiliary; the clause still has a relation.
-        if bare.is_empty() || (!is_verb(bare) && !auxiliary(bare)) {
+        if bare.is_empty() || (!is_verb_form(bare, is_verb) && !auxiliary(bare)) {
             continue;
         }
         let subject = words[..index].join(" ");
         let object = words[index + 1..].join(" ");
         if object.is_empty() || matches!(object.as_str(), "a" | "an" | "the" | "not") {
             continue;
+        }
+        // The matrix candidate's subject must end in a noun-phrase head, and
+        // a content verb's object must start with a noun-ish word rather than
+        // another verb: `the clause sequence replaces it` is about
+        // `replaces`, not `sequence`, because `sequence`'s object starts
+        // with `replaces`. A copula's complement may be a verb (a progressive
+        // state), so the object-start gate applies only to a content verb.
+        if subject
+            .split_whitespace()
+            .last()
+            .is_some_and(is_function_word)
+        {
+            continue;
+        }
+        if !auxiliary(bare) {
+            let object_head = object
+                .split_whitespace()
+                .next()
+                .map(|word| {
+                    word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                        .to_lowercase()
+                })
+                .unwrap_or_default();
+            if is_verb_form(&object_head, is_verb) || auxiliary(&object_head) {
+                continue;
+            }
         }
         let frame = (subject, (*word).to_string(), object);
         // A plural noun is also a finite verb form (`models`, `reserves`).
@@ -6717,6 +6743,123 @@ fn auxiliary(word: &str) -> bool {
             | "might"
             | "must"
     )
+}
+
+/// The closed function-word table: a subject ending in one of these has no
+/// noun-phrase head, so the candidate verb is not the matrix (rule 36).
+fn is_function_word(word: &str) -> bool {
+    let bare = word
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+        .to_ascii_lowercase();
+    // A possessive is a determiner-like head: `the composer's projecting` has
+    // no noun head, so a verb after it is not the matrix.
+    if bare.ends_with("'s") || bare.ends_with("s'") {
+        return true;
+    }
+    matches!(
+        bare.as_str(),
+        "a" | "an"
+            | "the"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "its"
+            | "their"
+            | "his"
+            | "her"
+            | "our"
+            | "my"
+            | "your"
+            | "of"
+            | "in"
+            | "on"
+            | "at"
+            | "for"
+            | "with"
+            | "by"
+            | "from"
+            | "to"
+            | "into"
+            | "over"
+            | "under"
+            | "as"
+            | "than"
+            | "and"
+            | "or"
+            | "but"
+            | "nor"
+            | "so"
+            | "yet"
+            | "if"
+            | "when"
+            | "while"
+            | "because"
+            | "although"
+            | "though"
+            | "which"
+            | "who"
+            | "whom"
+            | "whose"
+            | "where"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "being"
+            | "has"
+            | "have"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+            | "can"
+            | "could"
+            | "will"
+            | "would"
+            | "shall"
+            | "should"
+            | "may"
+            | "might"
+            | "must"
+    )
+}
+
+/// A regular verb inflection maps to its lemma: `replaces` -> `replace`,
+/// `spelled` -> `spell`, `projecting` -> `project`. WordNet stores
+/// lemmas and irregular exceptions, not regular inflections, so the frame
+/// selector must not miss a regular finite verb.
+fn is_verb_form(word: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    let lower = word.to_ascii_lowercase();
+    if is_verb(&lower) {
+        return true;
+    }
+    let stem = |suffix: &str| lower.strip_suffix(suffix).filter(|stem| !stem.is_empty());
+    if stem("ies").is_some_and(|base| is_verb(&format!("{base}y"))) {
+        return true;
+    }
+    if stem("s").is_some_and(|s| is_verb(s))
+        || stem("es").is_some_and(|s| is_verb(s))
+        || stem("ed").is_some_and(|s| is_verb(s))
+        || stem("d").is_some_and(|s| is_verb(s))
+    {
+        return true;
+    }
+    if let Some(base) = stem("ing") {
+        if is_verb(base) {
+            return true;
+        }
+        let mut chars = base.chars().rev();
+        if let (Some(last), Some(prev)) = (chars.next(), chars.next())
+            && last == prev
+            && is_verb(&base[..base.len() - last.len_utf8()])
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The head noun of an NP: the first content word, skipping determiners and

@@ -2758,6 +2758,8 @@ review rules for every change.
     clean control `tmpagent/prose-set` factors 4/4. Falsifier: a fragment is
     accepted as a definition, or a clean repeated definition is dropped.
 
+235. **The matrix verb is a candidate whose object starts with a noun, not the first verb surface.** S3.2: `claim_frame_with` rejects a candidate whose subject ends in a function word or possessive (no noun-phrase head), and a content verb whose object starts with a verb (`sequence replaces it` is about `replaces`, not `sequence`). WordNet stores lemmas and irregular exceptions, not regular inflections, so `is_verb_form` maps `-s/-es/-ed/-d/-ing` (and `-ies`->`-y`) back to the lemma. Measured: the whitepaper frames are corrected (`the composer's projecting clause sequence replaces it` -> subject / `replaces` / `it`), the render stays sound (claims 1225->1225, 0 diffs), `bohm_gold` is unchanged (9 wrong), and `rheo-reason` lib 537 / `rheo-read` / `rheo-cli` are green. The whitepaper itself yields **0 clean definition groups** (its repetitions are pronominal `it`), while the real archive log `docs/archive/tasks-2026-12-04.md` yields **5 lossless groups** (`unchanged` 8 subjects) and the clean control 4/4. Falsifier: a content verb whose object starts with a verb is chosen, or a regular inflection is missed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
