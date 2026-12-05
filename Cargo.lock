@@ -754,6 +754,7 @@ dependencies = [
  "plugin-lp",
  "rheo-build",
  "rheo-code",
+ "rheo-effect",
  "rheo-host",
  "rheo-library",
  "rheo-probability",
