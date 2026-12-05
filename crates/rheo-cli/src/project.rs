@@ -155,33 +155,32 @@ fn report(dir: &Path) -> Result<(), String> {
         summary.coverage_bps() as f64 / 100.0,
         summary.distinct_keys(),
     );
-    let mut groups: std::collections::BTreeMap<(String, String, String), Vec<String>> =
-        std::collections::BTreeMap::new();
-    for fact in &facts {
-        if let Some(key) = &fact.key {
-            groups
-                .entry((
-                    key.clone(),
-                    fact.ret.clone().unwrap_or_default(),
-                    fact.owner.clone().unwrap_or_default(),
-                ))
-                .or_default()
-                .push(format!("{}:{}", fact.file.display(), fact.name));
-        }
-    }
-    let groups: Vec<&Vec<String>> = groups.values().filter(|names| names.len() > 1).collect();
+    // The exact quotient is every built body, typed by artifact, owner, and
+    // return (rule 236); an operation-only key hid the non-operation groups
+    // and printed none.
+    let groups = rheo_rust::census::duplicate_groups(&facts);
     if groups.is_empty() {
         println!("duplicates: none");
     } else {
-        let redundant: usize = groups.iter().map(|names| names.len() - 1).sum();
+        let redundant: usize = groups.iter().map(|group| group.members.len() - 1).sum();
         println!("duplicates: {} groups, {redundant} redundant", groups.len());
-        for names in groups {
-            let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-            if names.len() > 3 {
-                println!("  {shown} (+{} more)", names.len() - 3);
+        for group in groups.iter().take(20) {
+            let shown = group
+                .members
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let suffix = if group.members.len() > 3 {
+                format!(" (+{} more)", group.members.len() - 3)
             } else {
-                println!("  {shown}");
-            }
+                String::new()
+            };
+            println!(
+                "  {} ret={} owner={}: {shown}{suffix}",
+                group.artifact, group.ret, group.owner
+            );
         }
     }
     // The semantic frontier: each guide-named operation is checked against
@@ -1074,6 +1073,10 @@ mod tests {
             owner: None,
             chars: 0,
             kinds: Vec::new(),
+            core: None,
+            site: None,
+            guards: Default::default(),
+            source_lines: 0,
         };
         let body = rheo_reason::spec::Spec {
             claim: String::new(),

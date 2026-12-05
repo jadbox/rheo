@@ -1,0 +1,25 @@
+I'm reading the core project documents (`tasks.md`, `README.md`, `docs/`, `skills.md`) and inspecting the current S2 implementation and decision records to ground the second opinion in measured codebase state.
+I've read `tasks.md`, `README.md`, `skills.md`, and recent decisions (`0183`, `0184`). Next, I'm reading `docs/philosophy.md`, the prior stage S1 review, and the brainstorming prompt context to align with the project's ontology and recent architectural pivots.
+I'm inspecting the recent commit history and the actual S2 implementation modules (`egraph.rs`, `anti_unify.rs`, `sketch_scan`/census, S2.3 factoring, S2.4 abduction, and `condense`) to verify what is wired end-to-end versus what is still isolated or ad-hoc.
+I've reviewed `egraph.rs`, `anti_unify.rs`, `abduction.rs`, `factoring.rs`, `propose.rs`, and `census.rs`. Next, I'm inspecting `optimize::site_term`, `prose::factor_document`, `project_complex.rs`, and `rheo-cli/src/project.rs` to see how these pieces connect (or don't connect) to the live CLI and `CoreIR`.
+I confirmed that none of the S2 APIs (`sketch_scan`, `duplicate_groups`, `abduce`, `factor_document`, `propose_rule`) are wired into `rheo-cli`, `rheo-host`, `rheo-serve`, or `rheo-simplify`, and that `optimize::site_term` wraps the `sort_then_first_with` line-splicer rather than lowering structurally through `CoreIR`/`EGraph`. I'm checking `proof.rs`, `json.rs`, and the architectural invariant section of `docs/whitepaper.md` to verify the strongest concrete next step.
+I've completed the codebase inspection across `egraph.rs`, `anti_unify.rs`, `abduction.rs`, `factoring.rs`, `propose.rs`, `optimize.rs`, `census.rs`, `project_complex.rs`, `crawl.rs`, and `project.rs`. I am writing the second opinion and detailed implementation plan artifact now.
+I wrote the full second opinion and execution plan to [s2-second-opinion-and-plan.md](file:///home/jdunlap/.gemini/antigravity-cli/brain/bd2dd115-e83f-42a2-aa9d-879140941d46/s2-second-opinion-and-plan.md).
+
+### Short Verdict
+
+- **Question 2 (Is S2.1b `site_term` the right foundation, or pivot?):** **No — freeze `optimize::site_term` and pivot to S4.1, pulling in rule-driven S2.4 abduction and S2.2a's all-body quotient inside `condense ./`.**
+  - On `HEAD`, [optimize::site_term](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/src/optimize.rs#L2501-L2531) is a 1-axiom Rust string-splicer shim around `sort_then_first_with` outside `Body::lower()`, while [EGraph::add](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/src/egraph.rs#L99-L122) still collapses `Fold`/`Let`/`Branch`/`Loop`/`Seq`/`Law` into opaque `ENode::Leaf`. Extending it rebuilds the `optimize.rs` split-brain and has **0 real sites** on `crates/`. Keep `delta_r_dist_bps`, `generalize_with`, and `origins`; leave structural `EGraph` lifting to S1.1.
+  - Close S2.3 at its measured boundary (lossless on closed taxonomies; normative-doc factoring waits on S3.2), and don't build a standalone S2.4 sandbox binary before a real product consumer calls abduction.
+  - Today **zero** S2 APIs (`sketch_scan`, `duplicate_groups`, `abduce`, `factor_document`, `propose_rule`) are called anywhere in `rheo-cli`, `rheo-host`, `rheo-serve`, or `rheo-simplify`.
+
+- **Question 1 (One concrete, measurable next step):** **Wire `condense ./` ([project.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-cli/src/project.rs)) onto ONE `Complex` ([project_complex.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/src/project_complex.rs)) that lowers workspace manifests (`Cargo.toml`/`package.json` → `depends_on` / transitive `links`) and signed normative prose rules (`docs/whitepaper.md`, `README.md`), backs `Unknown` verdicts with rule-driven S2.4 abduction (`Knowledge::abduce_unknown` emitting typed `AbductionAction` without manual `--assume` lists), and swaps `condense`'s 0.79% `duplicates: none` loop for `census::duplicate_groups` + `census::sketch_scan`.**
+
+- **Falsifier:** Fails if (1) any architectural invariant survives with `ComplexProgram::evaluate()` disabled; (2) unmodified `rheo-llm` fails to prove `rheo-reason` links 0 plugins (`docs/whitepaper.md:547`) or fails to flip to a 2-span `Contradiction` (`whitepaper:line` vs manifest span) under a `BranchView` assuming `depends_on("rheo-reason", "plugin-lsp")`; (3) `abduce_unknown` needs caller-supplied candidates, mutates base `state_hash`, emits a contradicting $\Delta$, promotes above `Hypothesized`, or exceeds `5 ms`; or (4) `condense ./` still reports `duplicates: none` while `duplicate_groups` reports `> 0` real per-artifact groups on `crates/`.
+
+### Decisions to Confirm Before Executing
+
+1. Freeze `optimize::site_term` and record the S2.1b/S2.3 measured boundaries in a new decision (`0185`, matching `0183`).
+2. Retire the `2/14` `guide_example_kinds` metric in `condense ./` once S4.1 architectural laws are live.
+
+Let me know if you want to approve this plan or adjust its scope before I touch any code.

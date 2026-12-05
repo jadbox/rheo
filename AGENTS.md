@@ -2790,6 +2790,8 @@ review rules for every change.
 
 250. **A natural closed spec factors one group losslessly.** S2.3: the fetched Koragraph `type-hierarchies` page (13,090 chars after tag stripping; saved under `tmpagent/normative/`) yields **86 specs / 1 group** — `a type` over `whole number` and `piece of text` — with `covered == rederived == 2` (zero ledger diff). This is the first **natural** (fetched) corpus that `factor_document` factors cleanly; the group is small and prevalence is not claimed. `a_natural_closed_spec_factors_losslessly` pins it. Falsifier: the natural group is not lossless, or a fragment is counted.
 
+251. **The typed quotient is a live CLI projection, not a library test.** `condense ./` computed its duplicate groups from `BodyFact.key` (operations only) and printed `duplicates: none`, while `census::duplicate_groups` found real per-artifact groups. `project::report` now calls `duplicate_groups` and prints the artifact, return, and owner; on `crates/` it reports **5 groups** (the plugin-api StepKind false positive, rheo-code realized, two bin pairs, rheo-simplify). **net -1 source line**; the `rheo-cli` suite is green, clippy 0. Falsifier: the CLI says none while the quotient is non-empty.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
