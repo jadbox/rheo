@@ -6,7 +6,7 @@
 //! parameter and return types from the shape, so an emitter never invents
 //! them.
 
-use crate::block::identifier;
+use crate::block::{identifier, mentions_word as word_mentions};
 use crate::spec::Spec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,11 +283,6 @@ fn accumulator_name(decl: &str) -> String {
 }
 
 /// A word occurrence, not a substring: `n` is not mentioned by `count`.
-fn word_mentions(text: &str, name: &str) -> bool {
-    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .any(|word| word == name)
-}
-
 /// A single-accumulator loop is a reduce operation. The emitted body stays the
 /// `Sequence`; this is the canonical key/operation identity, not a rewrite.
 /// Soundness: an exact integer identity (`0`/`0usize`, `1`/`1usize`), one

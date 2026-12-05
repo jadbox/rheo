@@ -1214,6 +1214,12 @@ pub(crate) fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
+/// Whether name occurs in text as a whole identifier word.
+pub(crate) fn mentions_word(text: &str, name: &str) -> bool {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|word| word == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,6 +10,7 @@
 //! next write reads the place. That is the prose plan's merge test
 //! (`prose_plan::simplify`) with one consumer here and one there.
 
+use crate::block::mentions_word;
 use crate::egraph;
 
 /// A rewrite's proof obligation: it must not erase a binding that names a
@@ -3567,11 +3568,6 @@ fn is_place_path(text: &str) -> bool {
         && text.split('.').all(|segment| {
             !segment.is_empty() && segment.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
         })
-}
-
-fn mentions_word(text: &str, name: &str) -> bool {
-    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .any(|word| word == name)
 }
 
 fn fold_loop(window: &[&str]) -> Option<(usize, String)> {

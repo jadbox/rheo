@@ -2784,6 +2784,8 @@ review rules for every change.
 
 247. **The canonical-rule accessor has one definition.** `Knowledge` carried a `pub(crate) fn rules` and a `pub fn canonical_rules`, both returning `&self.rules`. `rules` is gone; the internal callers (`rheom`, `overlay`, `reason`) use `canonical_rules`; `one_canonical_rules` is red before and green after. Measured: **11 insertions / 15 deletions = net -4 source lines**; the typed quotient falls **8 -> 7**; `rheo-reason` lib 537, clippy 0. Falsifier: `rules` returns, or a rule-order read changes.
 
+248. **The whole-word check has one definition; a closed taxonomy factors to its stated levels.** `optimize::mentions_word` and `synth_body::word_mentions` were byte-identical (`text.split(non-ident).any(|w| w == name)`); they are one `block::mentions_word`, `one_mentions_word` red-before/green-after, **net -3**, quotient **7 -> 6**. The closed-taxonomy corpus `tmpagent/closed-taxonomy/definitions.md` (six species, two classes, two class-to-animal claims) yields **3 laws** (`a mammal` 3, `a reptile` 3, `an animal` 2), all **lossless** with `covered == rederived` — zero ledger diff on the 8 claims; `a_closed_taxonomy_factors_losslessly` pins it. Falsifier: the check diverges, or a group loses a claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
