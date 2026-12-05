@@ -3763,6 +3763,17 @@ review rules for every change.
     pairs are `# Safety` on safe functions. Falsifier: a grade-only formula
     matches the table on every blade pair, or a proof cites one side.
 
+326. **A fusion site disappears from the census when its rewrite lands.** The
+    Clifford workspace census reported exactly **1** fusion site:
+    `signature.rs:signature`, the 3-count run (the `pair` chain with the `&m`
+    binders). It is consolidated with the `spans_all_grades` histogram on branch
+    `rheo/product-rewrites` (`c8c2f19`, `4578d40`): signature tests **9/9**,
+    discovery **50/50**, `check` **exact**, both files **already canonical**,
+    and the census is now **0 fusion sites** (1,479 bodies, 4 operations
+    0.27%). A site is a projection, not an applied rewrite; the branch is
+    local. Falsifier: the census still reports a site after its rewrite, or the
+    covering test fails.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
