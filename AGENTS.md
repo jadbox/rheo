@@ -2423,6 +2423,22 @@ review rules for every change.
     class move. Falsifier: a struct pattern is quoted, a literal dispatch loses
     its `default`, or a call is admitted as a pattern.
 
+212. **A quoted guide composition outside the declared mechanism table is a
+    named refusal.** The three remaining quote compositions are not operation
+    clauses. `contains` is a bitmask predicate (`self.0 & other.0 == other.0`),
+    `inline_returns` is a public forwarder, and `is_code_path` is
+    `adapter_for(path).is_some_and(...)`, a call delegation. The declared
+    mechanism table lists sum/product/count/max/min of a slice, filter, map,
+    filter+map+reduce, `returns a + b`, literal dispatch, and string predicates;
+    a bit predicate and a call are not mechanisms. Measured: paired spec **19
+    -> 20 equal, 0 named gaps**; composition unchanged at **16 derived / 15
+    quote / 1 law of 13**; `op_coverage` **36 / 4606 (0.78%)**. Counting any of
+    them as a derived operation would repeat the C7.215 false lift. The next
+    real targets are a new mechanism class with a consumer, the guide's
+    composition claims (a documentation gap: 1 law / 15 gaps), or a
+    user-named product with a redundant feature. Falsifier: a quote pair is
+    counted as a derived composition, or a listed mechanism is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

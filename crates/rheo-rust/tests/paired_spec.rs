@@ -143,6 +143,12 @@ static ROWS: &[Row] = &[
         source: "pub fn inline_returns(text: &str) -> (String, usize) {\n    inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)\n}\n",
         render: false,
     },
+    Row {
+        name: "quote_is_code_path",
+        sentence: "`is_code_path` returns `adapter_for(path).is_some_and(|adapter| adapter.language.is_some())`.",
+        source: "pub fn is_code_path(path: &Path) -> bool {\n    adapter_for(path).is_some_and(|adapter| adapter.language.is_some())\n}\n",
+        render: false,
+    },
 ];
 
 fn body_key(sentence: &str) -> Result<String, String> {
