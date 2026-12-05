@@ -99,6 +99,9 @@ pub struct ComplexProgram {
     next_claim: usize,
     /// The signed claims added from `Spec`s, with their final citations.
     signed: Vec<SignedClaim>,
+    /// Declared no-link invariants: (claim, from, to). The proof is the
+    /// arch_contradiction rule over the manifest depends_on facts.
+    arch_claims: Vec<(String, String, String)>,
 }
 
 struct RawCall {
@@ -220,6 +223,42 @@ impl ComplexProgram {
     /// A signed claim: quantifier, predicate, polarity, and modality. Two
     /// claims of the same subject and predicate with opposite polarity
     /// contradict.
+    /// A manifest dependency: `from` depends on `to`, cited by the manifest
+    /// span. The architecture rule pairs it with a declared no-link.
+    pub fn add_depends_on(&mut self, from: &str, to: &str, source: &str) {
+        self.facts.insert(fact(source, "depends_on", &[from, to]));
+    }
+
+    /// A declared no-link invariant from the normative prose, cited by its
+    /// span. It is a claim, not a fact about the world.
+    pub fn add_no_link(&mut self, claim: &str, from: &str, to: &str) {
+        self.facts
+            .insert(fact(claim, "declares_no_link", &[claim, from, to]));
+        self.arch_claims
+            .push((claim.to_string(), from.to_string(), to.to_string()));
+    }
+
+    /// Every declared no-link the manifest contradicts, each with the prose
+    /// citation and the crate pair. The proof is `evaluate`, not a scan.
+    pub fn arch_contradictions(&self) -> Vec<(String, String, String)> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (claim, from, to) in &self.arch_claims {
+            if matches!(
+                knowledge.answer(&crate::GroundAtom::new(
+                    "arch_contradiction",
+                    vec![claim.clone(), from.clone(), to.clone()]
+                )),
+                crate::Answer::Proven { .. }
+            ) {
+                out.push((claim.clone(), from.clone(), to.clone()));
+            }
+        }
+        out
+    }
+
     pub fn add_signed_claim(
         &mut self,
         claim: &str,
@@ -386,7 +425,7 @@ impl ComplexProgram {
     /// facts. The sorts are the domain boundary.
     pub fn program(&self) -> String {
         let mut out = String::from(
-            "sort claim.\nsort body.\nsort condition.\nsort value.\nsort entity.\nsort function.\n\
+            "sort claim.\nsort body.\nsort condition.\nsort value.\nsort entity.\nsort function.\nsort crate.\n\
              pred claim_law(claim, condition, value).\n\
              pred body_law(body, condition, value).\n\
              pred supported(claim, body, condition, value).\n\
@@ -400,7 +439,7 @@ impl ComplexProgram {
              pred impure(function).\n\
              pred pure(function).\n\
              pred signed(claim, entity, entity, value, value, value).\n\
-             pred contradicts(claim, claim).\n\
+             pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n\
              closed multi_target/1.\n\
              closed impure/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
@@ -411,7 +450,7 @@ impl ComplexProgram {
              rule @src(\"impure-callee\") impure(?f) :- calls(?f, ?g), impure(?g).\n\
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n",
         );
         let mut facts = self.facts.clone();
         for function in &self.functions {
@@ -551,6 +590,32 @@ fn callees(source: &str, name: &str) -> Vec<(String, bool)> {
             || word.chars().next().is_some_and(char::is_uppercase);
         if after == Some('(') && !keyword {
             out.push((word, method));
+        }
+    }
+    out
+}
+
+/// The dependency names and 1-based line numbers in a Cargo manifest's
+/// dependency tables. A line-based read of `[dependencies]`,
+/// `[dev-dependencies]`, `[build-dependencies]`, and their target forms.
+pub fn manifest_dependencies(manifest: &str) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    let mut in_deps = false;
+    for (index, line) in manifest.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_deps = trimmed.contains("dependencies");
+            continue;
+        }
+        if !in_deps || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, _)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().trim_matches('"').to_string();
+        if !key.is_empty() {
+            out.push((key, index + 1));
         }
     }
     out

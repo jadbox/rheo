@@ -2792,6 +2792,8 @@ review rules for every change.
 
 251. **The typed quotient is a live CLI projection, not a library test.** `condense ./` computed its duplicate groups from `BodyFact.key` (operations only) and printed `duplicates: none`, while `census::duplicate_groups` found real per-artifact groups. `project::report` now calls `duplicate_groups` and prints the artifact, return, and owner; on `crates/` it reports **5 groups** (the plugin-api StepKind false positive, rheo-code realized, two bin pairs, rheo-simplify). **net -1 source line**; the `rheo-cli` suite is green, clippy 0. Falsifier: the CLI says none while the quotient is non-empty.
 
+252. **Manifests and normative prose share one Complex; an architectural contradiction cites both spans.** S4.1: `ComplexProgram` now declares `depends_on`, `declares_no_link`, and `arch_contradiction`, with the rule `arch_contradiction(?c,?x,?y) :- declares_no_link(?c,?x,?y), depends_on(?x,?y)`. `manifest_dependencies` reads a Cargo manifest dependency table. The real `crates/rheo-read/Cargo.toml:16` (`plugin-lsp`) and `docs/whitepaper.md:549` ("does not build the LSP or bash clients") prove the contradiction with the two citations; an empty program and a one-sided program (dependency only, or claim only) have no answer, so the proof is `evaluate`, not a scan. `arch_contradiction` 1 test, `rheo-reason` lib 537, clippy 0. Falsifier: the invariant survives with no facts, or a one-sided program proves it.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
