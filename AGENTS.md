@@ -3458,10 +3458,12 @@ review rules for every change.
     re-read ok`. Measured: `join_optimize` previews 1 rewrite and does not
     write, then writes and the temp crate's covering test is green; CLI bin 86
     + join_optimize 1, rust 124 + join_apply 1, engine 590, clippy 0.
-    Boundary: no production nested equi-join exists in the scanned `rheo-llm`
-    tree (parser loops are character scans, not joins); `dzog3d` is read-only;
-    a product target with a covering test must be named. Falsifier: a preview
-    writes, a write without a covering test, or a join receipt with no
+    Boundary: a reader scan over `crates/`, `../dzog3d/crates`, and
+    `tmpagent` found **0 production matches** (only the `join_theory.rs`
+    helper); the heuristic near-misses (`probe_coupling`, `sparse::rank`,
+    `teacher::validate`) are kernels/validators, not equi-joins. `dzog3d` is
+    read-only; a product target with a covering test must be named. Falsifier: a
+    preview writes, a write without a covering test, or a join receipt with no
     red-before digest.
 
 ## Working method
