@@ -2558,6 +2558,19 @@ review rules for every change.
     are different loop shapes or domains, not this law. Falsifier: a pair
     refuses the LGG, the suite fails, or a site has no covering test.
 
+221. **The Pga3 blade loop is the same law; the unary/binary shape is the
+    distinction.** `Pga3.add`/`Pga3.sub` share **1** metavariable (the
+    per-blade operation) and both specialize back. `Pga3.scale`/`Pga3.add`
+    needs **3** variables because the unary `for v` loop and the binary
+    `iter_mut().zip` loop are different shapes; both still specialize back, and
+    `scale` uses the unary `map_blades` helper. Measured: the algebra suite
+    **49 + 2 green**; `check` **70/70 byte-exact**; the pga blade loops **4 ->
+    3**; the callers **6**; the census accepted **1869 -> 1875** (the three
+    helpers), operations 6 unchanged; exact `R_dist`/`R_surf` 0. With `Cl4_0`,
+    the real `rheo-algebra` cut is **12 sites, 8 blade loops -> 6 helpers, 12
+    callers**, not the 25-50% crate claim. Falsifier: the add/sub LGG refuses,
+    the suite fails, or a site has no covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
