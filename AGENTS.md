@@ -3793,6 +3793,21 @@ review rules for every change.
     `jadbox/clifford`. Falsifier: a grade pair or signature where the formula
     and the table disagree, or a conflict built from the table's high-dim bug.
 
+328. **A generated projection is deduplicated by the generator, not the
+    output.** The 20-function `sandwich` audit found **4,366 terms / 2,665
+    unique = 1,701 duplicate monomials (39%)**, zero cancelling. The generator
+    keyed `v_i * x_j * v_k` by the ordered pair, so the commuted
+    `v_k * x_j * v_i` was a second term; one normalized key combines them. The
+    gate `no_sandwich_field_repeats_a_commuted_monomial` is red-before (the old
+    key repeats `("rx","rx","rz")`) and green-after. All 15 projections
+    regenerate: `traits.rs` **415,309 -> 349,819 lines (-15.8%), 21.9 -> 18.3
+    MB (-16.5%)**, `conformal3` 202,260 -> 154,282 (-23.7%); the `clifford`
+    lib is **1,630 passed**, fmt clean, and a clean clone agrees. `minkowski2`
+    `weight_expansion` exposes a pre-existing generator drift (8 failures) and
+    is kept at HEAD. The generated code, not the human source, is the
+    projection; the generator is the target. Falsifier: a commuted duplicate
+    returns, or a regenerated projection fails its suite.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
