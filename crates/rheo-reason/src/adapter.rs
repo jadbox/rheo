@@ -49,8 +49,8 @@ pub use crate::synthesis::{
 };
 pub use crate::table::Options as CascadeOptions;
 pub use crate::cegis::{
-    CostDelta, Guard, GuardOp, JoinGuards, JoinShape, MathShape, Obligation, Synthesis, Theory,
-    egraph_site, join_site, math_site,
+    CostDelta, Guard, GuardOp, JoinBody, JoinGuards, JoinShape, MathShape, Obligation, Synthesis,
+    Theory, egraph_site, join_site, math_site,
 };
 pub use crate::core_ir::{CoreIR, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};

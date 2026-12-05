@@ -3459,12 +3459,14 @@ review rules for every change.
     write, then writes and the temp crate's covering test is green; CLI bin 86
     + join_optimize 1, rust 124 + join_apply 1, engine 590, clippy 0.
     Boundary: a reader scan over `crates/`, `../dzog3d/crates`, and
-    `tmpagent` found **0 production matches** (only the `join_theory.rs`
-    helper); the heuristic near-misses (`probe_coupling`, `sparse::rank`,
-    `teacher::validate`) are kernels/validators, not equi-joins. `dzog3d` is
-    read-only; a product target with a covering test must be named. Falsifier: a
-    preview writes, a write without a covering test, or a join receipt with no
-    red-before digest.
+    `tmpagent` found **0 production matches** for the count shape; the push
+    shape is now read (`let mut out = Vec::new(); … out.push(expr)`) but the
+    second scan also found **0 production sites**, and a push site is `Unknown`
+    until its compiled gate and applier land. The heuristic near-misses
+    (`probe_coupling`, `sparse::rank`, `teacher::validate`) are
+    kernels/validators, not equi-joins. `dzog3d` is read-only; a product target
+    with a covering test must be named. Falsifier: a preview writes, a write
+    without a covering test, or a join receipt with no red-before digest.
 
 ## Working method
 

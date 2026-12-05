@@ -38,6 +38,9 @@ impl JoinApply {
 
 pub fn apply_join(source: &str, name: &str) -> Result<JoinApply, String> {
     let site = join_site(source, name)?;
+    if site.shape.body == rheo_reason::adapter::JoinBody::Push {
+        return Err("the push join emitter is not landed; only the count plan emits".to_string());
+    }
     let synthesis = rheo_reason::adapter::join_site(&site.shape, site.guards);
     if !synthesis.live() {
         return Err(format!("the join theory refused: {}", synthesis.receipt()));

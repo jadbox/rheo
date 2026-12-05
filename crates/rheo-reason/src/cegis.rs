@@ -219,7 +219,23 @@ pub struct EGraphWitness {
     pub obligations: Vec<Obligation>,
 }
 
-/// The join site: two loops, one equality key, and a count body.
+/// The join body: a count of matching pairs, or a push of a projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinBody {
+    Count,
+    Push,
+}
+
+impl JoinBody {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::Push => "push",
+        }
+    }
+}
+
+/// The join site: two loops, one equality key, and a count or push body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinShape {
     pub left: String,
@@ -228,6 +244,9 @@ pub struct JoinShape {
     pub right_key: String,
     /// A pure residual over the two binders, e.g. `!scopes.contains(...)`.
     pub residual: Option<String>,
+    pub body: JoinBody,
+    /// The pushed expression for a `Push` body.
+    pub projection: Option<String>,
 }
 
 /// The six obligations a join site must discharge. The adapter that reads
@@ -580,11 +599,21 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         probe_args.push(CoreIR::lit(residual.clone()));
     }
     let probe = CoreIR::app("probe_join", probe_args);
+    let body = match shape.body {
+        JoinBody::Count => CoreIR::app("count", vec![probe]),
+        JoinBody::Push => CoreIR::app(
+            "push",
+            vec![
+                probe,
+                CoreIR::lit(shape.projection.clone().unwrap_or_default()),
+            ],
+        ),
+    };
     let candidate = CoreIR {
         node: Node::Let {
             name: "__index".to_string(),
             value: Box::new(index),
-            body: Box::new(CoreIR::app("count", vec![probe])),
+            body: Box::new(body),
         },
         span: None,
     };
@@ -615,11 +644,14 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         proved: obligations.iter().filter(|o| o.proved).count(),
         total: obligations.len(),
     };
-    let live = evidence.is_live();
+    // Only the count plan has a compiled gate. A push site is read, but the
+    // engine does not certify it until the push differential lands.
+    let supported = shape.body == JoinBody::Count;
+    let live = supported && evidence.is_live();
     let witness = JoinWitness {
         site: format!("{} join {}", shape.left, shape.right),
         key: (shape.left_key.clone(), shape.right_key.clone()),
-        body: "count",
+        body: shape.body.label(),
         residual: shape.residual.clone(),
         obligations: obligations.clone(),
     };
@@ -641,6 +673,10 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
         },
         verdict: if live {
             Verdict::Live(evidence)
+        } else if !supported {
+            Verdict::Unknown {
+                reason: "the push join compiled gate is not landed".to_string(),
+            }
         } else {
             Verdict::Refused {
                 phase: "join",
@@ -925,6 +961,8 @@ mod tests {
             left_key: "claim".to_string(),
             right_key: "asserted_claim".to_string(),
             residual: Some("!scopes.contains(&(argument.clone(), scope.clone()))".to_string()),
+            body: JoinBody::Count,
+            projection: None,
         };
         let guards = JoinGuards {
             independent_inner: true,
@@ -961,6 +999,34 @@ mod tests {
     }
 
     #[test]
+    fn a_push_join_is_read_but_not_certified() {
+        let shape = JoinShape {
+            left: "xs".to_string(),
+            right: "ys".to_string(),
+            left_key: "xk".to_string(),
+            right_key: "yk".to_string(),
+            residual: None,
+            body: JoinBody::Push,
+            projection: Some("(xk, yv)".to_string()),
+        };
+        let synthesis = join_site(
+            &shape,
+            JoinGuards {
+                independent_inner: true,
+                pure_keys: true,
+                total_key_eq: true,
+                no_aliasing_mutation: true,
+                no_control_escape: true,
+                order_preserving_probe: true,
+            },
+        );
+        assert!(!synthesis.live());
+        assert!(matches!(synthesis.verdict, Verdict::Unknown { .. }));
+        assert!(synthesis.certificate.is_none());
+        assert!(synthesis.receipt().contains("push join compiled gate"));
+    }
+
+    #[test]
     fn a_failed_join_obligation_refuses() {
         let shape = JoinShape {
             left: "holds".to_string(),
@@ -968,6 +1034,8 @@ mod tests {
             left_key: "claim".to_string(),
             right_key: "asserted_claim".to_string(),
             residual: Some("!scopes.contains(&(argument.clone(), scope.clone()))".to_string()),
+            body: JoinBody::Count,
+            projection: None,
         };
         let synthesis = join_site(
             &shape,

@@ -8,7 +8,7 @@
 //! The adapter owns the syntax (tree-sitter-rust); the engine owns the
 //! mechanism. A body of any other shape refuses by name.
 
-use rheo_reason::adapter::{Body, CoreIR, JoinGuards, JoinShape, Reduction, Transform};
+use rheo_reason::adapter::{Body, CoreIR, JoinBody, JoinGuards, JoinShape, Reduction, Transform};
 
 /// The neutral `Body` the tree states, before lowering.
 pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
@@ -77,7 +77,7 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
         .child_by_field_name("body")
         .ok_or_else(|| "the function has no body".to_string())?;
     let statements = named_children(body);
-    let mut accumulator: Option<(String, usize)> = None;
+    let mut accumulator: Option<(String, usize, JoinBody)> = None;
     let mut outer: Option<tree_sitter::Node> = None;
     for statement in &statements {
         if statement.kind() == "let_declaration"
@@ -85,21 +85,30 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
                 statement.child_by_field_name("pattern"),
                 statement.child_by_field_name("value"),
             )
-            && text(source, value).trim() == "0"
         {
-            let mut names = Vec::new();
-            pattern_vars(source, pattern, &mut names);
-            accumulator = names
-                .into_iter()
-                .next()
-                .map(|name| (name, statement.start_byte()));
+            let value_text = text(source, value).trim();
+            let body = if value_text == "0" {
+                Some(JoinBody::Count)
+            } else if is_vec_new(value_text) {
+                Some(JoinBody::Push)
+            } else {
+                None
+            };
+            if let Some(body) = body {
+                let mut names = Vec::new();
+                pattern_vars(source, pattern, &mut names);
+                accumulator = names
+                    .into_iter()
+                    .next()
+                    .map(|name| (name, statement.start_byte(), body));
+            }
         }
         if expression(*statement).kind() == "for_expression" {
             outer = Some(expression(*statement));
         }
     }
-    let (accumulator, let_start) =
-        accumulator.ok_or_else(|| "no `let mut acc = 0`".to_string())?;
+    let (accumulator, let_start, body) =
+        accumulator.ok_or_else(|| "no `let mut acc = 0` or `let mut out = Vec::new()`".to_string())?;
     let outer = outer.ok_or_else(|| "no outer loop".to_string())?;
     let outer_pattern = outer
         .child_by_field_name("pattern")
@@ -146,7 +155,7 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
         .ok_or_else(|| "the conditional has no condition".to_string())?;
     let (equality, residual) = split_join_condition(source, condition)?;
     let (left_key, right_key) = key_pair(source, equality, &outer_vars, &inner_vars)?;
-    check_increment(source, if_expression, &accumulator)?;
+    let (body, projection) = check_body(source, if_expression, &accumulator, body)?;
     let tail = statements
         .last()
         .map(|node| text(source, *node).trim())
@@ -180,6 +189,8 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
             left_key,
             right_key,
             residual,
+            body,
+            projection,
         },
         guards,
         outer_pattern: outer_vars,
@@ -265,39 +276,76 @@ fn key_pair(
     }
 }
 
-fn check_increment(
+/// The body is `acc += 1` (count) or `acc.push(expr)` (push). The declared
+/// initializer decides which; a body that disagrees with it refuses.
+fn check_body(
     source: &str,
     if_expression: tree_sitter::Node,
     accumulator: &str,
-) -> Result<(), String> {
+    declared: JoinBody,
+) -> Result<(JoinBody, Option<String>), String> {
     let consequence = if_expression
         .child_by_field_name("consequence")
         .ok_or_else(|| "the conditional has no body".to_string())?;
     let statements = named_children(consequence);
     let [only] = statements.as_slice() else {
-        return Err("the if body is not one increment".to_string());
+        return Err("the if body is not one statement".to_string());
     };
     let expression = expression(*only);
-    if expression.kind() != "compound_assignment_expr" {
-        return Err("the if body is not a compound assignment".to_string());
+    match declared {
+        JoinBody::Count => {
+            if expression.kind() != "compound_assignment_expr" {
+                return Err("the count body is not a compound assignment".to_string());
+            }
+            let left = expression
+                .child_by_field_name("left")
+                .map(|node| text(source, node).trim())
+                .unwrap_or("");
+            let operator = expression
+                .child_by_field_name("operator")
+                .map(|node| text(source, node).trim())
+                .unwrap_or("");
+            let right = expression
+                .child_by_field_name("right")
+                .map(|node| text(source, node).trim())
+                .unwrap_or("");
+            if left == accumulator && operator == "+=" && right == "1" {
+                Ok((JoinBody::Count, None))
+            } else {
+                Err(format!("the if body is not `{accumulator} += 1`"))
+            }
+        }
+        JoinBody::Push => {
+            if expression.kind() != "call_expression" {
+                return Err("the push body is not a call".to_string());
+            }
+            let function = expression
+                .child_by_field_name("function")
+                .map(|node| text(source, node).trim())
+                .unwrap_or("");
+            if function != format!("{accumulator}.push") {
+                return Err(format!("the push function is not `{accumulator}.push`"));
+            }
+            let arguments = expression
+                .child_by_field_name("arguments")
+                .ok_or_else(|| "the push call has no arguments".to_string())?;
+            let arguments = named_children(arguments);
+            let [argument] = arguments.as_slice() else {
+                return Err("the push call needs one argument".to_string());
+            };
+            Ok((
+                JoinBody::Push,
+                Some(text(source, *argument).trim().to_string()),
+            ))
+        }
     }
-    let left = expression
-        .child_by_field_name("left")
-        .map(|node| text(source, node).trim())
-        .unwrap_or("");
-    let operator = expression
-        .child_by_field_name("operator")
-        .map(|node| text(source, node).trim())
-        .unwrap_or("");
-    let right = expression
-        .child_by_field_name("right")
-        .map(|node| text(source, node).trim())
-        .unwrap_or("");
-    if left == accumulator && operator == "+=" && right == "1" {
-        Ok(())
-    } else {
-        Err(format!("the if body is not `{accumulator} += 1`"))
-    }
+}
+
+fn is_vec_new(text: &str) -> bool {
+    text == "Vec::new()"
+        || text == "std::vec::Vec::new()"
+        || (text.starts_with("Vec::<") && text.ends_with(">::new()"))
+        || (text.starts_with("std::vec::Vec::<") && text.ends_with(">::new()"))
 }
 
 fn pure_residual(text: &str) -> bool {
@@ -846,6 +894,30 @@ fn count_orphaned_holds(
             "{}",
             certificate.receipt()
         );
+    }
+
+
+    #[test]
+    fn a_push_join_reads_from_source() {
+        let source = r#"
+fn matching(xs: &[(u32, u32)], ys: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    for (xk, xv) in xs {
+        for (yk, yv) in ys {
+            if xk == yk {
+                out.push((*xk, *yv));
+            }
+        }
+    }
+    out
+}
+"#;
+        let (shape, guards) = join_shape(source, "matching").expect("push shape");
+        assert_eq!(shape.body, JoinBody::Push);
+        assert_eq!(shape.projection.as_deref(), Some("(*xk, *yv)"));
+        assert_eq!(shape.left_key, "xk");
+        assert_eq!(shape.right_key, "yk");
+        assert!(guards.all(), "{guards:?}");
     }
 
     #[test]
