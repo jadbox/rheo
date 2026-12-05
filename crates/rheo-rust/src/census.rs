@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
     CoreIR, CoreNode, EGraph, FusionGuards, Guards, Spec, apply_lgg, body_from_spec, code_mask,
-    fold_pair_site, generalize_with, project_prose, site_term,
+    fusion_site, generalize_with, project_prose, site_term,
 };
 
 use crate::code_prose::{explain_function, guard_chain_effects};
@@ -75,6 +75,17 @@ pub struct Summary {
     pub operation_keys: BTreeMap<(String, String, String), usize>,
     /// All operation bodies' characters.
     pub operation_chars: usize,
+    /// Bodies whose two-scan run projects to a fold pair: the Banana-Split
+    /// axiom's live sites, not a quotient.
+    pub fusions: usize,
+}
+
+impl Summary {
+    /// The live fusion sites the census projected: each is a body where the
+    /// e-graph can prove two scans are one traversal.
+    pub fn fusion_count(&self) -> usize {
+        self.fusions
+    }
 }
 
 impl Summary {
@@ -243,7 +254,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
             };
-            let (fusion, fusion_guards) = match fold_pair_site(slice) {
+            let (fusion, fusion_guards) = match fusion_site(slice) {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
             };
@@ -578,6 +589,9 @@ fn skeleton_kind(term: &CoreIR) -> &'static str {
 pub fn summarize(facts: &[BodyFact]) -> Summary {
     let mut out = Summary::default();
     for fact in facts {
+        if fact.fusion.is_some() {
+            out.fusions += 1;
+        }
         match &fact.class {
             Class::Operation(op) => {
                 out.accepted += 1;

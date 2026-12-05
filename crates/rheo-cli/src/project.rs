@@ -149,11 +149,12 @@ fn report(dir: &Path) -> Result<(), String> {
     let facts = census(dir);
     let summary = rheo_rust::census::summarize(&facts);
     println!(
-        "bodies: {} accepted, {} operations ({:.2}%), {} distinct",
+        "bodies: {} accepted, {} operations ({:.2}%), {} distinct, {} fusion sites",
         summary.accepted,
         summary.operation_count(),
         summary.coverage_bps() as f64 / 100.0,
         summary.distinct_keys(),
+        summary.fusion_count(),
     );
     // The exact quotient is every built body, typed by artifact, owner, and
     // return (rule 236); an operation-only key hid the non-operation groups

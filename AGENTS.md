@@ -2916,6 +2916,22 @@ review rules for every change.
     tested function is a finding, a same-name tested twin clears an untested
     key, or a scoped obligation widens to the workspace.
 
+264. **A fusion is proven for a pair; a k-way run is only sampled.** S2.1b:
+    `sum_pair_site` projects two adjacent mapped sums, `fusion_site` dispatches
+    count/sum, and both text laws now require the e-graph proof
+    (`fusion_proved`: the pair fuses and extracts as `fold2`) in addition to
+    their differential certificate; `*_with_proof(..., |_| false)` refuses. The
+    census reports the live fusion sites. Measured: `rheo-reason` lib 556,
+    `rheo-rust` sketch_scan 11, `text_oracle` 1 (85 compiled cases, 2 mutants
+    for counts; the sum certificate is 4 cases, 2 mutants); red-before for the
+    sum site and for the removed gate. **Boundary:** the proof covers the first
+    adjacent pair only; `apply_banana_split` cannot chain a `fold2` into a
+    further pair, so a k>2 run rests on the per-accumulator source-order
+    argument plus the differential oracle (counts k=3 and the k=6 sum are not
+    compiled). Live fusion sites on `crates/` are **0** (the real count site is
+    dzog3d's `run_bot`, which has no covering test). Falsifier: a k>2 rewrite
+    is called a theorem, or a rewrite fires without the pair proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

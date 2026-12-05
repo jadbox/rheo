@@ -2548,15 +2548,7 @@ pub fn fold_pair_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Fus
             "pair",
             vec![count_fold(&a), count_fold(&b)],
         );
-        return Some((
-            term,
-            egraph::FusionGuards {
-                same_source: true,
-                pure_steps: true,
-                no_mutation: true,
-                order_preserved: true,
-            },
-        ));
+        return Some((term, fusion_guards()));
     }
     None
 }
@@ -2592,6 +2584,89 @@ fn count_fold(scan: &CountScan<'_>) -> crate::core_ir::CoreIR {
     }
 }
 
+/// The e-graph site term a two-adjacent-mapped-sum run projects to: two sum
+/// folds over one collection, paired. A tuple pattern with consistent field
+/// names is required, exactly as the text law rewrites it.
+pub fn sum_pair_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
+    let lines: Vec<&str> = text.lines().collect();
+    for window in lines.windows(2) {
+        let (Some(a), Some(b)) = (sum_line(window[0]), sum_line(window[1])) else {
+            continue;
+        };
+        if a.coll != b.coll || a.name == b.name || !same_fields(&a, &b) {
+            continue;
+        }
+        let term = crate::core_ir::CoreIR::app("pair", vec![sum_fold(&a), sum_fold(&b)]);
+        return Some((term, fusion_guards()));
+    }
+    None
+}
+
+/// The fusion site of a run, whichever step it accumulates.
+pub fn fusion_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
+    fold_pair_site(text).or_else(|| sum_pair_site(text))
+}
+
+/// The e-graph proof a run must carry: the pair projects, the fusion axiom
+/// fires, and the extraction is the fused `fold2` form. A run without this
+/// proof may not be rewritten, however its text reads.
+pub fn fusion_proved(text: &str) -> bool {
+    let Some((term, guards)) = fusion_site(text) else {
+        return false;
+    };
+    let mut graph = egraph::EGraph::new();
+    let root = graph.add(&term);
+    graph.saturate_fusion(guards, 8) > 0
+        && graph.extract(root).is_some_and(|term| {
+            matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fold2")
+        })
+}
+
+fn fusion_guards() -> egraph::FusionGuards {
+    egraph::FusionGuards {
+        same_source: true,
+        pure_steps: true,
+        no_mutation: true,
+        order_preserved: true,
+    }
+}
+
+/// Slot-wise compatible tuple fields: equal, or one side ignores the slot.
+fn same_fields(a: &SumLine<'_>, b: &SumLine<'_>) -> bool {
+    [(a.f0, b.f0), (a.f1, b.f1)]
+        .iter()
+        .all(|(left, right)| left == right || *left == "_" || *right == "_")
+}
+
+/// One mapped sum as the lowering builds it: `fold(0, source(coll,
+/// map(coll, (f0, f1), expr)), "sum")`.
+fn sum_fold(sum: &SumLine<'_>) -> crate::core_ir::CoreIR {
+    use crate::core_ir::{CoreIR, Fold, Node};
+    CoreIR {
+        node: Node::Fold(Fold {
+            init: Some(Box::new(CoreIR::lit("0"))),
+            source: Box::new(CoreIR::app(
+                "source",
+                vec![
+                    CoreIR::place(sum.coll),
+                    CoreIR::app(
+                        "map",
+                        vec![
+                            CoreIR::place(sum.coll),
+                            CoreIR::var(format!("({}, {})", sum.f0, sum.f1)),
+                            CoreIR::lit(sum.expr),
+                        ],
+                    ),
+                ],
+            )),
+            step: "sum".to_string(),
+            params: Vec::new(),
+            guard: None,
+        }),
+        span: None,
+    }
+}
+
 /// The count fusion's live certificate: the law's own emitted body, compiled
 /// and compared with the two-pass reference over every pair vector. A law
 /// whose output does not compile, disagrees on one case, or lets a seeded
@@ -2609,12 +2684,16 @@ fn count_certificate() -> Option<CountCertificate> {
 
 fn prove_counts() -> Option<CountCertificate> {
     const SOURCE: &str = "let field = x.iter().filter(|row| row[0] != 0).count();\nlet stale = x.iter().filter(|row| row[1] != 0).count();";
-    let (emitted, count) = rewrite_counts(SOURCE, &|| {
-        Some(CountCertificate {
-            cases: 0,
-            mutants: 0,
-        })
-    });
+    let (emitted, count) = rewrite_counts(
+        SOURCE,
+        &|| {
+            Some(CountCertificate {
+                cases: 0,
+                mutants: 0,
+            })
+        },
+        &fusion_proved,
+    );
     if count != 1 {
         return None;
     }
@@ -2753,12 +2832,16 @@ fn fused_sums_certificate() -> Option<SumCertificate> {
 
 fn prove_sums() -> Option<SumCertificate> {
     const FIXTURE: &str = "let sf: f64 = x.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = x.iter().map(|(_, r)| *r).sum();\nlet sff: f64 = x.iter().map(|(f, _)| *f * *f).sum();";
-    let (emitted, count) = rewrite_sums(FIXTURE, &|| {
-        Some(SumCertificate {
-            cases: 0,
-            mutants: 0,
-        })
-    });
+    let (emitted, count) = rewrite_sums(
+        FIXTURE,
+        &|| {
+            Some(SumCertificate {
+                cases: 0,
+                mutants: 0,
+            })
+        },
+        &fusion_proved,
+    );
     if count != 1 {
         return None;
     }
@@ -3221,10 +3304,24 @@ pub fn fused_sums_with(
     text: &str,
     certify: impl Fn() -> Option<SumCertificate>,
 ) -> (String, usize) {
-    rewrite_sums(text, &certify)
+    rewrite_sums(text, &certify, &fusion_proved)
 }
 
-fn rewrite_sums(text: &str, certify: &dyn Fn() -> Option<SumCertificate>) -> (String, usize) {
+/// The law with both gates injected: the differential certificate and the
+/// e-graph fusion proof.
+pub fn fused_sums_with_proof(
+    text: &str,
+    certify: impl Fn() -> Option<SumCertificate>,
+    prove: impl Fn(&str) -> bool,
+) -> (String, usize) {
+    rewrite_sums(text, &certify, &prove)
+}
+
+fn rewrite_sums(
+    text: &str,
+    certify: &dyn Fn() -> Option<SumCertificate>,
+    prove: &dyn Fn(&str) -> bool,
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut rewritten = 0usize;
@@ -3247,7 +3344,10 @@ fn rewrite_sums(text: &str, certify: &dyn Fn() -> Option<SumCertificate>) -> (St
             run.push(sum);
             next += 1;
         }
-        if run.len() < 2 || certify().is_none() {
+        if run.len() < 2
+            || certify().is_none()
+            || !prove(&lines[at..next].join("\n"))
+        {
             out.push(lines[at].to_string());
             at += 1;
             continue;
@@ -3376,7 +3476,7 @@ fn pure_sum_expr(expr: &str) -> bool {
 /// parameter, a simple predicate (no call, assignment, or block), and a run of
 /// at least two.
 pub fn two_pass_counts(text: &str) -> (String, usize) {
-    rewrite_counts(text, &count_certificate)
+    rewrite_counts(text, &count_certificate, &fusion_proved)
 }
 
 /// The same law with an injected certificate. The no-bypass test passes
@@ -3385,10 +3485,24 @@ pub fn two_pass_counts_with(
     text: &str,
     certify: impl Fn() -> Option<CountCertificate>,
 ) -> (String, usize) {
-    rewrite_counts(text, &certify)
+    rewrite_counts(text, &certify, &fusion_proved)
 }
 
-fn rewrite_counts(text: &str, certify: &dyn Fn() -> Option<CountCertificate>) -> (String, usize) {
+/// The law with both gates injected: the differential certificate and the
+/// e-graph fusion proof. A run rewrites only when both say yes.
+pub fn two_pass_counts_with_proof(
+    text: &str,
+    certify: impl Fn() -> Option<CountCertificate>,
+    prove: impl Fn(&str) -> bool,
+) -> (String, usize) {
+    rewrite_counts(text, &certify, &prove)
+}
+
+fn rewrite_counts(
+    text: &str,
+    certify: &dyn Fn() -> Option<CountCertificate>,
+    prove: &dyn Fn(&str) -> bool,
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut rewritten = 0usize;
@@ -3418,6 +3532,7 @@ fn rewrite_counts(text: &str, certify: &dyn Fn() -> Option<CountCertificate>) ->
                 .enumerate()
                 .any(|(i, scan)| run.iter().skip(i + 1).any(|other| other.name == scan.name))
             || certify().is_none()
+            || !prove(&lines[at..next].join("\n"))
         {
             for line in &lines[at..next] {
                 out.push(line.to_string());
@@ -5483,6 +5598,56 @@ mod fold_tests {
         assert!(crate::optimize::fold_pair_site(apart).is_none());
         let other = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = other.iter().filter(|row| !row.ok).count();";
         assert!(crate::optimize::fold_pair_site(other).is_none());
+    }
+
+
+    #[test]
+    fn a_two_sum_run_projects_to_a_fold_pair() {
+        let source = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = pairs.iter().map(|(_, r)| *r).sum();";
+        let (term, guards) = crate::optimize::sum_pair_site(source)
+            .expect("the run is a fold pair");
+        let key = term.key();
+        assert!(key.starts_with("\"pair\"("), "{key}");
+        assert_eq!(key.matches("fold(").count(), 2, "{key}");
+        assert_eq!(key.matches("\"sum\"").count(), 2, "{key}");
+        assert!(guards.all());
+    }
+
+    #[test]
+    fn a_sum_pair_needs_one_collection_and_compatible_fields() {
+        let other = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = other.iter().map(|(_, r)| *r).sum();";
+        assert!(crate::optimize::sum_pair_site(other).is_none());
+        let conflict = "let a: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet b: f64 = pairs.iter().map(|(g, _)| *g).sum();";
+        assert!(crate::optimize::sum_pair_site(conflict).is_none());
+    }
+
+    #[test]
+    fn a_run_without_the_fusion_proof_refuses() {
+        let counts = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
+        let (_, count) = super::two_pass_counts_with_proof(
+            counts,
+            super::count_certificate,
+            |_| false,
+        );
+        assert_eq!(count, 0, "a text-only certificate is not the fusion proof");
+        let (_, count) =
+            super::two_pass_counts_with_proof(counts, super::count_certificate, |_| true);
+        assert_eq!(count, 1);
+
+        let sums = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = pairs.iter().map(|(_, r)| *r).sum();";
+        let (_, count) =
+            super::fused_sums_with_proof(sums, super::fused_sums_certificate, |_| false);
+        assert_eq!(count, 0);
+        let (_, count) =
+            super::fused_sums_with_proof(sums, super::fused_sums_certificate, |_| true);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn the_fusion_proof_covers_an_adjacent_pair_in_a_longer_run() {
+        let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();\nlet pending = rows.iter().filter(|row| row.pending).count();";
+        assert!(super::fusion_proved(source));
+        assert!(!super::fusion_proved("let accepted = rows.iter().filter(|row| row.ok).count();\nlet n = rows.len();"));
     }
 
     #[test]

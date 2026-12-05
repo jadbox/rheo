@@ -17,6 +17,34 @@ use std::path::Path;
 use rheo_reason::core_ir::{CoreIR, Node};
 
 #[test]
+fn a_two_sum_body_has_a_fusion_site_the_axiom_proves() {
+    let source = "pub fn pair_sums(pairs: &[(f64, f64)]) -> (f64, f64) {\n    let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\n    let sr: f64 = pairs.iter().map(|(_, r)| *r).sum();\n    (sf, sr)\n}\n";
+    let dir = std::env::temp_dir().join("rheo-census-fusion-sum");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(dir.join("src/lib.rs"), source).expect("lib");
+    let facts = rheo_rust::census::bodies(&dir);
+    let fact = facts
+        .iter()
+        .find(|fact| fact.name == "pair_sums")
+        .expect("the two-sum body is accepted");
+    let term = fact
+        .fusion
+        .as_ref()
+        .expect("a two-sum run has a fusion site");
+    assert!(term.key().contains("\"sum\""), "{}", term.key());
+    let mut graph = rheo_reason::egraph::EGraph::new();
+    let root = graph.add(term);
+    assert_eq!(graph.saturate_fusion(fact.fusion_guards, 8), 1);
+    let extracted = graph.extract(root).expect("extract");
+    assert!(
+        matches!(&extracted.node, Node::App { op, .. } if op == "fold2"),
+        "{extracted:?}"
+    );
+    assert_eq!(graph.extracted_profile(root).expect("profile").passes, 1);
+}
+
+#[test]
 fn a_two_count_body_has_a_fusion_site_the_axiom_proves() {
     let source = "pub fn counts(rows: &[Row]) -> (usize, usize) {\n    let accepted = rows.iter().filter(|row| row.ok).count();\n    let rejected = rows.iter().filter(|row| !row.ok).count();\n    (accepted, rejected)\n}\n";
     let dir = std::env::temp_dir().join("rheo-census-fusion");
