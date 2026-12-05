@@ -3058,6 +3058,18 @@ review rules for every change.
     open. Falsifier: a holdout is edited to fit a reader change, or a drift
     passes.
 
+275. **A pack declares the terms the reader may use; the reader never
+    invents one.** S3.1: `DomainPack::compile_parts` compiles terms
+    (`kind(term, kind)`), functional keys (`key(relation)`), and partitions
+    (`partition(name, member)`) beside aliases and laws; `resolve` maps a
+    prose name (case-insensitive, backticks stripped) to a declared term or
+    `None`. `schemas::conditionals` carries the resolved terms: the two
+    expressions.md antecedents resolve to `copy`/`sized` with the type pack
+    and stay empty without it. Measured: pack 5 tests; boolean_schema 1 (4 Live
+    + 2 resolved); `rheo-reason` 566, clippy 0. Keys and partitions are
+    declared, not yet enforced by a validator — a named gap. Falsifier: an
+    undeclared term resolves, or a reader invents a key or a partition.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

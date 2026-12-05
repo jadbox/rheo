@@ -46,6 +46,41 @@ pub struct Law {
     pub witness: Witness,
 }
 
+/// A foreign term the document uses, with its kind (`trait`, `type`, ...).
+/// The pack declares the vocabulary; the reader resolves a prose term to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Term {
+    pub name: String,
+    pub kind: String,
+    pub span: String,
+}
+
+/// A functional key: one subject has one value for `relation`. Declared as a
+/// fact; uniqueness is a validation obligation, not an evaluation rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    pub relation: String,
+    pub span: String,
+}
+
+/// An exclusive partition: one class and its mutually exclusive members.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partition {
+    pub name: String,
+    pub members: Vec<String>,
+    pub span: String,
+}
+
+/// Everything a pack declares. `compile` is the aliases-and-laws shorthand.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PackParts<'a> {
+    pub terms: &'a [Term],
+    pub aliases: &'a [Alias],
+    pub laws: &'a [Law],
+    pub keys: &'a [Key],
+    pub partitions: &'a [Partition],
+}
+
 /// The properties a pack admits. A probe table, not free text: a property the
 /// engine cannot test is a named refusal.
 pub const LAW_PROPERTIES: [&str; 3] = ["associative", "commutative", "idempotent"];
@@ -59,10 +94,25 @@ pub struct DomainPack {
 }
 
 impl DomainPack {
-    /// Compile the declared aliases and laws into one canonical program. The
-    /// inputs are sorted, so declaration order never changes the hash; a
-    /// witness-free alias or law is refused.
+    /// Compile the declared aliases and laws (the shorthand for a pack with no
+    /// terms, keys, or partitions).
     pub fn compile(name: &str, aliases: &[Alias], laws: &[Law]) -> Result<Self, String> {
+        Self::compile_parts(
+            name,
+            &PackParts {
+                aliases,
+                laws,
+                ..PackParts::default()
+            },
+        )
+    }
+
+    /// Compile every declared part into one canonical program. The inputs are
+    /// sorted, so declaration order never changes the hash; a witness-free
+    /// alias or law, a memberless partition, or a key without a span refuses.
+    pub fn compile_parts(name: &str, parts: &PackParts<'_>) -> Result<Self, String> {
+        let aliases = parts.aliases;
+        let laws = parts.laws;
         if name.is_empty()
             || !name
                 .chars()
@@ -92,10 +142,43 @@ impl DomainPack {
                 ));
             }
         }
+        for decl in parts.terms {
+            if decl.name.trim().is_empty()
+                || decl.kind.trim().is_empty()
+                || decl.span.trim().is_empty()
+            {
+                return Err("a term needs a name, a kind, and a span".to_string());
+            }
+        }
+        for key in parts.keys {
+            if key.relation.trim().is_empty() || key.span.trim().is_empty() {
+                return Err("a key needs a relation and a span".to_string());
+            }
+        }
+        for partition in parts.partitions {
+            let members: std::collections::BTreeSet<&str> = partition
+                .members
+                .iter()
+                .map(|member| member.trim())
+                .filter(|member| !member.is_empty())
+                .collect();
+            if partition.name.trim().is_empty()
+                || partition.span.trim().is_empty()
+                || members.len() < 2
+            {
+                return Err("a partition needs a name, two members, and a span".to_string());
+            }
+        }
         let mut aliases = aliases.to_vec();
         aliases.sort_by(|a, b| {
             (&a.from, &a.to, &a.span).cmp(&(&b.from, &b.to, &b.span))
         });
+        let mut terms = parts.terms.to_vec();
+        terms.sort_by(|a, b| (&a.kind, &a.name, &a.span).cmp(&(&b.kind, &b.name, &b.span)));
+        let mut keys = parts.keys.to_vec();
+        keys.sort_by(|a, b| (&a.relation, &a.span).cmp(&(&b.relation, &b.span)));
+        let mut partitions = parts.partitions.to_vec();
+        partitions.sort_by(|a, b| (&a.name, &a.span).cmp(&(&b.name, &b.span)));
         let mut laws = laws.to_vec();
         laws.sort_by(|a, b| {
             (&a.property, &a.subject, a.witness.key()).cmp(&(
@@ -105,8 +188,41 @@ impl DomainPack {
             ))
         });
         let mut body = String::from(
-            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\n",
+            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\n",
         );
+        for decl in &terms {
+            body.push_str(&format!(
+                "fact @src({}) kind({}, {}).\n",
+                quote(&decl.span),
+                term(&decl.name),
+                term(&decl.kind)
+            ));
+        }
+        for key in &keys {
+            body.push_str(&format!(
+                "fact @src({}) key({}).\n",
+                quote(&key.span),
+                term(&key.relation)
+            ));
+        }
+        for partition in &partitions {
+            let mut members: Vec<&str> = partition
+                .members
+                .iter()
+                .map(|member| member.trim())
+                .filter(|member| !member.is_empty())
+                .collect();
+            members.sort_unstable();
+            members.dedup();
+            for member in members {
+                body.push_str(&format!(
+                    "fact @src({}) partition({}, {}).\n",
+                    quote(&partition.span),
+                    term(&partition.name),
+                    term(member)
+                ));
+            }
+        }
         for alias in &aliases {
             body.push_str(&format!(
                 "fact @src({}) is_a({}, {}).\n",
@@ -181,6 +297,82 @@ impl DomainPack {
     /// The one program the engine evaluates.
     pub fn program(&self) -> Result<Program, ParseError> {
         parse_program(&self.body)
+    }
+
+    /// The declared terms `(name, kind)` in canonical order.
+    pub fn terms(&self) -> Vec<(String, String)> {
+        self.facts("kind")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [name, kind] => Some((name.clone(), kind.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The declared functional keys.
+    pub fn keys(&self) -> Vec<String> {
+        self.facts("key")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [relation] => Some(relation.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The declared partition members `(partition, member)`.
+    pub fn partitions(&self) -> Vec<(String, String)> {
+        self.facts("partition")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [name, member] => Some((name.clone(), member.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The pack's term for a prose name, case-insensitive and punctuation-free.
+    /// A term the pack does not declare is `None`; the reader must not invent
+    /// one.
+    pub fn resolve(&self, name: &str) -> Option<String> {
+        let wanted = name
+            .trim()
+            .trim_matches('`')
+            .trim_matches('[')
+            .trim_matches(']')
+            .to_lowercase();
+        self.terms()
+            .into_iter()
+            .find(|(term, _)| term.eq_ignore_ascii_case(&wanted))
+            .map(|(term, _)| term)
+    }
+
+    /// The arguments of every `predicate` fact, in body order.
+    fn facts(&self, predicate: &str) -> Vec<Vec<String>> {
+        let needle = format!(") {predicate}(");
+        let mut out = Vec::new();
+        for line in self.body.lines() {
+            let Some(at) = line.find(&needle) else {
+                continue;
+            };
+            let rest = &line[at + needle.len()..];
+            let Some(rest) = rest.strip_suffix(").") else {
+                continue;
+            };
+            out.push(
+                rest.split(',')
+                    .map(|arg| {
+                        let arg = arg.trim();
+                        arg.strip_prefix('"')
+                            .and_then(|arg| arg.strip_suffix('"'))
+                            .unwrap_or(arg)
+                            .to_string()
+                    })
+                    .collect(),
+            );
+        }
+        out
     }
 }
 
@@ -260,6 +452,56 @@ mod tests {
                 "{query:?} is not in the pack"
             );
         }
+    }
+
+
+    #[test]
+    fn terms_keys_and_partitions_are_declared_and_resolved() {
+        let pack = DomainPack::compile_parts(
+            "rust-types",
+            &PackParts {
+                terms: &[
+                    Term {
+                        name: "copy".to_string(),
+                        kind: "trait".to_string(),
+                        span: "docs/types.md:1".to_string(),
+                    },
+                    Term {
+                        name: "sized".to_string(),
+                        kind: "trait".to_string(),
+                        span: "docs/types.md:2".to_string(),
+                    },
+                ],
+                keys: &[Key {
+                    relation: "type_of".to_string(),
+                    span: "docs/types.md:3".to_string(),
+                }],
+                partitions: &[Partition {
+                    name: "scalar".to_string(),
+                    members: vec!["int".to_string(), "float".to_string()],
+                    span: "docs/types.md:4".to_string(),
+                }],
+                ..PackParts::default()
+            },
+        )
+        .expect("a typed pack");
+        assert_eq!(pack.resolve("Copy"), Some("copy".to_string()));
+        assert_eq!(pack.resolve("`Sized`"), Some("sized".to_string()));
+        assert_eq!(pack.resolve("Unknown"), None);
+        assert_eq!(pack.keys(), vec!["type_of".to_string()]);
+        assert!(pack
+            .partitions()
+            .contains(&("scalar".to_string(), "int".to_string())));
+        let parsed = DomainPack::parse(&pack.to_text()).expect("round trip");
+        assert_eq!(parsed.terms(), pack.terms());
+        assert_eq!(parsed.keys(), pack.keys());
+        let knowledge = crate::evaluate(&pack.program().expect("program")).expect("evaluate");
+        let query =
+            crate::GroundAtom::new("kind", vec!["copy".to_string(), "trait".to_string()]);
+        assert!(matches!(
+            knowledge.answer(&query),
+            crate::Answer::Proven { .. }
+        ));
     }
 
     #[test]

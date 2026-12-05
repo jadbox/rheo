@@ -28,12 +28,37 @@ fn the_boolean_equivalences_are_live() {
     let Ok(text) = std::fs::read_to_string(expressions) else {
         return;
     };
-    let rules = conditionals("expressions.md", &text);
+    // The pack gives the two antecedents their terms; without it the schema is
+    // extracted and left unmodeled.
+    let pack = rheo_reason::domain_pack::DomainPack::compile_parts(
+        "rust-types",
+        &rheo_reason::domain_pack::PackParts {
+            terms: &[
+                rheo_reason::domain_pack::Term {
+                    name: "copy".to_string(),
+                    kind: "trait".to_string(),
+                    span: "docs/types.md:1".to_string(),
+                },
+                rheo_reason::domain_pack::Term {
+                    name: "sized".to_string(),
+                    kind: "trait".to_string(),
+                    span: "docs/types.md:2".to_string(),
+                },
+            ],
+            ..rheo_reason::domain_pack::PackParts::default()
+        },
+    )
+    .expect("the type pack");
+    let unmodeled = conditionals("expressions.md", &text, None);
+    assert!(unmodeled.iter().all(|rule| rule.terms.is_empty()));
+    let rules = conditionals("expressions.md", &text, Some(&pack));
     for rule in &rules {
         println!(
-            "conditional {}: if {} then {}",
-            rule.span, rule.condition, rule.conclusion
+            "conditional {}: if {} then {} terms={:?}",
+            rule.span, rule.condition, rule.conclusion, rule.terms
         );
     }
     assert_eq!(rules.len(), 2, "{rules:?}");
+    assert_eq!(rules[0].terms, vec!["copy".to_string()], "{rules:?}");
+    assert_eq!(rules[1].terms, vec!["sized".to_string()], "{rules:?}");
 }

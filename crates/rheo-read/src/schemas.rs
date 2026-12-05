@@ -54,11 +54,18 @@ pub struct Conditional {
     pub condition: String,
     pub conclusion: String,
     pub span: String,
+    /// The pack terms the condition's backticked names resolve to. Empty when
+    /// no pack declares them: the antecedent has no term model, not a guess.
+    pub terms: Vec<String>,
 }
 
 /// The conditionals a document states on one line. A wrapped `If …, then …`
 /// is a named gap; the cue and the comma are both required.
-pub fn conditionals(label: &str, text: &str) -> Vec<Conditional> {
+pub fn conditionals(
+    label: &str,
+    text: &str,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+) -> Vec<Conditional> {
     let mut out = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let lower = line.to_lowercase();
@@ -74,10 +81,21 @@ pub fn conditionals(label: &str, text: &str) -> Vec<Conditional> {
         if condition.is_empty() || conclusion.is_empty() {
             continue;
         }
+        let mut terms = Vec::new();
+        if let Some(pack) = pack {
+            for name in condition.split('`').skip(1).step_by(2) {
+                if let Some(term) = pack.resolve(name) {
+                    if !terms.contains(&term) {
+                        terms.push(term);
+                    }
+                }
+            }
+        }
         out.push(Conditional {
             condition: condition.to_string(),
             conclusion: conclusion.to_string(),
             span: format!("{label}:{}", index + 1),
+            terms,
         });
     }
     out
