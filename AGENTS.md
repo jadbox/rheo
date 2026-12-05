@@ -2457,6 +2457,21 @@ review rules for every change.
     domain work is the next consumer. Falsifier: a fold step difference refuses
     the LGG, or the scan counts a quote as an operation.
 
+214. **A controlled predicate-total triad is one fold, and the reusable
+    function lands.** `tmpagent/rule-corpus` has three domain totals
+    (`europe_total`, `priority_total`, `big_total`) that differ only in the
+    predicate. The LGG of each pair is one `Fold` with `filter_expr(?0)` and the
+    specializations restore the originals; the hermetic fixture
+    `sketch_scan::a_predicate_total_triad_generalizes_to_one_fold` pins it. The
+    reusable `total_where(orders, keep)` replaces the three chains; the three
+    site tests stay green; `check` is **4/4 byte-exact**; the corpus
+    `op_coverage` goes **4 accepted / 3 operations / 3 distinct** (before) to
+    **5 / 1 / 1** (after); the shared work is **3 -> 1** and the caller count is
+    **3**. The exact `R_dist` is 0 before and after (the predicates differ); the
+    generalized cluster quotient is **2/3**. The corpus is controlled: this
+    proves the law, not a product-scale reduction. Falsifier: a pair refuses the
+    LGG, a site test fails, or the reusable function has one caller.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

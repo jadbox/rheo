@@ -41,6 +41,31 @@ fn a_sum_and_a_count_loop_share_the_fold_and_specialize_back() {
 }
 
 #[test]
+fn a_predicate_total_triad_generalizes_to_one_fold() {
+    // A controlled S2.2a corpus: three domain totals that differ only in the
+    // predicate. Each pair shares one `Fold` and leaves the predicate as a
+    // metavariable; the reusable `total_where` is the specialization's target.
+    let sources = [
+        "pub fn europe_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.region == \"EU\").map(|o| o.amount).sum()\n}\n",
+        "pub fn priority_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.priority >= 3).map(|o| o.amount).sum()\n}\n",
+        "pub fn big_total(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.amount > 100).map(|o| o.amount).sum()\n}\n",
+    ];
+    let cores: Vec<CoreIR> = sources.iter().map(|source| core(source)).collect();
+    for i in 0..cores.len() {
+        for j in (i + 1)..cores.len() {
+            let g = rheo_reason::anti_unify::generalize(&cores[i], &cores[j])
+                .expect("the three totals share one fold");
+            assert!(matches!(g.term.node, Node::Fold(_)), "{:?}", g.term);
+            assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.left), cores[i]);
+            assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.right), cores[j]);
+            let term = format!("{:?}", g.term);
+            assert!(term.contains("filter_expr"), "{term}");
+            assert!(term.contains("?0"), "the predicate is a parameter: {term}");
+        }
+    }
+}
+
+#[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);
