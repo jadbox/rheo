@@ -66,6 +66,24 @@ fn a_predicate_total_triad_generalizes_to_one_fold() {
 }
 
 #[test]
+fn a_count_level_pair_generalizes_to_one_fold() {
+    // The real `rate-log` pair: `error_count` and `warn_count` differ only in
+    // the level. One `count_level` replaces both; the predicate is the
+    // parameter the LGG leaves behind.
+    let error = "pub fn error_count(lines: &[Line]) -> usize {\n    lines.iter().filter(|line| line.level == Level::Error).count()\n}\n";
+    let warn = "pub fn warn_count(lines: &[Line]) -> usize {\n    lines.iter().filter(|line| line.level == Level::Warn).count()\n}\n";
+    let a = core(error);
+    let b = core(warn);
+    let g = rheo_reason::anti_unify::generalize(&a, &b).expect("the two counts share one fold");
+    assert!(matches!(g.term.node, Node::Fold(_)), "{:?}", g.term);
+    assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.left), a);
+    assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.right), b);
+    let term = format!("{:?}", g.term);
+    assert!(term.contains("step: \"count\""), "{term}");
+    assert!(term.contains("?0"), "the level is a parameter: {term}");
+}
+
+#[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);

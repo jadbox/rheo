@@ -2472,6 +2472,21 @@ review rules for every change.
     proves the law, not a product-scale reduction. Falsifier: a pair refuses the
     LGG, a site test fails, or the reusable function has one caller.
 
+215. **A real predicate-count pair is one fold; the covering test is the
+    oracle.** The tmpagent survey found the exact S2.2a shape in
+    `tmpagent/rate-log`: `error_count` and `warn_count` are the same
+    `filter(...).count()` differing only in the level, but neither had a
+    covering test. The test `counts_errors_and_warnings` was added; the LGG of
+    the pair is one `Fold` with `step: "count"` and `filter_expr(?0)`, and both
+    specializations restore the originals. `count_level(lines, level)` replaces
+    both sites. Measured: the crate's **2 tests green**; `check` **9/9
+    byte-exact**; `op_coverage` **8 accepted / 3 operations / 3 distinct**
+    before to **9 / 2 / 2** after; the shared work is **2 -> 1**, the caller
+    count **2**; the exact `R_dist` is 0, the generalized pair quotient is
+    **1/2**. The app is a demo, not product-scale; the survey found no tested
+    product-scale k>=2 cluster in tmpagent. Falsifier: a pair refuses the LGG,
+    the site test fails, or the function has one caller.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
