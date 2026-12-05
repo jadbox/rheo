@@ -3494,6 +3494,22 @@ review rules for every change.
     MILP system; no source site is rewritten yet. Falsifier: a float-only bound
     is called exact, or a surviving mutant is `Live`.
 
+307. **The oracle registry is per language; a TS sum loop is one reduce.**
+    S4.2: `text_oracle::OracleKind { Rust, Ts }` gives each language its own
+    `OnceLock`; `rheo-host::install_oracles` installs both, so one process can
+    optimize Rust and TS. `rheo_ts::fold::sum_loop_with` reads
+    `let acc = 0; for (const item of coll) { acc = acc + expr; } return acc;`
+    and emits `coll.reduce(...)`, gated by the Node differential; a shape whose
+    cases cannot be generated refuses before the oracle. Measured:
+    `inbox.ts:totalScore` previews one rewrite
+    (`return entries.reduce((total, entry) => total + entry.score, 0);`); the
+    covering node test is green and a doubled-score mutant fails it;
+    `rheo-ts` 141 + fold 2 + node_oracle 2, engine 591, ratchet 2, clippy 0.
+    Boundary: the `inbox` app has no package test, so the host's write path
+    (which requires a package) is not run there; the law's node test is the
+    covering oracle. Falsifier: a non-sum expression rewrites, a surviving
+    mutant passes, or a process can hold only one language's oracle.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

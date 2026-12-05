@@ -81,12 +81,15 @@ fn installing_the_node_oracle_is_live() {
     }
     let _ = rheo_ts::oracle::install();
     let cases = vec!["[1, 2, 3]".to_string(), "[]".to_string()];
-    let verdict = rheo_reason::adapter::judge_oracle(&Differential {
-        reference: "return x.reduce((a, b) => a + b, 0);",
-        candidate: "return x.reduce((a, b) => a + b, 0);",
-        input: "",
-        output: "",
-        cases: &cases,
-    });
+    let verdict = rheo_reason::adapter::judge_oracle(
+        rheo_reason::adapter::OracleKind::Ts,
+        &Differential {
+            reference: "return x.reduce((a, b) => a + b, 0);",
+            candidate: "return x.reduce((a, b) => a + b, 0);",
+            input: "",
+            output: "",
+            cases: &cases,
+        },
+    );
     assert!(matches!(verdict, Verdict::Live { cases: 2 }), "{verdict:?}");
 }

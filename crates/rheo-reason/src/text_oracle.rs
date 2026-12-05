@@ -48,17 +48,36 @@ impl DifferentialOracle for NoOracle {
     }
 }
 
-static ORACLE: OnceLock<&'static (dyn DifferentialOracle + Send + Sync)> = OnceLock::new();
-
-/// Install the process oracle once. A second install is a no-op and returns
-/// false; the first installed oracle wins.
-pub fn install(oracle: &'static (dyn DifferentialOracle + Send + Sync)) -> bool {
-    ORACLE.set(oracle).is_ok()
+/// The language of the emitted body. A host may process Rust and TypeScript
+/// files in one process, so the two oracles are installed side by side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OracleKind {
+    Rust,
+    Ts,
 }
 
-/// Judge one candidate with the installed oracle, or refuse.
-pub fn judge(target: &Differential<'_>) -> Verdict {
-    ORACLE
+static RUST: OnceLock<&'static (dyn DifferentialOracle + Send + Sync)> = OnceLock::new();
+static TS: OnceLock<&'static (dyn DifferentialOracle + Send + Sync)> = OnceLock::new();
+
+fn slot(kind: OracleKind) -> &'static OnceLock<&'static (dyn DifferentialOracle + Send + Sync)> {
+    match kind {
+        OracleKind::Rust => &RUST,
+        OracleKind::Ts => &TS,
+    }
+}
+
+/// Install one language's oracle once. A second install is a no-op and returns
+/// false; the first installed oracle for that language wins.
+pub fn install(
+    kind: OracleKind,
+    oracle: &'static (dyn DifferentialOracle + Send + Sync),
+) -> bool {
+    slot(kind).set(oracle).is_ok()
+}
+
+/// Judge one candidate with the language's installed oracle, or refuse.
+pub fn judge(kind: OracleKind, target: &Differential<'_>) -> Verdict {
+    slot(kind)
         .get()
         .map_or_else(|| NoOracle.judge(target), |oracle| oracle.judge(target))
 }

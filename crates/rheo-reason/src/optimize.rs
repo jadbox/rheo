@@ -2681,7 +2681,7 @@ fn prove_map_count() -> Option<MapCountCertificate> {
         "&[0, 1, -1]".to_string(),
         "&[1, 2, 3]".to_string(),
     ];
-    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference,
         candidate,
         input: "&[i32]",
@@ -2692,7 +2692,7 @@ fn prove_map_count() -> Option<MapCountCertificate> {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
     };
-    let mutant = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let mutant = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference,
         candidate: "x.iter().skip(1).count()",
         input: "&[i32]",
@@ -3182,7 +3182,7 @@ fn prove_counts() -> Option<CountCertificate> {
             cases.push(format!("&[{}]", rows.join(", ")));
         }
     }
-    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference,
         candidate: &candidate,
         input: "&[[i32; 2]]",
@@ -3200,7 +3200,7 @@ fn prove_counts() -> Option<CountCertificate> {
     ] {
         let candidate = format!("{mutant}\n(field, stale, edge)");
         if matches!(
-            crate::text_oracle::judge(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[[i32; 2]]",
@@ -3251,7 +3251,7 @@ fn prove_fold() -> Option<FoldCertificate> {
         "&[0.5, -0.25, 1.5]".to_string(),
         "&[1.0e-3, 2.0, -3.0, 4.0, -0.5]".to_string(),
     ];
-    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference,
         candidate: &emitted,
         input: "&[f32]",
@@ -3268,7 +3268,7 @@ fn prove_fold() -> Option<FoldCertificate> {
         emitted.replace("v * v", "v * v * 2.0"),
     ] {
         if matches!(
-            crate::text_oracle::judge(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
                 reference,
                 candidate: &mutant,
                 input: "&[f32]",
@@ -3323,7 +3323,7 @@ fn prove_sums() -> Option<SumCertificate> {
         "&[(-1.5, 0.5), (3.0, -2.0)]".to_string(),
         "&[(0.1, 0.2), (0.3, 0.4), (0.5, 0.6)]".to_string(),
     ];
-    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference,
         candidate: &candidate,
         input: "&[(f64, f64)]",
@@ -3341,7 +3341,7 @@ fn prove_sums() -> Option<SumCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sf, sr, sfr, srr, sff, raw)");
         if matches!(
-            crate::text_oracle::judge(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[(f64, f64)]",
@@ -3391,7 +3391,7 @@ fn prove_rescan() -> Option<RescanCertificate> {
         "(&[0, 1, 1], &[0, 0, 1], 3usize)".to_string(),
         "(&[0, 1, 2, 1], &[1, 1, 2, 0], 3usize)".to_string(),
     ];
-    let live = crate::text_oracle::judge(&crate::text_oracle::Differential {
+    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
         reference: &reference,
         candidate: &candidate,
         input: "(&[usize], &[usize], usize)",
@@ -3409,7 +3409,7 @@ fn prove_rescan() -> Option<RescanCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sum, used)");
         if matches!(
-            crate::text_oracle::judge(&crate::text_oracle::Differential {
+            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
                 reference: &reference,
                 candidate: &candidate,
                 input: "(&[usize], &[usize], usize)",

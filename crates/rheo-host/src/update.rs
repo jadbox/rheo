@@ -1973,12 +1973,7 @@ fn rust_source_laws(
     slice: &str,
     classes: &rheo_reason::effect::Declared,
 ) -> (String, usize, Option<rheo_reason::egraph::Certificate>) {
-    // The engine is process-free; the host installs the compiled Rust oracle
-    // once, at the boundary where the laws are applied.
-    static ORACLE: std::sync::Once = std::sync::Once::new();
-    ORACLE.call_once(|| {
-        let _ = rheo_rust::oracle::install();
-    });
+    install_oracles();
     // The algorithm laws run first: the rescan, sum run, argmin, and sort are
     // removed before the line laws see the index/first reads.
     let (text, sums) = rheo_reason::optimize::fused_sums(slice);
@@ -2008,10 +2003,25 @@ fn rust_source_laws(
     )
 }
 
+/// Install both compiled oracles once. A host may optimize Rust and TypeScript
+/// files in one process; the registry keys them by language.
+fn install_oracles() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = rheo_rust::oracle::install();
+        let _ = rheo_ts::oracle::install();
+    });
+}
+
 /// The source-law chain for a TypeScript body.
 fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
+    install_oracles();
+    // The algorithm law first: a sum loop is one reduce, gated by node.
+    let (text, sum) = rheo_ts::fold::sum_loop_with(slice, |target| {
+        rheo_reason::adapter::judge_oracle(rheo_reason::adapter::OracleKind::Ts, target)
+    });
     let (text, a) = rheo_reason::optimize::inline_returns_with_syntax(
-        slice,
+        &text,
         TS_LOCALS,
         &rheo_reason::optimize::TS_LINE,
     );
@@ -2033,7 +2043,7 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
     let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
     let (text, j) = rheo_reason::optimize::drop_return_await(&text);
-    (text, a + b + c + d + e + f + g + h + i + j)
+    (text, sum + a + b + c + d + e + f + g + h + i + j)
 }
 fn optimize_file_with(
     file: &Path,

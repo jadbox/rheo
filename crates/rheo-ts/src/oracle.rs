@@ -7,7 +7,7 @@
 
 pub use rheo_reason::adapter::{OracleDifferential as Differential, OracleVerdict as Verdict};
 
-use rheo_reason::adapter::{DifferentialOracle, install_oracle};
+use rheo_reason::adapter::{DifferentialOracle, OracleKind, install_oracle};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -25,7 +25,7 @@ static NODE: NodeOracle = NodeOracle;
 /// Install the Node oracle for this process. A second call is a no-op, and a
 /// process that already installed the Rust oracle keeps it.
 pub fn install() -> bool {
-    install_oracle(&NODE)
+    install_oracle(OracleKind::Ts, &NODE)
 }
 
 /// Compile-free JS is still a real runtime: the program is written, `node`

@@ -6,7 +6,7 @@
 
 pub use rheo_reason::adapter::{OracleDifferential as Differential, OracleVerdict as Verdict};
 
-use rheo_reason::adapter::{DifferentialOracle, install_oracle};
+use rheo_reason::adapter::{DifferentialOracle, OracleKind, install_oracle};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,7 +24,7 @@ static RUST: RustOracle = RustOracle;
 /// Install the Rust oracle for this process. The host calls it once; a second
 /// call is a no-op.
 pub fn install() -> bool {
-    install_oracle(&RUST)
+    install_oracle(OracleKind::Rust, &RUST)
 }
 
 /// Compile and run the pair. The program prints one line per case; a single
@@ -157,13 +157,16 @@ mod tests {
     fn installing_the_rust_oracle_is_idempotent() {
         assert!(install() || !install());
         let cases = vec!["&[1]".to_string()];
-        let verdict = rheo_reason::adapter::judge_oracle(&Differential {
+        let verdict = rheo_reason::adapter::judge_oracle(
+            rheo_reason::adapter::OracleKind::Rust,
+            &Differential {
             reference: "x.iter().count()",
             candidate: "x.iter().count()",
             input: "&[i32]",
             output: "usize",
             cases: &cases,
-        });
+        },
+        );
         assert!(matches!(verdict, Verdict::Live { cases: 1 }), "{verdict:?}");
     }
 }

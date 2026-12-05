@@ -49,7 +49,7 @@ pub use crate::synthesis::{
 };
 pub use crate::table::Options as CascadeOptions;
 pub use crate::text_oracle::{
-    Differential as OracleDifferential, DifferentialOracle, Verdict as OracleVerdict,
+    Differential as OracleDifferential, DifferentialOracle, OracleKind, Verdict as OracleVerdict,
     install as install_oracle, judge as judge_oracle,
 };
 pub use crate::cegis::{
