@@ -3088,6 +3088,23 @@ review rules for every change.
     — a named boundary. Falsifier: an undeclared relation is used, a rule fires
     without its facts, or the reader claims it translated the sentence itself.
 
+277. **A pack alias is a premise in the one graph.** S3.1:
+    `compact_prose_with_pack` injects the pack's `is_a` aliases (cited at page
+    0) before entailment, so a document `A widget is a gadget.` plus the pack's
+    `gadget is device` derives `widget is device` (`definitional-chain`); the
+    same document without the pack derives nothing. Measured: pack_reading 1;
+    `rheo-read` lib 169; the normative core is unchanged (expressions 1/66,
+    boolean 0/17); clippy 0. Pack *rules* are not injected: the graph's entailment
+    laws are the engine's, so a rule is evaluated by `derives`, not by a document
+    chain — a named boundary. Falsifier: a pack alias is not a premise, or a
+    derivation uses the pack without citing it.
+
+278. **A pack validates its own key and partition.** A functional key (the last
+    argument is the value) with two values for one subject refuses compilation;
+    a partition member declared in two partitions refuses. Measured:
+    `rheo-reason` domain_pack 8 tests, clippy 0. Falsifier: a key violation
+    compiles, or a member is in two partitions.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

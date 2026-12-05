@@ -4119,6 +4119,19 @@ pub fn compact_prose(
     roster: Option<&Roster>,
     opts: CompactOptions,
 ) -> Result<CompactReport, String> {
+    compact_prose_with_pack(text, wordnet, roster, opts, None)
+}
+
+/// The same reader with a domain pack as a premise source. The pack's aliases
+/// enter the one graph before entailment, cited at page 0; a document claim
+/// then chains with a domain definition it does not restate.
+pub fn compact_prose_with_pack(
+    text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    opts: CompactOptions,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+) -> Result<CompactReport, String> {
     let full_index = index::build_filtered(text, roster, Some(wordnet));
     let term_counts: BTreeMap<String, usize> = full_index
         .terms
@@ -4136,7 +4149,23 @@ pub fn compact_prose(
     } else {
         full_index
     };
-    let slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    let mut slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    if let Some(pack) = pack {
+        for (index, (from, to)) in pack.aliases().into_iter().enumerate() {
+            let sentence = format!("{from} is {to}");
+            slice_graph.claims.push(crate::graph::ClaimRow {
+                id: format!("pack:{}:{index}", pack.name),
+                pattern: "definition".to_string(),
+                subject: from,
+                verb: "is".to_string(),
+                object: to,
+                page: 0,
+                sentence: sentence.clone(),
+                clause: sentence,
+                status: "admitted".to_string(),
+            });
+        }
+    }
     let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
     entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
     let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();

@@ -223,6 +223,49 @@ impl DomainPack {
                 return Err(format!("fact `{}` has the wrong arity or no span", fact.pred));
             }
         }
+        // A functional key holds one value for one subject. The last argument
+        // is the value; a second value for the same subject refuses the pack.
+        for key in parts.keys {
+            let rows: Vec<&Fact> = facts
+                .iter()
+                .filter(|fact| fact.pred == key.relation)
+                .collect();
+            for (index, left) in rows.iter().enumerate() {
+                for right in rows.iter().skip(index + 1) {
+                    let (Some((left_value, left_subject)), Some((right_value, right_subject))) =
+                        (left.args.split_last(), right.args.split_last())
+                    else {
+                        continue;
+                    };
+                    if left_subject == right_subject && left_value != right_value {
+                        return Err(format!(
+                            "key `{}` has two values for {:?}",
+                            key.relation, left_subject
+                        ));
+                    }
+                }
+            }
+        }
+        // A partition member belongs to one partition. A member in two
+        // partitions is not exclusive.
+        let mut member_of: std::collections::BTreeMap<&str, &str> =
+            std::collections::BTreeMap::new();
+        for partition in parts.partitions {
+            for member in &partition.members {
+                let member = member.trim();
+                if member.is_empty() {
+                    continue;
+                }
+                if let Some(other) = member_of.insert(member, &partition.name)
+                    && other != partition.name
+                {
+                    return Err(format!(
+                        "partition member `{member}` is in `{other}` and `{}`",
+                        partition.name
+                    ));
+                }
+            }
+        }
         let mut rules = parts.rules.to_vec();
         rules.sort_by(|a, b| (&a.text, &a.span).cmp(&(&b.text, &b.span)));
         for rule in &rules {
@@ -390,6 +433,17 @@ impl DomainPack {
             .into_iter()
             .filter_map(|args| match args.as_slice() {
                 [name, kind] => Some((name.clone(), kind.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The pack's definitional aliases `(from, to)`, read back from the body.
+    pub fn aliases(&self) -> Vec<(String, String)> {
+        self.facts("is_a")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [from, to] => Some((from.clone(), to.clone())),
                 _ => None,
             })
             .collect()
@@ -702,6 +756,62 @@ mod tests {
         let parsed = DomainPack::parse(&pack.to_text()).expect("round trip");
         assert!(parsed.derives("copied", &["handle"]));
         assert!(!parsed.derives("movable", &["handle"]));
+    }
+
+
+    #[test]
+    fn a_key_with_two_values_refuses_the_pack() {
+        let result = DomainPack::compile_parts(
+            "bad-key",
+            &PackParts {
+                keys: &[Key {
+                    relation: "type_of".to_string(),
+                    span: "pack:key".to_string(),
+                }],
+                relations: &[Relation {
+                    name: "type_of".to_string(),
+                    arity: 2,
+                    span: "pack:rel".to_string(),
+                }],
+                facts: &[
+                    Fact {
+                        pred: "type_of".to_string(),
+                        args: vec!["a".to_string(), "i32".to_string()],
+                        span: "pack:f1".to_string(),
+                    },
+                    Fact {
+                        pred: "type_of".to_string(),
+                        args: vec!["a".to_string(), "u32".to_string()],
+                        span: "pack:f2".to_string(),
+                    },
+                ],
+                ..PackParts::default()
+            },
+        );
+        assert!(result.is_err(), "a functional key accepted two values");
+    }
+
+    #[test]
+    fn a_partition_member_in_two_partitions_refuses_the_pack() {
+        let result = DomainPack::compile_parts(
+            "bad-partition",
+            &PackParts {
+                partitions: &[
+                    Partition {
+                        name: "number".to_string(),
+                        members: vec!["int".to_string(), "float".to_string()],
+                        span: "pack:p1".to_string(),
+                    },
+                    Partition {
+                        name: "scalar".to_string(),
+                        members: vec!["int".to_string(), "bool".to_string()],
+                        span: "pack:p2".to_string(),
+                    },
+                ],
+                ..PackParts::default()
+            },
+        );
+        assert!(result.is_err(), "a member was in two partitions");
     }
 
     #[test]
