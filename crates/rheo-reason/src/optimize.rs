@@ -2577,7 +2577,10 @@ fn count_fold(scan: &CountScan<'_>) -> crate::core_ir::CoreIR {
                 ],
             )),
             step: "count".to_string(),
-            params: Vec::new(),
+            // The first param is the binding name the writer must reuse. It is
+            // data, not a spelling: the term carries it so the writer never
+            // invents a name.
+            params: vec![CoreIR::var(scan.name)],
             guard: None,
         }),
         span: None,
@@ -2740,11 +2743,87 @@ fn sum_fold(sum: &SumLine<'_>) -> crate::core_ir::CoreIR {
                 ],
             )),
             step: "sum".to_string(),
-            params: Vec::new(),
+            params: vec![CoreIR::var(sum.name)],
             guard: None,
         }),
         span: None,
     }
+}
+
+
+/// Render a proved fused count pair from its term: one loop, one counter per
+/// component, each predicate evaluated in source order. The binding names ride
+/// in the folds' params, so the writer reuses them instead of guessing.
+fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<String> {
+    use crate::core_ir::{Atom, Node};
+    let Node::App { op, args } = &term.node else {
+        return None;
+    };
+    if op != "fused" || args.len() < 3 {
+        return None;
+    }
+    let Node::Atom(Atom::Place(collection)) = &args[0].node else {
+        return None;
+    };
+    let mut counters = Vec::new();
+    let mut guards = Vec::new();
+    let mut binder = None;
+    for component in &args[1..] {
+        let Node::Fold(fold) = &component.node else {
+            return None;
+        };
+        if fold.step != "count" {
+            return None;
+        }
+        let Some(Node::Atom(Atom::Var(name))) = fold.params.first().map(|param| &param.node) else {
+            return None;
+        };
+        let Node::App { op: source_op, args: source } = &fold.source.node else {
+            return None;
+        };
+        if source_op != "source" || source.len() != 2 {
+            return None;
+        }
+        if !matches!(&source[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
+            return None;
+        }
+        let Node::App { op: filter_op, args: filter } = &source[1].node else {
+            return None;
+        };
+        if filter_op != "filter" || filter.len() != 2 {
+            return None;
+        }
+        if !matches!(&filter[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
+            return None;
+        }
+        let Node::App { op: expr_op, args: expr } = &filter[1].node else {
+            return None;
+        };
+        if expr_op != "filter_expr" || expr.len() != 2 {
+            return None;
+        }
+        let Node::Atom(Atom::Lit(predicate)) = &expr[0].node else {
+            return None;
+        };
+        let Node::Atom(Atom::Var(step_binder)) = &expr[1].node else {
+            return None;
+        };
+        if let Some(existing) = &binder {
+            if existing != step_binder {
+                return None;
+            }
+        } else {
+            binder = Some(step_binder.clone());
+        }
+        counters.push(format!("{indent}let mut {name} = 0usize;"));
+        guards.push(format!("{indent}    if {predicate} {{ {name} += 1; }}"));
+    }
+    let binder = binder?;
+    let mut out = counters;
+    out.push(format!("{indent}for {binder} in {collection}.iter() {{"));
+    out.extend(guards);
+    out.push(format!("{indent}}}"));
+    Some(out.join("\n"))
 }
 
 /// The count fusion's live certificate: the law's own emitted body, compiled
@@ -3619,21 +3698,41 @@ fn rewrite_counts(
             at = next;
             continue;
         }
-        for scan in &run {
-            // `.count()` is `usize`; `0` infers `i32` and would change the type.
-            out.push(format!("{indent}let mut {} = 0usize;", scan.name));
+        // The emission is the e-graph's: build the run's fold pair, prove the
+        // fusion, extract the fused term, and render its counters and loop.
+        // The text no longer spells the loop.
+        let run_text = lines[at..next].join("\n");
+        let Some((term, guards)) = count_run_site(&run_text) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        let mut graph = egraph::EGraph::new();
+        let root = graph.add(&term);
+        if graph.saturate_fusion(guards, 8) == 0 {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
         }
-        out.push(format!(
-            "{indent}for {} in {}.iter() {{",
-            run[0].param, run[0].coll
-        ));
-        for scan in &run {
-            out.push(format!(
-                "{indent}    if {} {{ {} += 1; }}",
-                scan.pred, scan.name
-            ));
-        }
-        out.push(format!("{indent}}}"));
+        let Some(extracted) = graph.extract(root) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        let Some(emitted) = emit_fused_counts(&extracted, indent) else {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        };
+        out.push(emitted);
         rewritten += 1;
         at = next;
     }
@@ -5658,6 +5757,28 @@ mod fold_tests {
     /// gives the same two counts in one loop as in two filtered passes. This
     /// is the live oracle for the law class; the text test pins the spelling
     /// and the crate check proves the emitted text compiles.
+
+
+    #[test]
+    fn the_fused_emitter_reuses_the_binding_names() {
+        let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
+        let (term, guards) = super::count_run_site(source).expect("site");
+        let mut graph = super::egraph::EGraph::new();
+        let root = graph.add(&term);
+        assert_eq!(graph.saturate_fusion(guards, 8), 1);
+        let extracted = graph.extract(root).expect("extract");
+        assert_eq!(
+            super::emit_fused_counts(&extracted, "").expect("the fused term emits"),
+            concat!(
+                "let mut accepted = 0usize;\n",
+                "let mut rejected = 0usize;\n",
+                "for row in rows.iter() {\n",
+                "    if row.ok { accepted += 1; }\n",
+                "    if !row.ok { rejected += 1; }\n",
+                "}",
+            )
+        );
+    }
 
     #[test]
     fn a_two_count_run_projects_to_a_fold_pair() {

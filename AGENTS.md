@@ -3198,6 +3198,17 @@ review rules for every change.
     test, contract pair, and workspace membership. Falsifier: an included crate
     is an orphan, or a glob member is excluded.
 
+287. **The count fusion emits from its term, not its text.** S2.1b/S1.2:
+    `count_fold` carries the binding name in its first param, so the fused term
+    is writable; `count_run_site` builds the run, the axiom fuses it, and
+    `emit_fused_counts` renders the counters and the loop from the extracted
+    `fused` term. `two_pass_counts` now keeps only the recognizer and the
+    differential certificate; the text no longer spells the loop. Measured: the
+    2-count output is byte-identical, the 85-case compiled differential and its
+    2 mutants pass, `rheo-reason` lib 573, clippy 0; the dzog3d `run_bot` term
+    now names its counters (`field`, `stale`). Falsifier: the emitter invents a
+    name, the differential disagrees, or a rewrite fires without the proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
