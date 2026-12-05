@@ -2931,6 +2931,23 @@ review rules for every change.
     compiled). Live fusion sites on `crates/` are **0** (the real count site is
     dzog3d's `run_bot`, which has no covering test). Falsifier: a k>2 rewrite
     is called a theorem, or a rewrite fires without the pair proof.
+    *(Superseded boundary: rule 265 makes a fused component chain, so a
+    run site proves every component, not only the first pair.)*
+
+265. **A fused component is a component; a run proof chains.** S2.1b: the
+    fusion node is the n-ary `fused(base, folds...)`; `base_of`, `fold_step`,
+    and `components` accept a fused class member, and `component` searches the
+    e-class (an outer pair's argument is the inner pair's root), so
+    `pair(fused(a,b), c)` fuses to `fused(a,b,c)`. `count_run_site` and
+    `sum_run_site` build the whole run as a left-nested pair chain, so
+    `fusion_proved` covers every component. Measured: the k=3 chain test (2
+    fusions, extraction 4 args, **1** pass; red-before with the fused base
+    disabled), a k=3 census body, and a compiled k=3 count differential (85
+    cases, 2 mutants); `rheo-reason` 558, sketch_scan 12, text_oracle 1,
+    clippy 0. Boundary: the text splicers still emit; retirement needs a
+    `fused` writer. `rescan` is a different law; live sites on `crates/` are 0.
+    Falsifier: a fused component is refused in a pair, a k=3 run extracts the
+    outer pair, or a chained proof verifies with a different base.
 
 ## Working method
 

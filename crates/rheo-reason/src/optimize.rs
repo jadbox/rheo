@@ -2602,13 +2602,93 @@ pub fn sum_pair_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Fusi
     None
 }
 
-/// The fusion site of a run, whichever step it accumulates.
+/// The fusion site of a run, whichever step it accumulates. The term is the
+/// whole run: a left-nested pair chain, so the chained axiom proves every
+/// component, not only the first pair.
 pub fn fusion_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
-    fold_pair_site(text).or_else(|| sum_pair_site(text))
+    count_run_site(text).or_else(|| sum_run_site(text))
+}
+
+/// A maximal adjacent count run as a left-nested pair chain.
+pub fn count_run_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let Some(first) = count_scan(lines[at]) else {
+            at += 1;
+            continue;
+        };
+        let mut run = vec![first];
+        let mut next = at + 1;
+        while next < lines.len() {
+            let Some(scan) = count_scan(lines[next]) else {
+                break;
+            };
+            if scan.coll != run[0].coll
+                || scan.param != run[0].param
+                || run.iter().any(|other| other.name == scan.name)
+            {
+                break;
+            }
+            run.push(scan);
+            next += 1;
+        }
+        if run.len() >= 2 {
+            let folds = run.iter().map(count_fold).collect();
+            return Some((pair_chain(folds), fusion_guards()));
+        }
+        at = next;
+    }
+    None
+}
+
+/// A maximal adjacent mapped-sum run as a left-nested pair chain. A field-name
+/// conflict stops the run, exactly as the text law refuses it.
+pub fn sum_run_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::FusionGuards)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let Some(first) = sum_line(lines[at]) else {
+            at += 1;
+            continue;
+        };
+        let mut run = vec![first];
+        let mut next = at + 1;
+        while next < lines.len() {
+            let Some(scan) = sum_line(lines[next]) else {
+                break;
+            };
+            if scan.coll != run[0].coll
+                || run.iter().any(|other| other.name == scan.name)
+                || !same_fields(&run[0], &scan)
+            {
+                break;
+            }
+            run.push(scan);
+            next += 1;
+        }
+        if run.len() >= 2 {
+            let folds = run.iter().map(sum_fold).collect();
+            return Some((pair_chain(folds), fusion_guards()));
+        }
+        at = next;
+    }
+    None
+}
+
+fn pair_chain(folds: Vec<crate::core_ir::CoreIR>) -> crate::core_ir::CoreIR {
+    let mut terms = folds.into_iter();
+    let first = terms.next().expect("a chain has two folds");
+    let second = terms.next().expect("a chain has two folds");
+    let mut term = crate::core_ir::CoreIR::app("pair", vec![first, second]);
+    for next in terms {
+        term = crate::core_ir::CoreIR::app("pair", vec![term, next]);
+    }
+    term
 }
 
 /// The e-graph proof a run must carry: the pair projects, the fusion axiom
-/// fires, and the extraction is the fused `fold2` form. A run without this
+/// fires, and the extraction is the fused form. A run without this
 /// proof may not be rewritten, however its text reads.
 pub fn fusion_proved(text: &str) -> bool {
     let Some((term, guards)) = fusion_site(text) else {
@@ -2618,7 +2698,7 @@ pub fn fusion_proved(text: &str) -> bool {
     let root = graph.add(&term);
     graph.saturate_fusion(guards, 8) > 0
         && graph.extract(root).is_some_and(|term| {
-            matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fold2")
+            matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fused")
         })
 }
 
@@ -2683,7 +2763,7 @@ fn count_certificate() -> Option<CountCertificate> {
 }
 
 fn prove_counts() -> Option<CountCertificate> {
-    const SOURCE: &str = "let field = x.iter().filter(|row| row[0] != 0).count();\nlet stale = x.iter().filter(|row| row[1] != 0).count();";
+    const SOURCE: &str = "let field = x.iter().filter(|row| row[0] != 0).count();\nlet stale = x.iter().filter(|row| row[1] != 0).count();\nlet edge = x.iter().filter(|row| row[0] == 0 && row[1] != 0).count();";
     let (emitted, count) = rewrite_counts(
         SOURCE,
         &|| {
@@ -2697,9 +2777,8 @@ fn prove_counts() -> Option<CountCertificate> {
     if count != 1 {
         return None;
     }
-    let candidate = format!("{emitted}\n(field, stale)");
-    let reference =
-        "(x.iter().filter(|row| row[0] != 0).count(), x.iter().filter(|row| row[1] != 0).count())";
+    let candidate = format!("{emitted}\n(field, stale, edge)");
+    let reference = "(x.iter().filter(|row| row[0] != 0).count(), x.iter().filter(|row| row[1] != 0).count(), x.iter().filter(|row| row[0] == 0 && row[1] != 0).count())";
     let mut cases = Vec::new();
     for len in 0..=3usize {
         for code in 0..4usize.pow(len as u32) {
@@ -2716,7 +2795,7 @@ fn prove_counts() -> Option<CountCertificate> {
         reference,
         candidate: &candidate,
         input: "&[[i32; 2]]",
-        output: "(usize, usize)",
+        output: "(usize, usize, usize)",
         cases: &cases,
     });
     let cases_checked = match live {
@@ -2728,13 +2807,13 @@ fn prove_counts() -> Option<CountCertificate> {
         emitted.replace("stale += 1;", "stale += 2;"),
         emitted.replace("row[1] != 0", "row[0] != 0"),
     ] {
-        let candidate = format!("{mutant}\n(field, stale)");
+        let candidate = format!("{mutant}\n(field, stale, edge)");
         if matches!(
             crate::text_oracle::differential(&crate::text_oracle::Differential {
                 reference,
                 candidate: &candidate,
                 input: "&[[i32; 2]]",
-                output: "(usize, usize)",
+                output: "(usize, usize, usize)",
                 cases: &cases,
             }),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }

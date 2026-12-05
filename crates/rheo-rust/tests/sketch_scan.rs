@@ -38,7 +38,31 @@ fn a_two_sum_body_has_a_fusion_site_the_axiom_proves() {
     assert_eq!(graph.saturate_fusion(fact.fusion_guards, 8), 1);
     let extracted = graph.extract(root).expect("extract");
     assert!(
-        matches!(&extracted.node, Node::App { op, .. } if op == "fold2"),
+        matches!(&extracted.node, Node::App { op, .. } if op == "fused"),
+        "{extracted:?}"
+    );
+    assert_eq!(graph.extracted_profile(root).expect("profile").passes, 1);
+}
+
+#[test]
+fn a_three_count_body_chains_to_one_fused_traversal() {
+    let source = "pub fn counts3(rows: &[Row]) -> (usize, usize, usize) {\n    let a = rows.iter().filter(|row| row.a).count();\n    let b = rows.iter().filter(|row| row.b).count();\n    let c = rows.iter().filter(|row| row.c).count();\n    (a, b, c)\n}\n";
+    let dir = std::env::temp_dir().join("rheo-census-fusion-chain");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(dir.join("src/lib.rs"), source).expect("lib");
+    let facts = rheo_rust::census::bodies(&dir);
+    let fact = facts
+        .iter()
+        .find(|fact| fact.name == "counts3")
+        .expect("the three-count body is accepted");
+    let term = fact.fusion.as_ref().expect("a three-count run has a fusion site");
+    let mut graph = rheo_reason::egraph::EGraph::new();
+    let root = graph.add(term);
+    assert!(graph.saturate_fusion(fact.fusion_guards, 8) >= 2);
+    let extracted = graph.extract(root).expect("extract");
+    assert!(
+        matches!(&extracted.node, Node::App { op, args } if op == "fused" && args.len() == 4),
         "{extracted:?}"
     );
     assert_eq!(graph.extracted_profile(root).expect("profile").passes, 1);
@@ -65,7 +89,7 @@ fn a_two_count_body_has_a_fusion_site_the_axiom_proves() {
     assert_eq!(graph.saturate_fusion(fact.fusion_guards, 8), 1);
     let extracted = graph.extract(root).expect("extract");
     assert!(
-        matches!(&extracted.node, Node::App { op, .. } if op == "fold2"),
+        matches!(&extracted.node, Node::App { op, .. } if op == "fused"),
         "{extracted:?}"
     );
     assert_eq!(graph.extracted_profile(root).expect("profile").passes, 1);
@@ -76,7 +100,7 @@ fn a_two_count_body_has_a_fusion_site_the_axiom_proves() {
     let mut raw = rheo_reason::egraph::EGraph::new();
     let raw_root = raw.add(&core);
     assert_eq!(raw.apply_banana_split(fact.fusion_guards), 0);
-    assert!(!matches!(raw.extract(raw_root).expect("extract").node, Node::App { ref op, .. } if op == "fold2"));
+    assert!(!matches!(raw.extract(raw_root).expect("extract").node, Node::App { ref op, .. } if op == "fused"));
 }
 
 #[test]
