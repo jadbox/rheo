@@ -2778,6 +2778,8 @@ review rules for every change.
 
 244. **The site projection is measured on a real green-suite corpus.** The synthetic `tmpagent/site-pair` crate (one test, three functions) has two `sort_by().first()` bodies (`|x| *x`, `|x| *x * 2`) and an `argmin` body. The census groups the two sort bodies (`stmt,retif,return`) and the site projection turns them into an `argmin` pair: `skeleton=app`, `group=2`, `params=1`, `restores=true`, `saved=1`, `dr=0`, **candidate=true**. Without the projection the same pair is a quoted `Seq` (the hermetic red-before) and not a candidate. The corpus is authored; the candidate is real, prevalence is not claimed. Falsifier: the real corpus pair is not a candidate, or the projection is only a fixture.
 
+245. **The plain-identifier predicate has one definition.** `rheo-reason` `spec.rs` carried a private `scalar` and a public `plain_ident` with the same body (`!text.is_empty() && all(alphanumeric | '_')`). `scalar` is gone; its four call sites use `plain_ident`; `one_plain_ident` is red before and green after. Measured: **4 insertions / 11 deletions = net -7 source lines**; the typed quotient falls **9 -> 8**; `rheo-reason` lib 537, clippy 0. Falsifier: `scalar` returns, or an identifier check diverges.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

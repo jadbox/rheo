@@ -1351,7 +1351,7 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             .or_else(|| rest.split_once(" and "))?;
         let x = left.trim().trim_matches('`').trim();
         let y = right.trim().trim_matches('`').trim();
-        if !scalar(x) || !scalar(y) {
+        if !plain_ident(x) || !plain_ident(y) {
             return None;
         }
         let mask = "0xffff_ffff_ffff_ffff";
@@ -2742,17 +2742,10 @@ fn closed_comparison(text: &str) -> bool {
     let [left, op, right] = tokens.as_slice() else {
         return false;
     };
-    matches!(*op, "<" | "<=" | ">" | ">=" | "==" | "!=") && scalar(left) && scalar(right)
+    matches!(*op, "<" | "<=" | ">" | ">=" | "==" | "!=") && plain_ident(left) && plain_ident(right)
 }
 
 /// A parameter name or an integer literal.
-fn scalar(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
 /// A stated arithmetic term: `the sign plus two digits` is `sign + 2`. The
 /// noun after the number is the count's unit (`digit(s)`), not part of the
 /// value; a number word or a literal is the addend.
@@ -2766,7 +2759,7 @@ fn arithmetic_term(text: &str) -> Option<String> {
     } else {
         return None;
     };
-    if !scalar(left.trim()) {
+    if !plain_ident(left.trim()) {
         return None;
     }
     let mut words = rest.split_whitespace();
@@ -2797,7 +2790,7 @@ fn arithmetic_term(text: &str) -> Option<String> {
 
 /// A returned expression: an identifier, a literal, or one binary term.
 fn return_term(text: &str) -> bool {
-    if scalar(text) {
+    if plain_ident(text) {
         return true;
     }
     binary_return(&format!("returns {text}")).is_some()
