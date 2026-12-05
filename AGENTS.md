@@ -2487,6 +2487,20 @@ review rules for every change.
     product-scale k>=2 cluster in tmpagent. Falsifier: a pair refuses the LGG,
     the site test fails, or the function has one caller.
 
+216. **A generic boolean-predicate class is refused: one real consumer, not
+    two.** A `returns whether <expr>` law would either emit the expression
+    verbatim (the same `Body::Quote` / `CoreIR::lit(expr)`, so no new
+    projection) or need a second body key for the same literal, a spelling
+    split (rules 13/137/210). The closed `SpannedTerm` comparison grammar
+    (`==`, `<`, ...) is real but has one `crates/` consumer with a test
+    (`rheo-read::is_terminal`, `state == TERMINAL`) and one authored `tmpagent`
+    consumer (`rate-limit::allowed`); every raw-shape candidate is already a
+    quote pair. `contains` is a bitmask (`self.0 & other.0 == other.0`) outside
+    the grammar, and the whitepaper states a boolean expression is a quote
+    (whitepaper:3572). The three `paired_spec` quote rows pin the boundary.
+    Falsifier: a second real tested consumer inside the closed term grammar
+    whose distinct body key does not duplicate `lit(expr)`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
