@@ -4168,6 +4168,45 @@ pub fn compact_prose_with_pack(
     }
     let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
     entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
+    // A pack law is a cited premise: when the document states X <premise> and
+    // X <conclusion>, the pack supplies the step. The subject must be the same
+    // claim and the classes must be the pack's two phrases; anything else is a
+    // class mismatch and does not fire.
+    if let Some(pack) = pack {
+        let admitted: Vec<&crate::graph::ClaimRow> = slice_graph
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "admitted")
+            .collect();
+        for (premise, conclusion) in pack.inheritances() {
+            for premise_claim in &admitted {
+                if normalize_claim_term(&premise_claim.object)
+                    != normalize_claim_term(&premise)
+                {
+                    continue;
+                }
+                for conclusion_claim in &admitted {
+                    if conclusion_claim.subject != premise_claim.subject
+                        || normalize_claim_term(&conclusion_claim.object)
+                            != normalize_claim_term(&conclusion)
+                    {
+                        continue;
+                    }
+                    entailments.push(Entailment {
+                        premise: premise_claim.id.clone(),
+                        rule_id: "pack-inheritance".to_string(),
+                        conclusion: conclusion_claim.id.clone(),
+                        page: conclusion_claim.page,
+                        interval: format!("p0-p{}", conclusion_claim.page),
+                        witness: format!(
+                            "pack:{}: `{premise}` -> `{conclusion}`",
+                            pack.name
+                        ),
+                    });
+                }
+            }
+        }
+    }
     let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();
     for edge in &entailments {
         if matches!(
@@ -4184,6 +4223,7 @@ pub fn compact_prose_with_pack(
                 | "dimatis"
                 | "transitive-reduction"
                 | "sentence-conclusion"
+                | "pack-inheritance"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));

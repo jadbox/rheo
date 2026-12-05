@@ -3122,6 +3122,17 @@ review rules for every change.
     edits, a qualified definition becomes a clean alias, or a guide's phrase is
     used as a noun.
 
+280. **A pack rule is a cited law in the document graph.** S3.1: a
+    `RuleDecl` carries its graph projection `(premise, conclusion)`, compiled
+    as `inherits(P,C)`; `compact_prose_with_pack` marks a stated `X C` as
+    entailed by a stated `X P` with the pack's witness, and refuses a different
+    subject or class. Measured: pack 8 tests, pack_reading 1,
+    pack_rule_reading 2 (one positive, two mismatches); the normative core is
+    unchanged (expressions **1/66**, boolean **0/17**, 0 contradictions); all
+    three frozen holdouts green; `rheo-reason` 569, `rheo-read`169, clippy 0.
+    Falsifier: the law fires across a subject or class mismatch, or a pack rule
+    is used without a citation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -93,6 +93,11 @@ pub struct Fact {
 pub struct RuleDecl {
     pub text: String,
     pub span: String,
+    /// The graph projection: when a document states `X <premise>` and
+    /// `X <conclusion>`, the pack law cites the conclusion. Empty means the
+    /// rule is evaluated only by `derives`, not by a document chain.
+    pub premise: String,
+    pub conclusion: String,
 }
 
 /// Everything a pack declares. `compile` is the aliases-and-laws shorthand.
@@ -292,7 +297,7 @@ impl DomainPack {
             ))
         });
         let mut body = String::from(
-            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\n",
+            "sort entity.\npred is_a(entity, entity).\npred associative(entity).\npred commutative(entity).\npred idempotent(entity).\npred kind(entity, entity).\npred key(entity).\npred partition(entity, entity).\npred inherits(entity, entity).\n",
         );
         for relation in &relations {
             let args = vec!["entity"; relation.arity].join(", ");
@@ -366,6 +371,14 @@ impl DomainPack {
                 quote(&rule.span),
                 rule.text.trim().trim_end_matches('.')
             ));
+            if !rule.premise.trim().is_empty() && !rule.conclusion.trim().is_empty() {
+                body.push_str(&format!(
+                    "fact @src({}) inherits({}, {}).\n",
+                    quote(&rule.span),
+                    term(&rule.premise),
+                    term(&rule.conclusion)
+                ));
+            }
         }
         // One trailing newline is presentation, not body: `lines()` must
         // reconstruct the same bytes.
@@ -433,6 +446,17 @@ impl DomainPack {
             .into_iter()
             .filter_map(|args| match args.as_slice() {
                 [name, kind] => Some((name.clone(), kind.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The graph-visible laws `(premise, conclusion)`, read back from the body.
+    pub fn inheritances(&self) -> Vec<(String, String)> {
+        self.facts("inherits")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [premise, conclusion] => Some((premise.clone(), conclusion.clone())),
                 _ => None,
             })
             .collect()
@@ -740,10 +764,14 @@ mod tests {
                     RuleDecl {
                         text: "copied(?v) :- type_of(?v, ?t), implements(?t, copy).".to_string(),
                         span: "expressions.md:200".to_string(),
+                        premise: String::new(),
+                        conclusion: String::new(),
                     },
                     RuleDecl {
                         text: "movable(?v) :- type_of(?v, ?t), implements(?t, sized).".to_string(),
                         span: "expressions.md:203".to_string(),
+                        premise: String::new(),
+                        conclusion: String::new(),
                     },
                 ],
                 ..PackParts::default()

@@ -74,10 +74,14 @@ fn type_pack() -> rheo_reason::domain_pack::DomainPack {
                 RuleDecl {
                     text: "copied(?v) :- type_of(?v, ?t), implements(?t, copy).".to_string(),
                     span: "expressions.md:200".to_string(),
+                    premise: String::new(),
+                    conclusion: String::new(),
                 },
                 RuleDecl {
                     text: "movable(?v) :- type_of(?v, ?t), implements(?t, sized).".to_string(),
                     span: "expressions.md:203".to_string(),
+                    premise: String::new(),
+                    conclusion: String::new(),
                 },
             ],
             ..PackParts::default()
