@@ -110,28 +110,34 @@ the regression.
 
 ## Decision
 
-**The next major capability is the natural-prose derivation reader; the
-generator template is its code analogue.** The measured 0.7% is an identity
-count, so the natural book's real derived core is **0%** while the closed
-corpus is **41.9%**. The cut is sound; the missing law is the reader that
-finds the closure in natural text. The peephole class is **retired**. On the
-code side, 97% of Clifford is generated and one generator emits 400
-`transform`/`sandwich` copies; the higher law is the generator, not the shadow.
-Neon's dialectic (when it returns) decides which of the two is the single next
-move.
+**Accepted ordered pair (c) -> (d)** (Neon dialectic, 2026-12-05; decision
+[0192](../decisions/0192-major-wins.md)):
+
+1. **(c) Generalize S4.2 `Join`** to guarded multi-arm record emits, certify
+   `Push`/multi-arm, and land `analyze_constraints` (O(N*M) -> O(N+M)) with the
+   Clifford discovery suite. Add the `const_fn` refusal, gate peephole
+   de-bindings behind `--peephole` (default off), and exclude trait/API seams
+   from `duplicate_groups`.
+2. **(d) Audit 100 stratified sentences** (50 whitepaper, 50 Undivided) for the
+   true `UDR = 0` derivable ceiling. At >= 5%, add `def_eq` term-alias spiders
+   and structural clause projection; otherwise record the natural-prose floor.
+
+**(a) generator and (b) LGG are deferred losers**, each with a trigger. New
+text splicers and default peephole previews are frozen.
+
+Neon used the recorded 0.7% prose figure; the measured truth is **0%** (18
+identity pairs, not derivations), which makes the D1 audit more decisive, not
+less. The audit is the stop-loss before any prose rule.
 
 ## Tasks
 
-- [ ] Find a natural text that states a chain (premise, bridge, conclusion) and
-      run the core; if it still derives 0, name the missing rule and its span.
-      Falsifier: a stated natural chain derives 0.
-- [ ] LGG two generated `transform` bodies (identical `self.sandwich(operand)`)
-      and two `sandwich` bodies; report the generator site that emits them.
-      Falsifier: the bodies share no template.
-- [ ] If the natural rule is real, add it to the reader with a two-citation
-      receipt and a closed/natural pair.
-- [ ] If the generator template is real, measure one operation's generated line
-      count and compile time behind the Clifford library suite.
+- [ ] **(c1)** Generalize `JoinBody`/`JoinShape`; certify multi-arm; land
+      `analyze_constraints` (50/50, `check` exact, O(N*M) -> O(N+M)).
+      Falsifier: a Rust text splicer, a surviving mutant, or no scaling.
+- [ ] **(c2)** `const_fn` refusal, `--peephole` default off, trait-seam
+      exclusion. Falsifier: a const iterator proposal, or 29 peepholes return.
+- [ ] **(d1)** 100-sentence audit; if >= 5%, `def_eq` + structural projection;
+      else record the natural-prose floor. Falsifier: a stated chain derives 0.
 
 ## Falsifier
 

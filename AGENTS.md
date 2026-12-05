@@ -3696,6 +3696,22 @@ review rules for every change.
     Falsifier: an identity pair is counted as an entailment, or a natural text
     with a stated chain still derives 0.
 
+321. **The peephole line-law class is retired; the next major capability is a
+    relation, then a measured prose ceiling.** Decision 0192 accepts **(c)
+    generalized S4.2 Join -> (d) prose audit**. (c) extends `JoinBody` to
+    guarded multi-arm record emits, certifies Push/multi-arm, and lands
+    Clifford `analyze_constraints` (O(N*M) -> O(N+M), 50/50 discovery tests,
+    `check` exact, no new `optimize.rs` splicer); it also adds the `const_fn`
+    refusal, gates single-use de-bindings behind `--peephole` (default off),
+    and excludes trait/API seams from `duplicate_groups`. (d) audits 100
+    stratified sentences before any prose rule: at >= 5% add `def_eq` spiders
+    and structural clause projection, else record the natural-prose floor
+    (**0% real; the 18 are identity pairs**). (a) generator and (b) LGG are
+    deferred, each with a trigger; a third text splicer is frozen. Falsifier:
+    `analyze_constraints` needs a Rust splicer, a mutant survives, no scaling;
+    a const fn gets an iterator proposal; or the audit finds >= 15% missed
+    derivations and no second join site (which inverts the order).
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
