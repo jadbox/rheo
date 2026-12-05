@@ -364,9 +364,17 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
-            // The construct convention is a copied slice, so the closure binds
-            // the element by value.
-            let found = format!("{collection}.iter().copied().find(|&{item}| {condition})");
+            // The sentence's item carries the receiver form: `&x` is a
+            // reference receiver, `x` is the copied element.
+            let (item, reference) = match item.strip_prefix('&') {
+                Some(bare) => (bare.to_string(), true),
+                None => (item.clone(), false),
+            };
+            let found = if reference {
+                format!("{collection}.iter().find(|{item}| {condition})")
+            } else {
+                format!("{collection}.iter().copied().find(|&{item}| {condition})")
+            };
             let body = if default.eq_ignore_ascii_case("none") || default.is_empty() {
                 found
             } else {

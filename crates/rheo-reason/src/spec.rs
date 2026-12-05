@@ -3107,7 +3107,12 @@ fn first_clause(text: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(text);
     let rest = lowered.strip_prefix("returns the first ")?;
     let (item, rest) = rest.split_once(" in ")?;
-    let (collection, rest) = rest.split_once(" when ")?;
+    let (collection_and_form, rest) = rest.split_once(" when ")?;
+    let (collection, reference) = match collection_and_form.trim_end().strip_suffix(" by reference")
+    {
+        Some(collection) => (collection, true),
+        None => (collection_and_form, false),
+    };
     // `normalize_prose` drops the comma; the separator is the ` or `.
     let (condition, rest) = rest.split_once(" or ")?;
     let rest = rest.trim().trim_end_matches('.');
@@ -3126,6 +3131,13 @@ fn first_clause(text: &str) -> Option<(String, String, String, String)> {
     {
         return None;
     }
+    let item = if reference { format!("&{item}") } else { item };
+    // `or nothing` is the implicit `None` of a bare `find`, not a value.
+    let default = if default.eq_ignore_ascii_case("nothing") {
+        "None".to_string()
+    } else {
+        default
+    };
     Some((item, collection, condition, default))
 }
 

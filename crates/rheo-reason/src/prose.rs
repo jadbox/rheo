@@ -364,7 +364,35 @@ pub fn first_sentence(
         fence(item),
         fence(collection),
         fence(condition),
+        default_clause(default)
+    )
+}
+
+/// An implicit `None` is prose, not a fenced source value.
+fn default_clause(default: &str) -> String {
+    if default.eq_ignore_ascii_case("nothing") {
+        "nothing".to_string()
+    } else {
         fence(default)
+    }
+}
+
+/// The first element by reference: the receiver is not copied, so the
+/// sentence states the form in words and keeps the source's binder fenced.
+pub fn first_reference_sentence(
+    name: &str,
+    item: &str,
+    collection: &str,
+    condition: &str,
+    default: &str,
+) -> String {
+    format!(
+        "{} returns the first {} in {} by reference when {}, or {} when there is none.",
+        fence(name),
+        fence(item),
+        fence(collection),
+        fence(condition),
+        default_clause(default)
     )
 }
 

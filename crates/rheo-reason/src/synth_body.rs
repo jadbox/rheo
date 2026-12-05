@@ -539,8 +539,14 @@ impl Body {
             | Body::FirstIndex {
                 item, condition, ..
             } => {
-                *condition = rename_binder(condition, item, "_0");
-                *item = "_0".to_string();
+                let reference = item.starts_with('&');
+                let binder = item.trim_start_matches('&');
+                *condition = rename_binder(condition, binder, "_0");
+                *item = if reference {
+                    "&_0".to_string()
+                } else {
+                    "_0".to_string()
+                };
             }
             Body::Render {
                 param,

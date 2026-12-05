@@ -2078,10 +2078,12 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     }
     // The first element satisfying a condition: the construct row's Rust
     // spelling, read back to the neutral sentence.
-    if let Some((base, item, condition)) = find_value(flat) {
-        return Some(rheo_reason::adapter::first_sentence(
-            name, item, base, condition, "None",
-        ));
+    if let Some((base, item, condition, reference)) = find_value(flat) {
+        return Some(if reference {
+            rheo_reason::adapter::first_reference_sentence(name, item, base, condition, "nothing")
+        } else {
+            rheo_reason::adapter::first_sentence(name, item, base, condition, "nothing")
+        });
     }
     // A named reduction is more specific than a method call:
     // `xs.iter().copied().max().unwrap_or(0)` is the largest of `xs`, not a
@@ -2174,19 +2176,23 @@ fn find_index_value(flat: &str) -> Option<(&str, &str, &str, &str)> {
 }
 
 /// `values.iter().copied().find(|&value| value < 0)`: the construct row.
-fn find_value(flat: &str) -> Option<(&str, &str, &str)> {
-    // The emitter spells the closure by value (`|x|`) or by reference
-    // (`|&x|`); the sentence is the same first element either way. A
-    // no-`.copied()` receiver is refused: the sentence does not carry the
-    // reference form, so the writer would invent a `.copied()` (rule 16).
-    let (at, prefix) = if let Some(at) = flat.find(".iter().copied().find(|&") {
-        (at, ".iter().copied().find(|&")
-    } else {
-        (
-            flat.find(".iter().copied().find(|")?,
-            ".iter().copied().find(|",
-        )
-    };
+/// The sentence carries the iterator form: `&x` is a reference receiver
+/// (`.iter().find`), `x` is the copied element (`.iter().copied().find`), so
+/// the writer re-emits the source's own chain.
+fn find_value(flat: &str) -> Option<(&str, &str, &str, bool)> {
+    let mut found = None;
+    for (prefix, copied) in [
+        (".iter().copied().find(|&", true),
+        (".iter().copied().find(|", true),
+        (".iter().find(|&", false),
+        (".iter().find(|", false),
+    ] {
+        if let Some(at) = flat.find(prefix) {
+            found = Some((at, prefix, copied));
+            break;
+        }
+    }
+    let (at, prefix, copied) = found?;
     let base = flat[..at].trim();
     let rest = &flat[at + prefix.len()..];
     let rest = rest.strip_suffix(')')?;
@@ -2199,7 +2205,10 @@ fn find_value(flat: &str) -> Option<(&str, &str, &str)> {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
-    (name(base) && name(item)).then_some((base, item, condition))
+    if !(name(base) && name(item)) {
+        return None;
+    }
+    Some((base, item, condition, !copied))
 }
 
 /// `values.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>()` ->

@@ -2377,6 +2377,22 @@ review rules for every change.
     count. The guide composition stays **13 derived / 16 quote / 1 law of 13**.
     Falsifier: a no-copied find is admitted, or a quantifier core says none.
 
+209. **The `first` sentence carries the iterator form, and the round trip is
+    exact.** A no-copied `.iter().find(|x| ...)` was admitted and then refused:
+    the writer invented a `.copied()` the sentence did not state (rule 208). The
+    form now rides in the sentence in words — `returns the first `x` in `xs` by
+    reference when ..., or nothing when there is none` — with the source binder
+    fenced and the implicit `None` as plain `nothing`. `first_clause` maps
+    `nothing` to `None` and marks the item `&x` internally; the writer emits
+    `.iter().find(|x| ...)` for `&x` and `.iter().copied().find(|&x| ...)`
+    otherwise; `clear_spelling` keeps `&_0` in the key. Measured: the probe
+    `first_page` is **3/3 byte-exact**; `workspace_functions_explain_without_a_wrong`
+    is **0 wrong** (was 4: `scene_for_page`, `discover`, `literal_at`, `get`);
+    rheo `op_coverage` **32 -> 36 / 4604 (0.78%)**, quote 1339 -> 1336, accepted
+    4602 -> 4604; the copied `gen-tool4` check is unchanged (1 exact, 0
+    byte-exact). Falsifier: a no-copied find is wrong, or a copied find loses
+    its chain.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
