@@ -2986,6 +2986,18 @@ review rules for every change.
     Falsifier: a stated conclusion in the section yields 0 entailments, or a
     definition is admitted as a derivation.
 
+269. **A domain pack is a hashed theory over the one DSL; a witness is a span
+    or a probe.** S3.1: `DomainPack::compile` sorts aliases and laws, declares
+    the entity sorts, refuses an empty witness and a property outside
+    `associative|commutative|idempotent`, and hashes the canonical body;
+    `parse` refuses a body/header mismatch, so a tampered pack is one refusal.
+    The prose bootstrap lives in `rheo_read::domain` and compiles the admitted
+    `definition` claims of any document. Measured: 5 engine tests and two prose
+    domains with zero engine edits — taxonomy **14** aliases, cue **57** — each
+    pack round-trips and proves its first alias. Sorts/keys and pack-fed reading
+    remain open. Falsifier: a pack without a witness compiles, a tampered body
+    parses, or the bootstrap names a domain.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
