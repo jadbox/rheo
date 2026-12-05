@@ -3536,6 +3536,19 @@ review rules for every change.
     loop rewrites, a surviving mutant passes, or a package write skips the
     node suite.
 
+309. **A 45% prose condensation is lossy; the lossless witness is 0.33%.**
+    S5.2: `rheo-read --compact --condense` on the whitepaper is
+    312,384 -> 171,637 chars (**45.06%**, `lossy: true`), kept 1,110, dropped
+    candidate 456 / unparsed 416 / scaffolding 39 / duplicate 5; the Undivided
+    book is 921,801 -> 366,906 (**60.2%**), kept 2,425. The lossless
+    `compacted_text` is 311,367 chars (0.33% on the reader's text, 0.76% on the
+    file bytes) and `invariance.sound = true` with **0 claim/event/number
+    diffs** (whitepaper 1238/72/122; book 2442). The 40% target is met only by
+    the lossy projection; a 40% lossless render is not. Applied copies and the
+    ledger are at `tmpagent/prose-condensation/`. Falsifier: a condensation is
+    called lossless, a claim/event/number diff is hidden, or a copy is written
+    to the source.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
