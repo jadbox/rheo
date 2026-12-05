@@ -3483,6 +3483,17 @@ review rules for every change.
     Falsifier: a TS candidate is judged by `rustc`, a surviving mutant is
     `Live`, or the engine names `rheo-ts`.
 
+306. **The implied guard is exact in the engine and compiled at the adapter.**
+    S4.2: `cegis::math_site` proves `x >= 1.8` implies `x >= 1.75` with
+    `rheo-math`'s `BigRational`, removes the weaker guard, and reports
+    `DeadGuardRemoved 1`; the adapter's
+    `the_implied_guard_is_live_on_compiled_code` compiles the pair over
+    `{1.74, 1.75, 1.76, 1.799, 1.8, 1.801, 1.81, 2.0}` and kills the weaker,
+    strict, and shifted mutants. Measured: `text_oracle` 4, engine 591,
+    clippy 0. Boundary: the guard pair is two same-subject affine guards, not a
+    MILP system; no source site is rewritten yet. Falsifier: a float-only bound
+    is called exact, or a surviving mutant is `Live`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

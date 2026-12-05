@@ -158,6 +158,47 @@ fn the_join_plan_agrees_on_compiled_code() {
     }
 }
 
+
+/// The math theory's guard removal, compiled: `x >= 1.8 && x >= 1.75` and
+/// `x >= 1.8` agree on every grid value around the boundary, and the weaker,
+/// strict, and shifted mutants die.
+#[test]
+fn the_implied_guard_is_live_on_compiled_code() {
+    let _ = rheo_rust::oracle::install();
+    let reference = "if x >= 1.8 && x >= 1.75 { 1 } else { 0 }";
+    let candidate = "if x >= 1.8 { 1 } else { 0 }";
+    let cases: Vec<String> = [1.74, 1.75, 1.76, 1.799, 1.8, 1.801, 1.81, 2.0]
+        .iter()
+        .map(|value| format!("{value}f64"))
+        .collect();
+    let live = differential(&Differential {
+        reference,
+        candidate,
+        input: "f64",
+        output: "i32",
+        cases: &cases,
+    });
+    assert!(matches!(live, Verdict::Live { .. }), "{live:?}");
+
+    for (name, mutant) in [
+        ("weaker", "if x >= 1.75 { 1 } else { 0 }"),
+        ("strict", "if x > 1.8 { 1 } else { 0 }"),
+        ("shifted", "if x >= 1.81 { 1 } else { 0 }"),
+    ] {
+        let verdict = differential(&Differential {
+            reference,
+            candidate: mutant,
+            input: "f64",
+            output: "i32",
+            cases: &cases,
+        });
+        assert!(
+            matches!(verdict, Verdict::UnknownWeakOracle { .. }),
+            "the {name} mutant survived: {verdict:?}"
+        );
+    }
+}
+
 #[test]
 fn the_law_output_matches_the_two_pass_reference_on_compiled_code() {
     // The engine is process-free; this boundary installs the Rust oracle.
