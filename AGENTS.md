@@ -3673,6 +3673,17 @@ review rules for every change.
     admitted, a mutated collection is hoisted, or the histogram disagrees with
     the rescan on a compiled case.
 
+319. **A law must preserve the contract around the body, not only its
+    lines.** `grade_start_index` is a `pub const fn`; a `for` loop and any
+    iterator chain cannot be `const` on the pinned toolchain, so the `while`
+    induction sum is already canonical and the fold is a **named refusal**.
+    Rewriting it would mean dropping `const` to fit the law, which is an
+    API-contract change, not an optimization. A read-only preview that says
+    `already canonical` is the correct outcome. The same rule covers `async`,
+    `unsafe`, visibility, and a signature: a law may not change the contract to
+    make its output compile. Falsifier: a rewrite that changes `const`/`async`/
+    `unsafe`/visibility/signature, or a const body is claimed foldable.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
