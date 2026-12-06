@@ -4092,13 +4092,18 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                     ]));
                 }
                 let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
-                let mut envelope =
-                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
+                let mut envelope = rheo_effect::Envelope::rows(
+                    None,
+                    rheo_effect::Basis::Library {
+                        entry: found.source.clone(),
+                    },
+                    rows,
+                );
                 envelope.reason_code = "suggested".to_string();
                 println!("{}", envelope.render());
             } else {
                 println!("question: {q}");
-                println!("source: {}", found.source);
+                eprintln!("source: {}", found.source);
                 for (cmd_line, quote) in &found.lines {
                     println!("  - {cmd_line} — \"{quote}\"");
                 }
