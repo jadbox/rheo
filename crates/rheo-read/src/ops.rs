@@ -4149,6 +4149,15 @@ fn verify_with_base(
         .collect();
 
     let sound = claim_diff.is_empty() && event_diff.is_empty() && number_diff.is_empty();
+    if profile {
+        eprintln!(
+            "  verify diff: claim {} event {} number {} sound {}",
+            claim_diff.len(),
+            event_diff.len(),
+            number_diff.len(),
+            sound
+        );
+    }
     InvarianceCheck {
         checked: true,
         claims_before: base_claims.len(),
@@ -5131,7 +5140,6 @@ pub fn compact_prose_with_pack(
             .flat_map(|e| e.roles.values().map(|v| index::normalize(v)))
             .filter(|t| !t.is_empty())
             .collect();
-        let mut changed = false;
         for (index, s) in sentences.iter_mut().enumerate() {
             if matches!(
                 s.class,
@@ -5152,13 +5160,7 @@ pub fn compact_prose_with_pack(
                 s.reason = "kept to preserve entity admission".to_string();
                 s.cause = Some(CoverageCause::Other);
                 unparsed_count += 1;
-                changed = true;
             }
-        }
-        if changed {
-            emitted = build_render(&span_index, &lossless_keep);
-            inv =
-                verify_with_base(&base, &emitted, wordnet, roster, &allowed);
         }
     }
     // A duplicate cut is legal only when the rebuilt ledger is unchanged. If
@@ -5191,6 +5193,35 @@ pub fn compact_prose_with_pack(
         .filter(|(_, s)| s.class == SentenceClass::Entailed)
         .map(|(index, s)| (index, s.reason.clone(), s.first_page))
         .collect();
+    // The stages are a union: one rebuild after marking every matching
+    // sentence is the same final text as the staged restores, with one
+    // verification instead of one per stage. The staged loop remains the
+    // fallback if the union is not sound.
+    if !inv.sound {
+        let mut changed = false;
+        for (index, s) in sentences.iter_mut().enumerate() {
+            if !(stages[0](s) || stages[1](s) || stages[2](s)) {
+                continue;
+            }
+            match s.class {
+                SentenceClass::Scaffolding => scaffolding_count -= 1,
+                SentenceClass::Duplicate => duplicate_count -= 1,
+                SentenceClass::Entailed => entailed_sentence_count -= 1,
+                _ => {}
+            }
+            s.class = SentenceClass::Unparsed;
+            span_index[index].2 = SentenceClass::Unparsed;
+            s.first_page = None;
+            s.reason = "kept: its cut changes the ledger".to_string();
+            s.cause = Some(CoverageCause::Other);
+            unparsed_count += 1;
+            changed = true;
+        }
+        if changed {
+            emitted = build_render(&span_index, &lossless_keep);
+            inv = verify_with_base(&base, &emitted, wordnet, roster, &allowed);
+        }
+    }
     for restore in stages {
         if inv.sound {
             break;

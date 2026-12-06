@@ -145,14 +145,17 @@ the near-duplicate prefix join (-10.9 s), and the consistency first-token index
 grouped by it. All **20** JSON keys are identical. Gates: `rheo-read` lib 188,
 `compact_render` 47, `kind_of_chain` 8, `consistency_gold` 27, `consistency` 1.
 The five after-side verify passes are **23.3 s** and their candidates are
-**distinct** (lengths 911,148 / 921,336 / 921,966 / 937,438 / 937,609; five
-different hashes), so a text cache cannot collapse them. Warm the compact is
-**37.5 s** (two runs 38.3/38.3); the one 8.4 s observation was an outlier. The
-next design is a **filtered after ledger**: the cut spans are sentence-aligned,
-so the after claims/events/numbers are the base minus the cut sentences, and one
-final re-read remains the witness. The cheaper passes guide the restores; the
-differential test is the filter against the re-read on the book, the 40-doc gold,
-and the unsafe-cut fixture.
+**distinct** (five hashes), so a text cache cannot collapse them. But they are
+not independent: each pass is a **staged restore**, and the union of the three
+restore stages is the same final text. Applying all three stages in **one**
+rebuild collapses five verifies to **two**: initial 911,148 -> bulk 937,609,
+the identical final hash (`207a99d1183d037b`) and all **20** keys unchanged.
+Render **31.1 -> 15.5 s**, compact **38.0 -> 21.8 s** (warm). Gates: lib **188**,
+`compact_render` **47**, `kind_of_chain` **8**, `consistency_gold` **27**,
+`consistency` **1**. The staged loop remains the fallback if the union is
+unsound. The filtered after ledger is **deferred**: the bulk union is simpler
+and behavior-preserving; a filter is justified only if a future candidate set
+is not a union of the stages.
 
 The target policy (AGENTS.md): `implicatemodel` is retired; `../dzog3d` is the
 active external target behind a worktree/branch; self-dogfood is the default.
