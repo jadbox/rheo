@@ -2868,6 +2868,107 @@ pub fn constructive_dilemma_in(
     out
 }
 
+/// A destructive dilemma: `A -> B`, `C -> D`, and `not B or not D` give
+/// `not A or not C`. The three supports are cited, the third in `extra_spans`.
+pub fn destructive_dilemma(specs: &[Spec]) -> Vec<Derivation> {
+    destructive_dilemma_in(specs, |_, _| true)
+}
+
+/// The positive base of a negated clause: `not B` -> `B`; `X is not Y` -> `X
+/// is Y`; any other shape is `None` (a named refusal).
+fn negated_base(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("not ") {
+        return Some(text[4..].trim().to_string());
+    }
+    let at = lower.find(" not ")?;
+    Some(format!("{} {}", text[..at].trim(), text[at + 5..].trim()))
+}
+
+pub fn destructive_dilemma_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    struct Rule {
+        consequent_key: String,
+        condition: String,
+        span: Span,
+    }
+    let rules: Vec<Rule> = specs
+        .iter()
+        .filter_map(|spec| {
+            let guard = spec.effects.iter().find(|effect| effect.kind == "guard")?;
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form == "conclusion" {
+                return None;
+            }
+            let condition = guard_condition(&guard.subject);
+            let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            if !plausible_conditional(&condition) || !plausible_conditional(&consequent) {
+                return None;
+            }
+            Some(Rule {
+                consequent_key: condition_key(&consequent),
+                condition,
+                span: guard.span.clone(),
+            })
+        })
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(disjunction) = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "disjunction")
+        else {
+            continue;
+        };
+        let left = disjunction.subject.trim();
+        let right = disjunction.object.trim();
+        let (Some(left_base), Some(right_base)) = (negated_base(left), negated_base(right)) else {
+            continue;
+        };
+        let (Some(left_rule), Some(right_rule)) = (
+            rules
+                .iter()
+                .find(|rule| rule.consequent_key == condition_key(&left_base)),
+            rules
+                .iter()
+                .find(|rule| rule.consequent_key == condition_key(&right_base)),
+        ) else {
+            continue;
+        };
+        if !same_block(&disjunction.span, &left_rule.span)
+            || !same_block(&disjunction.span, &right_rule.span)
+        {
+            continue;
+        }
+        let condition = format!("Either {left} or {right}");
+        let consequent = format!(
+            "not {} or not {}",
+            left_rule.condition, right_rule.condition
+        );
+        if !seen.insert((condition.clone(), consequent.clone())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition,
+            premise: format!(
+                "{} -> {left_base}; {} -> {right_base}",
+                left_rule.condition, right_rule.condition
+            ),
+            consequent,
+            rule_span: left_rule.span.clone(),
+            premise_span: disjunction.span.clone(),
+            extra_spans: vec![right_rule.span.clone()],
+            stated: false,
+            rule: "destructive dilemma",
+        });
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -2971,8 +3072,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
-/// contraposition, a constructive dilemma, then a disjunctive syllogism. One
-/// entry per rule
+/// contraposition, the two dilemmas, then a disjunctive syllogism. One entry
+/// per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -2988,6 +3089,7 @@ pub fn derivations_in(
     out.extend(hypothetical_syllogism_in(specs, &same_block));
     out.extend(contraposition_in(specs, &same_block));
     out.extend(constructive_dilemma_in(specs, &same_block));
+    out.extend(destructive_dilemma_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
