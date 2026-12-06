@@ -456,6 +456,8 @@ version = "0.1.0"
 dependencies = [
  "plugin-api",
  "plugin-formalities",
+ "rheo-effect",
+ "rheo-persona",
 ]
 
 [[package]]

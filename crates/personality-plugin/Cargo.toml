@@ -9,3 +9,5 @@ description = "Rheo's deterministic persona: name, identity, traits, and prefere
 [dependencies]
 plugin-formalities = { path = "../plugin-formalities" }
 plugin-api = { path = "../plugin-api" }
+rheo-effect = { path = "../rheo-effect" }
+rheo-persona = { path = "../rheo-persona" }

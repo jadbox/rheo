@@ -78,6 +78,29 @@ impl PrePlugin for PersonalityPlugin {
     }
 }
 
+/// Project a profile question through the shared `Envelope` (`Basis::Declared`)
+/// and `rheo-persona` Data-register renderer (Phase 11.6 parity).
+pub fn response(question: &str) -> Option<rheo_effect::Response> {
+    let profile_intent = intent_of(question)?;
+    let envelope = rheo_effect::Envelope::rows(
+        None,
+        rheo_effect::Basis::Declared,
+        vec![rheo_effect::row("answer", answer(profile_intent))],
+    );
+    let intent = match profile_intent {
+        ProfileIntent::Courtesy(_) => rheo_effect::Intent::Courtesy,
+        _ => rheo_effect::Intent::Profile,
+    };
+    let ctx = rheo_persona::ResponseContext {
+        intent,
+        status: rheo_effect::Status::Ok,
+        tier: rheo_effect::ResponseTier::Declared,
+        has_next: false,
+        frame: rheo_persona::Frame::Literal,
+    };
+    rheo_persona::render::render(&rheo_persona::default_catalog(), &envelope, &ctx).ok()
+}
+
 /// Answer a profile question, or `None` when the prompt is not about Rheo.
 pub fn respond(question: &str) -> Option<PluginAnswer> {
     let intent = intent_of(question)?;
@@ -233,6 +256,26 @@ mod tests {
         assert!(respond("hello").is_some());
         // A greeting before a real question is stripped, not answered.
         assert_eq!(intent_of("hello what is germany"), None);
+    }
+
+    #[test]
+    fn profile_answers_render_through_rheo_persona_with_declared_basis() {
+        for question in [
+            "what is your name",
+            "who are you",
+            "what do you like",
+            "what are your traits",
+            "what is your gender",
+            "how do you feel",
+            "what can you do",
+        ] {
+            let rendered = response(question).expect(question);
+            assert_eq!(rendered.acts, vec![rheo_effect::Act::Inform], "{question}");
+            assert_eq!(rendered.cited, vec![rheo_effect::Basis::Declared], "{question}");
+        }
+        let hello = response("hello").expect("hello");
+        assert_eq!(hello.acts, vec![rheo_effect::Act::Acknowledge]);
+        assert_eq!(hello.cited, vec![rheo_effect::Basis::Declared]);
     }
 
     #[test]
