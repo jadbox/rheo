@@ -123,6 +123,22 @@ product, not the dream's proof.
   Undivided; the earlier 23.5 s baseline was a stale binary. Reverted. The pair
   scan is not the dominant cost; profile the compact before rewriting.
 
+## First real reduction (2026-12-06)
+
+The compact path ran the same original ledger through
+`verify_compaction_invariance_with` **five times**, rebuilding the base index,
+graph, and `plugin_lp` audit each pass. The base is now computed once
+(`InvarianceBase`) before the pack adds its premises, and every candidate
+render compares against it. Undivided: **108.9 s -> 88.5 s (-20.4 s, -18.7%)**
+on the same input; all **20** JSON keys are identical, including
+`compacted_text` and `text`; `rheo-read` lib **187**, `compact_render` **47**,
+`kind_of_chain` **8**, 0 failed. This is a real self-dogfood resource receipt,
+not a line count. The remaining ~82 s is the five after-side passes plus the
+per-page reads; profile the next phase before touching it.
+
+The target policy (AGENTS.md): `implicatemodel` is retired; `../dzog3d` is the
+active external target behind a worktree/branch; self-dogfood is the default.
+
 ## What to delete or defer
 
 - **Delete:** more line-count peepholes as “code core” (rule 66/67); more

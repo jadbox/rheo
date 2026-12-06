@@ -4222,6 +4222,17 @@ miss-class breakdowns. Those belong in `tasks.md`, which is the measurement log.
 The whitepaper may state a design boundary in words (what the law covers, what
 it refuses) and cite the log for the current figure.
 
+## Test targets
+
+- `implicatemodel` is a failed project: do **not** use it as a test target. A
+  one-off receipt may live on its own branch (`rheo/hud-rows`, `3e0b5d54`);
+  never edit its main tree.
+- `../dzog3d` is the active external target: test a rewrite in a separate
+  worktree/branch, never its main tree, and merge only with authorization.
+- Dogfood **rheo on itself** first. A self-reduction with an identical ledger
+  and a green covering scope is the default receipt (the compact invariance
+  cache is the first: 108.9s -> 88.5s, 20/20 output keys identical).
+
 ## Storage
 
 Heavy corpora live under `/mnt/storage/opencode/rheo-llm` or another local data

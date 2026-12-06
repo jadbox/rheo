@@ -4009,48 +4009,54 @@ fn verify_compaction_invariance_with(
     roster: Option<&Roster>,
     allowed: &BTreeSet<CanonicalClaimKey>,
 ) -> InvarianceCheck {
-    let profile = std::env::var_os("RHEO_PROFILE").is_some();
-    let base_norm = page_normalized_text(original_slice);
-    let after_norm = page_normalized_text(compacted_text);
-
-    let mut lap = std::time::Instant::now();
     let base_idx = index::build_filtered(original_slice, roster, Some(wordnet));
-    if profile {
-        eprintln!("  verify base index: {} ms", lap.elapsed().as_millis());
-    }
-    lap = std::time::Instant::now();
     let base_graph = graph::build(original_slice, &base_idx, wordnet);
-    if profile {
-        eprintln!("  verify base graph: {} ms", lap.elapsed().as_millis());
-    }
-    lap = std::time::Instant::now();
-    let base_lp = plugin_lp::prose::audit(&base_norm);
-    if profile {
-        eprintln!("  verify base audit: {} ms", lap.elapsed().as_millis());
-    }
+    let base = invariance_base(original_slice, &base_graph);
+    verify_with_base(&base, compacted_text, wordnet, roster, allowed)
+}
 
-    lap = std::time::Instant::now();
+/// The original side of the invariance ledger, computed once. Every candidate
+/// render is compared against the same claims, events, and numbers; rebuilding
+/// them per trial was five full index/graph passes on the book.
+struct InvarianceBase {
+    claims: BTreeSet<CanonicalClaimKey>,
+    events: BTreeSet<[String; 4]>,
+    numbers: BTreeSet<[String; 5]>,
+}
+
+fn invariance_base(original_slice: &str, graph: &GraphReport) -> InvarianceBase {
+    InvarianceBase {
+        claims: admitted_claim_keys(graph),
+        events: admitted_event_keys(graph),
+        numbers: numeric_claim_keys(&plugin_lp::prose::audit(&page_normalized_text(
+            original_slice,
+        ))),
+    }
+}
+
+fn verify_with_base(
+    base: &InvarianceBase,
+    compacted_text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    allowed: &BTreeSet<CanonicalClaimKey>,
+) -> InvarianceCheck {
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let lap = std::time::Instant::now();
     let after_idx = index::build_filtered(compacted_text, roster, Some(wordnet));
-    if profile {
-        eprintln!("  verify after index: {} ms", lap.elapsed().as_millis());
-    }
-    lap = std::time::Instant::now();
+    let after_norm = page_normalized_text(compacted_text);
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
-    if profile {
-        eprintln!("  verify after graph: {} ms", lap.elapsed().as_millis());
-    }
-    lap = std::time::Instant::now();
     let after_lp = plugin_lp::prose::audit(&after_norm);
     if profile {
-        eprintln!("  verify after audit: {} ms", lap.elapsed().as_millis());
+        eprintln!("  verify after (index+graph+audit): {} ms", lap.elapsed().as_millis());
     }
 
-    let base_claims = admitted_claim_keys(&base_graph);
     let after_claims = admitted_claim_keys(&after_graph);
-    let base_events = admitted_event_keys(&base_graph);
     let after_events = admitted_event_keys(&after_graph);
-    let base_numbers = numeric_claim_keys(&base_lp);
     let after_numbers = numeric_claim_keys(&after_lp);
+    let base_claims = &base.claims;
+    let base_events = &base.events;
+    let base_numbers = &base.numbers;
 
     let claim_diff: Vec<String> = base_claims
         .symmetric_difference(&after_claims)
@@ -4428,6 +4434,9 @@ pub fn compact_prose_with_pack(
         full_index
     };
     let mut slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    // The original ledger is the same for every candidate render; compute it
+    // once, before a pack adds its cited premises.
+    let base = invariance_base(&slice_text, &slice_graph);
     if profile {
         eprintln!("profile graph: {} ms", graph_start.elapsed().as_millis());
     }
@@ -5006,7 +5015,7 @@ pub fn compact_prose_with_pack(
     };
     let mut emitted = build_render(&span_index, &lossless_keep);
     let mut inv =
-        verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
+        verify_with_base(&base, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
         // Retain pruned sentences that supply entity mentions needed to keep
         // attested event roles admitted in the rebuilt index.
@@ -5042,7 +5051,7 @@ pub fn compact_prose_with_pack(
         if changed {
             emitted = build_render(&span_index, &lossless_keep);
             inv =
-                verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
+                verify_with_base(&base, &emitted, wordnet, roster, &allowed);
         }
     }
     // A duplicate cut is legal only when the rebuilt ledger is unchanged. If
@@ -5107,7 +5116,7 @@ pub fn compact_prose_with_pack(
         if changed {
             emitted = build_render(&span_index, &lossless_keep);
             inv =
-                verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
+                verify_with_base(&base, &emitted, wordnet, roster, &allowed);
         }
     }
     // A cut is verified per sentence: keep every entailed cut whose own render
@@ -5120,7 +5129,7 @@ pub fn compact_prose_with_pack(
         span_index[index].2 = SentenceClass::Entailed;
         let trial = build_render(&span_index, &lossless_keep);
         let trial_inv =
-            verify_compaction_invariance_with(&slice_text, &trial, wordnet, roster, &allowed);
+            verify_with_base(&base, &trial, wordnet, roster, &allowed);
         if trial_inv.sound {
             sentences[index].reason = reason;
             sentences[index].first_page = first_page;
@@ -5200,7 +5209,7 @@ pub fn compact_prose_with_pack(
         let before_chars = build_render(&span_index, &|_, _| true).chars().count();
         let mut text = build_render(&span_index, &|index, class| keep(&cut, index, class));
         let mut check =
-            verify_compaction_invariance_with(&slice_text, &text, wordnet, roster, &allowed);
+            verify_with_base(&base, &text, wordnet, roster, &allowed);
         let mut iterations = 0usize;
         let mut retained: Vec<SpanRetained> = Vec::new();
         // An attested event's role terms are entities: a cut sentence that
@@ -5325,7 +5334,7 @@ pub fn compact_prose_with_pack(
             }
             text = build_render(&span_index, &|index, class| keep(&cut, index, class));
             check =
-                verify_compaction_invariance_with(&slice_text, &text, wordnet, roster, &allowed);
+                verify_with_base(&base, &text, wordnet, roster, &allowed);
         }
         // The key heuristic is not a proof. When it leaves a residual diff,
         // restore cuts largest-first until the ledger is unchanged; the
