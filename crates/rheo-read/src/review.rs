@@ -4,8 +4,8 @@
 //! Accepted proposals become a relation line, event attestation, role bindings,
 //! and `.rhl` facts. Rejected proposals stay in the ledger as negative evidence.
 
-use crate::ledger::{clean, escape};
 use crate::cues;
+use crate::ledger::{clean, escape};
 use crate::patterns::PatternParse;
 use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -294,15 +294,18 @@ pub fn write_with_scenes(
             .extend(row.proposal.cues.iter().cloned());
     }
     let mut profile = String::from("# reviewed relation fragments\n");
+    let mut by_relation = std::collections::HashMap::new();
+    for row in accepted.iter() {
+        by_relation
+            .entry(row.proposal.relation.as_str())
+            .or_insert(row);
+    }
     for (relation, cues) in &relations {
-        let label = accepted
-            .iter()
-            .find(|row| &row.proposal.relation == relation)
+        let __first_match = by_relation.get(relation.as_str()).copied();
+        let label = __first_match
             .map(|row| row.proposal.label.as_str())
             .unwrap_or(relation);
-        let roles = accepted
-            .iter()
-            .find(|row| &row.proposal.relation == relation)
+        let roles = __first_match
             .map(|row| role_order(&row.proposal.roles))
             .unwrap_or_default();
         profile.push_str(&format!(

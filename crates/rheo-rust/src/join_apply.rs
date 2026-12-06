@@ -2,7 +2,7 @@
 //! equi-join and re-read the emitted function. The engine's `cegis::join_site`
 //! owns the plan and obligations; this module owns the Rust spelling.
 
-use crate::core_ast::{JoinSite, join_site};
+use crate::core_ast::{JoinSite, LookupSite, join_site, lookup_site};
 
 /// The rewrite and its receipt. `source` is the whole file with the join
 /// region replaced; `digest` is the red-before commitment.
@@ -52,6 +52,9 @@ pub fn apply_join(source: &str, name: &str) -> Result<JoinApply, String> {
     let after = match site.shape.body {
         rheo_reason::adapter::JoinBody::Count => emit_count_join(&site, &indent)?,
         rheo_reason::adapter::JoinBody::Push => emit_push_join(&site, &indent)?,
+        rheo_reason::adapter::JoinBody::First => {
+            return Err("a first-match lookup is not a nested equi-join".to_string());
+        }
     };
     let lines_before = before.lines().count();
     let lines_after = after.lines().count();
@@ -188,15 +191,136 @@ fn emit_push_join(site: &JoinSite, indent: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// The first function in `source` whose body is a nested equi-join, or
-/// `None`. A named function restricts the search; after a rewrite the shape is
-/// gone, so a caller can loop until this returns `None`.
+/// The first-match lookup applier: build one `HashMap<&str, &Row>` over the
+/// inner collection with `entry(..).or_insert(..)` (first element wins), then
+/// replace each `coll.iter().find(..)` scan with one `get`. The engine's
+/// `JoinBody::First` owns the plan and the six obligations.
+///
+/// The cost delta is `O(relations * accepted)` comparisons before (the same
+/// scan twice per relation) to `O(accepted + relations)` expected with a
+/// `HashMap`, at `O(accepted)` extra space. `BTreeMap` would be
+/// `O(accepted log accepted + relations log accepted)`; the map is `HashMap`
+/// because the key is a pure borrowed field and no order is observed.
+pub fn apply_lookup(source: &str, name: &str) -> Result<JoinApply, String> {
+    apply_lookup_with(source, name, default_lookup_prover)
+}
+
+/// The no-bypass injection point: a caller that refuses (`|_, _| None`) gets
+/// no rewrite and the source is untouched. Production uses the engine's
+/// `cegis::join_site`; the driver owns the verdict.
+pub fn apply_lookup_with<F>(source: &str, name: &str, certify: F) -> Result<JoinApply, String>
+where
+    F: Fn(&rheo_reason::adapter::JoinShape, rheo_reason::adapter::JoinGuards) -> Option<String>,
+{
+    let site = lookup_site(source, name)?;
+    let plan = certify(&site.shape, site.guards)
+        .ok_or_else(|| "the first-match lookup is not certified".to_string())?;
+    let (start, end) = site.span;
+    let before = source[start..end].to_string();
+    let indent: String = before
+        .chars()
+        .take_while(|ch| *ch == ' ' || *ch == '\t')
+        .collect();
+    let after = emit_lookup(source, &site, &indent)?;
+    let lines_before = before.lines().count();
+    let lines_after = after.lines().count();
+    let digest = fnv(&before);
+    let mut updated = String::with_capacity(source.len() + after.len());
+    updated.push_str(&source[..start]);
+    updated.push_str(&after);
+    updated.push_str(&source[end..]);
+    let reread = crate::core_ast::function_slice(&updated, name)
+        .ok_or_else(|| "the rewritten function is missing".to_string())
+        .and_then(crate::code_prose::explain_function)
+        .map(|_| ());
+    if let Err(reason) = &reread {
+        return Err(format!("the emitted plan does not read back: {reason}"));
+    }
+    Ok(JoinApply {
+        name: name.to_string(),
+        before,
+        after,
+        source: updated,
+        digest,
+        lines_before,
+        lines_after,
+        plan,
+        reread,
+    })
+}
+
+fn default_lookup_prover(
+    shape: &rheo_reason::adapter::JoinShape,
+    guards: rheo_reason::adapter::JoinGuards,
+) -> Option<String> {
+    let synthesis = rheo_reason::adapter::join_site(shape, guards);
+    if !synthesis.live() {
+        return None;
+    }
+    let certificate = synthesis.certificate.clone()?;
+    Some(format!(
+        "{}; {}",
+        synthesis.receipt(),
+        certificate.receipt()
+    ))
+}
+
+/// Emit the index build and the probe-preserving loop. First-match is
+/// `entry(..).or_insert(..)`; a last-wins `insert` would change the answer when
+/// a relation repeats.
+fn emit_lookup(source: &str, site: &LookupSite, indent: &str) -> Result<String, String> {
+    let binder = &site.binder;
+    let inner = &site.inner;
+    let index_key = &site.index_key;
+    let outer_key = &site.outer_key;
+    let (start, end) = site.span;
+    let loop_text = &source[start..end];
+    let brace = loop_text
+        .find('{')
+        .ok_or_else(|| "the outer loop has no opening brace".to_string())?;
+    let insert_at = brace + 1;
+    let probe = format!(
+        "\n{indent}    let __first_match = by_relation.get({outer_key}.as_str()).copied();"
+    );
+    let mut body = String::with_capacity(loop_text.len() + probe.len());
+    body.push_str(&loop_text[..insert_at]);
+    body.push_str(&probe);
+    body.push_str(&loop_text[insert_at..]);
+    let mut spans: Vec<(usize, usize)> = site
+        .finds
+        .iter()
+        .map(|(a, b)| (a - start, b - start))
+        .collect();
+    spans.sort_by_key(|(a, _)| *a);
+    for (a, b) in spans.into_iter().rev() {
+        let shift = if a >= insert_at { probe.len() } else { 0 };
+        body.replace_range(a + shift..b + shift, "__first_match");
+    }
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{indent}let mut by_relation = std::collections::HashMap::new();\n"
+    ));
+    out.push_str(&format!("{indent}for {binder} in {inner}.iter() {{\n"));
+    out.push_str(&format!("{indent}    by_relation\n"));
+    out.push_str(&format!("{indent}        .entry({index_key}.as_str())\n"));
+    out.push_str(&format!("{indent}        .or_insert({binder});\n"));
+    out.push_str(&format!("{indent}}}\n"));
+    out.push_str(&body);
+    Ok(out)
+}
+
+/// The first function in `source` whose body is a nested equi-join or a
+/// first-match lookup, or `None`. A named function restricts the search; after
+/// a rewrite the shape is gone, so a caller can loop until this returns `None`.
 pub fn apply_join_first(source: &str, only: Option<&str>) -> Option<JoinApply> {
     for name in rheo_reason::adapter::library_function_names(source) {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
         if let Ok(applied) = apply_join(source, &name) {
+            return Some(applied);
+        }
+        if let Ok(applied) = apply_lookup(source, &name) {
             return Some(applied);
         }
     }

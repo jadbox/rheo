@@ -110,8 +110,8 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
             outer = Some(expression(*statement));
         }
     }
-    let (accumulator, let_start, body) =
-        accumulator.ok_or_else(|| "no `let mut acc = 0` or `let mut out = Vec::new()`".to_string())?;
+    let (accumulator, let_start, body) = accumulator
+        .ok_or_else(|| "no `let mut acc = 0` or `let mut out = Vec::new()`".to_string())?;
     let outer = outer.ok_or_else(|| "no outer loop".to_string())?;
     let outer_pattern = outer
         .child_by_field_name("pattern")
@@ -181,9 +181,7 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
     };
     // The span starts at the line's indentation, so the emitted plan keeps the
     // source's own layout and the diff shows the real before/after.
-    let line_start = source[..let_start]
-        .rfind('\n')
-        .map_or(0, |at| at + 1);
+    let line_start = source[..let_start].rfind('\n').map_or(0, |at| at + 1);
     Ok(JoinSite {
         span: (line_start, outer.end_byte()),
         shape: JoinShape {
@@ -200,6 +198,253 @@ pub fn join_site(source: &str, name: &str) -> Result<JoinSite, String> {
         inner_pattern: inner_vars,
         accumulator,
     })
+}
+
+/// A first-match lookup site: an outer loop over keys and one or more
+/// `coll.iter().find(|row| row.field == key)` scans whose predicate is the same
+/// equality. The engine's `JoinBody::First` owns the plan; this struct is the
+/// Rust spelling the applier needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupSite {
+    pub shape: JoinShape,
+    pub guards: JoinGuards,
+    /// The outer `for` statement, from its line's indentation to its `}`.
+    pub span: (usize, usize),
+    /// Absolute byte ranges of each `coll.iter().find(..)` call to substitute.
+    pub finds: Vec<(usize, usize)>,
+    pub outer_key: String,
+    pub index_key: String,
+    pub inner: String,
+    pub binder: String,
+}
+
+/// Read a first-match lookup: `for (key, ..) in &map { let a =
+/// coll.iter().find(|row| &row.field == key).map(..).unwrap_or(..); .. }`.
+/// The two or more `find` scans share one equality predicate; the engine's
+/// `JoinBody::First` builds one index and probes it. The output keeps the first
+/// element in source order, so the emitted probe must be first-wins.
+pub fn lookup_site(source: &str, name: &str) -> Result<LookupSite, String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let mut why = String::from("no first-match lookup loop");
+    for statement in named_children(body) {
+        let node = expression(statement);
+        if node.kind() != "for_expression" {
+            continue;
+        }
+        match read_lookup_loop(source, node) {
+            Ok(site) => return Ok(site),
+            Err(reason) => why = reason,
+        }
+    }
+    Err(why)
+}
+
+fn read_lookup_loop(source: &str, outer: tree_sitter::Node) -> Result<LookupSite, String> {
+    let pattern = outer
+        .child_by_field_name("pattern")
+        .ok_or_else(|| "the outer loop has no pattern".to_string())?;
+    let mut outer_vars = Vec::new();
+    pattern_vars(source, pattern, &mut outer_vars);
+    let outer_key = outer_vars
+        .first()
+        .cloned()
+        .ok_or_else(|| "the outer pattern binds no key".to_string())?;
+    let outer_collection = iterable(
+        source,
+        outer
+            .child_by_field_name("value")
+            .ok_or_else(|| "the outer loop has no collection".to_string())?,
+    );
+    let loop_body = outer
+        .child_by_field_name("body")
+        .ok_or_else(|| "the outer loop has no body".to_string())?;
+    let mut calls = Vec::new();
+    find_calls(source, loop_body, &mut calls);
+    if calls.is_empty() {
+        return Err("the loop body has no `.iter().find(..)` scan".to_string());
+    }
+    let mut reads: Vec<(usize, usize, String, String, String, String)> = Vec::new();
+    for call in &calls {
+        reads.push(read_find(source, *call, &outer_key)?);
+    }
+    let (_, _, inner, index_key, binder, predicate) = reads[0].clone();
+    for (_, _, other_inner, other_key, other_binder, other_predicate) in &reads {
+        if other_inner != &inner || other_key != &index_key || other_binder != &binder {
+            return Err("the find scans disagree on the collection or the key".to_string());
+        }
+        if other_predicate != &predicate {
+            return Err("the find scans disagree on the predicate".to_string());
+        }
+    }
+    let loop_text = text(source, loop_body);
+    let independent_inner = !identity_tokens(&inner).contains(&outer_key.as_str());
+    let guards = JoinGuards {
+        independent_inner,
+        pure_keys: pure_residual(&predicate),
+        total_key_eq: true,
+        no_aliasing_mutation: !predicate.contains("&mut") && !loop_text.contains("&mut"),
+        no_control_escape: !loop_text.contains("break")
+            && !loop_text.contains("return")
+            && !loop_text.contains('?'),
+        order_preserving_probe: true,
+    };
+    let finds = reads
+        .iter()
+        .map(|(start, end, ..)| (*start, *end))
+        .collect();
+    let line_start = source[..outer.start_byte()]
+        .rfind('\n')
+        .map_or(0, |at| at + 1);
+    Ok(LookupSite {
+        span: (line_start, outer.end_byte()),
+        finds,
+        outer_key: outer_key.clone(),
+        index_key,
+        inner,
+        binder,
+        guards,
+        shape: JoinShape {
+            left: outer_collection,
+            right: reads[0].2.clone(),
+            left_key: outer_key,
+            right_key: reads[0].3.clone(),
+            residual: None,
+            body: JoinBody::First,
+            projection: None,
+        },
+    })
+}
+
+/// One `.iter().find(|binder| <binder>.<field> == <outer key>)` call: its span,
+/// the receiver, the inner field path, the binder, and the predicate text.
+fn read_find(
+    source: &str,
+    call: tree_sitter::Node,
+    outer_key: &str,
+) -> Result<(usize, usize, String, String, String, String), String> {
+    let function = call
+        .child_by_field_name("function")
+        .ok_or_else(|| "the find call has no function".to_string())?;
+    if function.kind() != "field_expression" || field_name(source, function) != "find" {
+        return Err("the call is not `.find(..)`".to_string());
+    }
+    let iter_call = function
+        .child_by_field_name("value")
+        .ok_or_else(|| "the find has no receiver".to_string())?;
+    if iter_call.kind() != "call_expression" {
+        return Err("the find receiver is not `.iter()`".to_string());
+    }
+    let iter_function = iter_call
+        .child_by_field_name("function")
+        .ok_or_else(|| "the iter call has no function".to_string())?;
+    if iter_function.kind() != "field_expression" || field_name(source, iter_function) != "iter" {
+        return Err("the receiver is not `.iter()`".to_string());
+    }
+    let inner = iterable(
+        source,
+        iter_function
+            .child_by_field_name("value")
+            .ok_or_else(|| "the iter has no collection".to_string())?,
+    );
+    let arguments = call
+        .child_by_field_name("arguments")
+        .ok_or_else(|| "the find has no arguments".to_string())?;
+    let arguments = named_children(arguments);
+    let [closure] = arguments.as_slice() else {
+        return Err("the find does not take one closure".to_string());
+    };
+    let closure = *closure;
+    if closure.kind() != "closure_expression" {
+        return Err("the find argument is not a closure".to_string());
+    }
+    let parameters = closure
+        .child_by_field_name("parameters")
+        .ok_or_else(|| "the closure has no parameters".to_string())?;
+    let mut binders = Vec::new();
+    pattern_vars(source, parameters, &mut binders);
+    let binder = binders
+        .first()
+        .cloned()
+        .ok_or_else(|| "the closure binds no element".to_string())?;
+    let predicate_node = closure
+        .child_by_field_name("body")
+        .ok_or_else(|| "the closure has no body".to_string())?;
+    let predicate = text(source, predicate_node).trim().to_string();
+    if predicate_node.kind() != "binary_expression" {
+        return Err("the find predicate is not an equality".to_string());
+    }
+    let operator = predicate_node
+        .child_by_field_name("operator")
+        .map(|node| text(source, node).trim())
+        .unwrap_or("");
+    if operator != "==" {
+        return Err(format!("the find predicate is `{operator}`, not `==`"));
+    }
+    let left = predicate_node
+        .child_by_field_name("left")
+        .ok_or_else(|| "the equality has no left".to_string())?;
+    let right = predicate_node
+        .child_by_field_name("right")
+        .ok_or_else(|| "the equality has no right".to_string())?;
+    let left = strip_ref(text(source, left).trim());
+    let right = strip_ref(text(source, right).trim());
+    let index_key = if left.starts_with(&format!("{binder}.")) && right == outer_key {
+        left
+    } else if right.starts_with(&format!("{binder}.")) && left == outer_key {
+        right
+    } else {
+        return Err("the find predicate does not join the binder field to the key".to_string());
+    };
+    Ok((
+        call.start_byte(),
+        call.end_byte(),
+        inner,
+        index_key,
+        binder,
+        predicate,
+    ))
+}
+
+fn field_name(source: &str, field: tree_sitter::Node) -> String {
+    field
+        .child_by_field_name("field")
+        .map(|node| text(source, node).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn strip_ref(text: &str) -> String {
+    text.strip_prefix('&').unwrap_or(text).trim().to_string()
+}
+
+fn identity_tokens(text: &str) -> Vec<&str> {
+    text.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+/// Collect every `..iter().find(..)` call under `node`, in source order.
+fn find_calls<'t>(source: &str, node: tree_sitter::Node<'t>, out: &mut Vec<tree_sitter::Node<'t>>) {
+    if node.kind() == "call_expression"
+        && let Some(function) = node.child_by_field_name("function")
+        && function.kind() == "field_expression"
+        && field_name(source, function) == "find"
+        && let Some(receiver) = function.child_by_field_name("value")
+        && receiver.kind() == "call_expression"
+        && let Some(iter_function) = receiver.child_by_field_name("function")
+        && iter_function.kind() == "field_expression"
+        && field_name(source, iter_function) == "iter"
+    {
+        out.push(node);
+        return;
+    }
+    for child in named_children(node) {
+        find_calls(source, child, out);
+    }
 }
 
 fn pattern_vars(source: &str, node: tree_sitter::Node, out: &mut Vec<String>) {
@@ -341,6 +586,7 @@ fn check_body(
                 Some(text(source, *argument).trim().to_string()),
             ))
         }
+        JoinBody::First => Err("the nested equi-join has no first body".to_string()),
     }
 }
 
@@ -1020,16 +1266,9 @@ mod tests {
         certificate.verify(&certificate.core).expect("exact");
         assert_eq!(
             certificate.core.key(),
-            CoreIR::branch(
-                CoreIR::var("c"),
-                CoreIR::lit("\"Y\""),
-                CoreIR::lit("\"X\"")
-            )
-            .key()
+            CoreIR::branch(CoreIR::var("c"), CoreIR::lit("\"Y\""), CoreIR::lit("\"X\"")).key()
         );
     }
-
-
 
     #[test]
     fn the_orphan_join_reads_from_source() {
@@ -1073,7 +1312,6 @@ fn count_orphaned_holds(
             certificate.receipt()
         );
     }
-
 
     #[test]
     fn a_push_join_reads_from_source() {
@@ -1199,7 +1437,8 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
 
     #[test]
     fn a_compound_guard_refuses() {
-        let source = r#"fn label(a: bool, b: bool) -> &'static str { if a && b { "A" } else { "B" } }"#;
+        let source =
+            r#"fn label(a: bool, b: bool) -> &'static str { if a && b { "A" } else { "B" } }"#;
         assert!(branch_cascade(source, "label").is_err());
     }
 }

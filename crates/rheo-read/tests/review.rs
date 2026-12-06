@@ -256,6 +256,41 @@ fn reject_keeps_negative_evidence_and_no_profile_line() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_profile_keeps_the_first_label_when_a_relation_repeats() {
+    let dir = std::env::temp_dir().join(format!("rheo-review-duplicate-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let row = |id: &str, label: &str| review::LedgerRow {
+        proposal: review::Proposal {
+            id: id.to_string(),
+            relation: "kill".to_string(),
+            label: label.to_string(),
+            cues: vec!["slay".to_string()],
+            roles: BTreeMap::from([("agent".to_string(), "stilgar".to_string())]),
+            page: 1,
+            sentence: "Stilgar had killed Agarves.".to_string(),
+            verb: "kill".to_string(),
+            voice: "active".to_string(),
+        },
+        status: "accepted".to_string(),
+        reason: String::new(),
+    };
+    let rows = vec![row("p1", "kill events"), row("p2", "second label")];
+    let out = dir.join("review");
+    let page_scene = BTreeMap::from([(1usize, ("s1".to_string(), 1usize))]);
+    review::write_with_scenes(&rows, &out, &page_scene).expect("review");
+    let profile = fs::read_to_string(out.join("profile.fragment.tsv")).expect("profile");
+    // `.find` returns the first accepted row; a last-wins index would print
+    // `second label`.
+    assert!(
+        profile.contains("relation\tkill\tkill events\t"),
+        "{profile}"
+    );
+    assert!(!profile.contains("second label"), "{profile}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn wordnet_dir() -> Option<PathBuf> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");

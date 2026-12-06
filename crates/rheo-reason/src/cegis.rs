@@ -219,6 +219,10 @@ pub struct EGraphWitness {
 pub enum JoinBody {
     Count,
     Push,
+    /// A first-match lookup: build one index over the inner collection, then
+    /// probe it per outer key. The first element in source order wins, so the
+    /// probe is an `entry(..).or_insert(..)`, never a last-wins `insert`.
+    First,
 }
 
 impl JoinBody {
@@ -226,6 +230,7 @@ impl JoinBody {
         match self {
             Self::Count => "count",
             Self::Push => "push",
+            Self::First => "first",
         }
     }
 }
@@ -594,6 +599,7 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
                 CoreIR::lit(shape.projection.clone().unwrap_or_default()),
             ],
         ),
+        JoinBody::First => CoreIR::app("first_match", vec![probe]),
     };
     let candidate = CoreIR {
         node: Node::Let {
@@ -637,7 +643,10 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
     // prove the inner loop is independent, the keys are pure and total, no
     // collection is mutated, no control escapes, and the probe preserves the
     // source order. The compiled differential is the adapter's second layer.
-    let supported = matches!(shape.body, JoinBody::Count | JoinBody::Push);
+    let supported = matches!(
+        shape.body,
+        JoinBody::Count | JoinBody::Push | JoinBody::First
+    );
     let live = supported && evidence.is_live();
     let witness = JoinWitness {
         site: format!("{} join {}", shape.left, shape.right),
@@ -996,6 +1005,38 @@ mod tests {
         );
         assert!(
             certificate.receipt().contains("scopes.contains"),
+            "{}",
+            certificate.receipt()
+        );
+    }
+
+    #[test]
+    fn a_first_match_lookup_is_certified() {
+        let shape = JoinShape {
+            left: "relations".to_string(),
+            right: "accepted".to_string(),
+            left_key: "relation".to_string(),
+            right_key: "row.relation".to_string(),
+            residual: None,
+            body: JoinBody::First,
+            projection: None,
+        };
+        let synthesis = join_site(
+            &shape,
+            JoinGuards {
+                independent_inner: true,
+                pure_keys: true,
+                total_key_eq: true,
+                no_aliasing_mutation: true,
+                no_control_escape: true,
+                order_preserving_probe: true,
+            },
+        );
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        let certificate = synthesis.certificate.expect("certificate");
+        assert!(matches!(certificate, Certificate::Join(_)));
+        assert!(
+            certificate.receipt().contains("body first"),
             "{}",
             certificate.receipt()
         );
