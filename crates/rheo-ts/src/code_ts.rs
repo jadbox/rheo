@@ -1203,7 +1203,9 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         let Ok((binding, tail)) = leading_binding(after, keyword) else {
             break;
         };
-        bindings.push(binding);
+        let terminated = terminated_at(after, tail);
+        let (declared, value, annotation) = binding;
+        bindings.push((declared, value, annotation, terminated));
         rest = tail.trim_start();
     }
     if !bindings.is_empty() {
@@ -1399,7 +1401,27 @@ fn instantiate(template: &str, holes: &[(&str, String)]) -> Result<String, Strin
 /// One statement, one clause. The whole statement grammar projects through
 /// this function: a top-level sequence and a loop body differ in their
 /// delimiters, not in their statements.
-fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> {
+fn statement_clause(statement: &TsStatement<'_>, terminated: bool) -> Result<Vec<String>, String> {
+    let mut clauses = statement_clause_inner(statement)?;
+    // Only the decomposed statement shapes carry the fact. A guarded arm's
+    // `;` belongs to the branch (flat) or to no one (block), and a restated
+    // control block is emitted verbatim; marking those would re-spell them.
+    let stated = matches!(
+        statement,
+        TsStatement::Binding(..)
+            | TsStatement::Append(..)
+            | TsStatement::Sets(..)
+            | TsStatement::Compound(..)
+    );
+    if stated && !terminated {
+        for clause in &mut clauses {
+            clause.push_str(rheo_reason::adapter::UNTERMINATED);
+        }
+    }
+    Ok(clauses)
+}
+
+fn statement_clause_inner(statement: &TsStatement<'_>) -> Result<Vec<String>, String> {
     // A declaration with a type is one clause: the annotation is part of the
     // declaration, exactly as the Rust adapter spells `let mut total: i64`.
     // Splitting it into `declares …; binds …` added a clause the fold law and
@@ -1629,33 +1651,88 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
 
 fn explain_bound(
     name: &str,
-    bindings: &[(String, String, Option<String>)],
+    bindings: &[(String, String, Option<String>, bool)],
     rest: &str,
 ) -> Result<String, String> {
     let mut clauses = Vec::new();
-    for (binding, value, annotation) in bindings {
+    let mut marked = Vec::new();
+    for (binding, value, annotation, terminated) in bindings {
         let binding = match annotation {
             Some(annotation) => format!("{binding}: {annotation}"),
             None => binding.clone(),
         };
-        clauses.push(format!("binds {} to {}", fence(&binding), fence(value)));
+        let clause = format!("binds {} to {}", fence(&binding), fence(value));
+        let mut spelled = clause.clone();
+        if !*terminated {
+            spelled.push_str(rheo_reason::adapter::UNTERMINATED);
+        }
+        clauses.push(clause);
+        marked.push(spelled);
     }
+    // The fold law states its own canonical spelling; the binding terminator
+    // is a sequence fact and would break its parse.
     let prefix = clauses.join("; ");
+    let marked_prefix = marked.join("; ");
+    // A loop sentence the fold/reduce law owns is re-spelled as one
+    // mechanism, so its source terminators are not carried.
+    let is_reduction = |text: &str| {
+        rheo_reason::adapter::project_prose("probe", text)
+            .ok()
+            .and_then(|spec| rheo_reason::adapter::body_from_spec(&spec).ok())
+            .is_some_and(|body| {
+                matches!(
+                    body,
+                    rheo_reason::adapter::Body::Fold { .. }
+                        | rheo_reason::adapter::Body::Reduce { .. }
+                        | rheo_reason::adapter::Body::FilterMap { .. }
+                )
+            })
+    };
+    let open_tail = !rest.trim_end().ends_with(';');
+    let finish = |sentence: String| {
+        if open_tail {
+            format!(
+                "{}{}.",
+                sentence.trim_end_matches('.'),
+                rheo_reason::adapter::UNTERMINATED
+            )
+        } else {
+            sentence
+        }
+    };
     if rest.starts_with("for ")
         && let Ok(text) = loop_tail(name, &prefix, rest)
     {
-        return Ok(text);
+        let plain = text.replace(rheo_reason::adapter::UNTERMINATED, "");
+        if is_reduction(&plain) {
+            return Ok(plain);
+        }
+        let chosen = if marked_prefix != prefix {
+            loop_tail(name, &marked_prefix, rest).unwrap_or(text)
+        } else {
+            text
+        };
+        return Ok(finish(chosen));
     }
     if rest.starts_with("while ")
         && let Ok(text) = while_body(name, &prefix, rest)
     {
-        return Ok(text);
+        let plain = text.replace(rheo_reason::adapter::UNTERMINATED, "");
+        if is_reduction(&plain) {
+            return Ok(plain);
+        }
+        let chosen = if marked_prefix != prefix {
+            while_body(name, &marked_prefix, rest).unwrap_or(text)
+        } else {
+            text
+        };
+        return Ok(finish(chosen));
     }
     // A statement sequence: guarded pushes, inner bindings, a returned tail.
-    let mut clauses = vec![if prefix.is_empty() {
+    let mut clauses = vec![if marked_prefix.is_empty() {
         fence(name)
     } else {
-        format!("{} {prefix}", fence(name))
+        format!("{} {marked_prefix}", fence(name))
     }];
     let mut cursor = rest.trim_start();
     loop {
@@ -1682,10 +1759,17 @@ fn explain_bound(
                         }
                     }
                 };
-                clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
+                let mut clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
+                if !terminated_at(cursor, next) {
+                    clause.push_str(rheo_reason::adapter::UNTERMINATED);
+                }
+                clauses.push(clause);
                 break;
             }
-            other => clauses.extend(statement_clause(&other)?),
+            other => {
+                let terminated = terminated_at(cursor, next);
+                clauses.extend(statement_clause(&other, terminated)?);
+            }
         }
         cursor = next.trim_start();
         if cursor.is_empty() {
@@ -1734,7 +1818,7 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         if matches!(statement, TsStatement::Tail(_)) {
             return Err("a loop body has no returned tail".to_string());
         }
-        let made = statement_clause(&statement)?;
+        let made = statement_clause(&statement, terminated_at(cursor, next))?;
         if made.iter().any(|clause| !one_line(clause)) {
             return Err("a loop statement spans lines; the loop stays quoted".to_string());
         }
@@ -1850,8 +1934,8 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 return Ok((
                     TsStatement::Branch(
                         condition,
-                        block_clauses(block)?,
-                        block_clauses(else_block)?,
+                        block_clauses(block, !braced)?,
+                        block_clauses(else_block, !after_else.starts_with('{'))?,
                         braced,
                         after_else.starts_with('{'),
                     ),
@@ -1861,8 +1945,8 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             return Ok((
                 TsStatement::Branch(
                     condition,
-                    block_clauses(block)?,
-                    block_clauses(else_block)?,
+                    block_clauses(block, !braced)?,
+                    block_clauses(else_block, !after_else.starts_with('{'))?,
                     braced,
                     after_else.starts_with('{'),
                 ),
@@ -1877,7 +1961,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         // source said `{ … }`, and a named flat clause would lose it.
         if braced {
             return Ok((
-                TsStatement::GuardedBlock(condition, block_clauses(block)?),
+                TsStatement::GuardedBlock(condition, block_clauses(block, false)?),
                 next,
             ));
         }
@@ -1947,7 +2031,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 ));
             }
         }
-        let clauses = block_clauses(block)?;
+        let clauses = block_clauses(block, false)?;
         if clauses.is_empty() {
             return Err("an empty branch is not the shape".to_string());
         }
@@ -1983,7 +2067,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             if matches!(statement, TsStatement::Tail(_)) {
                 return Err("a loop body returns; the loop's tail is outside it".to_string());
             }
-            clauses.extend(statement_clause(&statement)?);
+            clauses.extend(statement_clause(&statement, terminated_at(cursor, next))?);
             cursor = next.trim_start();
         }
         return Ok((
@@ -2091,6 +2175,13 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
+}
+
+/// Whether the consumed statement ended with the source's `;`. `next` is the
+/// remainder `next_statement` returned; a newline boundary leaves it out.
+fn terminated_at(text: &str, next: &str) -> bool {
+    let consumed = text.len().saturating_sub(next.len());
+    text[..consumed].trim_end().ends_with(';')
 }
 
 /// The end of one statement: a top-level `;`, or — in semicolon-free code —
@@ -2304,7 +2395,7 @@ fn own_end(text: &str) -> Option<usize> {
 
 /// A block of statements as clauses. A branch arm and a loop body are the
 /// same grammar; neither has a returned tail.
-fn block_clauses(block: &str) -> Result<Vec<String>, String> {
+fn block_clauses(block: &str, assume_terminated: bool) -> Result<Vec<String>, String> {
     let mut clauses = Vec::new();
     let mut cursor = block.trim();
     while !cursor.is_empty() {
@@ -2328,7 +2419,8 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
             clauses.push(format!("returns {}", fence(expr)));
             break;
         }
-        clauses.extend(statement_clause(&statement)?);
+        let terminated = assume_terminated || terminated_at(cursor, next);
+        clauses.extend(statement_clause(&statement, terminated)?);
         cursor = next.trim_start();
     }
     Ok(clauses)
@@ -3124,7 +3216,7 @@ fn loop_block(
         if matches!(statement, TsStatement::Tail(_)) {
             return Err("a loop body returns; the loop's tail is outside it".to_string());
         }
-        clauses.extend(statement_clause(&statement)?);
+        clauses.extend(statement_clause(&statement, terminated_at(rest, next))?);
         rest = next.trim_start();
     }
     if clauses.is_empty() {
@@ -4961,14 +5053,19 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
         }
         Body::Leaf(leaf) => ts_leaf_statements(leaf),
         Body::GroupBy { .. } => Err("a group-by is an expression, not a statement".to_string()),
-        Body::Sequence { stmts, tail } => {
+        Body::Sequence {
+            stmts,
+            tail,
+            tail_terminator,
+        } => {
+            let end = if tail_terminator.is_open() { "" } else { ";" };
             // One early return and a tail is a conditional expression:
             // if (c) return a; return b;  ==  return c ? a : b;
-            if let ([rheo_reason::adapter::Stmt::ReturnIf { cond, value }], Some(tail)) =
+            if let ([rheo_reason::adapter::Stmt::ReturnIf { cond, value, .. }], Some(tail)) =
                 (stmts.as_slice(), tail)
             {
                 return Ok(Some(format!(
-                    "  return {cond} ? {value} : {tail};
+                    "  return {cond} ? {value} : {tail}{end}
 "
                 )));
             }
@@ -4978,7 +5075,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             // statements are spelled, or `pool` becomes `const pool`.
             let mut out = ts_sequence_with_tail(stmts, 1, tail.as_deref())?;
             if let Some(tail) = tail {
-                out.push_str(&format!("  return {tail};\n"));
+                out.push_str(&format!("  return {tail}{end}\n"));
             }
             Ok(Some(out))
         }
@@ -5045,7 +5142,10 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
         Body::State(steps) => {
             let mut out = String::new();
             for step in steps {
-                let call = state_call(&step.relation, &step.collection, &step.value);
+                let call = format!(
+                    "{};",
+                    state_call(&step.relation, &step.collection, &step.value)
+                );
                 match &step.guard {
                     Some(guard) => {
                         let condition = if guard.negated {
@@ -5161,16 +5261,16 @@ fn state_call(
 ) -> String {
     use rheo_reason::adapter::StateRelation;
     match relation {
-        StateRelation::InsertFront => format!("{collection}.unshift({value});"),
-        StateRelation::Append => format!("{collection}.push({value});"),
-        StateRelation::DropLast => format!("{collection}.pop();"),
-        StateRelation::DropFirst => format!("{collection}.shift();"),
-        StateRelation::Set => format!("{collection} = {value};"),
-        StateRelation::Add => format!("{collection} += {value};"),
-        StateRelation::Subtract => format!("{collection} -= {value};"),
-        StateRelation::Multiply => format!("{collection} *= {value};"),
-        StateRelation::Divide => format!("{collection} /= {value};"),
-        StateRelation::AppendText => format!("{collection} += {value};"),
+        StateRelation::InsertFront => format!("{collection}.unshift({value})"),
+        StateRelation::Append => format!("{collection}.push({value})"),
+        StateRelation::DropLast => format!("{collection}.pop()"),
+        StateRelation::DropFirst => format!("{collection}.shift()"),
+        StateRelation::Set => format!("{collection} = {value}"),
+        StateRelation::Add => format!("{collection} += {value}"),
+        StateRelation::Subtract => format!("{collection} -= {value}"),
+        StateRelation::Multiply => format!("{collection} *= {value}"),
+        StateRelation::Divide => format!("{collection} /= {value}"),
+        StateRelation::AppendText => format!("{collection} += {value}"),
     }
 }
 
@@ -5671,7 +5771,7 @@ fn ts_sequence_with_tail(
             // not `const`.
             // A quoted span may assign a captured binding (a closure mutating
             // its outer variable): the binding then needs `let`.
-            rheo_reason::adapter::Stmt::Store { value } => {
+            rheo_reason::adapter::Stmt::Store { value, .. } => {
                 for name in assigned_here(value) {
                     if !mutated.contains(&name) {
                         mutated.push(name);
@@ -5685,7 +5785,7 @@ fn ts_sequence_with_tail(
                     }
                 }
             }
-            rheo_reason::adapter::Stmt::Return { value } => {
+            rheo_reason::adapter::Stmt::Return { value, .. } => {
                 for name in assigned_here(value) {
                     if !mutated.contains(&name) {
                         mutated.push(name);
@@ -5725,31 +5825,35 @@ fn ts_sequence_with_tail(
             Stmt::Let {
                 decl,
                 value: Expr::Text(text) | Expr::Code(text),
+                terminator,
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
                 let binding = decl.split(':').next().unwrap_or(decl).trim();
                 let (word, name) = declaration_word(decl, mutated.iter().any(|m| m == binding));
-                out.push_str(&format!("{pad}{word} {name} = {text};\n"));
+                let end = if terminator.is_open() { "" } else { ";" };
+                out.push_str(&format!("{pad}{word} {name} = {text}{end}\n"));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
-            Stmt::Store { value } => {
+            Stmt::Store { value, terminator } => {
                 // The source's own assignment spelling is the statement's
                 // form; a compound place update has its own relation.
                 let value = reindent(value, &pad);
+                let end = if terminator.is_open() { "" } else { ";" };
                 if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
-                    out.push_str(&format!("{pad}{value};\n"));
+                    out.push_str(&format!("{pad}{value}{end}\n"));
                 }
             }
-            Stmt::Return { value } => {
+            Stmt::Return { value, terminator } => {
                 if rheo_reason::adapter::is_value_product(value) {
                     return Err("a tuple return is not declared for TypeScript".to_string());
                 }
+                let end = if terminator.is_open() { "" } else { ";" };
                 if value.trim().is_empty() {
-                    out.push_str(&format!("{pad}return;\n"));
+                    out.push_str(&format!("{pad}return{end}\n"));
                 } else {
-                    out.push_str(&format!("{pad}return {};\n", reindent(value, &pad)));
+                    out.push_str(&format!("{pad}return {}{end}\n", reindent(value, &pad)));
                 }
             }
             Stmt::Match { scrutinee, arms } => {
@@ -5772,13 +5876,18 @@ fn ts_sequence_with_tail(
                 }
                 out.push_str(&format!("{pad}}}\n"));
             }
-            Stmt::ReturnIf { cond, value } => {
+            Stmt::ReturnIf {
+                cond,
+                value,
+                terminator,
+            } => {
                 // A single returned arm is the flat clause's form, and the
                 // source that states it that way writes it without braces.
+                let end = if terminator.is_open() { "" } else { ";" };
                 let returned = if value.trim().is_empty() {
-                    "return;".to_string()
+                    format!("return{end}")
                 } else {
-                    format!("return {value};")
+                    format!("return {value}{end}")
                 };
                 let _ = inner;
                 out.push_str(&format!("{pad}if ({cond}) {returned}\n"));
@@ -5788,8 +5897,10 @@ fn ts_sequence_with_tail(
                 op,
                 value: mutated,
                 guard,
+                terminator,
             } => {
-                let call = state_call(op, collection, &value(mutated)?);
+                let end = if terminator.is_open() { "" } else { ";" };
+                let call = format!("{}{end}", state_call(op, collection, &value(mutated)?));
                 match guard {
                     Some(guard) => {
                         let cond = if guard.negated {
@@ -7505,7 +7616,7 @@ mod tests {
         let (statement, rest) = next_statement("this.items.push(item);").expect("append");
         assert!(rest.trim().is_empty());
         assert_eq!(
-            statement_clause(&statement).expect("a clause"),
+            statement_clause(&statement, true).expect("a clause"),
             vec!["appends `item` to `this.items`".to_string()]
         );
     }
@@ -8087,7 +8198,7 @@ export function unstyledTokens(length: number): number[] {
             let (statement, rest) = next_statement(source).expect("a statement");
             assert!(rest.trim().is_empty(), "{source}");
             assert_eq!(
-                statement_clause(&statement).expect("a clause"),
+                statement_clause(&statement, true).expect("a clause"),
                 vec![expected.to_string()],
                 "{tag}"
             );
@@ -8112,7 +8223,7 @@ export function unstyledTokens(length: number): number[] {
         let (statement, rest) = next_statement("if (c) this.count += 1;").expect("guarded");
         assert!(rest.trim().is_empty());
         assert_eq!(
-            statement_clause(&statement).expect("a clause"),
+            statement_clause(&statement, true).expect("a clause"),
             vec!["when `c`, then adds `1` to `this.count`".to_string()]
         );
     }
@@ -8135,7 +8246,7 @@ export function unstyledTokens(length: number): number[] {
                 "`{source}` is not a production"
             );
             assert_eq!(
-                statement_clause(&statement).expect("a clause"),
+                statement_clause(&statement, true).expect("a clause"),
                 vec![clause.to_string()],
                 "{source}"
             );
@@ -8181,7 +8292,7 @@ export function unstyledTokens(length: number): number[] {
                 "`{source}` is not a `sets`"
             );
             assert_eq!(
-                statement_clause(&statement).expect("a clause"),
+                statement_clause(&statement, true).expect("a clause"),
                 vec![clause.to_string()],
                 "{source}"
             );

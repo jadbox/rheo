@@ -20,17 +20,53 @@ pub struct Block {
     pub tail: Option<Tail>,
 }
 
+/// Whether the source ended a statement with its terminator. A terminated
+/// expression is a step; an open one is the body's value. The fact is the
+/// source's, never the writer's guess: a semicolon-free JavaScript statement
+/// keeps no `;`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Terminator {
+    Terminated,
+    Open,
+}
+
+/// The clause suffix a reader appends when the source wrote no terminator.
+/// It is a spelling, not a mechanism: the engine sets the effect's form to
+/// `open` and the writer omits the `;`.
+pub const UNTERMINATED: &str = " (unterminated)";
+
+impl Terminator {
+    /// Read the spelling the sentence carried: an open statement states
+    /// `open`; every other form is terminated.
+    pub fn of_form(form: &str) -> Self {
+        if form == "open" {
+            Terminator::Open
+        } else {
+            Terminator::Terminated
+        }
+    }
+
+    pub fn is_open(self) -> bool {
+        matches!(self, Terminator::Open)
+    }
+}
+
 /// A non-terminal statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     /// `let <decl> = <value>;` — the declaration is quoted whole.
-    Let { decl: String, value: Expr },
+    Let {
+        decl: String,
+        value: Expr,
+        terminator: Terminator,
+    },
     /// One element mutation of a collection, optionally guarded.
     Mutate {
         collection: String,
         op: StateRelation,
         value: Option<Expr>,
         guard: Option<Cond>,
+        terminator: Terminator,
     },
     /// A loop over a range or collection whose body is a block of
     /// statements (guarded pushes, local bindings).
@@ -96,11 +132,21 @@ pub enum Stmt {
         chained: bool,
     },
     /// A statement restated from its span (`lines.extend(…)`).
-    Store { value: String },
+    Store {
+        value: String,
+        terminator: Terminator,
+    },
     /// An early return: `if c { return v; }`.
-    ReturnIf { cond: String, value: String },
+    ReturnIf {
+        cond: String,
+        value: String,
+        terminator: Terminator,
+    },
     /// A bare return inside a block: `return v;`. An empty value is `return;`.
-    Return { value: String },
+    Return {
+        value: String,
+        terminator: Terminator,
+    },
     /// A dispatch on one scrutinee: `match s { pat => { … } }`. Arms are
     /// pattern and body, in source order.
     Match {
@@ -445,11 +491,12 @@ impl Block {
                 .chain(steps.iter().map(|(decl, value)| Stmt::Let {
                     decl: decl.clone(),
                     value: Expr::Text(value.clone()),
+                    terminator: Terminator::Terminated,
                 }))
                 .collect(),
                 tail: Some(Tail::Value(Expr::Text(tail.clone()))),
             },
-            Body::Sequence { stmts, tail } => Block {
+            Body::Sequence { stmts, tail, .. } => Block {
                 stmts: stmts.clone(),
                 tail: tail
                     .as_ref()
@@ -472,6 +519,7 @@ impl Block {
                     .map(|(decl, value)| Stmt::Let {
                         decl: decl.clone(),
                         value: Expr::Text(value.clone()),
+                        terminator: Terminator::Terminated,
                     })
                     .collect(),
                 tail: Some(Tail::Value(Expr::Text(tail.clone()))),
@@ -500,6 +548,7 @@ impl Block {
             return Ok(Body::Sequence {
                 stmts: self.stmts.clone(),
                 tail: None,
+                tail_terminator: Terminator::Terminated,
             });
         }
         // A fold first: the loop continuation's inverse.
@@ -522,6 +571,7 @@ impl Block {
                     Stmt::Let {
                         decl,
                         value: Expr::Text(value) | Expr::Code(value),
+                        ..
                     } => Ok((decl.clone(), value.clone())),
                     _ => Err("a loop continuation carries bindings".to_string()),
                 })
@@ -580,6 +630,7 @@ impl Block {
                         Stmt::Let {
                             decl,
                             value: Expr::Text(text) | Expr::Code(text),
+                            ..
                         } => Ok((decl.clone(), text.clone())),
                         _ => Err("a binding body carries quoted values".to_string()),
                     })
@@ -604,6 +655,7 @@ impl Block {
             return Ok(Body::Sequence {
                 stmts: self.stmts.clone(),
                 tail,
+                tail_terminator: Terminator::Terminated,
             });
         }
         match self.tail.as_ref().expect("checked above") {
@@ -649,7 +701,7 @@ impl Block {
         // through the unit clause.
         for stmt in &self.stmts {
             match stmt {
-                Stmt::Let { decl, value } => {
+                Stmt::Let { decl, value, .. } => {
                     if decl.trim().is_empty() {
                         return Err("a binding needs a declaration".to_string());
                     }
@@ -688,7 +740,7 @@ impl Block {
                         .validate()?;
                     }
                 }
-                Stmt::Store { value } => {
+                Stmt::Store { value, .. } => {
                     // A restated statement is an expression, a loop control, a
                     // block statement, or a declaration (`const { a, b } = x`).
                     let declaration = [
@@ -743,7 +795,7 @@ impl Block {
                         return Err(format!("`{value}` is not a statement expression"));
                     }
                 }
-                Stmt::ReturnIf { cond, value } => {
+                Stmt::ReturnIf { cond, value, .. } => {
                     // An empty value is a unit early return: `return;`.
                     if cond.trim().is_empty()
                         || (!value.trim().is_empty()
@@ -753,7 +805,7 @@ impl Block {
                         return Err("an early return needs a condition and a value".to_string());
                     }
                 }
-                Stmt::Return { value } => {
+                Stmt::Return { value, .. } => {
                     // A returned value may be a product: `return a, b` is one
                     // return of a tuple, the mirror of a product binding.
                     if !value.trim().is_empty()
@@ -911,6 +963,7 @@ impl Block {
                     op,
                     value,
                     guard,
+                    ..
                 } => {
                     if matches!(
                         *op,
@@ -1035,6 +1088,7 @@ fn stmt_of_step(step: &StateStep) -> Stmt {
     Stmt::Mutate {
         collection: step.collection.clone(),
         op: step.relation,
+        terminator: Terminator::Terminated,
         value: (!step.value.is_empty()).then(|| {
             if step.code {
                 Expr::Code(step.value.clone())
@@ -1057,6 +1111,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             op,
             value,
             guard,
+            ..
         } => Ok(StateStep {
             collection: collection.clone(),
             relation: *op,
@@ -1324,6 +1379,7 @@ mod tests {
             stmts: vec![Stmt::Let {
                 decl: String::new(),
                 value: Expr::Text("0".to_string()),
+                terminator: Terminator::Terminated,
             }],
             tail: None,
         };
@@ -1342,6 +1398,7 @@ mod tests {
                 op: StateRelation::Append,
                 value: None,
                 guard: None,
+                terminator: Terminator::Terminated,
             }],
             tail: None,
         };

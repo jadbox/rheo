@@ -295,7 +295,10 @@ fn canonical_sequence_reduce(stmts: &[crate::block::Stmt], tail: Option<&str>) -
     if stmts.len() != 2 {
         return None;
     }
-    let Stmt::Let { decl, value: seed } = &stmts[0] else {
+    let Stmt::Let {
+        decl, value: seed, ..
+    } = &stmts[0]
+    else {
         return None;
     };
     let Stmt::Loop {
@@ -334,6 +337,7 @@ fn canonical_sequence_reduce(stmts: &[crate::block::Stmt], tail: Option<&str>) -
         op,
         value,
         guard: inner,
+        ..
     } = mutate
     else {
         return None;
@@ -449,7 +453,7 @@ impl Body {
             // A statement run with a loop is loop-bearing, not a flat
             // sequence: the distinction is the operation-bearing denominator,
             // not a claim that the loop is already an operation.
-            Body::Sequence { stmts, tail } => {
+            Body::Sequence { stmts, tail, .. } => {
                 if canonical_sequence_reduce(stmts, tail.as_deref()).is_some() {
                     return Ok("reduce");
                 }
@@ -678,7 +682,7 @@ impl Body {
                 }
                 *default = numeric_spelling(default);
             }
-            Body::Sequence { stmts, tail } => {
+            Body::Sequence { stmts, tail, .. } => {
                 if let Some(mut reduce) = canonical_sequence_reduce(stmts, tail.as_deref()) {
                     reduce.clear_spelling();
                     *self = reduce;
@@ -970,6 +974,9 @@ pub enum Body {
     Sequence {
         stmts: Vec<crate::block::Stmt>,
         tail: Option<String>,
+        /// The tail's terminator, when the source wrote one. A JSX or generic
+        /// tail may be open; the writer then omits the `;`.
+        tail_terminator: crate::block::Terminator,
     },
     /// A statement run whose value is a declared mechanism body. The tail is
     /// the body itself, so each adapter spells its own syntax; a string tail
@@ -1208,6 +1215,17 @@ pub fn from_spec_block(spec: &Spec) -> Result<crate::block::Block, String> {
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
     if expression_shaped(spec) {
         return body_from_spec(spec);
+    }
+    // An open tail has no `Block` slot: keep the body the spec built, so the
+    // writer sees the source's terminator instead of a default `;`.
+    let body = body_from_spec(spec)?;
+    if let Body::Sequence {
+        tail_terminator: crate::block::Terminator::Open,
+        ..
+    } = &body
+    {
+        crate::block::Block::from_body(&body)?.validate()?;
+        return Ok(body);
     }
     from_spec_block(spec)?.to_body()
 }
@@ -1746,6 +1764,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Sequence {
             stmts: Vec::new(),
             tail: None,
+            tail_terminator: crate::block::Terminator::Terminated,
         });
     }
     if spec
@@ -2162,9 +2181,14 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
             .map(|(decl, value)| crate::block::Stmt::Let {
                 decl,
                 value: crate::block::Expr::Text(value),
+                terminator: crate::block::Terminator::Terminated,
             })
             .collect();
-        return Ok(Body::Sequence { stmts, tail: None });
+        return Ok(Body::Sequence {
+            stmts,
+            tail: None,
+            tail_terminator: crate::block::Terminator::Terminated,
+        });
     };
     let tail = tail_value;
     if steps.is_empty() {
@@ -2384,6 +2408,7 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
             "stmt" => {
                 prefix.push(crate::block::Stmt::Store {
                     value: effect.object.clone(),
+                    terminator: crate::block::Terminator::of_form(&effect.form),
                 });
                 continue;
             }
@@ -2391,6 +2416,7 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
                 prefix.push(crate::block::Stmt::Let {
                     decl: effect.subject.clone(),
                     value: value_expr(&effect.relation),
+                    terminator: crate::block::Terminator::of_form(&effect.form),
                 });
                 continue;
             }
@@ -2428,6 +2454,7 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Sequence {
             stmts: prefix,
             tail: None,
+            tail_terminator: crate::block::Terminator::Terminated,
         });
     }
     Ok(Body::ValueDispatch {
@@ -2627,6 +2654,7 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
             return Ok(Body::Sequence {
                 stmts: Vec::new(),
                 tail: Some(value),
+                tail_terminator: crate::block::Terminator::Terminated,
             });
         }
         tail = Some(value);
@@ -2635,9 +2663,18 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
     if stmts.is_empty() {
         return Err("an empty sequence".to_string());
     }
+    let tail = body_tail.or(tail);
+    // The last `return` clause states its own terminator; the writer keeps it.
+    let tail_terminator = effects
+        .iter()
+        .rev()
+        .find(|effect| effect.kind == "return")
+        .map(|effect| crate::block::Terminator::of_form(&effect.form))
+        .unwrap_or(crate::block::Terminator::Terminated);
     Ok(Body::Sequence {
         stmts,
-        tail: body_tail.or(tail),
+        tail,
+        tail_terminator,
     })
 }
 
@@ -2837,7 +2874,7 @@ fn declaration_effect(effect: &crate::spec::Effect) -> bool {
 fn build_sequence(
     effects: &[crate::spec::Effect],
 ) -> Result<(Vec<crate::block::Stmt>, Option<String>), String> {
-    use crate::block::{Cond, Stmt};
+    use crate::block::{Cond, Stmt, Terminator};
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut frames: Vec<Frame> = Vec::new();
     let mut tail = None;
@@ -2846,6 +2883,7 @@ fn build_sequence(
         match effect.kind {
             "stmt" => Ok(Stmt::Store {
                 value: effect.object.clone(),
+                terminator: Terminator::of_form(&effect.form),
             }),
             "state" => {
                 let op = StateRelation::from_name(&effect.relation)
@@ -2863,6 +2901,7 @@ fn build_sequence(
                     op,
                     value,
                     guard: None,
+                    terminator: Terminator::of_form(&effect.form),
                 })
             }
             other => Err(format!("a sequence carries no `{other}`")),
@@ -2894,6 +2933,7 @@ fn build_sequence(
                 let made = Stmt::Let {
                     decl: declared(effect),
                     value: value_expr(&effect.relation),
+                    terminator: Terminator::of_form(&effect.form),
                 };
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
@@ -2917,6 +2957,7 @@ fn build_sequence(
             "retif" => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
                 cond: effect.subject.clone(),
                 value: effect.object.clone(),
+                terminator: Terminator::of_form(&effect.form),
             }),
             "when" => {
                 // A flat chain keeps flat arms; a bracketed chain keeps blocks.
@@ -3147,6 +3188,7 @@ fn build_sequence(
             "stmt" if effect.form == "return" => {
                 open(&mut frames, &mut stmts)?.push(Stmt::Return {
                     value: effect.object.clone(),
+                    terminator: Terminator::Terminated,
                 })
             }
             "stmt" | "state" => {
@@ -3160,11 +3202,15 @@ fn build_sequence(
                     Some(cond) => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
                         cond: cond.text,
                         value,
+                        terminator: Terminator::of_form(&effect.form),
                     }),
                     // Inside a block a return is a statement; only the
                     // top-level clause sequence has a tail.
                     None if !frames.is_empty() => {
-                        open(&mut frames, &mut stmts)?.push(Stmt::Return { value })
+                        open(&mut frames, &mut stmts)?.push(Stmt::Return {
+                            value,
+                            terminator: Terminator::of_form(&effect.form),
+                        })
                     }
                     // `return;` at the end is no tail at all.
                     None if value.trim().is_empty() => {}
@@ -3697,7 +3743,7 @@ mod tests {
             crate::spec::project_prose("body", "`t` returns `2.5` when `n > 0`; otherwise `1.5`.")
                 .expect("spec");
         let body = body_from_spec(&spec).expect("body");
-        let Body::Sequence { stmts, tail } = &body else {
+        let Body::Sequence { stmts, tail, .. } = &body else {
             panic!("a guard chain is a sequence, not {body:?}");
         };
         assert_eq!(
@@ -3705,6 +3751,7 @@ mod tests {
             &[crate::block::Stmt::ReturnIf {
                 cond: "n > 0".to_string(),
                 value: "2.5".to_string(),
+                terminator: crate::block::Terminator::Terminated,
             }]
         );
         assert_eq!(tail.as_deref(), Some("1.5"));
@@ -3866,6 +3913,7 @@ mod tests {
             transform.prefix.push(crate::block::Stmt::Let {
                 decl: "x".to_string(),
                 value: crate::block::Expr::Text("1".to_string()),
+                terminator: crate::block::Terminator::Terminated,
             });
             transform.binders = Some(("a".to_string(), "b".to_string()));
             transform.copied = true;
@@ -4161,6 +4209,7 @@ mod tests {
             Stmt::Let {
                 decl: "mut count".to_string(),
                 value: Expr::Code("0usize".to_string()),
+                terminator: crate::block::Terminator::Terminated,
             },
             Stmt::Loop {
                 keyword: "for".to_string(),
@@ -4173,6 +4222,7 @@ mod tests {
                         op: StateRelation::Add,
                         value: Some(Expr::Code("1".to_string())),
                         guard: None,
+                        terminator: crate::block::Terminator::Terminated,
                     }],
                     otherwise: Vec::new(),
                     braced: true,
@@ -4185,6 +4235,7 @@ mod tests {
         let body = Body::Sequence {
             stmts,
             tail: Some("count".to_string()),
+            tail_terminator: crate::block::Terminator::Terminated,
         };
         assert_eq!(body.operation(), Ok("reduce"));
         let reduce = Body::Reduce {
@@ -4216,6 +4267,7 @@ mod tests {
             Stmt::Let {
                 decl: "mut acc".to_string(),
                 value: Expr::Code("0".to_string()),
+                terminator: crate::block::Terminator::Terminated,
             },
             Stmt::Loop {
                 keyword: "for".to_string(),
@@ -4228,6 +4280,7 @@ mod tests {
                         op: StateRelation::Add,
                         value: Some(Expr::Code("*x".to_string())),
                         guard: None,
+                        terminator: crate::block::Terminator::Terminated,
                     }],
                     otherwise: Vec::new(),
                     braced: true,
@@ -4240,6 +4293,7 @@ mod tests {
         let body = Body::Sequence {
             stmts,
             tail: Some("acc".to_string()),
+            tail_terminator: crate::block::Terminator::Terminated,
         };
         assert_eq!(body.operation(), Ok("reduce"));
         let reduce = Body::Reduce {
@@ -4272,6 +4326,7 @@ mod tests {
                     op: StateRelation::Add,
                     value: Some(Expr::Code("1".to_string())),
                     guard: None,
+                    terminator: crate::block::Terminator::Terminated,
                 }],
                 otherwise: Vec::new(),
                 braced: true,
@@ -4284,6 +4339,7 @@ mod tests {
                     op: StateRelation::Add,
                     value: Some(Expr::Code("1".to_string())),
                     guard: None,
+                    terminator: crate::block::Terminator::Terminated,
                 });
             }
             Body::Sequence {
@@ -4291,6 +4347,7 @@ mod tests {
                     Stmt::Let {
                         decl: "mut count".to_string(),
                         value: Expr::Code(seed.to_string()),
+                        terminator: crate::block::Terminator::Terminated,
                     },
                     Stmt::Loop {
                         keyword: "for".to_string(),
@@ -4301,6 +4358,7 @@ mod tests {
                     },
                 ],
                 tail: Some("count".to_string()),
+                tail_terminator: crate::block::Terminator::Terminated,
             }
         };
         assert_ne!(make("0.0", false).operation(), Ok("reduce"));
@@ -4313,6 +4371,7 @@ mod tests {
                 Stmt::Let {
                     decl: "let x".to_string(),
                     value: Expr::Code("1".to_string()),
+                    terminator: crate::block::Terminator::Terminated,
                 },
             );
         }
@@ -4359,11 +4418,13 @@ mod tests {
         let body = Body::Sequence {
             stmts: vec![loop_stmt],
             tail: None,
+            tail_terminator: crate::block::Terminator::Terminated,
         };
         assert_eq!(body.operation(), Err("loop"));
         let flat = Body::Sequence {
             stmts: Vec::new(),
             tail: None,
+            tail_terminator: crate::block::Terminator::Terminated,
         };
         assert_eq!(flat.operation(), Err("sequence"));
     }

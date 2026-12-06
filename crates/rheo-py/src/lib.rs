@@ -3053,7 +3053,7 @@ fn py_source(
             };
             Ok((format!("{head}\n    return {expression}\n"), expression))
         }
-        Body::Sequence { stmts, tail } => {
+        Body::Sequence { stmts, tail, .. } => {
             let mut out = format!("{head}\n");
             out.push_str(&py_sequence(stmts, 1, tail.as_deref())?);
             Ok((out.clone(), out))
@@ -3200,13 +3200,13 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
     let pad = "    ".repeat(indent);
     let inner = "    ".repeat(indent + 1);
     match stmt {
-        Stmt::Let { decl, value } => {
+        Stmt::Let { decl, value, .. } => {
             // The source's declaration is the surface: `out: dict[str, int]`
             // keeps its annotation. A `mut` is Rust's keyword, not Python's.
             let decl = decl.trim().trim_start_matches("mut ").trim();
             Ok(format!("{pad}{decl} = {}\n", py_expr(value)?))
         }
-        Stmt::Store { value } => {
+        Stmt::Store { value, .. } => {
             // `py_reindent` places the first line at the pad and each
             // continuation at the pad plus its own shift.
             let value = py_reindent(value, &pad);
@@ -3222,7 +3222,7 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             }
             Ok(format!("{value}\n"))
         }
-        Stmt::Return { value } => {
+        Stmt::Return { value, .. } => {
             if value.trim().is_empty() {
                 Ok(format!("{pad}return\n"))
             } else {
@@ -3232,12 +3232,13 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
                 Ok(format!("{pad}return {}\n", value.trim_start()))
             }
         }
-        Stmt::ReturnIf { cond, value } => Ok(format!("{pad}if {cond}:\n{inner}return {value}\n")),
+        Stmt::ReturnIf { cond, value, .. } => Ok(format!("{pad}if {cond}:\n{inner}return {value}\n")),
         Stmt::Mutate {
             collection,
             op,
             value,
             guard,
+            ..
         } => {
             let call = py_state_call(op, collection, value.as_ref())?;
             match guard {

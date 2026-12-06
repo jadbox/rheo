@@ -39,10 +39,10 @@ fn expr(value: &Expr) -> Option<String> {
 /// spelling the Python reader uses.
 fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
     Some(match stmt {
-        Stmt::Let { decl, value } => {
+        Stmt::Let { decl, value, .. } => {
             format!("binds {} to {}", fenced(decl), fenced(&expr(value)?))
         }
-        Stmt::Return { value } => {
+        Stmt::Return { value, .. } => {
             if nested_return {
                 if value.trim().is_empty() {
                     // A guard on a bare return spells its nil: `then `return`` is
@@ -58,7 +58,7 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
                 format!("returns {}", fenced(value))
             }
         }
-        Stmt::ReturnIf { cond, value } => {
+        Stmt::ReturnIf { cond, value, .. } => {
             let returned = if value.trim().is_empty() {
                 "return nothing".to_string()
             } else {
@@ -66,12 +66,13 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             };
             format!("when {}, then {}", fenced(cond), fenced(&returned))
         }
-        Stmt::Store { value } => format!("then {}", fenced(value)),
+        Stmt::Store { value, .. } => format!("then {}", fenced(value)),
         Stmt::Mutate {
             collection,
             op,
             value,
             guard,
+            ..
         } => {
             let name = relation_name(op);
             let mut text = match (name, value) {
@@ -372,6 +373,7 @@ mod conjunction_tests {
                     "0".to_string(),
                     vec![Stmt::Store {
                         value: "a()".to_string(),
+                        terminator: crate::block::Terminator::Terminated,
                     }],
                     Some("v".to_string()),
                     true,

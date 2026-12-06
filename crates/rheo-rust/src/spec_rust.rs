@@ -439,7 +439,7 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
-        Body::Sequence { stmts, tail } => {
+        Body::Sequence { stmts, tail, .. } => {
             let signature =
                 signature.ok_or("a statement body needs the declared signature of the function")?;
             let name = signature
@@ -1712,9 +1712,10 @@ fn rust_sequence(
             Stmt::Let {
                 decl,
                 value: Expr::Text(text) | Expr::Code(text),
+                ..
             } => out.push_str(&format!("{pad}let {decl} = {};\n", reindent(text, &pad))),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
-            Stmt::Store { value } => {
+            Stmt::Store { value, .. } => {
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
@@ -1737,7 +1738,7 @@ fn rust_sequence(
                     out.push_str(&format!("{pad}{};\n", reindent(&value, &pad)));
                 }
             }
-            Stmt::Return { value } => {
+            Stmt::Return { value, .. } => {
                 // In a unit function, a control expression or macro at the
                 // tail is a statement: the source writes `match …` or
                 // `println!(…);`, not `return …`. A return inside an arm is an
@@ -1766,11 +1767,11 @@ fn rust_sequence(
                     // block statement needs braces.
                     if *inline {
                         let text = match body.as_slice() {
-                            [Stmt::Store { value }] => Some(value.clone()),
-                            [Stmt::Return { value }] if value.trim().is_empty() => {
+                            [Stmt::Store { value, .. }] => Some(value.clone()),
+                            [Stmt::Return { value, .. }] if value.trim().is_empty() => {
                                 Some("return".to_string())
                             }
-                            [Stmt::Return { value }] => Some(format!("return {value}")),
+                            [Stmt::Return { value, .. }] => Some(format!("return {value}")),
                             _ => None,
                         };
                         if let Some(text) = text {
@@ -1787,7 +1788,7 @@ fn rust_sequence(
                 }
                 out.push_str(&format!("{pad}}}\n"));
             }
-            Stmt::ReturnIf { cond, value } => {
+            Stmt::ReturnIf { cond, value, .. } => {
                 if rheo_reason::adapter::is_value_product(value) {
                     return Err("a tuple return is not declared for Rust".to_string());
                 }
@@ -1803,6 +1804,7 @@ fn rust_sequence(
                 op,
                 value: mutated,
                 guard,
+                ..
             } => {
                 let call = rust_state_call(collection, op, mutated.as_ref())?;
                 match guard {

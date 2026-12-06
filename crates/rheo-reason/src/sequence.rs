@@ -873,7 +873,28 @@ fn branch_effects(then: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<
     }
 }
 
+/// One clause, with the source's terminator spelling. The reader appends
+/// ` (unterminated)` when the source wrote no `;`; the suffix is removed here
+/// and the statement effects it produced carry `form = open`.
 fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
+    let clause = clause.trim();
+    let (clause, open) = match clause.strip_suffix(crate::block::UNTERMINATED) {
+        Some(rest) => (rest.trim_end(), true),
+        None => (clause, false),
+    };
+    let start = effects.len();
+    let outcome = clause_effects_inner(clause, span, effects);
+    if open && outcome.is_some() {
+        for effect in &mut effects[start..] {
+            if matches!(effect.kind, "bind" | "state" | "stmt" | "return" | "retif") {
+                effect.form = "open".to_string();
+            }
+        }
+    }
+    outcome
+}
+
+fn clause_effects_inner(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
     let clause = clause.trim();
     if let Some(rest) = clause.strip_prefix("declares ")
         && let Some((name, ty)) = rest.split_once(" to be ")
@@ -1930,7 +1951,8 @@ mod tests {
         assert_eq!(
             block.stmts,
             vec![crate::block::Stmt::Return {
-                value: "a".to_string()
+                value: "a".to_string(),
+                terminator: crate::block::Terminator::Terminated,
             }]
         );
         assert!(block.tail.is_none());

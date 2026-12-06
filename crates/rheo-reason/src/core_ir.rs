@@ -761,7 +761,7 @@ pub fn lower_body(body: &Body) -> CoreIR {
                 CoreIR::lit(separator.clone()),
             ],
         ),
-        Body::Sequence { stmts, tail } => {
+        Body::Sequence { stmts, tail, .. } => {
             let mut items: Vec<CoreIR> = stmts.iter().map(lower_stmt).collect();
             if let Some(tail) = tail {
                 items.push(CoreIR::lit(tail.clone()));
@@ -990,7 +990,7 @@ fn relation_name(relation: StateRelation) -> &'static str {
 
 fn lower_stmt(stmt: &Stmt) -> CoreIR {
     match stmt {
-        Stmt::Let { decl, value } => CoreIR::app(
+        Stmt::Let { decl, value, .. } => CoreIR::app(
             "stmt.let",
             vec![CoreIR::lit(decl.clone()), lower_expr(value)],
         ),
@@ -999,6 +999,7 @@ fn lower_stmt(stmt: &Stmt) -> CoreIR {
             op,
             value,
             guard,
+            ..
         } => CoreIR::app(
             "stmt.mutate",
             vec![
@@ -1128,12 +1129,12 @@ fn lower_stmt(stmt: &Stmt) -> CoreIR {
             },
             span: None,
         },
-        Stmt::Store { value } => CoreIR::app("stmt.store", vec![CoreIR::lit(value.clone())]),
-        Stmt::ReturnIf { cond, value } => CoreIR::app(
+        Stmt::Store { value, .. } => CoreIR::app("stmt.store", vec![CoreIR::lit(value.clone())]),
+        Stmt::ReturnIf { cond, value, .. } => CoreIR::app(
             "stmt.return_if",
             vec![CoreIR::lit(cond.clone()), CoreIR::lit(value.clone())],
         ),
-        Stmt::Return { value } => CoreIR::app("stmt.return", vec![CoreIR::lit(value.clone())]),
+        Stmt::Return { value, .. } => CoreIR::app("stmt.return", vec![CoreIR::lit(value.clone())]),
         Stmt::Match { scrutinee, arms } => CoreIR::app(
             "stmt.match",
             vec![
@@ -1345,6 +1346,7 @@ mod tests {
             Stmt::Let {
                 decl: "mut count".to_string(),
                 value: Expr::Code("0usize".to_string()),
+                terminator: crate::block::Terminator::Terminated,
             },
             Stmt::Loop {
                 keyword: "for".to_string(),
@@ -1357,6 +1359,7 @@ mod tests {
                         op: StateRelation::Add,
                         value: Some(Expr::Code("1".to_string())),
                         guard: None,
+                        terminator: crate::block::Terminator::Terminated,
                     }],
                     otherwise: Vec::new(),
                     braced: true,
@@ -1369,6 +1372,7 @@ mod tests {
         let body = Body::Sequence {
             stmts,
             tail: Some("count".to_string()),
+            tail_terminator: crate::block::Terminator::Terminated,
         };
         assert!(matches!(body.lower().node, Node::Fold(_)));
     }
