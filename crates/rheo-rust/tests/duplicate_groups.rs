@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{BodyFact, Class, cross_owner_groups, duplicate_groups};
+use rheo_rust::census::{BodyFact, Class, cascade_sites, cross_owner_groups, duplicate_groups};
 
 const BODY: &str = "pub fn a() -> i64 {\n    let x = 1;\n    x\n}\n";
 const CTOR: &str = "pub fn new() -> Self {\n    Self::default()\n}\n";
@@ -19,6 +19,7 @@ fn fact(file: &str, name: &str, source: &str, ret: &str, owner: Option<&str>) ->
         owner: owner.map(str::to_string),
         trait_impl: false,
         touches_private: false,
+        cascade: None,
         chars: 0,
         kinds: Vec::new(),
         core: Some(core),
@@ -121,4 +122,29 @@ fn a_cross_owner_duplicate_is_visible_but_a_trait_impl_is_not() {
         fact.touches_private = true;
     }
     assert!(cross_owner_groups(&accessors).is_empty());
+}
+
+/// A body that reads as a finite boolean cascade is a site when the table
+/// driver needs fewer checks than the source order; a non-cascade is absent.
+#[test]
+fn a_branch_cascade_is_one_cascade_site() {
+    let source = r#"
+const IRON: &str = "iron";
+const SKIN: &str = "skin";
+fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
+    let glove_mat = if heavy_armor { IRON } else if clothed { SKIN } else { SKIN };
+    glove_mat
+}
+"#;
+    let cascade = rheo_rust::core_ast::branch_cascade(source, "glove").expect("cascade");
+    let facts = vec![BodyFact {
+        cascade: Some(cascade),
+        ..fact("crates/demo/src/a.rs", "glove", BODY, "&str", None)
+    }];
+    let sites = cascade_sites(&facts);
+    assert_eq!(sites.len(), 1, "{sites:?}");
+    assert!(sites[0].checks_after < sites[0].checks_before);
+
+    // A body with no cascade field is not a site.
+    assert!(cascade_sites(&[fact("crates/demo/src/a.rs", "a", BODY, "i64", None)]).is_empty());
 }

@@ -195,6 +195,7 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         owner: None,
         trait_impl: false,
         touches_private: false,
+        cascade: None,
         chars: source.chars().count(),
         kinds,
         core: Some(core),

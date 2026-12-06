@@ -219,6 +219,23 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // The cascade sites: a finite boolean decision table whose optimized form
+    // needs fewer checks than the source order. A site is a projection; the
+    // writer and the covering test are separate gates.
+    let cascades = rheo_rust::census::cascade_sites(&facts);
+    if !cascades.is_empty() {
+        println!("cascade sites: {}", cascades.len());
+        for site in cascades.iter().take(10) {
+            println!(
+                "  {}:{} ({} -> {} checks, {} conditions)",
+                site.file.display(),
+                site.name,
+                site.checks_before,
+                site.checks_after,
+                site.conditions
+            );
+        }
+    }
     // S4.1: a doc/body contract pair is a finding with two citations. The
     // locator is in rheo-read; the law is the contract checker's.
     let contract_report = rheo_read::contracts::report(dir);
@@ -1248,6 +1265,7 @@ mod tests {
             owner: None,
             trait_impl: false,
             touches_private: false,
+            cascade: None,
             chars: 0,
             kinds: Vec::new(),
             core: None,

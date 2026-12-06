@@ -50,6 +50,9 @@ pub struct BodyFact {
     /// a free function cannot reach another type's field, so this is per-type
     /// scaffolding, not a duplicate operation. A method call is not a field.
     pub touches_private: bool,
+    /// The body reads as a finite boolean cascade (`if c { "A" } else ...`):
+    /// a decision table the S4.2 driver can synthesize a smaller one from.
+    pub cascade: Option<CoreIR>,
     /// The function slice's characters, for the surface measure.
     pub chars: usize,
     /// The `Spec` effect-kind sketch: spans, subjects, and literals dropped.
@@ -258,6 +261,11 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 (None, false)
             };
             let touches_private = core.is_some() && touches_private_state(slice);
+            let cascade = if slice.contains("if ") && slice.contains("else") {
+                crate::core_ast::branch_cascade(slice, &name).ok()
+            } else {
+                None
+            };
             let (site, guards) = match site_term(slice) {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
@@ -275,6 +283,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 owner,
                 trait_impl,
                 touches_private,
+                cascade,
                 chars,
                 kinds,
                 core,
@@ -464,6 +473,47 @@ pub fn cross_owner_groups(facts: &[BodyFact]) -> Vec<CrossOwnerGroup> {
             .len()
             .cmp(&a.members.len())
             .then(a.artifact.cmp(&b.artifact))
+    });
+    out
+}
+
+/// A body that reads as a finite boolean cascade whose optimized decision
+/// needs fewer checks than the source order. The site is a projection; the
+/// emitted `CoreIR` still needs a Rust writer and a covering test.
+#[derive(Clone, Debug)]
+pub struct CascadeSite {
+    pub file: PathBuf,
+    pub name: String,
+    pub conditions: usize,
+    pub checks_before: usize,
+    pub checks_after: usize,
+}
+
+/// Every accepted body whose cascade the S4.2 table driver shrinks, ranked by
+/// the checks it saves. A non-cascade or a cascade with no saving is absent.
+pub fn cascade_sites(facts: &[BodyFact]) -> Vec<CascadeSite> {
+    let mut out = Vec::new();
+    for fact in facts {
+        let Some(core) = &fact.cascade else {
+            continue;
+        };
+        let Ok(certificate) =
+            rheo_reason::adapter::synthesize_cascade(core, Default::default())
+        else {
+            continue;
+        };
+        if certificate.saves_checks() {
+            out.push(CascadeSite {
+                file: fact.file.clone(),
+                name: fact.name.clone(),
+                conditions: certificate.conditions.len(),
+                checks_before: certificate.original_checks,
+                checks_after: certificate.optimized_checks,
+            });
+        }
+    }
+    out.sort_by(|a, b| {
+        (b.checks_before - b.checks_after).cmp(&(a.checks_before - a.checks_after))
     });
     out
 }
