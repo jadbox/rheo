@@ -1280,6 +1280,9 @@ fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
 }
 
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
+    // A bare document name is resolved under `--root`, the sandbox the user
+    // named; the handlers all see the absolute path.
+    let args = &absolutize_documents(args);
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
@@ -1569,6 +1572,13 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     // `'@crates/foo compact'` is already `crates/foo compact`, so the path
     // becomes its own positional and the code router sees a directory.
     let positionals = leading_target_positionals(&common.positionals);
+    // A document named in the prompt resolves under `--root`, not the cwd.
+    let document = document_in_root(common.root.as_deref(), &prompt).or_else(|| {
+        let root = common.root.as_deref()?;
+        let first = positionals.first()?;
+        let path = root.join(first);
+        (path.is_file() && is_document_file(&path)).then(|| (path, prompt.clone()))
+    });
     let target = match common.request.targets.first() {
         Some(rheo_effect::Target::Dir(path)) if rheo_simplify::is_code_workspace_dir(path) => {
             rheo_simplify::TargetKind::CodeWorkspace(path.clone())
@@ -1589,7 +1599,13 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
             rheo_simplify::TargetKind::CodeFile(file.clone())
         }
         Some(_) | None => {
-            rheo_simplify::detect_target_kind(common.root.as_deref(), &positionals, &prompt)
+            // A prompt-named document is the target; `--root` is the action
+            // sandbox, not a code workspace, for a prose question.
+            if document.is_some() {
+                rheo_simplify::TargetKind::ProseDocument
+            } else {
+                rheo_simplify::detect_target_kind(common.root.as_deref(), &positionals, &prompt)
+            }
         }
     };
     // The neutral 9.0 intent is the routing vocabulary; simplify refines a
@@ -1606,7 +1622,8 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         rheo_effect::Intent::AuditLogic => rheo_simplify::AskIntent::AuditLogic,
         _ => rheo_simplify::AskIntent::Query,
     };
-    let prose_doc_path = document_in_question(&prompt)
+    let prose_doc_path = document
+        .as_ref()
         .map(|(path, _)| path.display().to_string())
         .or_else(|| match common.request.targets.first() {
             Some(rheo_effect::Target::Document(path)) => Some(path.display().to_string()),
@@ -4848,6 +4865,87 @@ const DOCUMENT_MARKERS: &[&str] = &[
 /// A document named in the prompt: `Use the file: ~/book.pdf` or a bare
 /// existing path (`./book.pdf who was luke?`). The clause is removed from the
 /// question, so the answer is about the question, not the path.
+/// A document named in the prompt and resolved under `--root`. A bare name
+/// that exists only relative to the root still counts.
+/// Rewrite a bare document token under `--root` to its absolute path, so the
+/// existing document resolver sees the file the user named.
+fn absolutize_documents(args: &[String]) -> Vec<String> {
+    let Some(root) = args
+        .windows(2)
+        .find(|pair| pair[0] == "--root")
+        .map(|pair| PathBuf::from(&pair[1]))
+    else {
+        return args.to_vec();
+    };
+    let mut out = Vec::with_capacity(args.len());
+    for (index, arg) in args.iter().enumerate() {
+        let is_root_value = index
+            .checked_sub(1)
+            .and_then(|previous| args.get(previous))
+            .is_some_and(|previous| previous == "--root");
+        if is_root_value || arg.starts_with("--") {
+            out.push(arg.clone());
+            continue;
+        }
+        // A transform names its own path under the root; the citation is that
+        // request path, not an absolute one.
+        if arg.trim_start().starts_with("replace ") {
+            out.push(arg.clone());
+            continue;
+        }
+        let mut rewritten = String::new();
+        let mut changed = false;
+        for (position, token) in arg.split(' ').enumerate() {
+            if position > 0 {
+                rewritten.push(' ');
+            }
+            let marked = token.strip_prefix('@').unwrap_or(token);
+            let bare = !marked.contains('/');
+            let path = root.join(marked);
+            if bare
+                && is_document_file(&path)
+                && !marked.is_empty()
+                && !Path::new(marked).is_file()
+            {
+                changed = true;
+                if token.starts_with('@') {
+                    rewritten.push('@');
+                }
+                rewritten.push_str(&path.display().to_string());
+            } else {
+                rewritten.push_str(token);
+            }
+        }
+        out.push(if changed { rewritten } else { arg.clone() });
+    }
+    out
+}
+
+fn document_in_root(root: Option<&Path>, question: &str) -> Option<(PathBuf, String)> {
+    if let Some(found) = document_in_question(question) {
+        return Some(found);
+    }
+    let root = root?;
+    for token in question.split_whitespace() {
+        let token = token.trim_matches(|ch: char| {
+            !ch.is_ascii_alphanumeric() && !matches!(ch, '/' | '.' | '_' | '-')
+        });
+        if token.is_empty() {
+            continue;
+        }
+        let path = root.join(token);
+        if path.is_file() && is_document_file(&path) {
+            let cleaned = question
+                .replace(token, " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Some((path, cleaned));
+        }
+    }
+    None
+}
+
 pub(crate) fn document_in_question(question: &str) -> Option<(PathBuf, String)> {
     marked_document(question).or_else(|| bare_document(question))
 }
@@ -7900,5 +7998,35 @@ mod tests {
             Err(error) => error,
         };
         assert_eq!(error, "`--limit` requires a positive number");
+    }
+
+    #[test]
+    fn a_bare_document_is_rewritten_under_root() {
+        let dir = std::env::temp_dir().join(format!("rheo-doc-abs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("notes.txt"), "x").expect("file");
+        let args: Vec<String> = ["--root", dir.to_str().unwrap(), "what does notes.txt say?"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let rewritten = absolutize_documents(&args);
+        assert!(
+            rewritten[2].contains(&dir.join("notes.txt").display().to_string()),
+            "{rewritten:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bare_document_resolves_under_root() {
+        let dir = std::env::temp_dir().join(format!("rheo-doc-root-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("notes.txt"), "x").expect("file");
+        assert!(
+            document_in_root(Some(&dir), "what does notes.txt say about the treaty?").is_some(),
+            "notes.txt under root"
+        );
+        assert!(document_in_root(Some(&dir), "what does other.txt say?").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
