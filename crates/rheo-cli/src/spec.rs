@@ -44,6 +44,7 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
         .filter(|change| match request.action {
             SpecAction::Delete => change.kind == Kind::Delete,
             SpecAction::Generate => change.kind == Kind::Generate,
+            SpecAction::UpdateSpec => change.kind == Kind::Update,
             SpecAction::Suggest | SpecAction::Match => true,
         })
         .collect();
@@ -285,6 +286,7 @@ fn action_label(action: SpecAction) -> &'static str {
         SpecAction::Match => "match",
         SpecAction::Delete => "delete",
         SpecAction::Generate => "generate",
+        SpecAction::UpdateSpec => "update_spec",
     }
 }
 

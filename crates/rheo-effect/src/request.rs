@@ -487,6 +487,9 @@ pub enum SpecAction {
     Match,
     Delete,
     Generate,
+    /// Reverse direction: propose prose updates to the spec document so it
+    /// reflects the current code instead of editing the code to match the spec.
+    UpdateSpec,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -514,7 +517,11 @@ pub enum SpecResolution {
 pub fn resolve_spec(prompt: &str, root: &Path) -> SpecResolution {
     let text = prompt.trim();
     let lower = text.to_ascii_lowercase();
-    let action = if lower.contains("delete") {
+    let action = if lower.starts_with("update ")
+        && (lower.contains("reflect") || lower.contains("match the code") || lower.contains("match ./"))
+    {
+        SpecAction::UpdateSpec
+    } else if lower.contains("delete") {
         SpecAction::Delete
     } else if lower.contains("match") {
         SpecAction::Match
@@ -627,18 +634,23 @@ fn explicit_spec(text: &str, lower: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// The document name after `match`, `follow the`, `for`, or `using`.
+/// The document name after `update`, `match`, `follow the`, `follow`, `for`, or `using`.
 fn spec_name(text: &str, lower: &str) -> Option<String> {
-    for cue in ["match ", "follow the ", "follow ", "for ", "using "] {
+    for cue in ["update ", "match ", "follow the ", "follow ", "for ", "using "] {
         let Some(start) = lower.find(cue) else {
             continue;
         };
         let rest = &text[start + cue.len()..];
+        let rest = rest
+            .strip_prefix("the ")
+            .or_else(|| rest.strip_prefix("The "))
+            .unwrap_or(rest);
         let token = rest
-            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '?' | '.' | ';' | ':'))
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '?' | ';' | ':'))
             .next()
             .unwrap_or("")
-            .trim_matches('`');
+            .trim_matches('`')
+            .trim_end_matches('.');
         return Some(token.to_string());
     }
     None
@@ -906,6 +918,14 @@ mod spec_tests {
                 spec: SpecSource::Document(document(&root)),
                 root: root.clone(),
                 action: SpecAction::Generate,
+            })
+        );
+        assert_eq!(
+            resolved("Update whitepaper to reflect the code"),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::UpdateSpec,
             })
         );
         assert_eq!(

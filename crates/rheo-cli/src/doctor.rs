@@ -128,7 +128,7 @@ pub fn run(probe: &Probe<'_>) -> Report {
 }
 
 /// A tool is on PATH when one of its directories holds an executable file.
-pub fn on_path(tool: &str) -> bool {
+pub(crate) fn on_path(tool: &str) -> bool {
     std::env::var_os("PATH")
         .map(|paths| {
             std::env::split_paths(&paths).any(|directory| {
@@ -140,7 +140,7 @@ pub fn on_path(tool: &str) -> bool {
 }
 
 /// Whether the workspace lexicon is found at or above `root`.
-pub fn find_lexicon(root: &Path) -> bool {
+pub(crate) fn find_lexicon(root: &Path) -> bool {
     let mut directory = Some(root);
     while let Some(current) = directory {
         if current.join("training/lexicons/wordnet-3.1/dict").is_dir() {
