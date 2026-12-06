@@ -3308,6 +3308,46 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             }
         }
     }
+    // A lexical synonym: `X is B` and the stated `X is C`, where B and C are
+    // WordNet synonyms, name one distinction. The derivation is labelled and
+    // cites the two claims; the synonym is the lexicon witness, not a fact.
+    if let Some(wordnet) = wordnet {
+        for premise in &admitted {
+            if premise.pattern != "definition" || premise_is_conclusion(premise) {
+                continue;
+            }
+            let subject = lemma(&premise.subject);
+            let object = lemma(&premise.object);
+            for synonym in wordnet.synonyms(&object) {
+                let target = (subject.clone(), lemma(&synonym));
+                let Some(conclusions) = by_subject_object.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if !matches!(conclusion.pattern.as_str(), "definition" | "instance")
+                        || conclusion.id == premise.id
+                        || concluded.contains(&conclusion.id)
+                        || !chain_precedes(premise, premise, conclusion)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "synonym".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!("p{}-p{}", premise.page, conclusion.page),
+                        witness: format!(
+                            "`{}` (p{}) and the synonym `{}` (p{})",
+                            premise.clause, premise.page, synonym, conclusion.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
+            }
+        }
+    }
     out
 }
 
@@ -3449,6 +3489,7 @@ pub fn document_set_cuts(reports: &[(&str, &CompactReport)], wordnet: &WordNet) 
             }
         }
     }
+
     out
 }
 

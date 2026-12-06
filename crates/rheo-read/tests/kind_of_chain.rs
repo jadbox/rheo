@@ -11,6 +11,49 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_synonym_definition_entails_its_name() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    let run = |text: &str| {
+        compact_prose(
+            text,
+            &wordnet,
+            None,
+            CompactOptions {
+                chapter: None,
+                pages: None,
+                condense: false,
+                core: false,
+                span_cut: false,
+            },
+        )
+        .expect("compact")
+    };
+    let report = run("Priya is an ophthalmologist.\n\nTherefore, Priya is an eye doctor.\n");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "synonym")
+        .unwrap_or_else(|| panic!("no synonym edge: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("ophthalmologist") && edge.witness.contains("eye doctor"),
+        "{edge:?}"
+    );
+    // A non-synonym name does not derive.
+    let mismatch = run("Priya is an ophthalmologist.\n\nTherefore, Priya is a carpenter.\n");
+    assert!(
+        mismatch
+            .entailments
+            .iter()
+            .all(|edge| edge.rule_id != "synonym"),
+        "{:?}",
+        mismatch.entailments
+    );
+}
+
+#[test]
 fn an_irregular_plural_chains() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

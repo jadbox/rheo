@@ -4128,6 +4128,18 @@ review rules for every change.
     Falsifier: an irregular plural is kept in a class bridge, or a noun lemma
     that is not an irregular plural is singularized.
 
+352. **A synonym definition is a labelled derivation, not a new fact.** `Priya
+    is an ophthalmologist` and the stated `Priya is an eye doctor` name one
+    distinction; the derivation (`synonym`) cites both claims, and the WordNet
+    synonym is the lexicon witness. Only a **stated** conclusion is marked, so
+    the law never invents a claim; a non-synonym name (`carpenter`) derives
+    nothing. Measured: the forallx `Priya -> eye doctor` edge fires (`synonym`);
+    the books are unchanged (Undivided 2867/4085, whitepaper 1191/1682,
+    `synonym=0` on them); `kind_of_chain` 8, `logic_corpus` 3, `prompts_holdout`
+    green; `rheo-read` fails only `bohm_gold` (input loss). Falsifier: a
+    non-synonym is derived, or a synonym claim is admitted without the stated
+    conclusion.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
