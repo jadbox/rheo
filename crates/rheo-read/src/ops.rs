@@ -4594,6 +4594,7 @@ pub fn compact_prose_with_pack(
             )
         })
         .collect();
+    let page_read_start = std::time::Instant::now();
     let mut page_causes: BTreeMap<(usize, usize), CoverageCause> = BTreeMap::new();
     let mut page_claims: BTreeSet<(usize, usize)> = BTreeSet::new();
     for page in reader::pages(&slice_text) {
@@ -4609,6 +4610,13 @@ pub fn compact_prose_with_pack(
             }
         }
     }
+    if profile {
+        eprintln!(
+            "profile page read: {} ms",
+            page_read_start.elapsed().as_millis()
+        );
+    }
+    let ledger_start = std::time::Instant::now();
     let mut seen_claims: BTreeMap<CanonicalClaimKey, usize> = BTreeMap::new();
     let mut sentences = Vec::new();
     let mut essential_count = 0usize;
@@ -5005,7 +5013,14 @@ pub fn compact_prose_with_pack(
         }
         emitted
     };
+    if profile {
+        eprintln!("profile sentence ledger: {} ms", ledger_start.elapsed().as_millis());
+    }
+    let near_start = std::time::Instant::now();
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
+    if profile {
+        eprintln!("profile near duplicates: {} ms", near_start.elapsed().as_millis());
+    }
 
     let lossless_keep = |_: usize, class: SentenceClass| {
         !matches!(
