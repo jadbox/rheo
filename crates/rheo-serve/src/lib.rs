@@ -1876,7 +1876,7 @@ impl Server {
             });
         }
         if let Some(reader) = self.reader.as_deref() {
-            let answer = self.reader_answer(reader, question, documents, target.as_deref(), json);
+            let answer = self.reader_answer(reader, question, documents, target.as_deref(), json, None);
             return Ok(match answer {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
@@ -1889,7 +1889,14 @@ impl Server {
             && let Some(scope) = self.library_scope(question)
         {
             let source = scope.path.to_string_lossy().to_string();
-            return match self.reader_answer(&source, question, documents, None, json) {
+            return match self.reader_answer(
+                &source,
+                question,
+                documents,
+                None,
+                json,
+                Some(&scope.entry),
+            ) {
                 Ok(answer) => {
                     let named = if json {
                         answer
@@ -2925,6 +2932,7 @@ impl Server {
         wordnet: &Path,
         verbnet: Option<&Path>,
         json: bool,
+        library_entry: Option<&str>,
     ) -> Command {
         let mut command = Command::new(reader);
         rheo_effect::reader_contract(&mut command);
@@ -2952,6 +2960,9 @@ impl Server {
         if let Some(verbnet) = verbnet {
             command.arg("--verbnet").arg(verbnet);
         }
+        if let Some(entry) = library_entry {
+            command.env("RHEO_LIBRARY_ENTRY", entry);
+        }
         command
     }
 
@@ -2964,6 +2975,7 @@ impl Server {
         documents: &[Document],
         target: Option<&Path>,
         json: bool,
+        library_entry: Option<&str>,
     ) -> Result<String, String> {
         let question = question.trim();
         if question.is_empty() {
@@ -2993,6 +3005,7 @@ impl Server {
             &wordnet,
             verbnet.as_deref(),
             json,
+            library_entry,
         );
         let output = command
             .output()
@@ -6033,6 +6046,58 @@ mod tests {
     }
 
     #[test]
+    fn the_json_automatic_library_answer_names_the_entry_in_its_basis() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-auto-json-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        fs::create_dir_all(&library_dir).unwrap();
+        fs::write(library_dir.join("door.md"), "The door is open.\n").unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        if reader_binary().is_none() {
+            eprintln!("skip: no rheo-read binary");
+            unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let messages = json!([
+            {"role": "user", "content": "What is the door? Respond in JSON."}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        let envelope: Value = serde_json::from_str(content).expect("reader envelope");
+        assert_eq!(envelope["source"]["kind"], "library", "{content}");
+        assert_eq!(envelope["source"]["entry"], "door.md", "{content}");
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt() {
         let dir = std::env::temp_dir().join(format!("rheo-declared-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -6167,10 +6232,33 @@ mod tests {
             Path::new("/wn"),
             None,
             true,
+            None,
         );
         let ask = args(&ask);
         let at = ask.iter().position(|arg| arg == "--cache").expect("ask cache");
         assert_eq!(ask[at + 1], service.reader_cache().to_string_lossy());
+        let library = service.reader_command(
+            reader,
+            "q",
+            &[std::path::PathBuf::from("a.md")],
+            Path::new("/wn"),
+            None,
+            true,
+            Some("door.md"),
+        );
+        let env: Vec<(String, String)> = library
+            .get_envs()
+            .filter_map(|(key, value)| {
+                Some((
+                    key.to_string_lossy().into_owned(),
+                    value?.to_string_lossy().into_owned(),
+                ))
+            })
+            .collect();
+        assert!(
+            env.contains(&("RHEO_LIBRARY_ENTRY".to_string(), "door.md".to_string())),
+            "{env:?}"
+        );
         let compact = service.compact_command(reader, Path::new("a.md"), Path::new("/wn"), &[], true);
         let compact = args(&compact);
         let at = compact

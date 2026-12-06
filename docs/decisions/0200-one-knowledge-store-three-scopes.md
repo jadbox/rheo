@@ -156,11 +156,15 @@ line and `definition: door = open` for the library entry `door.md`. The shared
 content key test (`a_shared_content_key_enters_the_service_pack_once`) remains
 **2 scopes, 1 signed**.
 
-**Named boundaries.** The automatic library answer names its source in text
-mode. A caller that requests a JSON answer receives the reader envelope without
-a library-source field; carrying the entry into the envelope is the next
-attribution slice. The pack remains the consumer for the declared contradiction;
-the answer path is the reader’s own answer. The pack is per-document; the global-library scope and the
+**JSON library attribution (C7.524).** `reader_command` sets
+`RHEO_LIBRARY_ENTRY=<entry>` for the automatic library answer. The reader’s
+`--json` envelope therefore carries
+`source: {"kind":"library","entry":"door.md"}`. Test
+`the_json_automatic_library_answer_names_the_entry_in_its_basis` parses the
+envelope content and asserts both fields. The text path keeps the
+`source: library door.md` line. The command test asserts the environment
+variable. The pack remains the consumer for the declared contradiction; the
+answer path is the reader’s own answer. The pack is per-document; the global-library scope and the
 session scope are both content-addressed but the union is the service's current
 document set, not yet a pack-level manifest merge. The session knowledge key assumes no roster; a `--roster` token changes
 the reader's key, so the manifest label is advisory for that case. The global
