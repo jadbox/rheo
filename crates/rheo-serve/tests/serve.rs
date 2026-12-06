@@ -57,6 +57,7 @@ fn base64(bytes: &[u8]) -> String {
 
 struct Service {
     bind: String,
+    root: PathBuf,
     state: PathBuf,
     library: PathBuf,
 }
@@ -119,6 +120,7 @@ impl Service {
         let bind = format!("127.0.0.1:{port}");
         let service = Self {
             bind: bind.clone(),
+            root: dir.clone(),
             state: dir.join("state"),
             library: library.clone(),
         };
@@ -1635,6 +1637,58 @@ fn a_third_webfetch_in_one_request_refuses() {
     assert!(
         chat_text(&third).contains("webfetch_limit"),
         "{third}"
+    );
+    service.stop();
+}
+
+#[test]
+fn a_replace_prompt_patches_only_the_matched_spans() {
+    let service = Service::start("transform");
+    wait_for_health(&service);
+    let path = service.root.join("notes.md");
+    fs::write(&path, "dog Dogs hotdogs dogs dogs\n").expect("notes");
+    let answer = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content": r#"replace "dogs" with "cats" in notes.md"#}]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    assert_eq!(envelope["status"], "ok", "{envelope}");
+    assert!(envelope["source"]["kind"] == "explicit", "{envelope}");
+    let spec = envelope["artifact"]["spec"].as_str().expect("spec");
+    assert!(spec.contains(r#""matches":2"#), "{spec}");
+    let diff = envelope["artifact"]["rendered"].as_str().expect("diff");
+    assert!(diff.contains("-dog Dogs hotdogs dogs dogs"), "{diff}");
+    assert!(diff.contains("+dog Dogs hotdogs cats cats"), "{diff}");
+    assert_eq!(
+        fs::read_to_string(&path).expect("read"),
+        "dog Dogs hotdogs cats cats\n"
+    );
+    service.stop();
+}
+
+#[test]
+fn a_replace_prompt_refuses_binary_and_code_inputs() {
+    let service = Service::start("transform-refuse");
+    wait_for_health(&service);
+    let path = service.root.join("binary.md");
+    fs::write(&path, [0xff, 0x00, 0x01]).expect("binary");
+    let answer = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content": r#"replace "dogs" with "cats" in binary.md"#}]),
+    );
+    assert!(chat_text(&answer).contains("binary"), "{answer}");
+    assert_eq!(fs::read(&path).expect("read"), [0xff, 0x00, 0x01]);
+
+    let answer = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content": r#"replace "dogs" with "cats" in src/lib.rs"#}]),
+    );
+    assert!(
+        chat_text(&answer).contains("code_identifier_requires_lsp"),
+        "{answer}"
     );
     service.stop();
 }

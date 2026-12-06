@@ -1282,6 +1282,17 @@ impl Server {
         if let Some(slots) = explicit_lookup_plan(&prompt) {
             return Ok(self.plan_intent(catalog, &slots));
         }
+        // A prose span transform: the certificate is the oracle, the file is
+        // written only after the postcondition verifies, and a code path or a
+        // binary file refuses before any edit. A recognized-but-refused shape
+        // (a code path) must not fall through to the blind `sed` plan.
+        match rheo_code::transform::intent::parse(&prompt) {
+            Ok(request) => return Ok(self.apply_transform(&request)),
+            Err(refusal) if refusal.code != "intent_shape" => {
+                return Ok(Intent::Refuse(refusal.to_string()));
+            }
+            Err(_) => {}
+        }
         if let Some((name, arguments)) = explicit_tool_call(&prompt) {
             match self.declared_tool_call(
                 catalog,
@@ -1932,6 +1943,48 @@ impl Server {
             next.arguments.clone(),
             web_fetch_count(catalog, messages),
         )
+    }
+
+    /// Plan, verify, and write a prose transform under the workspace root.
+    fn apply_transform(
+        &self,
+        request: &rheo_code::transform::intent::TransformIntent,
+    ) -> Intent {
+        let target = match rheo_tool::policy::guard_path(self.host.root(), &request.path) {
+            Ok(target) => target,
+            Err(reason) => return Intent::Refuse(reason),
+        };
+        let matcher = rheo_code::transform::matcher::Matcher::exact_word(request.find.clone());
+        let plan = match rheo_code::transform::plan_path(&target, matcher, &request.replace, 1000) {
+            Ok(plan) => plan,
+            Err(refusal) => return Intent::Refuse(refusal.to_string()),
+        };
+        let certificate = match rheo_code::transform::apply_to_path(&plan) {
+            Ok(certificate) => certificate,
+            Err(refusal) => return Intent::Refuse(refusal.to_string()),
+        };
+        let target_text = target.display().to_string();
+        let spec = json!({
+            "claim": certificate.spec.claim,
+            "file": target_text,
+            "matches": certificate.spec.matches.len(),
+            "postcondition": {
+                "old": certificate.spec.postcondition.old,
+                "new": certificate.spec.postcondition.new,
+            },
+            "before": format!("{:016x}", certificate.before_hash),
+            "after": format!("{:016x}", certificate.after_hash),
+        });
+        let envelope = rheo_effect::Envelope::artifact(
+            Some(target_text.clone()),
+            rheo_effect::Basis::Explicit {
+                target: target_text.clone(),
+            },
+            serde_json::to_string(&spec).unwrap_or_default(),
+            certificate.diff,
+            vec![rheo_effect::Basis::Explicit { target: target_text }],
+        );
+        Intent::Direct(serde_json::from_str(&envelope.render()).unwrap_or(Value::Null))
     }
 
     /// Execute one reserved MCP lookup and project its bytes as `External`.
