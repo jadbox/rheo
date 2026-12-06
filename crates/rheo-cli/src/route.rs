@@ -14,15 +14,6 @@ pub(crate) use rheo_effect::request::{
     missing_target as missing_at_path, strip_targets as strip_at_paths,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Intent {
-    Question,
-    Repair,
-    Construct,
-    Action,
-    Unsupported,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Request {
     Question { prompt: String },
@@ -33,13 +24,13 @@ pub(crate) enum Request {
 }
 
 impl Request {
-    pub(crate) fn intent(&self) -> Intent {
+    pub(crate) fn intent(&self) -> rheo_effect::Intent {
         match self {
-            Self::Question { .. } => Intent::Question,
-            Self::Repair { .. } => Intent::Repair,
-            Self::Construct { .. } => Intent::Construct,
-            Self::Action { .. } => Intent::Action,
-            Self::Unsupported { .. } => Intent::Unsupported,
+            Self::Question { .. } => rheo_effect::Intent::Question,
+            Self::Repair { .. } => rheo_effect::Intent::Repair,
+            Self::Construct { .. } => rheo_effect::Intent::Construct,
+            Self::Action { .. } => rheo_effect::Intent::Action,
+            Self::Unsupported { .. } => rheo_effect::Intent::Unsupported,
         }
     }
 }
@@ -489,14 +480,6 @@ pub(crate) fn shared_request(prompt: &str) -> Result<rheo_effect::Request, Strin
 
 /// The CLI's richer route projected onto the neutral intent. Repair,
 /// Construct, and Action are `Other` by name; the CLI's handler owns them.
-pub(crate) fn shared_intent(intent: Intent) -> rheo_effect::Intent {
-    match intent {
-        Intent::Question => rheo_effect::Intent::Question,
-        Intent::Unsupported => rheo_effect::Intent::Refuse,
-        Intent::Repair | Intent::Construct | Intent::Action => rheo_effect::Intent::Other,
-    }
-}
-
 pub(crate) fn classify(prompt: &str) -> Request {
     let prompt = prompt.trim().to_string();
     if is_repair(&prompt) {
@@ -578,7 +561,8 @@ pub(crate) fn is_repair(prompt: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Intent, classify};
+    use super::classify;
+    use rheo_effect::Intent;
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -822,29 +806,14 @@ mod tests {
         );
         assert_eq!(request.question, "what is x?");
 
+        // The CLI and the service classify the same document question.
         assert_eq!(
-            super::shared_intent(Intent::Question),
-            rheo_effect::Intent::Question
-        );
-        assert_eq!(
-            super::shared_intent(Intent::Repair),
-            rheo_effect::Intent::Other
-        );
-        assert_eq!(
-            super::shared_intent(Intent::Construct),
-            rheo_effect::Intent::Other
-        );
-        assert_eq!(
-            super::shared_intent(Intent::Action),
-            rheo_effect::Intent::Other
-        );
-        assert_eq!(
-            super::shared_intent(Intent::Unsupported),
-            rheo_effect::Intent::Refuse
-        );
-        assert_eq!(
-            super::shared_intent(classify(&prompt).intent()),
+            classify(&prompt).intent(),
             rheo_serve::shared_intent(&prompt)
+        );
+        assert_eq!(
+            classify(&prompt).intent(),
+            rheo_effect::Intent::Question
         );
     }
 }

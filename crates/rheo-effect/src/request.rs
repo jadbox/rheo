@@ -79,6 +79,12 @@ pub enum Intent {
     Compact,
     AuditLogic,
     Transform,
+    Repair,
+    Construct,
+    Action,
+    /// A code request outside the construction grammar: the adapter may still
+    /// answer it, else it refuses.
+    Unsupported,
     Refuse,
     Other,
 }

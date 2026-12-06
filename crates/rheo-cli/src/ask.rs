@@ -1598,7 +1598,7 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         rheo_simplify::AskIntent::Compact => rheo_effect::Intent::Compact,
         rheo_simplify::AskIntent::AuditLogic => rheo_effect::Intent::AuditLogic,
         rheo_simplify::AskIntent::Query => {
-            crate::route::shared_intent(crate::route::classify(&prompt).intent())
+            crate::route::classify(&prompt).intent()
         }
     };
     let intent = match neutral {

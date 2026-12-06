@@ -1487,6 +1487,8 @@ first-match lookup). TS table/e-graph/math appliers, real TS sites, and a nested
 count/push production join are named stop-losses, and the current measurements
 are in `tasks.md`.
 
+**One intent vocabulary.** `rheo_effect::Intent` is the routing vocabulary (`Question`, `Compact`, `AuditLogic`, `Transform`, `Repair`, `Construct`, `Action`, `Unsupported`, `Refuse`, `Other`). A surface may carry its own payload, but it must not define a second intent enum: the CLI's local duplicate is deleted, and a classification is the same value on both surfaces.
+
 **One request input.** `rheo_effect::request` owns the `@path` normalizer
 (`strip_targets`, `missing_target`): an existing file or directory is a target,
 an email or an unresolved mention stays prose, and a path-like target that does

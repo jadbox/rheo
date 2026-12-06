@@ -7,7 +7,8 @@
 
 use crate::ask;
 use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
-use crate::route::{self, Intent};
+use crate::route;
+use rheo_effect::Intent;
 use plugin_api::{
     CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
@@ -133,6 +134,13 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
             return Err(format!("refused: {}", rheo_build::refusal(&request.prompt)));
         }
         Intent::Action | Intent::Construct => {}
+        // The reader/transform intents are answered before this driver; an
+        // unclassified sentence keeps the action planner's attempt.
+        Intent::Compact
+        | Intent::AuditLogic
+        | Intent::Transform
+        | Intent::Refuse
+        | Intent::Other => {}
     }
 
     let root = request.root.clone().unwrap_or_else(|| PathBuf::from("."));
