@@ -4073,6 +4073,20 @@ review rules for every change.
     flaky `ask` discovery tests. Falsifier: the gate runs a scope that does not
     name the function, or a rewrite is accepted with no covering test.
 
+348. **An intransitive modal is a rule; the discourse marker is not the
+    subject.** `All cats can fly` has no object, so the modal branch refused it;
+    the modal + verb is the whole predicate (`rule(cats, can fly, "")`), and the
+    modal subject uses `subject_phrase`, so `Therefore, Fluffy can fly` is about
+    `fluffy`. Measured: Undivided essential **2863 -> 2867**, claims **4079 ->
+    4087**; whitepaper essential **1184 -> 1191**, claims **1665 -> 1682**;
+    doc-036 span cut **9.18% -> 8.53%** (the fuller ledger retains layout; the
+    recorded trade under decision 0191), render sound; `rheo-read` lib 180,
+    `compact_render` 44, `prompts_holdout` green. Falsifier: an intransitive
+    modal is refused, or a discourse marker stays in a modal subject. **Named
+    boundary:** the cat/Fluffy chain still needs a parenthetical-aside
+    normalization; that normalization regressed the frozen `prompts_holdout`
+    and the doc-036 floor, so it was reverted.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

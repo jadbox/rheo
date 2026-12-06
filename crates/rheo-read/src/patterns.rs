@@ -1126,7 +1126,7 @@ fn rules(
         )
     }) {
         let modal = tokens[index].as_str();
-        let subject = phrase(&tokens[..index], true);
+        let subject = subject_phrase(&tokens[..index]);
         if !subject.is_empty() && !is_discourse_subject(&subject) {
             let mut neg = matches!(modal, "cannot" | "can't");
             let mut cur = index + 1;
@@ -1162,7 +1162,13 @@ fn rules(
                     };
                     let object = phrase(&tokens[obj_start..], false);
                     let passive_modal = head == "be" && obj_start == cur + 2;
-                    if !object.is_empty() || passive_modal {
+                    // An intransitive modal (`All cats can fly`) has no object:
+                    // the modal + verb is the whole predicate.
+                    let intransitive = object.is_empty()
+                        && !passive_modal
+                        && verbs.contains(head)
+                        && !is_past_participle(head, verbs);
+                    if !object.is_empty() || passive_modal || intransitive {
                         out.push(PatternParse {
                             page,
                             sentence: sentence.to_string(),
@@ -1896,6 +1902,9 @@ mod tests {
             "have",
             "has",
             "had",
+            "fly",
+            "flies",
+            "flying",
         ]
         .into_iter()
         .map(str::to_string)
@@ -1930,6 +1939,26 @@ mod tests {
         // `which` is interrogative/relative, never a declarative subject.
         let question = parse_sentence("Which is green.", 1, &verbs());
         assert!(question.is_empty(), "{question:?}");
+    }
+
+    #[test]
+    fn an_intransitive_modal_is_a_rule() {
+        // `All cats can fly` has no object; the modal + verb is the predicate.
+        let parsed = parse_sentence("All cats can fly.", 1, &verbs());
+        assert!(
+            parsed.iter().any(|parse| parse.pattern == "rule"
+                && parse.subject == "cats"
+                && parse.verb.contains("can")),
+            "{parsed:?}"
+        );
+        // The conclusion's discourse marker is not the subject.
+        let conclusion = parse_sentence("Therefore, Fluffy can fly.", 1, &verbs());
+        assert!(
+            conclusion
+                .iter()
+                .any(|parse| parse.pattern == "rule" && parse.subject == "fluffy"),
+            "{conclusion:?}"
+        );
     }
 
     #[test]

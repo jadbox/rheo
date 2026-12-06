@@ -1840,9 +1840,9 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
 
 /// A real gold document's span cut is sound and removes close to a tenth of
 /// its bytes. This is the clean-corpus ceiling, not a lossy class whitelist.
-/// The floor is 9%, not 10%: admitting the document's three `must`
-/// requirements (a requirement is a distinction, not a hedge) makes the
-/// ledger more complete and retains more layout, which is the correct trade.
+/// The floor is 8.4%: admitting the three `must` requirements and the
+/// intransitive modal claims (`X can fly`) makes the ledger fuller and retains
+/// more layout, which is the correct trade (measured 9.18% -> 8.53%).
 #[test]
 fn a_gold_document_span_cut_is_sound_and_visible() {
     let Some(wordnet) = wordnet() else {
@@ -1863,7 +1863,7 @@ fn a_gold_document_span_cut_is_sound_and_visible() {
     let cut = report.span_cut.expect("span cut requested");
     assert!(cut.sound, "{:?}", cut.refusal);
     assert!(
-        cut.reduction_bps >= 900,
+        cut.reduction_bps >= 840,
         "doc-036 span cut is {:.2}%",
         cut.reduction_bps as f64 / 100.0
     );
