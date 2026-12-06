@@ -1494,6 +1494,8 @@ not exist is a named refusal. The CLI and the service share that grammar before
 any parser; the typed `Request`/`Target` seam is the next step, while the
 profile reader stays CLI-owned (the service passes its envelope through).
 
+**Every tool request has an importance.** A step is `Primary`, `Secondary`, or `Ancillary`; the selection ranks by that order (stable within a rank), keeps the request budget, and defers the rest with a receipt. The same scale orders MCP lookups, web fetches, and any future capability, so the order of operations is a law, not an accident of declaration.
+
 **A request fetches at most two URLs.** A third `webfetch` refuses `webfetch_limit` before the client is asked. The cap counts the fetches the payload already requested, so a long conversation cannot fan out. A tool result answers the turn that requested it; a newer user message starts a new turn and is not shadowed by the old result.
 
 **A text transform is span-certified.** An exact-word matcher reads the spans (case-sensitive, bounded by a non-word character), one edit per span; applying re-reads the file, checks the content hash (`stale` refuses), verifies the postcondition (`old == 0`, `new == N`), and emits a zero-context unified diff. A truncated scan, a binary file, a failed postcondition, or a code path refuses by name; a code path delegates to the language adapter, never a blind replace. A refusal writes nothing. The service resolves the request under the workspace root, writes only after the check, and returns the certificate artifact (matches, before/after hashes, diff); a recognized-but-refused shape does not fall through to a shell `sed` plan.
