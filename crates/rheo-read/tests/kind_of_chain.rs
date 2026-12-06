@@ -1,4 +1,4 @@
-use rheo_read::ops::{CompactOptions, class_closure, compact_prose};
+use rheo_read::ops::{CompactOptions, SentenceClass, class_closure, compact_prose};
 use rheo_read::wordnet::WordNet;
 
 fn wordnet() -> Option<WordNet> {
@@ -440,4 +440,69 @@ fn an_adjective_syllogism_instantiates_the_property() {
         collective.compacted_text
     );
 
+}
+
+#[test]
+fn an_inflected_rule_inherits_to_its_instance_and_is_cut() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    let run = |text: &str| {
+        compact_prose(
+            text,
+            &wordnet,
+            None,
+            CompactOptions {
+                chapter: None,
+                pages: None,
+                condense: false,
+                core: false,
+                span_cut: false,
+            },
+        )
+        .expect("compact")
+    };
+    let text = "Willard is a logician. All logicians wear funny hats. \
+                So Willard wears a funny hat.\n";
+    let report = run(text);
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "rule-inheritance")
+        .unwrap_or_else(|| panic!("no inflected rule chain: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("Willard") && edge.witness.contains("logicians"),
+        "{edge:?}"
+    );
+    assert!(
+        report.entailed_count >= 1,
+        "the inflected pair enters the core: {:?}",
+        report.entailments
+    );
+    assert!(
+        report.cuts.iter().any(|cut| cut.class == SentenceClass::Entailed
+            && cut.sentence.contains("Willard wears a funny hat")),
+        "{:?}",
+        report.cuts
+    );
+    // A different modifier, verb, or class is not the rule's instance.
+    for variant in [
+        "Willard is a logician. All logicians wear sad hats. \
+         So Willard wears a funny hat.\n",
+        "Willard is a logician. All logicians eat hats. \
+         So Willard wears a funny hat.\n",
+        "Willard is a musician. All logicians wear funny hats. \
+         So Willard wears a funny hat.\n",
+    ] {
+        let report = run(variant);
+        assert!(
+            report
+                .entailments
+                .iter()
+                .all(|edge| edge.rule_id != "rule-inheritance"),
+            "{variant}: {:?}",
+            report.entailments
+        );
+    }
 }

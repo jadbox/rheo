@@ -2853,6 +2853,33 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             format!("{head} {}", rest.join(" "))
         }
     };
+    // A rule predicate is a content verb plus an object phrase. The verb is
+    // lemmatized (`wears` = `wear`); a multiword modal keeps its modal word
+    // (`must wear`). The object keeps its modifiers and lemmatizes its head
+    // (last word: `funny hats` = `funny hat`), so one predicate key serves
+    // both the rule index and the instance target.
+    let verb_key = |verb: &str| -> String {
+        let mut words: Vec<String> = normalize_claim_term(verb)
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        if let Some(last) = words.last_mut() {
+            *last = wordnet
+                .map(|wordnet| wordnet.lemmatize(last.as_str()))
+                .unwrap_or_else(|| last.clone());
+        }
+        words.join(" ")
+    };
+    let object_key = |term: &str| -> String {
+        let mut words: Vec<String> = normalize_claim_term(term)
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        if let Some(last) = words.last_mut() {
+            *last = lemma(last.as_str());
+        }
+        words.join(" ")
+    };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     let mut defined_terms: BTreeSet<String> = BTreeSet::new();
@@ -2901,8 +2928,8 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             rule_conclusions
                 .entry((
                     lemma(&claim.subject),
-                    claim.verb.clone(),
-                    lemma(&claim.object),
+                    verb_key(&claim.verb),
+                    object_key(&claim.object),
                 ))
                 .or_default()
                 .push(claim);
@@ -3121,8 +3148,8 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                 }
                 let target = (
                     lemma(&premise.subject),
-                    rule.verb.clone(),
-                    lemma(&rule.object),
+                    verb_key(&rule.verb),
+                    object_key(&rule.object),
                 );
                 let Some(conclusions) = rule_conclusions.get(&target) else {
                     continue;
@@ -4054,7 +4081,7 @@ fn near_pairs(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, 
         if size < 4 {
             continue;
         }
-        let required = (7 * size + 9) / 10;
+        let required = (7 * size).div_ceil(10);
         let prefix_len = size - required + 1;
         let mut prefix: Vec<&str> = a.iter().map(String::as_str).collect();
         prefix.sort_by_key(|word| frequency.get(word).copied().unwrap_or(usize::MAX));
@@ -4766,6 +4793,7 @@ fn compact_prose_inner(
                 | "baroco"
                 | "dimatis"
                 | "transitive-reduction"
+                | "rule-inheritance"
                 | "sentence-conclusion"
                 | "pack-inheritance"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)

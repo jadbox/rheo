@@ -225,7 +225,7 @@ impl Reply {
             Verdict::Definition {
                 term,
                 claims,
-                evidence,
+                evidence: _,
             } => {
                 if let Some(profile) = &profile {
                     let support: Vec<bool> = claims
