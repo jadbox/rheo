@@ -3475,10 +3475,33 @@ fn split_disjunction<'a>(
     is_verb: &dyn Fn(&str) -> bool,
 ) -> Option<(&'a str, &'a str)> {
     let lower = body.to_ascii_lowercase();
-    if !lower.starts_with("either ") {
-        return None;
+    // `Either A or B` and a bare `A or B` are one disjunction when both sides
+    // carry a finite verb. A subordinate-led body (`If A or B, then C`) is left
+    // to `split_subordinate`; a quoted or long side is an extraction fragment,
+    // not a matrix disjunct.
+    let bare = !lower.starts_with("either ");
+    if bare {
+        let first = lower.split_whitespace().next().unwrap_or("");
+        if matches!(
+            first,
+            "if" | "when"
+                | "whenever"
+                | "unless"
+                | "while"
+                | "whereas"
+                | "because"
+                | "although"
+                | "though"
+                | "since"
+                | "after"
+                | "before"
+                | "until"
+                | "once"
+        ) {
+            return None;
+        }
     }
-    let rest = &body["either ".len()..];
+    let rest = if bare { body } else { &body["either ".len()..] };
     // `A, or B, or both` is a two-way disjunction with an additive tail, not a
     // third disjunct. Strip the idiom before the two-way split; a trailing
     // comma is punctuation, not a conjunct.
@@ -3490,7 +3513,13 @@ fn split_disjunction<'a>(
     let at = rest.find(" or ")?;
     let left = rest[..at].trim().trim_end_matches(',');
     let right = rest[at + " or ".len()..].trim().trim_end_matches(',');
-    if left.is_empty() || right.is_empty() {
+    if left.is_empty()
+        || right.is_empty()
+        || left.contains('"')
+        || right.contains('"')
+        || !plausible_conditional(left)
+        || !plausible_conditional(right)
+    {
         return None;
     }
     let has_verb = |text: &str| {
