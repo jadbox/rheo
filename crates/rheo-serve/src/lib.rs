@@ -1255,6 +1255,31 @@ impl Server {
             {
                 return Ok(intent);
             }
+            // A read result becomes the reasoner's program: the document's
+            // fenced `rhl` block answers the slot, and an unknown slot is the
+            // search premise.
+            if let Some((name, _)) = last_tool_call(messages)
+                && let Some((_path, query, research)) = read_chain_request(&prompt)
+                && read_tool(catalog).as_deref() == Some(name.as_str())
+                && let Some(program) = rhl_program(&prompt, &content)
+            {
+                let draft = json!({"program": program, "query": query}).to_string();
+                if let Some(Ok(value)) = self.direct_query(&draft, None, documents) {
+                    if value.get("status").and_then(Value::as_str) == Some("unknown")
+                        && let Some(research) = research
+                        && let Some(name) = research_tool(catalog)
+                    {
+                        return Ok(Intent::ToolCall {
+                            name,
+                            arguments: json!({"query": research}),
+                        });
+                    }
+                    return Ok(Intent::Direct(value));
+                }
+                return Ok(Intent::Refuse(
+                    "read: no reasoner answer for the document".to_string(),
+                ));
+            }
             if let Some((name, arguments)) = last_tool_call(messages) {
                 let external = catalog
                     .get(&name)
@@ -1379,6 +1404,18 @@ impl Server {
         }
         let system_program = system_program(messages);
         let allow_tools = !matches!(tool_choice.as_str(), Some("none"));
+        // A read request names the document the reasoner needs; the client's
+        // `read` tool fetches it before the slot is answered.
+        if allow_tools
+            && let Some((path, _, _)) = read_chain_request(&user)
+            && last_tool_call_name(messages).as_deref() != read_tool(catalog).as_deref()
+            && let Some(name) = read_tool(catalog)
+        {
+            return Ok(Intent::ToolCall {
+                name,
+                arguments: json!({"filePath": path}),
+            });
+        }
         // A resource lookup over the harness's own tools: the planner picks
         // the most important lookup (a declared `webfetch`, else `websearch`).
         // It proposes one tool call at a time; a capability miss falls through.
@@ -4077,6 +4114,47 @@ fn research_request(user: &str) -> Option<String> {
 /// The one search implementer: the catalog's `WebSearch` capability first, so
 /// the harness `websearch` is selected without a name heuristic. A legacy
 /// `perplexity_*` row remains the fallback.
+/// An explicit `{"read": path, "query": atom, "research": text}` request: the
+/// document the reasoner reads, the atom it answers, and the optional search.
+fn read_chain_request(user: &str) -> Option<(String, String, Option<String>)> {
+    let value: Value = serde_json::from_str(user).ok()?;
+    Some((
+        value.get("read")?.as_str()?.to_string(),
+        value.get("query")?.as_str()?.to_string(),
+        value
+            .get("research")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    ))
+}
+
+/// The one local read implementer.
+fn read_tool(catalog: &tooling::catalog::Catalog) -> Option<String> {
+    match catalog
+        .implementers(tooling::catalog::Capability::FileRead)
+        .as_slice()
+    {
+        [spec] => Some(spec.name.clone()),
+        _ => None,
+    }
+}
+
+/// The reasoner program a read result carries: a `.rhl` file is the program,
+/// a prose document contributes its first fenced `rhl` block.
+fn rhl_program(path: &str, content: &str) -> Option<String> {
+    if Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension == "rhl" || extension == "rheom")
+    {
+        return Some(content.to_string());
+    }
+    let start = content.find("```rhl")?;
+    let rest = &content[start + "```rhl".len()..];
+    let end = rest.find("```")?;
+    Some(rest[..end].trim().to_string())
+}
+
 fn research_tool(catalog: &tooling::catalog::Catalog) -> Option<String> {
     let searches = catalog.implementers(tooling::catalog::Capability::WebSearch);
     if let [spec] = searches.as_slice() {

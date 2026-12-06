@@ -1826,3 +1826,59 @@ fn an_unknown_reasoner_slot_searches_the_harness_and_answers_external() {
     );
     service.stop();
 }
+
+/// 9.6 literal read→reasoner→search: the client reads `README.md`, its fenced
+/// `rhl` block answers the slot, and an unknown slot becomes the search.
+#[test]
+fn a_read_document_feeds_the_reasoner_before_the_search() {
+    let service = Service::start("read-chain");
+    wait_for_health(&service);
+    let readme = "# Signatures\n\n```rhl\nsort agent.\nsort document.\npred sign(agent, document).\nfact @src(\"readme\") sign(bob, treaty).\n```\n";
+    fs::write(service.root.join("README.md"), readme).expect("readme");
+    let tools = rheo_tool::harness::tools();
+    let prompt =
+        r#"{"read":"README.md","query":"sign(alice,bob)","research":"Who signed the treaty?"}"#;
+
+    let first = chat_with_tools(&service, tools.clone(), prompt);
+    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    let call = &first["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "read", "{first}");
+    let arguments: Value =
+        serde_json::from_str(call["arguments"].as_str().expect("arguments")).expect("args");
+    assert_eq!(arguments["filePath"], "README.md");
+
+    let second = chat_messages(
+        &service,
+        tools.clone(),
+        json!([
+            {"role":"user","content":prompt},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function",
+                "function":{"name":"read","arguments":"{\"filePath\":\"README.md\"}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":readme}
+        ]),
+    );
+    assert_eq!(second["choices"][0]["finish_reason"], "tool_calls", "{second}");
+    let call = &second["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "websearch", "{second}");
+    let arguments: Value =
+        serde_json::from_str(call["arguments"].as_str().expect("arguments")).expect("args");
+    assert_eq!(arguments["query"], "Who signed the treaty?");
+
+    let third = chat_messages(
+        &service,
+        tools,
+        json!([
+            {"role":"user","content":prompt},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function",
+                "function":{"name":"read","arguments":"{\"filePath\":\"README.md\"}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":readme},
+            {"role":"assistant","tool_calls":[{"id":"call_2","type":"function",
+                "function":{"name":"websearch","arguments":"{\"query\":\"Who signed the treaty?\"}"}}]},
+            {"role":"tool","tool_call_id":"call_2","content":"Alice signed the treaty."}
+        ]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&third)).expect("envelope");
+    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
+    assert_eq!(envelope["source"]["tool"], "websearch");
+    service.stop();
+}
