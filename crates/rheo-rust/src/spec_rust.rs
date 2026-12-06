@@ -3886,4 +3886,40 @@ mod argmin_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn the_argmin_writer_re_reads_to_the_same_body_key() {
+        use rheo_reason::adapter::{
+            ArgTarget, Body, KeyOrder, NoWinner, Tie, Transform,
+        };
+        let body = Body::ArgMin {
+            transform: Transform {
+                collection: "candidates".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: ("x".to_string(), "x.score".to_string()),
+            target: ArgTarget::Element,
+            tie: Tie::First,
+            order: KeyOrder::Total,
+            no_winner: NoWinner::Partial,
+        };
+        let generated = synth_rust_body(
+            &body,
+            Some("fn pick(candidates: Vec<Item>) -> Option<Item>"),
+            "pick",
+        )
+        .expect("writer");
+        let read = match crate::core_ast::body_from_ast(&generated.source, "pick") {
+            Ok(body) => body,
+            Err(error) => panic!("read: {error}\nsource: {}", generated.source),
+        };
+        assert_eq!(body.key(), read.key(), "source: {}", generated.source);
+    }
 }

@@ -9,8 +9,9 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp, JoinBody,
-    JoinGuards, JoinShape, MathShape, Reduction, Shape, Theory, Transform, synthesize,
+    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp,
+    JoinBody, JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape, Theory,
+    Tie, Transform, synthesize,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -25,6 +26,9 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
         return Err("a loop body is a block".to_string());
     }
     let statements = named_children(body);
+    if let Some(body) = build_argmin(&statements, source) {
+        return Ok(body);
+    }
     if let Some(body) = accumulator(&statements, source) {
         return Ok(body);
     }
@@ -1271,6 +1275,83 @@ fn build_filter_map(statements: &[tree_sitter::Node], source: &str) -> Option<Bo
         collection: format!("{pages}.flat_map(|{page}| {sentences})"),
         param: sentence.to_string(),
         value,
+    })
+}
+
+/// One tail `.into_iter()/.iter().min_by_key(|x| key)` expression is the
+/// engine's `ArgMin` (element, first tie, total key, partial empty). The
+/// contract defaults are the ones `min_by_key` states; a chain outside this
+/// shape refuses, not guessed.
+fn build_argmin(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
+    let [tail] = statements else {
+        return None;
+    };
+    let mut call = expression(*tail);
+    // A return adaptation: `.iter().min_by_key(..).copied()` returns the owned
+    // element. The suffix is the writer's return spelling, not the contract.
+    if call.kind() == "call_expression"
+        && let Some(function) = call.child_by_field_name("function")
+        && function.kind() == "field_expression"
+        && matches!(field_name(source, function).as_str(), "copied" | "cloned")
+        && let Some(inner) = function.child_by_field_name("value")
+        && inner.kind() == "call_expression"
+    {
+        call = inner;
+    }
+    if call.kind() != "call_expression" {
+        return None;
+    }
+    let function = call.child_by_field_name("function")?;
+    if function.kind() != "field_expression" || field_name(source, function) != "min_by_key" {
+        return None;
+    }
+    let receiver = function.child_by_field_name("value")?;
+    if receiver.kind() != "call_expression" {
+        return None;
+    }
+    let receiver_function = receiver.child_by_field_name("function")?;
+    if receiver_function.kind() != "field_expression" {
+        return None;
+    }
+    let method = field_name(source, receiver_function);
+    if method != "iter" && method != "into_iter" {
+        return None;
+    }
+    let collection = iterable(source, receiver_function.child_by_field_name("value")?);
+    let arguments = call.child_by_field_name("arguments")?;
+    let arguments = named_children(arguments);
+    let [closure] = arguments.as_slice() else {
+        return None;
+    };
+    let closure = *closure;
+    if closure.kind() != "closure_expression" {
+        return None;
+    }
+    let parameters = closure.child_by_field_name("parameters")?;
+    let mut binders = Vec::new();
+    pattern_vars(source, parameters, &mut binders);
+    let binder = binders.first()?.clone();
+    let key = text(source, closure.child_by_field_name("body")?).trim().to_string();
+    if key.is_empty() {
+        return None;
+    }
+    Some(Body::ArgMin {
+        transform: Transform {
+            collection,
+            filter: None,
+            map: None,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        },
+        key: (binder, key),
+        target: ArgTarget::Element,
+        tie: Tie::First,
+        order: KeyOrder::Total,
+        no_winner: NoWinner::Partial,
     })
 }
 

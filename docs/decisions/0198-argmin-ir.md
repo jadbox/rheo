@@ -53,6 +53,17 @@ The naive `emit_core(term)` + key equality on the current IR is recorded as the
 loser: it would pass a string test and fail the actual re-read, which is the
 false-green this project has refused before (rules 66/67/140).
 
+## Landed (2026-12-06)
+
+- `core_ast::build_argmin` reads `coll.iter()/into_iter().min_by_key(|x| k)`
+  (with the writer's trailing `.copied()`/`.cloned()` return adaptation) into
+  `Body::ArgMin` with the contract defaults (`Element`, `First`, `Total`,
+  `Partial`); `max_by_key` refuses by name. Test: `core_argmin`.
+- `synth_rust_body` emits the argmin; re-reading the emitted source gives the
+  **same `Body::key()`** (`the_argmin_writer_re_reads_to_the_same_body_key`).
+- The e-graph term (`App("argmin")`) is still the proof, not the re-read
+  contract; the body key is the gate. The `sort_then_first` body wiring is next.
+
 ## Next
 
 1. `core_ast`: `min_by_key` → `Body::ArgMin` (element), with the existing
