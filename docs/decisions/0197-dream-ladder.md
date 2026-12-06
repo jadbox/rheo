@@ -138,12 +138,13 @@ after-side verify passes **23.3 s**, near-duplicates **11.5 s**. The
 near-duplicate scan is now an exact prefix-filter join: **11.5 s -> 0.58 s**
 (-95%), the same 20-key ledger, a differential test against the naive scan
 (`the_prefix_join_matches_the_naive_pair_scan`), `rheo-read` lib **188**,
-`compact_render` **47**, `kind_of_chain` **8**. The compact is **72.4 s** from
-**108.9 s** (-33.5%): the cache (-20.4 s) + the join (-10.9 s). The timing label
-was wrong: the **sentence loop is 0.4 s**; the 39.2 s is the **weed /
-`consistency::check`** pass, and the five after-side passes are **~23 s**. The
-consistency pass is the next target; the `entailments_with` pair scan (1.8 s) is
-not the cost.
+`compact_render` **47**, `kind_of_chain` **8**. The compact is **36.4 s** from **108.9 s** (-66.6%): the base cache (-20.4 s),
+the near-duplicate prefix join (-10.9 s), and the consistency first-token index
+(-34.4 s). The complementary-state scan was **34.6 s -> 0.23 s** (-99.3%):
+`same_entity` requires the first subject token, so the affirmative facts are
+grouped by it. All **20** JSON keys are identical. Gates: `rheo-read` lib 188,
+`compact_render` 47, `kind_of_chain` 8, `consistency_gold` 27, `consistency` 1.
+The five after-side verify passes (~23 s) are the next target.
 
 The target policy (AGENTS.md): `implicatemodel` is retired; `../dzog3d` is the
 active external target behind a worktree/branch; self-dogfood is the default.
