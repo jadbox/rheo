@@ -4087,6 +4087,20 @@ review rules for every change.
     normalization; that normalization regressed the frozen `prompts_holdout`
     and the doc-036 floor, so it was reverted.
 
+349. **A clause aside after a terminal is its own sentence.** `Premise 1: All
+    cats can fly. (We know this is false) Premise 2: Fluffy is a cat.` — the
+    parenthetical is a clause aside, not the next label's opening. It is its
+    **own sentence** (its clause is kept as a claim where it parses), and the
+    next sentence starts after it. The guard is a whole parenthetical containing
+    an auxiliary, followed by a capital: a citation (`(Bohm, 1980)`) or a label
+    (`(FALSE Premise)`) is not a clause aside. Measured: the cat/Fluffy chain
+    fires (`Fluffy is a cat` + `All cats can fly` -> `Fluffy can fly`), the
+    frozen `prompts_holdout` stays green, and the Undivided is **2867 / 4085**
+    (the aside is kept; a skip lost 21 essential and was rejected); whitepaper
+    **1191 / 1682**; doc-036 span cut 8.53% (floor 840); intellspot **3
+    property + 3 rule** edges. Falsifier: a citation is read as a clause aside,
+    or the aside's next label is glued.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

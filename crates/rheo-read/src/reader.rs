@@ -712,23 +712,56 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
     }
     let text = &full[base..end];
     let mut start = 0usize;
-    for (index, ch) in text.char_indices() {
-        if !matches!(ch, '.' | '!' | '?') {
-            continue;
-        }
-        let mut end = index + ch.len_utf8();
-        while let Some(next) = text[end..].chars().next() {
-            if matches!(next, '"' | '\'' | ')' | ']') {
-                end += next.len_utf8();
-            } else {
-                break;
+    let mut index = 0usize;
+    while index < text.len() {
+        let ch = text[index..].chars().next().expect("char at index");
+        if matches!(ch, '.' | '!' | '?') {
+            let mut close = index + ch.len_utf8();
+            while let Some(next) = text[close..].chars().next() {
+                if matches!(next, '"' | '\'' | ')' | ']') {
+                    close += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            let next = text[close..].chars().next();
+            if next.is_none() || next.is_some_and(char::is_whitespace) {
+                push_trimmed_span(out, full, base + start, base + close);
+                start = close;
+                // A **clause** aside after a terminal (`(We know this is false)`)
+                // is its own passage. A citation (`(Bohm, 1980)`) or a label
+                // (`(FALSE Premise)`) is not: it has no auxiliary, so the
+                // narrow guard leaves it in place.
+                let rest = &text[start..];
+                let trimmed = rest.trim_start();
+                if trimmed.starts_with('(')
+                    && let Some(paren) = trimmed.find(')')
+                    && trimmed[1..paren].split_whitespace().any(|word| {
+                        let word = word
+                            .trim_matches(|ch: char| !ch.is_alphanumeric())
+                            .to_ascii_lowercase();
+                        crate::closure::is_auxiliary(&word)
+                    })
+                    && trimmed[paren + 1..]
+                        .trim_start()
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_uppercase)
+                {
+                    // Keep the aside as its own sentence (its clause is a
+                    // claim) and start the next sentence after it.
+                    let aside_start = start + (rest.len() - trimmed.len());
+                    let aside_end = aside_start + paren + 1;
+                    push_trimmed_span(out, full, base + aside_start, base + aside_end);
+                    start = aside_end;
+                    index = start;
+                    continue;
+                }
+                index = close;
+                continue;
             }
         }
-        let next = text[end..].chars().next();
-        if next.is_none() || next.is_some_and(char::is_whitespace) {
-            push_trimmed_span(out, full, base + start, base + end);
-            start = end;
-        }
+        index += ch.len_utf8();
     }
     push_trimmed_span(out, full, base + start, base + text.len());
 }
@@ -864,6 +897,49 @@ pub(crate) fn stopword(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clause_aside_after_a_terminal_is_its_own_sentence() {
+        // The aside is kept as its own sentence; the next label is separate.
+        let text =
+            "Premise 1: All cats can fly. (We know this is false)\n\nPremise 2: Fluffy is a cat.";
+        let spans = sentence_spans(text);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &text[*start..*end])
+            .collect();
+        assert!(
+            sentences
+                .iter()
+                .any(|sentence| sentence.contains("We know this is false")),
+            "{sentences:?}"
+        );
+        assert!(
+            sentences
+                .iter()
+                .any(|sentence| sentence.contains("Fluffy is a cat")),
+            "{sentences:?}"
+        );
+        assert!(
+            sentences
+                .iter()
+                .all(|sentence| !(sentence.contains("We know") && sentence.contains("Fluffy"))),
+            "the aside is glued to the next label: {sentences:?}"
+        );
+        // A citation is not a clause aside (no auxiliary).
+        let citation = "Premise 1: All cats can fly. (Bohm, 1980)\n\nPremise 2: Fluffy is a cat.";
+        let spans = sentence_spans(citation);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &citation[*start..*end])
+            .collect();
+        assert!(
+            sentences
+                .iter()
+                .any(|sentence| sentence.contains("(Bohm, 1980)") && sentence.contains("Fluffy")),
+            "a citation stays with its sentence: {sentences:?}"
+        );
+    }
 
     #[test]
     fn a_numbered_title_is_not_the_next_sentence() {

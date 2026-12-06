@@ -11,6 +11,41 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn an_intransitive_modal_inherits_to_an_instance() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    // A clause aside after a terminal is its own sentence, and an intransitive
+    // modal (`can fly`) is a rule: the valid-but-unsound argument derives.
+    let text = "Premise 1: All cats can fly. (We know this is false in reality)\n\n\
+                Premise 2: Fluffy is a cat. (Let\u{2019}s assume this is true)\n\n\
+                Conclusion: Therefore, Fluffy can fly.\n";
+    let report = compact_prose(
+        text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+            span_cut: false,
+        },
+    )
+    .expect("compact");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "rule-inheritance")
+        .unwrap_or_else(|| panic!("no cat chain: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("Fluffy") && edge.witness.contains("cats"),
+        "{edge:?}"
+    );
+}
+
+#[test]
 fn a_pronoun_instance_inherits_a_rule_but_is_not_a_class() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");
