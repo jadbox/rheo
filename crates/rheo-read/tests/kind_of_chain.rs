@@ -11,6 +11,41 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_multi_word_label_does_not_glue_the_premise() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    // A multi-word cataphoric label (`The following syllogism`) must not glue
+    // `Premise 1` into the subject; the premise is then a class claim.
+    let text = "The following syllogism: Premise 1: All squares have four equal sides. \
+                Premise 2: The shape in front of me is a square. \
+                Conclusion: Therefore, the shape in front of me has four equal sides.\n";
+    let report = compact_prose(
+        text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+            span_cut: false,
+        },
+    )
+    .expect("compact");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "property-inheritance")
+        .unwrap_or_else(|| panic!("no property chain: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("square") && edge.witness.contains("shape"),
+        "{edge:?}"
+    );
+}
+
+#[test]
 fn a_parenthetical_does_not_break_the_property_chain() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

@@ -116,18 +116,25 @@ fn go_ch2_claim_recall_and_precision_gate() {
     // A claim's identity is its clause; the sentence is the provenance parent.
     // A gold row is witnessed by a clause that contains it. When no clause
     // covers a sentence-spanning gold row, the parent sentence is the fallback
-    // for recall, but it does not create a second witness.
+    // for recall, but it does not create a second witness. One clause is one
+    // candidate: two patterns over the same clause are one claim (rule 35), not
+    // two, so the precision denominator is the distinct clause set.
+    let mut seen_clauses = std::collections::BTreeSet::new();
     let candidates: Vec<(usize, String, String)> = report
         .claims
         .iter()
         .filter(|c| c.page >= min_page && c.page <= max_page)
-        .map(|c| {
+        .filter_map(|c| {
             let clause = if c.clause.is_empty() {
                 c.sentence.as_str()
             } else {
                 c.clause.as_str()
             };
-            (c.page, norm(clause), norm(&c.sentence))
+            let clause_norm = norm(clause);
+            if !seen_clauses.insert((c.page, clause_norm.clone())) {
+                return None;
+            }
+            Some((c.page, clause_norm, norm(&c.sentence)))
         })
         .collect();
 

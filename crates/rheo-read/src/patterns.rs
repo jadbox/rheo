@@ -323,11 +323,11 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
 /// shape: a short verbless noun phrase naming the following clause.
 fn is_cataphoric_lead_in(text: &str) -> bool {
     let words: Vec<String> = text
-        .split(|ch: char| !ch.is_alphanumeric())
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '\u{2019}')
         .filter(|word| !word.is_empty())
         .map(|word| word.to_lowercase())
         .collect();
-    if words.is_empty() || words.len() > 4 {
+    if words.is_empty() || words.len() > 6 {
         return false;
     }
     let cues = [
@@ -1891,6 +1891,9 @@ mod tests {
             "rain",
             "rains",
             "raining",
+            "have",
+            "has",
+            "had",
         ]
         .into_iter()
         .map(str::to_string)
@@ -1985,6 +1988,41 @@ mod tests {
         // A mid-sentence parenthetical is not stripped: it is not an aside.
         let mid = without_parenthetical("The clause (which is long) is true.");
         assert!(mid.contains("which is long"), "{mid:?}");
+    }
+
+    #[test]
+    fn a_multi_word_label_splits_its_premise() {
+        // `Example of a Sound Argument:` is a 5-word label whose cue is
+        // `example`; `Premise 1:` then splits again, so the premise is a claim.
+        let parsed = parse_sentence(
+            "Example of a Sound Argument: Premise 1: All squares have four equal sides.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed.iter().any(|parse| parse.pattern == "has"
+                && parse.subject == "squares"
+                && parse.object == "four equal sides"),
+            "{parsed:?}"
+        );
+        assert!(
+            parsed
+                .iter()
+                .all(|parse| !parse.subject.contains("sound argument")),
+            "the label is not the subject: {parsed:?}"
+        );
+        // A curly apostrophe is one word, so the 6-word label still splits.
+        let curly = parse_sentence(
+            "Let\u{2019}s assume this is true Conclusion: Therefore, the shape has four equal sides.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            curly
+                .iter()
+                .any(|parse| parse.pattern == "has" && parse.subject == "shape"),
+            "{curly:?}"
+        );
     }
 
     #[test]

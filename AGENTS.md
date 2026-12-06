@@ -4000,6 +4000,21 @@ review rules for every change.
     Falsifier: the strip drops a clause that carries a verb or object, or a
     mid-sentence parenthetical is dropped.
 
+343. **A multi-word cataphoric label splits its claim.** `Example of a Sound
+    Argument: Premise 1: All squares have four equal sides` is two labels and a
+    claim, not one `rule`. The label cue may sit in a label of up to 6 words
+    (rule 101's cap was 4), and the count is apostrophe-aware (`Let’s` is one
+    word). Measured: the sound-argument square chain fires (`Premise 1: All
+    squares have four equal sides` + `Premise 2: The shape in front of me is a
+    square` -> `... has four equal sides`), intellspot **2 -> 3** entailments;
+    whitepaper essential **1175 -> 1176**, claims **1646 -> 1648**, Undivided
+    unchanged; Go ch2 **P=39/52 (75%), R=85%, F1=80%** once the gate counts
+    distinct clauses (a clause parsed by two patterns was double-counted; rule
+    35). A line-broken colon (`:\n`) was tried and **reverted**: it split
+    line-broken labels into duplicate rows and dropped Go ch2 precision to
+    39/57 (68%). `rheo-read` lib 178, `compact_render` 44. Falsifier: a
+    dialogue/thought frame splits, or a label is glued into the subject.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
