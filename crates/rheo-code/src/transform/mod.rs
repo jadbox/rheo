@@ -75,10 +75,11 @@ pub struct Certificate {
 impl Certificate {
     /// The certificate projection every surface prints: the claim, the match
     /// count, the postcondition, and the content hashes.
-    pub fn projection(&self, file: &str) -> serde_json::Value {
+    pub fn projection(&self, file: &str, applied: bool) -> serde_json::Value {
         serde_json::json!({
             "claim": self.spec.claim,
             "file": file,
+            "applied": applied,
             "matches": self.spec.matches.len(),
             "postcondition": {
                 "old": self.spec.postcondition.old,
@@ -90,9 +91,9 @@ impl Certificate {
     }
 
     /// The one artifact envelope for a transform: the spec and the diff.
-    pub fn envelope(&self, file: &str) -> String {
-        let spec = serde_json::to_string(&self.projection(file)).unwrap_or_default();
-        rheo_effect::Envelope::artifact(
+    pub fn envelope(&self, file: &str, applied: bool) -> String {
+        let spec = serde_json::to_string(&self.projection(file, applied)).unwrap_or_default();
+        let mut envelope = rheo_effect::Envelope::artifact(
             Some(file.to_string()),
             rheo_effect::Basis::Explicit {
                 target: file.to_string(),
@@ -102,8 +103,11 @@ impl Certificate {
             vec![rheo_effect::Basis::Explicit {
                 target: file.to_string(),
             }],
-        )
-        .render()
+        );
+        if !applied {
+            envelope.reason_code = "proposed".to_string();
+        }
+        envelope.render()
     }
 }
 

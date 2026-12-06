@@ -217,11 +217,13 @@ cargo build --release
 ```
 
 A prose span edit is an exact-word transform with a certificate: only the
-matched spans change, and the diff is the receipt.
+matched spans change, and the diff is the receipt. It is preview-first; write
+with `--write` (or say `and overwrite`).
 
 ```bash
-./rheo ask --root . 'replace "dogs" with "cats" in notes.md'
-./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'
+./rheo ask --root . 'replace "dogs" with "cats" in notes.md'            # preview
+./rheo ask --root . --write 'replace "dogs" with "cats" in notes.md'    # apply
+./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'     # envelope
 ```
 
 Point any OpenAI client at it:

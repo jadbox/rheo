@@ -11,6 +11,9 @@ pub struct TransformIntent {
     pub find: String,
     pub replace: String,
     pub path: PathBuf,
+    /// A write is explicit: the prompt says `and overwrite`, or the CLI adds
+    /// `--write`. A bare replace is a preview.
+    pub write: bool,
 }
 
 pub fn parse(text: &str) -> Result<TransformIntent, Refusal> {
@@ -22,7 +25,8 @@ pub fn parse(text: &str) -> Result<TransformIntent, Refusal> {
     let (right, path) = right.rsplit_once(" in ").ok_or_else(shape)?;
     let find = unquote(left).ok_or_else(shape)?;
     let replace = unquote(right).ok_or_else(shape)?;
-    let path = PathBuf::from(path.trim());
+    let (path, write) = split_write(path.trim());
+    let path = PathBuf::from(path);
     if path.as_os_str().is_empty() {
         return Err(shape());
     }
@@ -39,7 +43,18 @@ pub fn parse(text: &str) -> Result<TransformIntent, Refusal> {
         find,
         replace,
         path,
+        write,
     })
+}
+
+/// The write suffix is explicit and stripped from the path.
+fn split_write(path: &str) -> (&str, bool) {
+    for suffix in [" and overwrite", " and save", " and write"] {
+        if let Some(path) = path.strip_suffix(suffix) {
+            return (path.trim(), true);
+        }
+    }
+    (path, false)
 }
 
 fn shape() -> Refusal {
@@ -72,6 +87,15 @@ mod tests {
         assert_eq!(intent.find, "dogs");
         assert_eq!(intent.replace, "cats");
         assert_eq!(intent.path, PathBuf::from("notes.md"));
+        assert!(!intent.write);
+    }
+
+    #[test]
+    fn a_write_suffix_is_explicit_and_not_part_of_the_path() {
+        let intent = parse("replace \"dogs\" with \"cats\" in notes.md and overwrite")
+            .expect("intent");
+        assert_eq!(intent.path, PathBuf::from("notes.md"));
+        assert!(intent.write);
     }
 
     #[test]

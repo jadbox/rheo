@@ -1186,15 +1186,32 @@ fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
         Ok(plan) => plan,
         Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
     };
-    let certificate = match rheo_code::transform::apply_to_path(&plan) {
-        Ok(certificate) => certificate,
-        Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
+    let write = request.write
+        || args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--write" | "--yes" | "-y"));
+    let (certificate, applied) = if write {
+        match rheo_code::transform::apply_to_path(&plan) {
+            Ok(certificate) => (certificate, true),
+            Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
+        }
+    } else {
+        match rheo_code::transform::apply(&plan, &plan.before_text) {
+            Ok(certificate) => (certificate, false),
+            Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
+        }
     };
     if common.json {
-        println!("{}", certificate.envelope(&cited));
-    } else {
+        println!("{}", certificate.envelope(&cited, applied));
+    } else if applied {
         println!(
             "patched: {cited} ({} matches)",
+            certificate.spec.matches.len()
+        );
+        print!("{}", certificate.diff);
+    } else {
+        println!(
+            "proposed: {cited} ({} matches); add `and overwrite` or --write to apply",
             certificate.spec.matches.len()
         );
         print!("{}", certificate.diff);

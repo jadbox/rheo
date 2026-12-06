@@ -1966,14 +1966,21 @@ impl Server {
             Ok(plan) => plan,
             Err(refusal) => return Intent::Refuse(refusal.to_string()),
         };
-        let certificate = match rheo_code::transform::apply_to_path(&plan) {
-            Ok(certificate) => certificate,
-            Err(refusal) => return Intent::Refuse(refusal.to_string()),
+        let (certificate, applied) = if request.write {
+            match rheo_code::transform::apply_to_path(&plan) {
+                Ok(certificate) => (certificate, true),
+                Err(refusal) => return Intent::Refuse(refusal.to_string()),
+            }
+        } else {
+            match rheo_code::transform::apply(&plan, &plan.before_text) {
+                Ok(certificate) => (certificate, false),
+                Err(refusal) => return Intent::Refuse(refusal.to_string()),
+            }
         };
         // The citation is the path the request named, not the absolute path,
         // so the CLI and the service print the same envelope.
         Intent::Direct(
-            serde_json::from_str(&certificate.envelope(&cited)).unwrap_or(Value::Null),
+            serde_json::from_str(&certificate.envelope(&cited, applied)).unwrap_or(Value::Null),
         )
     }
 

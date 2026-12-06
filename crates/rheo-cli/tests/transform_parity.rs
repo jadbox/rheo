@@ -13,6 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const PROMPT: &str = r#"replace "dogs" with "cats" in notes.md"#;
+const WRITE: &str = r#"replace "dogs" with "cats" in notes.md and overwrite"#;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rheo-transform-{name}-{}", std::process::id()));
@@ -75,6 +76,21 @@ fn chat(bind: &str, prompt: &str) -> Value {
     .expect("envelope")
 }
 
+fn run_cli(dir: &Path, prompt: &str) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--root"])
+        .arg(dir)
+        .args(["--json", prompt])
+        .output()
+        .expect("cli");
+    assert!(
+        output.status.success(),
+        "cli failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("cli json")
+}
+
 #[test]
 fn the_cli_and_the_service_emit_the_same_transform_envelope() {
     let dir = scratch("parity");
@@ -103,33 +119,39 @@ fn the_cli_and_the_service_emit_the_same_transform_envelope() {
     );
     wait_for_health(&bind);
 
-    let service = chat(&bind, PROMPT);
-    assert_eq!(fs::read_to_string(dir.join("notes.md")).expect("service file"), "dog Dogs hotdogs cats cats\n");
+    // Preview: both surfaces propose and neither writes.
+    let service_preview = chat(&bind, PROMPT);
+    assert_eq!(service_preview["reason_code"], "proposed", "{service_preview}");
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("service preview file"),
+        "dog Dogs hotdogs dogs dogs\n"
+    );
+    let cli_preview = run_cli(&dir, PROMPT);
+    assert_eq!(cli_preview, service_preview);
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("cli preview file"),
+        "dog Dogs hotdogs dogs dogs\n"
+    );
 
-    // Reset the file so the CLI plans over the same bytes.
+    // Write: both surfaces apply the same spans and cite the same certificate.
+    let service_write = chat(&bind, WRITE);
+    assert_eq!(service_write["reason_code"], "rendered", "{service_write}");
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("service write file"),
+        "dog Dogs hotdogs cats cats\n"
+    );
     fs::write(dir.join("notes.md"), "dog Dogs hotdogs dogs dogs\n").expect("reset");
+    let cli_write = run_cli(&dir, WRITE);
+    assert_eq!(cli_write, service_write);
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("cli write file"),
+        "dog Dogs hotdogs cats cats\n"
+    );
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["ask", "--root"])
-        .arg(&dir)
-        .args(["--json", PROMPT])
-        .output()
-        .expect("cli");
     let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["serve", "stop", "--bind", &bind, "--state-dir"])
         .arg(&state)
         .status();
-    assert!(
-        output.status.success(),
-        "cli failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let cli: Value = serde_json::from_slice(&output.stdout).expect("cli json");
-    assert_eq!(cli, service);
-    assert_eq!(
-        fs::read_to_string(dir.join("notes.md")).expect("cli file"),
-        "dog Dogs hotdogs cats cats\n"
-    );
     let _ = fs::remove_dir_all(Path::new(&dir));
 }
 

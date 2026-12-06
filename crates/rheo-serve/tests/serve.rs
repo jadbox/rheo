@@ -1642,24 +1642,40 @@ fn a_third_webfetch_in_one_request_refuses() {
 }
 
 #[test]
-fn a_replace_prompt_patches_only_the_matched_spans() {
+fn a_replace_prompt_previews_by_default_and_writes_with_overwrite() {
     let service = Service::start("transform");
     wait_for_health(&service);
     let path = service.root.join("notes.md");
     fs::write(&path, "dog Dogs hotdogs dogs dogs\n").expect("notes");
-    let answer = chat_messages(
+
+    let preview = chat_messages(
         &service,
         json!([]),
         json!([{"role":"user","content": r#"replace "dogs" with "cats" in notes.md"#}]),
     );
-    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    let envelope: Value = serde_json::from_str(chat_text(&preview)).expect("envelope");
     assert_eq!(envelope["status"], "ok", "{envelope}");
-    assert!(envelope["source"]["kind"] == "explicit", "{envelope}");
+    assert_eq!(envelope["reason_code"], "proposed", "{envelope}");
     let spec = envelope["artifact"]["spec"].as_str().expect("spec");
     assert!(spec.contains(r#""matches":2"#), "{spec}");
+    assert!(spec.contains(r#""applied":false"#), "{spec}");
     let diff = envelope["artifact"]["rendered"].as_str().expect("diff");
     assert!(diff.contains("-dog Dogs hotdogs dogs dogs"), "{diff}");
     assert!(diff.contains("+dog Dogs hotdogs cats cats"), "{diff}");
+    assert_eq!(
+        fs::read_to_string(&path).expect("read"),
+        "dog Dogs hotdogs dogs dogs\n"
+    );
+
+    let written = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content": r#"replace "dogs" with "cats" in notes.md and overwrite"#}]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&written)).expect("envelope");
+    assert_eq!(envelope["reason_code"], "rendered", "{envelope}");
+    let spec = envelope["artifact"]["spec"].as_str().expect("spec");
+    assert!(spec.contains(r#""applied":true"#), "{spec}");
     assert_eq!(
         fs::read_to_string(&path).expect("read"),
         "dog Dogs hotdogs cats cats\n"
