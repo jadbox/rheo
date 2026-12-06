@@ -41,6 +41,42 @@ pub struct SignedClaim {
     pub condition: String,
 }
 
+/// A claim the user declared in the session, not a claim observed in a
+/// source. Its citation is the conversation turn; it is never `Observed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredClaim {
+    pub claim: String,
+    pub subject: String,
+    pub predicate: String,
+    pub polarity: String,
+    pub modality: String,
+    pub condition: String,
+    pub turn: usize,
+}
+
+/// One `Observed` vs `Declared` contradiction: the two citations are the
+/// receipt. The observed claim is a document span; the declared claim is a
+/// session turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredContradiction {
+    pub observed: SignedClaim,
+    pub declared: DeclaredClaim,
+}
+
+impl DeclaredContradiction {
+    /// The two-citation receipt. There is no third citation and no silent
+    /// override: the document span and the session turn are both named.
+    pub fn receipt(&self) -> String {
+        format!(
+            "declared `{}` at session turn {} contradicts observed `{}` at {}",
+            self.declared.predicate,
+            self.declared.turn,
+            self.declared.claim,
+            self.observed.claim
+        )
+    }
+}
+
 /// The signed claim a `Spec` states, or `None` when it carries no predicate
 /// or has no nameable subject/value. `condition` is
 /// [`ComplexProgram::UNCONDITIONAL`] when the spec has no guard.
@@ -99,6 +135,8 @@ pub struct ComplexProgram {
     next_claim: usize,
     /// The signed claims added from `Spec`s, with their final citations.
     signed: Vec<SignedClaim>,
+    /// The claims the user declared in the session; a separate tier.
+    declared: Vec<DeclaredClaim>,
     /// Declared no-link invariants: (claim, from, to). The proof is the
     /// arch_contradiction rule over the manifest depends_on facts.
     arch_claims: Vec<(String, String, String)>,
@@ -521,6 +559,98 @@ impl ComplexProgram {
         });
     }
 
+    /// Add a claim the user declared in the session. It is a separate tier:
+    /// the `declared` relation and the `declared-contradiction` rule pair it
+    /// with an observed `signed` claim; it is never inserted into `signed`.
+    pub fn add_declared_claim(
+        &mut self,
+        claim: &str,
+        subject: &str,
+        predicate: &str,
+        polarity: &str,
+        modality: &str,
+        condition: &str,
+        turn: usize,
+    ) {
+        let turn_text = turn.to_string();
+        self.facts.insert(fact(
+            claim,
+            "declared",
+            &[
+                claim,
+                subject,
+                predicate,
+                polarity,
+                modality,
+                condition,
+                &turn_text,
+            ],
+        ));
+        self.declared.push(DeclaredClaim {
+            claim: claim.to_string(),
+            subject: subject.to_string(),
+            predicate: predicate.to_string(),
+            polarity: polarity.to_string(),
+            modality: modality.to_string(),
+            condition: condition.to_string(),
+            turn,
+        });
+    }
+
+    /// Every observed/declared contradiction the pack proves. The pair is
+    /// evaluated once; a different condition, predicate, or modality is not a
+    /// contradiction. The receipt carries both citations.
+    pub fn declared_contradictions(&self) -> Vec<DeclaredContradiction> {
+        let Ok(knowledge) = self.evaluate() else {
+            return Vec::new();
+        };
+        let mut groups: std::collections::BTreeMap<
+            (&str, &str, &str),
+            (Vec<&SignedClaim>, Vec<&DeclaredClaim>),
+        > = std::collections::BTreeMap::new();
+        for claim in &self.signed {
+            groups
+                .entry((&claim.subject, &claim.predicate, &claim.condition))
+                .or_default()
+                .0
+                .push(claim);
+        }
+        for claim in &self.declared {
+            groups
+                .entry((&claim.subject, &claim.predicate, &claim.condition))
+                .or_default()
+                .1
+                .push(claim);
+        }
+        let mut out = Vec::new();
+        for (observed, declared) in groups.values() {
+            for a in observed {
+                for b in declared {
+                    if a.polarity == b.polarity || a.modality != b.modality {
+                        continue;
+                    }
+                    if matches!(
+                        knowledge.answer(&crate::GroundAtom::new(
+                            "declared_contradiction",
+                            vec![a.claim.clone(), b.claim.clone()]
+                        )),
+                        crate::Answer::Proven { .. }
+                    ) {
+                        out.push(DeclaredContradiction {
+                            observed: (*a).clone(),
+                            declared: (*b).clone(),
+                        });
+                    }
+                }
+            }
+        }
+        out.sort_by(|left, right| {
+            (&left.observed.claim, &left.declared.claim)
+                .cmp(&(&right.observed.claim, &right.declared.claim))
+        });
+        out
+    }
+
     /// Add the signed claim a `Spec` states. `false` when the spec states no
     /// predicate claim or has no nameable subject/value.
     pub fn add_signed_spec(&mut self, spec: &Spec) -> bool {
@@ -654,7 +784,7 @@ impl ComplexProgram {
              pred function(function).\n\
              pred impure(function).\n\
              pred pure(function).\n\
-             pred signed(claim, entity, entity, value, value, value).\n\
+             pred signed(claim, entity, entity, value, value, value).\n             pred declared(claim, entity, entity, value, value, value, value).\n             pred declared_contradiction(claim, claim).\n\
              pred depends_on(crate, crate).\n             pred declares_no_link(claim, crate, crate).\n             pred declares_cpu_only(claim).\n             pred forbidden_dependency(crate).\n             pred arch_contradiction(claim, crate, crate).\n             pred contradicts(claim, claim).\n             pred declares_test_required(claim).\n             pred public_function(value, value).\n             pred tested(value).\n             pred missing_test(claim, value, value).\n\
              pred crate_manifest(crate).\n             pred workspace_member(crate).\n             pred workspace_orphan(crate).\n             pred doc_guard(claim, value).\n             pred body_guard(claim, value).\n             pred weaker(value, value).\n             pred contract_pair(claim, claim).\n             closed multi_target/1.\n             closed workspace_member/1.\n\
              closed impure/1.\n\
@@ -668,7 +798,7 @@ impl ComplexProgram {
              rule @src(\"impure-unknown\") impure(?f) :- multi_target(?f).\n\
              rule @src(\"pure\") pure(?f) :- function(?f), !impure(?f).\n\
              rule @src(\"missing-test\") missing_test(?c, ?k, ?v) :- declares_test_required(?c), public_function(?k, ?v), !tested(?k).\n\
-             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n             rule @src(\"contract-pair\") contract_pair(?d, ?b) :- doc_guard(?d, ?g), body_guard(?b, ?h), weaker(?g, ?h).\n             rule @src(\"workspace-membership\") workspace_orphan(?c) :- crate_manifest(?c), !workspace_member(?c).\n",
+             rule @src(\"contradiction\") contradicts(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), signed(?b, ?s, ?p, \"negative\", ?m, ?c).\n             rule @src(\"declared-contradiction\") declared_contradiction(?a, ?b) :- signed(?a, ?s, ?p, \"positive\", ?m, ?c), declared(?b, ?s, ?p, \"negative\", ?m, ?c, ?t).\n             rule @src(\"declared-contradiction\") declared_contradiction(?a, ?b) :- signed(?a, ?s, ?p, \"negative\", ?m, ?c), declared(?b, ?s, ?p, \"positive\", ?m, ?c, ?t).\n             rule @src(\"architecture\") arch_contradiction(?c, ?x, ?y) :- declares_no_link(?c, ?x, ?y), depends_on(?x, ?y).\n             rule @src(\"architecture-cpu\") arch_contradiction(?c, ?x, ?y) :- declares_cpu_only(?c), depends_on(?x, ?y), forbidden_dependency(?y).\n             rule @src(\"contract-pair\") contract_pair(?d, ?b) :- doc_guard(?d, ?g), body_guard(?b, ?h), weaker(?g, ?h).\n             rule @src(\"workspace-membership\") workspace_orphan(?c) :- crate_manifest(?c), !workspace_member(?c).\n",
         );
         let mut facts = self.facts.clone();
         for function in &self.functions {
@@ -1288,4 +1418,53 @@ mod tests {
             )]
         );
     }
+    #[test]
+    fn an_observed_claim_and_a_declared_claim_make_a_two_citation_receipt() {
+        let mut program = ComplexProgram::default();
+        program.add_signed_claim(
+            "book:p1:1",
+            "door",
+            "open",
+            "positive",
+            "is",
+        );
+        program.add_declared_claim(
+            "session:3",
+            "door",
+            "open",
+            "negative",
+            "is",
+            ComplexProgram::UNCONDITIONAL,
+            3,
+        );
+        let pairs = program.declared_contradictions();
+        assert_eq!(pairs.len(), 1, "{pairs:?}");
+        let receipt = pairs[0].receipt();
+        assert!(receipt.contains("book:p1:1"), "{receipt}");
+        assert!(receipt.contains("session turn 3"), "{receipt}");
+        assert!(receipt.contains("declared"), "{receipt}");
+        assert!(receipt.contains("observed"), "{receipt}");
+
+        // A different modality is not the same claim.
+        let mut modal = ComplexProgram::default();
+        modal.add_signed_claim(
+            "book:p1:1",
+            "door",
+            "open",
+            "positive",
+            "is",
+        );
+        modal.add_declared_claim(
+            "session:3",
+            "door",
+            "open",
+            "negative",
+            "must",
+            ComplexProgram::UNCONDITIONAL,
+            3,
+        );
+        assert!(modal.declared_contradictions().is_empty());
+    }
+
+
 }

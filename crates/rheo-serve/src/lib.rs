@@ -1312,32 +1312,55 @@ impl Server {
         };
         if !fact_only
             && let Some(fact) = rheo_host::soft::match_assertion(&user, &assertions)
-            && !documents
-                .iter()
-                .any(|document| rheo_host::soft::known_or_conflict(&document.text, fact))
         {
             // A soft fact is conversation memory: `Declared`, with the turn
             // that carries the assertion. It is never `Observed`.
-            let turn = messages
-                .iter()
-                .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"))
-                .map(|index| index + 1)
-                .unwrap_or(0);
-            intent = if json_answer {
-                Intent::Direct(json!({
-                    "status": "answer",
-                    "tier": "Declared",
-                    "turn": turn,
-                    "soft_fact": fact.sentence,
-                    "question": user,
-                    "rows": [],
-                }))
+            let turn = fact.turn;
+            let observed = documents.iter().find_map(|document| {
+                rheo_host::soft::conflict(&document.text, fact).map(|conflict| (document, conflict))
+            });
+            if let Some((document, conflict)) = observed {
+                if conflict.negated {
+                    // Two citations: the document sentence and the session turn.
+                    intent = if json_answer {
+                        Intent::Direct(json!({
+                            "status": "answer",
+                            "tier": "Declared",
+                            "turn": turn,
+                            "soft_fact": fact.sentence,
+                            "observed": {
+                                "document": document.name,
+                                "sentence": conflict.sentence,
+                            },
+                            "verdict": "contradiction",
+                            "question": user,
+                            "rows": [],
+                        }))
+                    } else {
+                        Intent::Final(format!(
+                            "declared: {} (session turn {turn})\nobserved: \"{}\" (document {})\ncontradiction: declared vs observed",
+                            fact.sentence, conflict.sentence, document.name
+                        ))
+                    };
+                }
+                // A positive match is the document's own answer; fall through.
             } else {
-                Intent::Final(format!(
-                    "answer: yes — declared by you (session turn {turn}; soft fact: {})",
-                    fact.sentence
-                ))
-            };
+                intent = if json_answer {
+                    Intent::Direct(json!({
+                        "status": "answer",
+                        "tier": "Declared",
+                        "turn": turn,
+                        "soft_fact": fact.sentence,
+                        "question": user,
+                        "rows": [],
+                    }))
+                } else {
+                    Intent::Final(format!(
+                        "answer: yes — declared by you (session turn {turn}; soft fact: {})",
+                        fact.sentence
+                    ))
+                };
+            }
         }
         let plain = body
             .get("plain")
@@ -3611,7 +3634,11 @@ fn apply_soft_facts(
         if let Some(found) = found_seed {
             seed = Some(found);
         }
-        let (remaining, found, asserted) = extract_soft_all(&remaining);
+        let (remaining, found, mut asserted) = extract_soft_all(&remaining);
+        // The declared citation is the turn that carries the assertion.
+        for assertion in &mut asserted {
+            assertion.turn = index + 1;
+        }
         let room = MAX_SOFT_FACTS.saturating_sub(facts.len());
         facts.extend(found.into_iter().take(room));
         let room = MAX_SOFT_FACTS.saturating_sub(assertions.len());
@@ -5233,7 +5260,7 @@ mod tests {
             .as_str()
             .expect("content");
         assert!(
-            content.contains("answer: yes — declared by you (session turn 3"),
+            content.contains("answer: yes — declared by you (session turn 1"),
             "{content}"
         );
         assert!(
@@ -5580,6 +5607,62 @@ mod tests {
         assert_eq!(loaded[0].text, "Rheo performs one act.");
         assert_eq!(loaded[0].mime, "text/markdown");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt() {
+        let dir = std::env::temp_dir().join(format!("rheo-declared-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("door.txt"), "The door is not red.\n").unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([
+            {"role": "user", "content": "The door is red."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": [
+                {"type": "file", "file": {"filename": "door.txt"}},
+                {"type": "text", "text": "Is the door red?"}
+            ]}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            content.contains("declared: The door is red (session turn 1)"),
+            "{content}"
+        );
+        assert!(
+            content.contains("observed: \"The door is not red.\" (document door.txt)"),
+            "{content}"
+        );
+        assert!(
+            content.contains("contradiction: declared vs observed"),
+            "{content}"
+        );
+        assert!(!content.contains("answer: yes"), "{content}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

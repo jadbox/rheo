@@ -18,6 +18,18 @@ pub struct SoftAssertion {
     pub subject: String,
     pub predicate: String,
     pub sentence: String,
+    /// The conversation turn that carries the assertion. The service sets it
+    /// from the message index; a `Declared` citation is this turn.
+    pub turn: usize,
+}
+
+/// The source sentence that states or denies a soft assertion. `negated`
+/// distinguishes an observed denial from a known fact; the receipt names both
+/// spans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredConflict {
+    pub sentence: String,
+    pub negated: bool,
 }
 
 /// A seed asserted for the conversation. It is a session identity, not an
@@ -211,30 +223,46 @@ pub fn match_assertion<'a>(
     None
 }
 
-/// True when the source already states the assertion, its negation, or a
-/// conflict. A soft fact never overrides an existing bank statement.
-pub fn known_or_conflict(text: &str, assertion: &SoftAssertion) -> bool {
-    let text = normalize_fact(text);
+/// The source sentence that states or denies the assertion. A `negated`
+/// sentence is an observed contradiction; a positive one is a known fact.
+/// A soft fact never overrides an existing bank statement.
+pub fn conflict(text: &str, assertion: &SoftAssertion) -> Option<DeclaredConflict> {
     let subject = normalize_fact(&assertion.subject);
     let predicate = normalize_fact(&assertion.predicate);
     if subject.is_empty() || predicate.is_empty() {
-        return false;
+        return None;
     }
-    [
-        format!("{subject} is {predicate}"),
-        format!("{subject} was {predicate}"),
-        format!("{subject} are {predicate}"),
-        format!("{subject} were {predicate}"),
-        format!("{subject} is not {predicate}"),
-        format!("{subject} was not {predicate}"),
-        format!("{subject} isn't {predicate}"),
-        format!("{subject} wasn't {predicate}"),
-        format!("{subject} aren't {predicate}"),
-        format!("{subject} weren't {predicate}"),
-        format!("{subject} is no {predicate}"),
-    ]
-    .iter()
-    .any(|fact| text.contains(fact))
+    let forms = [
+        (format!("{subject} is {predicate}"), false),
+        (format!("{subject} was {predicate}"), false),
+        (format!("{subject} are {predicate}"), false),
+        (format!("{subject} were {predicate}"), false),
+        (format!("{subject} is not {predicate}"), true),
+        (format!("{subject} was not {predicate}"), true),
+        (format!("{subject} isn't {predicate}"), true),
+        (format!("{subject} wasn't {predicate}"), true),
+        (format!("{subject} aren't {predicate}"), true),
+        (format!("{subject} weren't {predicate}"), true),
+        (format!("{subject} is no {predicate}"), true),
+    ];
+    for sentence in sentences(text) {
+        let normalized = normalize_fact(&sentence);
+        for (form, negated) in &forms {
+            if normalized.contains(form) {
+                return Some(DeclaredConflict {
+                    sentence: sentence.trim().to_string(),
+                    negated: *negated,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// True when the source already states the assertion, its negation, or a
+/// conflict. A soft fact never overrides an existing bank statement.
+pub fn known_or_conflict(text: &str, assertion: &SoftAssertion) -> bool {
+    conflict(text, assertion).is_some()
 }
 
 fn normalize_question(question: &str) -> String {
@@ -364,6 +392,7 @@ fn parse_assertion(sentence: &str) -> Option<SoftAssertion> {
                 subject: subject.to_string(),
                 predicate: predicate.to_string(),
                 sentence: clean.to_string(),
+                turn: 0,
             });
         }
     }
@@ -601,4 +630,20 @@ mod tests {
         assert_eq!(left, "the seed of the plant is 42");
         assert!(found.is_none());
     }
+    #[test]
+    fn a_denial_is_a_conflict_and_a_statement_is_not() {
+        let assertion = SoftAssertion {
+            subject: "door".to_string(),
+            predicate: "red".to_string(),
+            sentence: "The door is red.".to_string(),
+            turn: 1,
+        };
+        let denied = conflict("The door is not red.", &assertion).expect("denied");
+        assert!(denied.negated);
+        assert_eq!(denied.sentence, "The door is not red.");
+        let stated = conflict("The door is red.", &assertion).expect("stated");
+        assert!(!stated.negated);
+        assert!(conflict("The door is blue.", &assertion).is_none());
+    }
+
 }

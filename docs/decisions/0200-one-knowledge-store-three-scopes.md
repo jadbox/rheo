@@ -79,9 +79,34 @@ manifest, so the global and session views cannot drift into two parsers.
   `a_soft_assertion_survives_turns_and_answers_a_related_question`.
 - The graph-v2 and derived sidecar (C7.514/C7.515) are the store's format.
 
-**Named boundaries.** The `Declared` tier is the direct soft-fact answer, not yet
-a claim in the reader pack; an `Observed` vs `Declared` **two-citation receipt**
-is open. The session knowledge key assumes no roster; a `--roster` token changes
+**Declared pack clause (C7.518).** `ComplexProgram::add_declared_claim` adds
+`declared(claim, subject, predicate, polarity, modality, condition, turn)`; the
+two `declared-contradiction` rules pair it with an observed `signed` claim under
+the same subject, predicate, condition, and modality. `declared_contradictions`
+returns `DeclaredContradiction { observed, declared }`; its `receipt()` names
+both citations. Test:
+`an_observed_claim_and_a_declared_claim_make_a_two_citation_receipt` (a
+different modality refuses).
+
+The service projects the same shape: `SoftAssertion.turn` is the message turn;
+`soft::conflict` returns the source sentence and whether it is a denial. A
+denial answers
+
+```
+declared: The door is red (session turn 1)
+observed: "The door is not red." (document door.txt)
+contradiction: declared vs observed
+```
+
+and JSON carries `tier: Declared`, `turn`, `observed { document, sentence }`,
+`verdict: contradiction`. Test:
+`a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt`.
+A positive source match still falls through to the document's own answer.
+
+**Named boundaries.** The engine pack law is the reusable clause; the service's
+detector is the sentence matcher, because the service does not hold the reader's
+claim pack. Feeding the reader's claims into the same pack is the next union
+slice. The session knowledge key assumes no roster; a `--roster` token changes
 the reader's key, so the manifest label is advisory for that case. The global
 library scope and the session scope are both content-addressed but the union is
 the service's current document set, not yet a pack-level manifest merge.
