@@ -18,6 +18,7 @@ fn fact(file: &str, name: &str, source: &str, ret: &str, owner: Option<&str>) ->
         ret: Some(ret.to_string()),
         owner: owner.map(str::to_string),
         trait_impl: false,
+        touches_private: false,
         chars: 0,
         kinds: Vec::new(),
         core: Some(core),
@@ -110,4 +111,14 @@ fn a_cross_owner_duplicate_is_visible_but_a_trait_impl_is_not() {
         fact("crates/demo/src/b.rs", "b", BODY, "i64", Some("Alpha")),
     ];
     assert!(cross_owner_groups(&same_owner).is_empty());
+
+    // A per-type private-field accessor is scaffolding, not a hoist.
+    let mut accessors = vec![
+        fact("crates/demo/src/a.rs", "as_inner", BODY, "&T", Some("Bulk")),
+        fact("crates/demo/src/a.rs", "as_inner", BODY, "&T", Some("Unit")),
+    ];
+    for fact in &mut accessors {
+        fact.touches_private = true;
+    }
+    assert!(cross_owner_groups(&accessors).is_empty());
 }

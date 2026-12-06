@@ -194,6 +194,7 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         ret: Some("i64".into()),
         owner: None,
         trait_impl: false,
+        touches_private: false,
         chars: source.chars().count(),
         kinds,
         core: Some(core),

@@ -1247,6 +1247,7 @@ mod tests {
             ret: None,
             owner: None,
             trait_impl: false,
+            touches_private: false,
             chars: 0,
             kinds: Vec::new(),
             core: None,

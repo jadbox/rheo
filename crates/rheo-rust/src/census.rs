@@ -46,6 +46,10 @@ pub struct BodyFact {
     /// The body is a trait impl (`impl Trait for T`) or a trait default method:
     /// required scaffolding, never a hoistable free-standing operation.
     pub trait_impl: bool,
+    /// The body reads or constructs private state (`self.field`, `Self { ... }`):
+    /// a free function cannot reach another type's field, so this is per-type
+    /// scaffolding, not a duplicate operation. A method call is not a field.
+    pub touches_private: bool,
     /// The function slice's characters, for the surface measure.
     pub chars: usize,
     /// The `Spec` effect-kind sketch: spans, subjects, and literals dropped.
@@ -253,6 +257,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             } else {
                 (None, false)
             };
+            let touches_private = core.is_some() && touches_private_state(slice);
             let (site, guards) = match site_term(slice) {
                 Some((term, guards)) => (Some(term), guards),
                 None => (None, Default::default()),
@@ -269,6 +274,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 ret,
                 owner,
                 trait_impl,
+                touches_private,
                 chars,
                 kinds,
                 core,
@@ -396,7 +402,8 @@ pub fn duplicate_groups(facts: &[BodyFact]) -> Vec<DuplicateGroup> {
 /// or more **different** owners. The typed quotient keys on the owner, so it
 /// reports these as separate size-1 groups; a true "one operation, many
 /// names" body (three identical pure helpers on three types) is invisible
-/// there. A trait impl is required scaffolding, not a hoist, so it is skipped.
+/// there. A trait impl and a body that touches private state are required
+/// per-type scaffolding, not a hoist, so they are skipped.
 #[derive(Clone, Debug)]
 pub struct CrossOwnerGroup {
     pub artifact: String,
@@ -413,7 +420,7 @@ pub fn cross_owner_groups(facts: &[BodyFact]) -> Vec<CrossOwnerGroup> {
         let Some(core) = &fact.core else {
             continue;
         };
-        if fact.trait_impl {
+        if fact.trait_impl || fact.touches_private {
             continue;
         }
         groups
@@ -740,6 +747,33 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether the body reads or constructs private state (`self.field`,
+/// `Self { ... }`, `Self(...)`). A free function cannot reach another type's
+/// private field, so such a body is per-type scaffolding, not a hoistable
+/// operation. A method call (`self.method()`, `self.method::<T>()`) is not a
+/// field: its result can be a parameter. This is Rust syntax, so it lives in
+/// the adapter (rule 13).
+fn touches_private_state(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let mut from = 0usize;
+    while let Some(found) = source[from..].find("self.") {
+        let start = from + found + "self.".len();
+        let mut end = start;
+        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+            end += 1;
+        }
+        if end > start {
+            let next = bytes.get(end).copied().unwrap_or(b' ');
+            // `(` is a call, `:` a turbofish, `!` a macro: none is a field.
+            if !matches!(next, b'(' | b':' | b'!') {
+                return true;
+            }
+        }
+        from = start;
+    }
+    source.contains("Self {") || source.contains("Self{") || source.contains("Self(")
+}
+
 /// A body inside a `#[cfg(test)]` module is test scaffolding, not user code.
 /// The census previously counted `mod tests` helpers (three byte-identical
 /// `activate_all` bodies in `rheo-dzog-render`), inflating the denominator and
@@ -826,6 +860,27 @@ mod tests {
         let text = "#[cfg(test)]\nmod tests {\n    fn helper() {}\n}\nfn real() {}\n";
         assert!(in_test_module(text, text.find("helper").unwrap()));
         assert!(!in_test_module(text, text.find("real").unwrap()));
+    }
+
+    #[test]
+    fn a_private_field_is_not_a_method_call() {
+        // Per-type accessors read or construct private state: not hoistable.
+        assert!(touches_private_state(
+            "pub fn as_inner(&self) -> &T {\n    &self.inner\n}\n"
+        ));
+        assert!(touches_private_state(
+            "pub fn into_inner(self) -> T {\n    self.inner\n}\n"
+        ));
+        assert!(touches_private_state(
+            "pub fn new(inner: T) -> Self {\n    Self { inner }\n}\n"
+        ));
+        // A method call is free-standing: its results can be parameters.
+        let geometric = "pub fn geometric_norm(&self) -> T {\n    let weight = self.weight_norm();\n    if weight < T::epsilon() {\n        T::zero()\n    } else {\n        self.bulk_norm() / weight\n    }\n}\n";
+        assert!(!touches_private_state(geometric));
+        // A turbofish call is a call, not a field.
+        assert!(!touches_private_state(
+            "pub fn f(&self) {\n    self.read::<u8>()\n}\n"
+        ));
     }
 
     #[test]
