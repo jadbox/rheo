@@ -54,6 +54,8 @@ const TOOL_HELP: &str = "rheo_help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
 
+pub mod tooling;
+
 /// The 9.0 request seam: the service parses a chat prompt with the same
 /// `rheo_effect::Request` the CLI uses. A target named in the prompt is a
 /// path the reader/profile branch may answer; the question is the prompt with
@@ -1085,7 +1087,11 @@ impl Server {
         }
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
-        let tools = declared_tools(body.get("tools"));
+        let catalog = match tooling::catalog::Catalog::parse(body.get("tools")) {
+            Ok(catalog) => catalog,
+            Err(reason) => return json_error(400, &reason),
+        };
+        let tools = catalog.names();
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!("chat tools: {tools:?}");
         }
@@ -1116,7 +1122,14 @@ impl Server {
                 .join(", ");
             Intent::Final(format!("soft fact recorded: {recorded}"))
         } else {
-            match self.intent(messages, &tools, &tool_choice, &documents, json_answer) {
+            match self.intent(
+                messages,
+                &tools,
+                &catalog,
+                &tool_choice,
+                &documents,
+                json_answer,
+            ) {
                 Ok(intent) => intent,
                 Err(error) => return json_error(400, &error),
             }
@@ -1180,11 +1193,22 @@ impl Server {
         &self,
         messages: &[Value],
         tools: &[String],
+        catalog: &tooling::catalog::Catalog,
         tool_choice: &Value,
         documents: &[Document],
         json: bool,
     ) -> Result<Intent, String> {
+        let prompt = last_user_content(messages).unwrap_or_default();
         if let Some(content) = last_tool_content(messages) {
+            if let Some((name, arguments)) = last_tool_call(messages) {
+                let external = catalog
+                    .get(&name)
+                    .map(|spec| spec.external())
+                    .unwrap_or(name == "webfetch");
+                if external {
+                    return Ok(external_result(&name, &arguments, &content));
+                }
+            }
             if last_tool_call_name(messages)
                 .as_deref()
                 .is_some_and(is_ask_user_tool_name)
@@ -1199,6 +1223,13 @@ impl Server {
                 return Ok(Intent::Observed(apply_save_choice(outcome, &content)?));
             }
             return Ok(Intent::Observed(content));
+        }
+        if let Some((name, arguments)) = explicit_tool_call(&prompt) {
+            match self.declared_tool_call(catalog, &name, arguments) {
+                Ok(Some(intent)) => return Ok(intent),
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
         }
         let mut user = last_user_content(messages).unwrap_or_default();
         if session_command(&user) {
@@ -1313,7 +1344,7 @@ impl Server {
         }
         if allow_tools
             && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
-            && let Some(name) = pick_tool(tools, base)
+            && let Some(name) = catalog.native_alias(base)
         {
             return Ok(Intent::ToolCall {
                 name: name.to_string(),
@@ -1322,7 +1353,7 @@ impl Server {
         }
         if forced.as_deref() == Some("required") {
             if let (Some(program), Some(query)) = (system_program.as_deref(), atom_text(&user))
-                && let Some(name) = pick_tool(tools, TOOL_QUERY)
+                && let Some(name) = catalog.native_alias(TOOL_QUERY)
             {
                 return Ok(Intent::ToolCall {
                     name: name.to_string(),
@@ -1425,7 +1456,7 @@ impl Server {
         }
         if allow_tools
             && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
-            && tools.iter().any(|tool| tool == base)
+            && catalog.native_alias(base).is_some()
         {
             return Ok(Intent::ToolCall {
                 name: base.to_string(),
@@ -1713,6 +1744,41 @@ impl Server {
             return Some((TOOL_PLAN, json!({"prompt": text})));
         }
         None
+    }
+
+    /// Validate an explicit declared call before it becomes a `ToolCall`.
+    /// `Ok(None)` means the name is a native tool: the existing exact-name
+    /// native path owns it. Unknown, resource, schema, and policy failures are
+    /// named refusals, never a call.
+    fn declared_tool_call(
+        &self,
+        catalog: &tooling::catalog::Catalog,
+        name: &str,
+        arguments: Value,
+    ) -> Result<Option<Intent>, String> {
+        let spec = match catalog.get(name) {
+            Ok(spec) => spec,
+            Err(reason) => return Ok(Some(Intent::Refuse(reason))),
+        };
+        if spec.origin == tooling::catalog::Origin::Native {
+            return Ok(None);
+        }
+        if let Err(reason) = tooling::schema::validate(&spec.schema, &arguments) {
+            return Ok(Some(Intent::Refuse(reason)));
+        }
+        if spec.capability == tooling::catalog::Capability::WebFetch {
+            let url = arguments
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Err(reason) = tooling::policy::guard_url(url) {
+                return Ok(Some(Intent::Refuse(reason)));
+            }
+        }
+        Ok(Some(Intent::ToolCall {
+            name: spec.name.clone(),
+            arguments,
+        }))
     }
 
     fn direct_query(
@@ -2619,6 +2685,9 @@ impl Server {
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return Err((-32602, "missing tool name".to_string()));
         };
+        if name == "resources/list" || name.starts_with("resources/") {
+            return Err((-32602, format!("resource_not_callable: `{name}` is not a tool")));
+        }
         let args = params
             .get("arguments")
             .cloned()
@@ -2764,7 +2833,7 @@ impl Server {
                     Err((-32602, "uri or path is required".to_string()))
                 }
             }
-            _ => return Err((-32602, format!("unknown tool `{name}`"))),
+            _ => return Err((-32602, format!("tool_undeclared: `{name}` is not declared"))),
         };
         match result {
             Ok(value) => Ok(json!({
@@ -2934,30 +3003,6 @@ impl Completion {
         );
         chunks
     }
-}
-
-fn declared_tools(tools: Option<&Value>) -> Vec<String> {
-    tools
-        .and_then(Value::as_array)
-        .map(|tools| {
-            tools
-                .iter()
-                .filter_map(|tool| {
-                    tool.get("function")
-                        .and_then(|function| function.get("name"))
-                        .and_then(Value::as_str)
-                })
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn pick_tool<'a>(tools: &'a [String], base: &str) -> Option<&'a str> {
-    tools
-        .iter()
-        .map(String::as_str)
-        .find(|name| *name == base || name.ends_with(&format!("_{base}")))
 }
 
 fn tool_base(name: &str) -> &'static str {
@@ -3226,6 +3271,59 @@ fn last_tool_content(messages: &[Value]) -> Option<String> {
         .rev()
         .find(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
         .and_then(content_text)
+}
+
+/// An explicit `{"tool": name, "arguments": {...}}` turn.
+fn explicit_tool_call(prompt: &str) -> Option<(String, Value)> {
+    let value: Value = serde_json::from_str(prompt.trim()).ok()?;
+    let name = value.get("tool").and_then(Value::as_str)?;
+    let arguments = value.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    Some((name.to_string(), arguments))
+}
+
+/// The last assistant tool call: its exact name and arguments.
+fn last_tool_call(messages: &[Value]) -> Option<(String, Value)> {
+    messages
+        .iter()
+        .rev()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        .and_then(|message| message.get("tool_calls"))
+        .and_then(Value::as_array)
+        .and_then(|calls| calls.first())
+        .and_then(|call| call.get("function"))
+        .and_then(|function| {
+            let name = function.get("name").and_then(Value::as_str)?;
+            let arguments = function
+                .get("arguments")
+                .map(|arguments| {
+                    arguments
+                        .as_str()
+                        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                        .unwrap_or_else(|| arguments.clone())
+                })
+                .unwrap_or_else(|| json!({}));
+            Some((name.to_string(), arguments))
+        })
+}
+
+/// An external tool result is its own envelope: `External`, never `Observed`.
+fn external_result(tool: &str, arguments: &Value, content: &str) -> Intent {
+    let uri = arguments
+        .get("url")
+        .and_then(Value::as_str)
+        .or_else(|| arguments.get("uri").and_then(Value::as_str))
+        .map(str::to_string);
+    let envelope = rheo_effect::Envelope::rows(
+        None,
+        rheo_effect::Basis::External {
+            tool: tool.to_string(),
+            uri,
+        },
+        vec![rheo_effect::row("external", content)],
+    );
+    let value = serde_json::from_str::<Value>(&envelope.render())
+        .unwrap_or_else(|_| json!({"status": "ok", "source": {"kind": "external", "tool": tool}}));
+    Intent::Direct(value)
 }
 
 fn system_program(messages: &[Value]) -> Option<String> {

@@ -710,6 +710,9 @@ pub enum Basis {
     Explicit { target: String },
     /// One attested span.
     Attested { source: String, line: usize },
+    /// A client- or server-declared external tool result. It is evidence from
+    /// outside the document ledger: never `Observed`, never a ledger write.
+    External { tool: String, uri: Option<String> },
     /// No source (a self-contained computation or a refusal before reading).
     None,
 }
@@ -737,6 +740,16 @@ impl Basis {
                 ("source", Json::string(source)),
                 ("line", Json::number(line)),
             ]),
+            Self::External { tool, uri } => {
+                let mut pairs = vec![
+                    ("kind", Json::string("external")),
+                    ("tool", Json::string(tool)),
+                ];
+                if let Some(uri) = uri {
+                    pairs.push(("uri", Json::string(uri)));
+                }
+                Json::object(pairs)
+            }
             Self::None => Json::object(vec![("kind", Json::string("none"))]),
         }
     }
@@ -1064,6 +1077,16 @@ mod tests {
             r#"{"kind":"attested","source":"a.md","line":7}"#
         );
         assert_eq!(render_json(&Basis::None.json()), r#"{"kind":"none"}"#);
+        assert_eq!(
+            render_json(
+                &Basis::External {
+                    tool: "webfetch".to_string(),
+                    uri: Some("https://example.com/a".to_string()),
+                }
+                .json()
+            ),
+            r#"{"kind":"external","tool":"webfetch","uri":"https://example.com/a"}"#
+        );
     }
 
     fn one_row_catalog() -> PageCatalog {

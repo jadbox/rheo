@@ -1272,3 +1272,156 @@ fn an_uploaded_code_document_is_a_read_only_diff() {
     assert!(content.contains("--- a/"), "{content}");
     assert!(content.contains("-    let y = x + 1;"), "{content}");
 }
+
+fn webfetch_tools() -> Value {
+    json!([{
+        "type": "function",
+        "function": {
+            "name": "webfetch",
+            "description": "Fetch a public URL.",
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+                "additionalProperties": false
+            }
+        }
+    }])
+}
+
+fn chat_with_tools(service: &Service, tools: Value, content: &str) -> Value {
+    let body = json!({
+        "model": "rheo-llm",
+        "messages": [{"role": "user", "content": content}],
+        "tools": tools,
+        "tool_choice": "auto"
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+    assert_eq!(status, 200, "{answer}");
+    answer
+}
+
+fn chat_text(answer: &Value) -> &str {
+    answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content")
+}
+
+#[test]
+fn a_declared_webfetch_with_a_public_url_is_a_tool_call() {
+    let service = Service::start("webfetch-ok");
+    wait_for_health(&service);
+    let answer = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        r#"{"tool":"webfetch","arguments":{"url":"https://example.com/a"}}"#,
+    );
+    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls");
+    let call = &answer["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "webfetch");
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().expect("arguments"))
+        .expect("argument json");
+    assert_eq!(arguments["url"], "https://example.com/a");
+}
+
+#[test]
+fn tool_calls_refuse_by_name_before_execution() {
+    let service = Service::start("webfetch-refusals");
+    wait_for_health(&service);
+
+    let undeclared = chat_with_tools(
+        &service,
+        json!([]),
+        r#"{"tool":"webfetch","arguments":{"url":"https://example.com/"}}"#,
+    );
+    assert!(chat_text(&undeclared).contains("tool_undeclared"), "{undeclared}");
+
+    let missing = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        r#"{"tool":"webfetch","arguments":{}}"#,
+    );
+    assert!(chat_text(&missing).contains("schema: missing url"), "{missing}");
+
+    let mistyped = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        r#"{"tool":"webfetch","arguments":{"url":42}}"#,
+    );
+    assert!(
+        chat_text(&mistyped).contains("schema: url is not a string"),
+        "{mistyped}"
+    );
+
+    let private = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        r#"{"tool":"webfetch","arguments":{"url":"http://169.254.169.254/latest/meta-data"}}"#,
+    );
+    assert!(chat_text(&private).contains("private_url"), "{private}");
+
+    let resource = chat_with_tools(
+        &service,
+        json!([{"type":"function","function":{"name":"rheo_query","parameters":{}}}]),
+        r#"{"tool":"resources/list","arguments":{}}"#,
+    );
+    assert!(
+        chat_text(&resource).contains("resource_not_callable"),
+        "{resource}"
+    );
+}
+
+#[test]
+fn a_resources_list_name_is_not_a_tool_in_mcp_tools_call() {
+    let service = Service::start("mcp-resource-call");
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":9,"method":"tools/call",
+            "params":{"name":"resources/list","arguments":{}}
+        })),
+    );
+    assert_eq!(status, 200);
+    let message = answer["error"]["message"].as_str().expect("error message");
+    assert!(message.contains("resource_not_callable"), "{answer}");
+}
+
+#[test]
+fn an_external_tool_result_has_external_provenance() {
+    let service = Service::start("webfetch-result");
+    wait_for_health(&service);
+    let tools = webfetch_tools();
+    let prompt = r#"{"tool":"webfetch","arguments":{"url":"https://example.com/a"}}"#;
+    let body = json!({
+        "model": "rheo-llm",
+        "tools": tools,
+        "messages": [
+            {"role": "user", "content": prompt},
+            {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "webfetch",
+                        "arguments": "{\"url\":\"https://example.com/a\"}"
+                    }
+                }]
+            },
+            {"role": "tool", "tool_call_id": "call_1", "content": "<html>example body</html>"}
+        ]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+    assert_eq!(status, 200);
+    let envelope: Value =
+        serde_json::from_str(chat_text(&answer)).expect("an external result is an envelope");
+    assert_eq!(envelope["source"]["kind"], "external");
+    assert_eq!(envelope["source"]["tool"], "webfetch");
+    assert_eq!(envelope["source"]["uri"], "https://example.com/a");
+    assert_eq!(envelope["status"], "ok");
+    assert_ne!(envelope["source"]["kind"], "attested");
+    assert_ne!(envelope["source"]["kind"], "observed");
+}

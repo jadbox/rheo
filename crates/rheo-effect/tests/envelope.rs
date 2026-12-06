@@ -142,6 +142,39 @@ fn the_envelope_keys_are_the_parity_witness() {
 }
 
 #[test]
+fn an_external_tool_result_has_its_own_basis() {
+    let envelope = Envelope::rows(
+        None,
+        Basis::External {
+            tool: "webfetch".to_string(),
+            uri: Some("https://example.com/a".to_string()),
+        },
+        vec![row("external", "example body")],
+    )
+    .json();
+    let Json::Object(pairs) = &envelope else {
+        panic!("an envelope is an object");
+    };
+    let source = pairs
+        .iter()
+        .find(|(key, _)| key == "source")
+        .map(|(_, value)| value)
+        .expect("source");
+    let Json::Object(source) = source else {
+        panic!("a basis is an object");
+    };
+    assert!(source.iter().any(|(key, value)| {
+        key == "kind" && matches!(value, Json::String(kind) if kind == "external")
+    }));
+    assert!(source.iter().any(|(key, value)| {
+        key == "tool" && matches!(value, Json::String(tool) if tool == "webfetch")
+    }));
+    let text = envelope.render();
+    assert!(text.contains("\"kind\":\"external\""), "{text}");
+    assert!(!text.contains("\"kind\":\"attested\""), "{text}");
+}
+
+#[test]
 fn a_stale_reader_is_named() {
     let message = rheo_effect::stale_reader("rheo-read: unknown option --contract-version")
         .expect("the handshake refusal is recognised");
