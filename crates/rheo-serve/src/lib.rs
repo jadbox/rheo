@@ -1399,11 +1399,11 @@ impl Server {
         }
         if allow_tools
             && let Some(query) = research_text(&user)
-            && let Some(name) = research_tool(tools)
+            && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
-                name: name.to_string(),
-                arguments: research_arguments(name, &query),
+                arguments: research_arguments(&name, &query),
+                name,
             });
         }
         let forced = match tool_choice {
@@ -1425,13 +1425,13 @@ impl Server {
         // Research is only offered when the query is unknown.
         if allow_tools
             && let Some(query) = research_request(&user)
-            && let Some(name) = research_tool(tools)
+            && let Some(name) = research_tool(catalog)
             && let Some(Ok(value)) = self.direct_query(&user, system_program.as_deref(), documents)
             && value.get("status").and_then(Value::as_str) == Some("unknown")
         {
             return Ok(Intent::ToolCall {
-                name: name.to_string(),
-                arguments: research_arguments(name, &query),
+                arguments: research_arguments(&name, &query),
+                name,
             });
         }
         if allow_tools
@@ -1522,11 +1522,11 @@ impl Server {
             let value = value?;
             if value.get("status").and_then(Value::as_str) == Some("unknown")
                 && let Some(query) = research_request(&user)
-                && let Some(name) = research_tool(tools)
+                && let Some(name) = research_tool(catalog)
             {
                 return Ok(Intent::ToolCall {
-                    name: name.to_string(),
-                    arguments: research_arguments(name, &query),
+                    arguments: research_arguments(&name, &query),
+                    name,
                 });
             }
             return Ok(Intent::Direct(self.with_documents(value, documents)));
@@ -1539,11 +1539,11 @@ impl Server {
             return Ok(Intent::Direct(self.document_report(documents)));
         }
         if let Some(query) = research_request(&user)
-            && let Some(name) = research_tool(tools)
+            && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
-                name: name.to_string(),
-                arguments: research_arguments(name, &query),
+                arguments: research_arguments(&name, &query),
+                name,
             });
         }
         if allow_tools
@@ -1557,11 +1557,11 @@ impl Server {
         }
         if allow_tools
             && looks_like_question(&user)
-            && let Some(name) = research_tool(tools)
+            && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
                 name: name.to_string(),
-                arguments: research_arguments(name, &user),
+                arguments: research_arguments(&name, &user),
             });
         }
         // A form request ("tell me a Rumi poem") retrieves an attested form —
@@ -4074,14 +4074,27 @@ fn research_request(user: &str) -> Option<String> {
     None
 }
 
-fn research_tool(tools: &[String]) -> Option<&str> {
-    tools
-        .iter()
+/// The one search implementer: the catalog's `WebSearch` capability first, so
+/// the harness `websearch` is selected without a name heuristic. A legacy
+/// `perplexity_*` row remains the fallback.
+fn research_tool(catalog: &tooling::catalog::Catalog) -> Option<String> {
+    let searches = catalog.implementers(tooling::catalog::Capability::WebSearch);
+    if let [spec] = searches.as_slice() {
+        return Some(spec.name.clone());
+    }
+    catalog
+        .names()
+        .into_iter()
         .find(|name| {
-            name.contains("perplexity") && (name.ends_with("search") || name.ends_with("ask"))
+            name.contains("perplexity")
+                && (name.ends_with("search") || name.ends_with("ask"))
         })
-        .or_else(|| tools.iter().find(|name| name.contains("perplexity")))
-        .map(String::as_str)
+        .or_else(|| {
+            catalog
+                .names()
+                .into_iter()
+                .find(|name| name.contains("perplexity"))
+        })
 }
 
 fn research_arguments(name: &str, query: &str) -> Value {

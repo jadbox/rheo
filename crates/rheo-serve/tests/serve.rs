@@ -1787,3 +1787,42 @@ fn the_plantools_falsifiers_hold() {
 
     service.stop();
 }
+
+/// 9.6 README→MCP chain: the reasoner slot is unknown, the harness search is
+/// selected by capability, and the result is `External`. The README/file-read
+/// half is represented by the `sign.rhl` slot the reasoner answers `unknown`.
+#[test]
+fn an_unknown_reasoner_slot_searches_the_harness_and_answers_external() {
+    let service = Service::start("readme-mcp");
+    wait_for_health(&service);
+    let tools = rheo_tool::harness::tools();
+    let prompt =
+        r#"{"program_path":"sign.rhl","query":"sign(alice,bob)","research":"Who signed the treaty?"}"#;
+
+    let first = chat_with_tools(&service, tools.clone(), prompt);
+    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    let call = &first["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "websearch", "{first}");
+    let arguments: Value =
+        serde_json::from_str(call["arguments"].as_str().expect("arguments")).expect("args");
+    assert_eq!(arguments["query"], "Who signed the treaty?");
+
+    let answer = chat_messages(
+        &service,
+        tools,
+        json!([
+            {"role":"user","content":prompt},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function",
+                "function":{"name":call["name"],"arguments":call["arguments"]}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"Alice signed the treaty."}
+        ]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
+    assert_eq!(envelope["source"]["tool"], "websearch", "{envelope}");
+    assert_eq!(
+        envelope["rows"][0]["detail"], "Alice signed the treaty.",
+        "{envelope}"
+    );
+    service.stop();
+}
