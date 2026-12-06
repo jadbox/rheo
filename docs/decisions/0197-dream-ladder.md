@@ -77,6 +77,25 @@ operation and a green suite. Canonical public crates have none (rules 73, 98,
 If the survey finds no site, the honest move is to say the 25–50% code target is
 **blocked on a product**, not to author another fixture.
 
+### Survey C7.519
+
+The read-only survey found no artifact at the bar:
+
+- **`axe`** (Go, 28,818 lines, green): the provider package has six repeated
+  send paths and OpenCode re-implements the Anthropic/OpenAI codecs. Folding the
+  transport and codecs is ≈**−456 / 1,973 = 23% of the provider package**, 7% of
+  the app, and the auth/status maps differ (partial reuse). Below 25–50%, and
+  the engine has no Go adapter.
+- **`implicatemodel`**: three duplicate private helpers, ≈**−17 / 242,502 =
+  0.007%**; retired target, line-only.
+- **`dzoglang2d`** GUI pair: cross-app copies (rule 137); **`clifford`**:
+  generated bodies, generator is the target; **`holonengine`** and the engine:
+  canonical.
+
+The 25–50% *essential* cut remains **blocked on a user-named product** with a
+redundant feature and a green suite. The `axe` provider unification is the only
+real bounded candidate, and it is a **≤23% package** claim, not the target.
+
 ## The ladder
 
 **P0 — one real algorithmic site (days).** Survey public/local crates for a
