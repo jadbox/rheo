@@ -1321,7 +1321,18 @@ impl Server {
             });
             if let Some((document, conflict)) = observed {
                 if conflict.negated {
-                    // Two citations: the document sentence and the session turn.
+                    // The reader's pack proves the contradiction; the local
+                    // sentence pair is the named fallback when no reader is
+                    // available. The receipt keeps both citations.
+                    let receipt = self
+                        .reader_pack(document, fact)
+                        .map(|receipt| format!("{receipt}\n(document {})", document.name))
+                        .unwrap_or_else(|| {
+                            format!(
+                                "declared: {} (session turn {turn})\nobserved: \"{}\" (document {})\ncontradiction: declared vs observed",
+                                fact.sentence, conflict.sentence, document.name
+                            )
+                        });
                     intent = if json_answer {
                         Intent::Direct(json!({
                             "status": "answer",
@@ -1333,14 +1344,12 @@ impl Server {
                                 "sentence": conflict.sentence,
                             },
                             "verdict": "contradiction",
+                            "receipt": receipt,
                             "question": user,
                             "rows": [],
                         }))
                     } else {
-                        Intent::Final(format!(
-                            "declared: {} (session turn {turn})\nobserved: \"{}\" (document {})\ncontradiction: declared vs observed",
-                            fact.sentence, conflict.sentence, document.name
-                        ))
+                        Intent::Final(receipt)
                     };
                 }
                 // A positive match is the document's own answer; fall through.
@@ -4804,6 +4813,50 @@ impl Server {
         cmd
     }
 
+    /// The reader's own pack proof for one declared claim against one
+    /// document. The service does not re-implement the contradiction: it asks
+    /// the reader for the pack receipt and returns it.
+    /// The reader's own pack proof for one declared claim against one
+    /// document. The service does not re-implement the contradiction: it asks
+    /// the reader for the pack receipt and returns it.
+    fn reader_pack(
+        &self,
+        document: &Document,
+        fact: &rheo_host::soft::SoftAssertion,
+    ) -> Option<String> {
+        let (subject, predicate) = fact.normalized_terms();
+        if subject.contains('|') || predicate.contains('|') {
+            return None;
+        }
+        let reader = reader_binary()?;
+        let path = self
+            .upload_paths(std::slice::from_ref(document))
+            .ok()?
+            .pop()?;
+        let (wordnet, _) = find_lexicons()?;
+        let declare = format!("{subject}|{predicate}|positive|is|{}", fact.turn);
+        let _guard = self.reader_lock.lock().ok()?;
+        let output = Command::new(reader)
+            .arg("--pack")
+            .arg("--text")
+            .arg(&path)
+            .arg("--declare")
+            .arg(&declare)
+            .arg("--wordnet")
+            .arg(&wordnet)
+            .arg("--json")
+            .output()
+            .ok()?;
+        let parsed: Value = serde_json::from_slice(&output.stdout).ok()?;
+        parsed
+            .get("contradictions")?
+            .as_array()?
+            .first()?
+            .get("receipt")?
+            .as_str()
+            .map(str::to_string)
+    }
+
     fn compact_prose_for_chat(
         &self,
         path: &Path,
@@ -5610,6 +5663,49 @@ mod tests {
     }
 
     #[test]
+    fn the_service_reader_pack_is_live() {
+        let dir = std::env::temp_dir().join(format!("rheo-pack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let document = Document {
+            uri: "upload://door.txt".to_string(),
+            name: "door.txt".to_string(),
+            text: "The door is not red.\n".to_string(),
+            mime: "text/plain",
+        };
+        let fact = rheo_host::soft::SoftAssertion {
+            subject: "door".to_string(),
+            predicate: "red".to_string(),
+            sentence: "The door is red.".to_string(),
+            turn: 1,
+        };
+        let receipt = service.reader_pack(&document, &fact);
+        eprintln!("PACK RECEIPT {receipt:?}");
+        assert!(
+            receipt
+                .as_deref()
+                .is_some_and(|receipt| receipt.contains("session turn 1")),
+            "{receipt:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt() {
         let dir = std::env::temp_dir().join(format!("rheo-declared-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -5638,6 +5734,11 @@ mod tests {
                 {"type": "text", "text": "Is the door red?"}
             ]}
         ]);
+        if reader_binary().is_none() {
+            eprintln!("skip: no rheo-read binary");
+            let _ = fs::remove_dir_all(dir);
+            return;
+        }
         let req = Request {
             method: "POST".to_string(),
             path: "/v1/chat/completions".to_string(),
@@ -5650,17 +5751,11 @@ mod tests {
             .as_str()
             .expect("content");
         assert!(
-            content.contains("declared: The door is red (session turn 1)"),
+            content.contains("declared `door is red` at session turn 1"),
             "{content}"
         );
-        assert!(
-            content.contains("observed: \"The door is not red.\" (document door.txt)"),
-            "{content}"
-        );
-        assert!(
-            content.contains("contradiction: declared vs observed"),
-            "{content}"
-        );
+        assert!(content.contains("contradicts observed"), "{content}");
+        assert!(content.contains("(document door.txt)"), "{content}");
         assert!(!content.contains("answer: yes"), "{content}");
         let _ = fs::remove_dir_all(dir);
     }

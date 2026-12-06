@@ -412,6 +412,47 @@ pub fn claim_pack(document: &Document) -> rheo_reason::project_complex::ComplexP
     program
 }
 
+/// One claim declared by the user in the session. It is not a document claim:
+/// its citation is the conversation turn, and it enters the pack as the
+/// `declared` tier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredInput {
+    pub subject: String,
+    pub predicate: String,
+    pub polarity: String,
+    pub modality: String,
+    pub condition: Option<String>,
+    pub turn: usize,
+}
+
+/// The document’s signed claims plus the session’s declared claims, in one
+/// `ComplexProgram`. A contradiction between the two tiers is proved by the
+/// pack’s `declared-contradiction` rules; the observed claim keeps its
+/// `source:line:order` citation and the declared claim keeps its turn.
+pub fn claim_pack_with_declared(
+    document: &Document,
+    declared: &[DeclaredInput],
+) -> rheo_reason::project_complex::ComplexProgram {
+    let mut program = claim_pack(document);
+    for (index, input) in declared.iter().enumerate() {
+        let condition = input
+            .condition
+            .as_deref()
+            .unwrap_or(rheo_reason::project_complex::ComplexProgram::UNCONDITIONAL);
+        let claim = format!("session:{}:{}", input.turn, index);
+        program.add_declared_claim(
+            &claim,
+            &input.subject,
+            &input.predicate,
+            &input.polarity,
+            &input.modality,
+            condition,
+            input.turn,
+        );
+    }
+    program
+}
+
 /// A repeated definition in a document: the defined value and the observed
 /// subjects the law `def(?x, VALUE) :- member(?x)` re-derives.
 #[derive(Clone, Debug)]

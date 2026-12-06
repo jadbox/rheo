@@ -82,6 +82,7 @@ struct Options {
     patterns_mode: bool,
     rename_mode: bool,
     compact_mode: bool,
+    pack_mode: bool,
     condense_mode: bool,
     span_cut_mode: bool,
     core_mode: bool,
@@ -370,6 +371,7 @@ struct Raw {
     cert: Option<String>,
     check_cert: Option<String>,
     substitutions: Vec<String>,
+    declares: Vec<String>,
     spec: Option<String>,
     map: Option<String>,
     root: Option<String>,
@@ -466,6 +468,12 @@ enum Command {
         substitutions: Vec<String>,
         wordnet: Option<String>,
         roster: Option<String>,
+        json: bool,
+    },
+    Pack {
+        text: String,
+        wordnet: Option<String>,
+        declares: Vec<String>,
         json: bool,
     },
     Compact {
@@ -621,6 +629,14 @@ impl Raw {
                 json: self.options.json_mode,
             });
         }
+        if self.options.pack_mode {
+            return Ok(Command::Pack {
+                text: require(self.text.take(), "`--pack` requires `--text`")?,
+                wordnet: self.wordnet.take(),
+                declares: std::mem::take(&mut self.declares),
+                json: self.options.json_mode,
+            });
+        }
         if self.options.compact_mode {
             return Ok(Command::Compact {
                 text: require(self.text.take(), "`--compact` requires `--text`")?,
@@ -722,6 +738,7 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut cert = None;
     let mut check_cert = None;
     let mut substitutions: Vec<String> = Vec::new();
+    let mut declares: Vec<String> = Vec::new();
     let mut spec = None;
     let mut map = None;
     let mut root = None;
@@ -894,6 +911,11 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.compact_mode = true;
                 index += 1;
             }
+            "--pack" => {
+                options.pack_mode = true;
+                index += 1;
+            }
+            "--declare" => declares.push(value(args, &mut index, "--declare", "subject|predicate|polarity|modality|turn")?),
             "--span-cut" => {
                 options.span_cut_mode = true;
                 index += 1;
@@ -982,6 +1004,7 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
         cert,
         check_cert,
         substitutions,
+        declares,
         spec,
         map,
         root,
@@ -1828,6 +1851,87 @@ fn run_prose_rename(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn run_pack(
+    text_path: String,
+    wordnet: Option<String>,
+    declares: Vec<String>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let text =
+        std::fs::read_to_string(&text_path).map_err(|error| format!("{text_path}: {error}"))?;
+    let mut declared = Vec::new();
+    for raw in declares {
+        let parts: Vec<&str> = raw.split('|').collect();
+        if parts.len() != 5 {
+            return Err(format!(
+                "`--declare` must be subject|predicate|polarity|modality|turn, got `{raw}`"
+            ));
+        }
+        let polarity = parts[2].trim();
+        if !matches!(polarity, "positive" | "negative") {
+            return Err(format!(
+                "`--declare` polarity must be positive or negative: `{raw}`"
+            ));
+        }
+        let turn = parts[4]
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| format!("`--declare` turn is not a number: `{raw}`"))?;
+        declared.push(rheo_read::query::prose::DeclaredInput {
+            subject: parts[0].trim().to_string(),
+            predicate: parts[1].trim().to_string(),
+            polarity: polarity.to_string(),
+            modality: parts[3].trim().to_string(),
+            condition: None,
+            turn,
+        });
+    }
+    let wordnet = match wordnet {
+        Some(dir) => Some(WordNet::load_cached(
+            Path::new(&dir),
+            Some(&rheo_read::wordnet::shared_cache_dir()),
+        )?),
+        None => None,
+    };
+    let is_verb: Box<dyn Fn(&str) -> bool> = match &wordnet {
+        Some(wordnet) => {
+            let verbs = wordnet.verb_forms();
+            Box::new(move |word| verbs.contains(word))
+        }
+        None => Box::new(|word| matches!(word, "is" | "are" | "was" | "were")),
+    };
+    let document = rheo_read::query::prose::read_document(&text_path, &text, is_verb.as_ref());
+    let pack = rheo_read::query::prose::claim_pack_with_declared(&document, &declared);
+    let pairs = pack.declared_contradictions();
+    if json {
+        let rows: Vec<serde_json::Value> = pairs
+            .iter()
+            .map(|pair| {
+                serde_json::json!({
+                    "observed": pair.observed.claim,
+                    "declared": pair.declared.claim,
+                    "turn": pair.declared.turn,
+                    "receipt": pair.receipt(),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "signed": pack.signed_claims(),
+                "declared": declared.len(),
+                "contradictions": rows,
+            }))
+            .map_err(|error| error.to_string())?
+        );
+    } else {
+        for pair in &pairs {
+            println!("{}", pair.receipt());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_compact(
     text_path: String,
     chapter: Option<usize>,
@@ -2147,6 +2251,12 @@ fn run() -> Result<ExitCode, String> {
             roster,
             json,
         } => run_prose_rename(text, substitutions, wordnet, roster, json),
+        Command::Pack {
+            text,
+            wordnet,
+            declares,
+            json,
+        } => run_pack(text, wordnet, declares, json),
         Command::Compact {
             text,
             chapter,
@@ -2849,6 +2959,7 @@ fn print_help() {
          or:    rheo-read --core --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
          [--json] [--wordnet <dir>] [--roster <characters.tsv>] [--cache <dir>]\n\
+         or:    rheo-read --pack --text <file.txt> --declare <subject|predicate|polarity|modality|turn> [--wordnet <dir>] [--json]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }

@@ -103,10 +103,24 @@ and JSON carries `tier: Declared`, `turn`, `observed { document, sentence }`,
 `a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt`.
 A positive source match still falls through to the document's own answer.
 
-**Named boundaries.** The engine pack law is the reusable clause; the service's
-detector is the sentence matcher, because the service does not hold the reader's
-claim pack. Feeding the reader's claims into the same pack is the next union
-slice. The session knowledge key assumes no roster; a `--roster` token changes
+**Reader pack union (C7.520).** The reader now builds the one pack:
+`prose::DeclaredInput` and `prose::claim_pack_with_declared` add the session
+claims to `claim_pack`; `declared_contradictions()` proves the pair and
+`DeclaredContradiction::receipt()` names the observed `source:line:order` and
+the session turn. The CLI exposes it as
+`rheo-read --pack --text <file> --declare "subject|predicate|polarity|modality|turn"`
+(library test `a_declared_turn_contradicts_the_document_in_one_pack`). The
+service's `reader_pack` writes the document, calls the reader's `--pack`, and
+returns the reader's receipt; the chat test asserts
+`declared `door is red` at session turn 1` and `(document door.txt)`. The former
+receipt bug — the observed slot printed the declared claim identifier — is
+fixed and pinned by the engine test.
+
+**Named boundaries.** The `SoftAssertion` polarity is positive; a user
+“not red” is still stored as the predicate `not red`, so a negative declared
+claim is open. The pack is per-document; the global-library scope and the
+session scope are both content-addressed but the union is the service's current
+document set, not yet a pack-level manifest merge. The session knowledge key assumes no roster; a `--roster` token changes
 the reader's key, so the manifest label is advisory for that case. The global
 library scope and the session scope are both content-addressed but the union is
 the service's current document set, not yet a pack-level manifest merge.

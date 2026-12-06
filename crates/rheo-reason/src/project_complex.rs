@@ -67,12 +67,17 @@ impl DeclaredContradiction {
     /// The two-citation receipt. There is no third citation and no silent
     /// override: the document span and the session turn are both named.
     pub fn receipt(&self) -> String {
+        let declared = if self.declared.polarity == "negative" {
+            format!(
+                "{} is not {}",
+                self.declared.subject, self.declared.predicate
+            )
+        } else {
+            format!("{} is {}", self.declared.subject, self.declared.predicate)
+        };
         format!(
-            "declared `{}` at session turn {} contradicts observed `{}` at {}",
-            self.declared.predicate,
-            self.declared.turn,
-            self.declared.claim,
-            self.observed.claim
+            "declared `{declared}` at session turn {} contradicts observed `{}`",
+            self.declared.turn, self.observed.claim
         )
     }
 }
@@ -1440,10 +1445,10 @@ mod tests {
         let pairs = program.declared_contradictions();
         assert_eq!(pairs.len(), 1, "{pairs:?}");
         let receipt = pairs[0].receipt();
-        assert!(receipt.contains("book:p1:1"), "{receipt}");
+        assert!(receipt.contains("observed `book:p1:1`"), "{receipt}");
+        assert!(receipt.contains("declared `door is not open`"), "{receipt}");
         assert!(receipt.contains("session turn 3"), "{receipt}");
-        assert!(receipt.contains("declared"), "{receipt}");
-        assert!(receipt.contains("observed"), "{receipt}");
+        assert!(!receipt.contains("session:3"), "{receipt}");
 
         // A different modality is not the same claim.
         let mut modal = ComplexProgram::default();

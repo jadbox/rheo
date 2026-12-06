@@ -1,7 +1,9 @@
 //! The doc-to-pack projection: a document's signed claims enter ONE complex,
 //! each scoped by its guard.
 
-use rheo_read::query::prose::{claim_pack, read_document};
+use rheo_read::query::prose::{
+    DeclaredInput, claim_pack, claim_pack_with_declared, read_document,
+};
 
 fn is(word: &str) -> bool {
     matches!(word, "is" | "are")
@@ -96,5 +98,42 @@ fn the_undivided_claims_enter_the_pack_without_a_false_pair() {
         pack.contradictions().is_empty(),
         "{:?}",
         pack.contradictions()
+    );
+}
+
+#[test]
+fn a_declared_turn_contradicts_the_document_in_one_pack() {
+    let document = read_document("gate", "The door is open.\n", &is);
+    let declared = vec![DeclaredInput {
+        subject: "door".to_string(),
+        predicate: "open".to_string(),
+        polarity: "negative".to_string(),
+        modality: "is".to_string(),
+        condition: None,
+        turn: 7,
+    }];
+    let pack = claim_pack_with_declared(&document, &declared);
+    let pairs = pack.declared_contradictions();
+    assert_eq!(pairs.len(), 1, "{pairs:?}");
+    let receipt = pairs[0].receipt();
+    assert!(receipt.contains("gate:1:0"), "{receipt}");
+    assert!(receipt.contains("session turn 7"), "{receipt}");
+    assert!(receipt.contains("declared"), "{receipt}");
+    assert!(receipt.contains("observed"), "{receipt}");
+    // The declared claim is a separate tier, never an observed signed claim.
+    assert_eq!(pack.signed_claims(), 1);
+
+    let other = vec![DeclaredInput {
+        subject: "door".to_string(),
+        predicate: "closed".to_string(),
+        polarity: "negative".to_string(),
+        modality: "is".to_string(),
+        condition: None,
+        turn: 7,
+    }];
+    assert!(
+        claim_pack_with_declared(&document, &other)
+            .declared_contradictions()
+            .is_empty()
     );
 }

@@ -46,6 +46,17 @@ impl fmt::Display for SoftSeed {
     }
 }
 
+impl SoftAssertion {
+    /// The normalized subject and predicate keys. The pack compares these
+    /// keys, so a surface `The door` and a document `door` are one term.
+    pub fn normalized_terms(&self) -> (String, String) {
+        (
+            normalize_fact(&self.subject),
+            normalize_fact(&self.predicate),
+        )
+    }
+}
+
 impl fmt::Display for SoftAssertion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{} is {}", self.subject, self.predicate)
