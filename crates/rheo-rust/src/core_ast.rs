@@ -614,13 +614,90 @@ fn pure_residual(text: &str) -> bool {
 /// minimum decision. A `let`-bound cascade is the dominant real shape, so the
 /// value is read from a tail expression or the first `let name = if ...`.
 pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
+    Ok(cascade_candidates(source, name)?
+        .into_iter()
+        .next()
+        .expect("candidates are non-empty")
+        .core)
+}
+
+/// One cascade value in a function: the engine `CoreIR` and the `if`
+/// expression's source range.
+struct CascadeCandidate {
+    core: CoreIR,
+    span: std::ops::Range<usize>,
+}
+
+/// Every `if` cascade value in `name`'s body: a tail expression, a `let`
+/// binding, or a struct field initializer. A function may hold several (a
+/// one-condition material binding before a shrinkable one); the applier tries
+/// each in source order.
+fn cascade_candidates(source: &str, name: &str) -> Result<Vec<CascadeCandidate>, String> {
     let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let function = function_node(tree.root_node(), source, name)
         .ok_or_else(|| format!("no function `{name}`"))?;
     let body = function
         .child_by_field_name("body")
         .ok_or_else(|| "the function has no body".to_string())?;
-    let (_, mut node) = cascade_value(source, body)?;
+    let mut values = Vec::new();
+    collect_cascade_values(source, body, &mut values);
+    let mut candidates = Vec::new();
+    let mut reasons = Vec::new();
+    for (_label, node) in values {
+        match cascade_core(source, node) {
+            Ok(core) => candidates.push(CascadeCandidate {
+                core,
+                span: node.byte_range(),
+            }),
+            Err(reason) => reasons.push(reason),
+        }
+    }
+    if candidates.is_empty() {
+        return Err(reasons
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "not an if-cascade".to_string()));
+    }
+    Ok(candidates)
+}
+
+/// A tail `if`, a `let name = if`, or a `field: if` value. The recursion stops
+/// inside a collected `if`, so an arm is not offered as a second candidate.
+fn collect_cascade_values<'a>(
+    source: &str,
+    node: tree_sitter::Node<'a>,
+    out: &mut Vec<(Option<String>, tree_sitter::Node<'a>)>,
+) {
+    if node.kind() == "block"
+        && let Some(last) = named_children(node).last()
+    {
+        let expression = expression(*last);
+        if expression.kind() == "if_expression" {
+            out.push((None, expression));
+        }
+    }
+    for child in named_children(node) {
+        match child.kind() {
+            "let_declaration" | "field_initializer" => {
+                let Some(value) = child.child_by_field_name("value") else {
+                    continue;
+                };
+                if value.kind() != "if_expression" {
+                    continue;
+                }
+                let label = child
+                    .child_by_field_name("pattern")
+                    .or_else(|| child.child_by_field_name("field"))
+                    .map(|node| text(source, node).trim().to_string());
+                out.push((label, value));
+            }
+            _ => collect_cascade_values(source, child, out),
+        }
+    }
+}
+
+/// The `CoreIR` decision chain of one `if` expression.
+fn cascade_core(source: &str, mut node: tree_sitter::Node) -> Result<CoreIR, String> {
     let mut arms: Vec<(String, String)> = Vec::new();
     loop {
         if node.kind() != "if_expression" {
@@ -668,17 +745,13 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
     }
 }
 
-/// The source range of `name`'s cascade value (the `if` expression a
-/// `let`-bound or tail cascade lives in).
+/// The source range of `name`'s first cascade value.
 pub fn cascade_span(source: &str, name: &str) -> Result<std::ops::Range<usize>, String> {
-    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
-    let function = function_node(tree.root_node(), source, name)
-        .ok_or_else(|| format!("no function `{name}`"))?;
-    let body = function
-        .child_by_field_name("body")
-        .ok_or_else(|| "the function has no body".to_string())?;
-    let (_, node) = cascade_value(source, body)?;
-    Ok(node.byte_range())
+    Ok(cascade_candidates(source, name)?
+        .into_iter()
+        .next()
+        .expect("candidates are non-empty")
+        .span)
 }
 
 /// The optimized decision `CoreIR` as Rust source: one `if`/`else if` chain.
@@ -729,29 +802,39 @@ pub fn render_cascade(core: &CoreIR) -> Result<String, String> {
 /// refuses by name; the caller re-reads the result (the read-back gate). The
 /// rewrite is driven by the CEGIS table theory: no `Synthesis`, no edit.
 pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
-    let core = branch_cascade(source, name)?;
-    let synthesis = synthesize_table(&core, Default::default());
-    if !synthesis.live() {
-        return Err(format!(
-            "the cascade is not certified: {}",
-            synthesis.receipt()
-        ));
+    let candidates = cascade_candidates(source, name)?;
+    let mut minimal = false;
+    let mut reason = String::new();
+    for candidate in candidates {
+        let synthesis = synthesize_table(&candidate.core, Default::default());
+        if !synthesis.live() {
+            reason = format!("the cascade is not certified: {}", synthesis.receipt());
+            continue;
+        }
+        let Some(CegisCertificate::Table(witness)) = synthesis.certificate.as_ref() else {
+            reason = "the cascade certificate is not the table theory".to_string();
+            continue;
+        };
+        if witness.checks_after >= witness.checks_before {
+            minimal = true;
+            continue;
+        }
+        let rendered = render_cascade(&synthesis.proposal.candidate)?;
+        let span = candidate.span;
+        let mut out = String::with_capacity(source.len() + rendered.len());
+        out.push_str(&source[..span.start]);
+        out.push_str(&rendered);
+        out.push_str(&source[span.end..]);
+        return Ok(out);
     }
-    let Some(CegisCertificate::Table(witness)) = synthesis.certificate.as_ref() else {
-        return Err("the cascade certificate is not the table theory".to_string());
-    };
-    if witness.checks_after >= witness.checks_before {
-        return Err("the cascade is already minimal".to_string());
-    }
-    let span = cascade_span(source, name)?;
-    let rendered = render_cascade(&synthesis.proposal.candidate)?;
-    let mut out = String::with_capacity(source.len() + rendered.len());
-    out.push_str(&source[..span.start]);
-    out.push_str(&rendered);
-    out.push_str(&source[span.end..]);
-    Ok(out)
+    Err(if minimal {
+        "the cascade is already minimal".to_string()
+    } else if reason.is_empty() {
+        "the cascade is not certified".to_string()
+    } else {
+        reason
+    })
 }
-
 /// Rewrite `name`'s redundant guard: `A op n && A op m` where one bound
 /// implies the other becomes the single stronger guard. Returns the source and
 /// the removed text. The exact rationals are the proof (`cegis::math_site`).
@@ -1459,6 +1542,33 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
 "#;
         let applied = apply_cascade(source, "glove").expect("certified");
         assert!(applied.contains("if heavy_armor"), "{applied}");
+    }
+
+    #[test]
+    fn a_second_cascade_is_read_when_the_first_is_minimal() {
+        // The real `sculpt.rs` shape: a one-condition material binding before
+        // the shrinkable glove cascade. The reader must not stop at the first.
+        let source = r#"
+const IRON: &str = "iron";
+const SKIN: &str = "skin";
+fn pick(heavy_armor: bool, clothed: bool) -> &'static str {
+    let sleeve = if heavy_armor { IRON } else { SKIN };
+    let glove = if heavy_armor { IRON } else if clothed { SKIN } else { SKIN };
+    let _ = sleeve;
+    glove
+}
+"#;
+        let applied = apply_cascade(source, "pick").expect("the second cascade");
+        assert!(
+            applied.contains("let glove = if heavy_armor { IRON } else { SKIN };"),
+            "{applied}"
+        );
+        assert!(
+            !applied
+                .lines()
+                .any(|line| line.contains("clothed") && line.contains("glove")),
+            "{applied}"
+        );
     }
 
     #[test]
