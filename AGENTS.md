@@ -4140,6 +4140,18 @@ review rules for every change.
     non-synonym is derived, or a synonym claim is admitted without the stated
     conclusion.
 
+353. **A missing answer is not a missing input; name the OCR.** `bohm_gold`'s
+    nine "missing quote" failures are **answer selection**, not input loss. The
+    OCR at `/mnt/storage/opencode/rheo-llm/undivided/implicate.txt` contains each
+    expected excerpt at the gold's page (`unsatisfactory features` p352,
+    `paradoxical features of the EPR experiment` p351, `particle and field
+    beables` p352); the scanned `~/Downloads/books/The_Undivided_universe.pdf`
+    has no text layer (`pdftotext` yields 407 bytes). The reader answers
+    `what is X?` with a **definition** on another page, so the gold's specific
+    passage is not in the reply. The gate is a named answer-selection gap, not a
+    lost corpus. Falsifier: a gold excerpt is absent from the OCR, or the PDF
+    yields a text layer.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
