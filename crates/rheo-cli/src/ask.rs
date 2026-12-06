@@ -1449,9 +1449,49 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     // `'@crates/foo compact'` is already `crates/foo compact`, so the path
     // becomes its own positional and the code router sees a directory.
     let positionals = leading_target_positionals(&common.positionals);
-    let target = rheo_simplify::detect_target_kind(common.root.as_deref(), &positionals, &prompt);
-    let intent = rheo_simplify::classify_intent(&prompt);
-    let prose_doc_path = document_in_question(&prompt).map(|(path, _)| path.display().to_string());
+    let target = match common.request.targets.first() {
+        Some(rheo_effect::Target::Dir(path)) if rheo_simplify::is_code_workspace_dir(path) => {
+            rheo_simplify::TargetKind::CodeWorkspace(path.clone())
+        }
+        Some(rheo_effect::Target::File(path)) if rheo_simplify::is_code_file_path(path) => {
+            rheo_simplify::TargetKind::CodeFile(path.clone())
+        }
+        Some(rheo_effect::Target::File(path))
+            if path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("rhl")) =>
+        {
+            rheo_simplify::TargetKind::RhlProgram(path.clone())
+        }
+        Some(rheo_effect::Target::Document(_)) => rheo_simplify::TargetKind::ProseDocument,
+        Some(rheo_effect::Target::Function { file, .. }) => {
+            rheo_simplify::TargetKind::CodeFile(file.clone())
+        }
+        Some(_) | None => {
+            rheo_simplify::detect_target_kind(common.root.as_deref(), &positionals, &prompt)
+        }
+    };
+    // The neutral 9.0 intent is the routing vocabulary; simplify refines a
+    // `Question` into compact/audit, and the CLI's richer route is `Other`.
+    let neutral = match rheo_simplify::classify_intent(&prompt) {
+        rheo_simplify::AskIntent::Compact => rheo_effect::Intent::Compact,
+        rheo_simplify::AskIntent::AuditLogic => rheo_effect::Intent::AuditLogic,
+        rheo_simplify::AskIntent::Query => {
+            crate::route::shared_intent(crate::route::classify(&prompt).intent())
+        }
+    };
+    let intent = match neutral {
+        rheo_effect::Intent::Compact => rheo_simplify::AskIntent::Compact,
+        rheo_effect::Intent::AuditLogic => rheo_simplify::AskIntent::AuditLogic,
+        _ => rheo_simplify::AskIntent::Query,
+    };
+    let prose_doc_path = document_in_question(&prompt)
+        .map(|(path, _)| path.display().to_string())
+        .or_else(|| match common.request.targets.first() {
+            Some(rheo_effect::Target::Document(path)) => Some(path.display().to_string()),
+            _ => None,
+        });
     let req = rheo_simplify::SimplifyRequest {
         target,
         intent,

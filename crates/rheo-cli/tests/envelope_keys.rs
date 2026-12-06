@@ -358,3 +358,36 @@ fn post_json(bind: &str, path: &str, body: Value) -> (u16, Value) {
     };
     (status, value)
 }
+
+/// 9.0: the CLI's front door and the service parse the same prompt into one
+/// `rheo_effect::Request`. The target type and the cleaned question must match;
+/// an email/unresolved mention stays prose, and a missing `@path` refuses.
+#[test]
+fn the_same_prompt_parses_to_the_same_request_on_the_cli_and_the_service() {
+    let dir = scratch("request");
+    let docs = dir.join("docs");
+    fs::create_dir_all(&docs).expect("docs");
+    let document = docs.join("a.md");
+    fs::write(&document, "# A\n\nThe pump is off.\n").expect("doc");
+    let prompt = format!("@{} what is x?", document.display());
+
+    let cli = rheo_effect::Request::parse(std::slice::from_ref(&prompt)).expect("cli request");
+    let service = rheo_serve::shared_request(&prompt).expect("service request");
+    assert_eq!(cli, service);
+    assert_eq!(cli.targets, vec![rheo_effect::Target::Document(document)]);
+    assert_eq!(cli.question, "what is x?");
+    assert_eq!(
+        rheo_serve::shared_intent(&prompt),
+        rheo_effect::Intent::Question
+    );
+
+    let prose = rheo_effect::Request::parse(&["@nobody what is x? mail a@b.com".to_string()])
+        .expect("prose");
+    assert!(prose.targets.is_empty());
+    assert_eq!(prose.question, "@nobody what is x? mail a@b.com");
+
+    let missing = rheo_effect::Request::parse(&["@rheo-missing-doc.md what is x?".to_string()]);
+    assert!(matches!(missing, Err(rheo_effect::MissingTarget { .. })));
+
+    let _ = fs::remove_dir_all(&dir);
+}

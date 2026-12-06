@@ -12,6 +12,8 @@ use plugin_api::Json;
 
 pub mod request;
 
+pub use request::{Flags, Intent, MissingTarget, Request, Target};
+
 /// One part of a page: literal text, a runtime effect, or a resolved fragment.
 /// The two non-text roles are distinct: an effect is a slot the renderer fills
 /// at run time, a fragment is a value resolved at construction time. Both carry

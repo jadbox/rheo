@@ -79,6 +79,9 @@ const VALUE_FLAGS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub(crate) struct Common {
     pub prompt: String,
+    /// The same prompt through the shared 9.0 request seam: typed targets and
+    /// the question with the target tokens removed.
+    pub request: rheo_effect::Request,
     pub prompts: Vec<String>,
     pub positionals: Vec<String>,
     pub root: Option<PathBuf>,
@@ -224,8 +227,10 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     } else {
         positionals.join(" ")
     };
+    let request = shared_request(&prompt)?;
     Ok(Some(Common {
         prompt,
+        request,
         prompts,
         positionals,
         root,
@@ -256,94 +261,9 @@ pub(crate) enum Target {
     Function { file: PathBuf, name: String },
 }
 
-/// A name as an adapter prints it: an identifier, optionally qualified by the
-/// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
-/// these names, so the selector must accept them; one separator style, never
-/// mixed, so a stray `a.b::c` is not a name.
-/// A printed owner may carry the declaration's generics (`find<'a>`); the
-/// function's name is the part every verb resolves.
-pub(crate) fn bare_function_name(name: &str) -> String {
-    // A callable's name is its binding site, quoted labels and all; a `<` in
-    // the label is data, not a generic parameter.
-    if is_callable_name(name) {
-        return name.to_string();
-    }
-    let Some(at) = name.find('<') else {
-        return name.to_string();
-    };
-    let base = name[..at].trim_end();
-    if name.ends_with('>') && is_identifier_path(base) {
-        base.to_string()
-    } else {
-        name.to_string()
-    }
-}
-
-pub(crate) fn is_function_name(text: &str) -> bool {
-    is_callable_name(text) || is_identifier_path(text)
-}
-
-/// A callable bound at a call is named `callee(<source label>)`, qualified by
-/// its line on a repeat (`callee("label")@12`). This is the name `check`,
-/// `audit`, and `explain` print, so it must also be a name they accept.
-fn is_callable_name(text: &str) -> bool {
-    let text = match text.rsplit_once('@') {
-        Some((base, at)) if !at.is_empty() && at.bytes().all(|byte| byte.is_ascii_digit()) => base,
-        _ => text,
-    };
-    let Some((callee, label)) = text.split_once('(') else {
-        return false;
-    };
-    let Some(label) = label.strip_suffix(')') else {
-        return false;
-    };
-    is_identifier_path(callee) && is_string_literal(label)
-}
-
-fn is_string_literal(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(quote) = chars.next() else {
-        return false;
-    };
-    if (quote != '"' && quote != '\'') || text.len() < 2 || !text.ends_with(quote) {
-        return false;
-    }
-    let mut escaped = false;
-    for ch in text[1..text.len() - 1].chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-            continue;
-        }
-        // An unescaped quote would close the literal before the label does.
-        if ch == quote {
-            return false;
-        }
-    }
-    !escaped
-}
-
-fn is_identifier_path(text: &str) -> bool {
-    let parts: Vec<&str> = if text.contains("::") {
-        text.split("::").collect()
-    } else {
-        text.split('.').collect()
-    };
-    !text.is_empty()
-        && parts.iter().all(|part| {
-            // A TypeScript private member is printed `Owner.#name` and a
-            // `$` is an identifier character: the name the tool prints is the
-            // name it accepts.
-            let part = part.strip_prefix('#').unwrap_or(part);
-            !part.is_empty()
-                && part
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
-        })
-}
+#[cfg(test)]
+pub(crate) use rheo_effect::request::is_identifier_path;
+pub(crate) use rheo_effect::request::{bare_function_name, is_function_name};
 
 /// Resolve the many human forms to one target:
 ///
@@ -560,6 +480,21 @@ fn document_extension(path: &str) -> bool {
     [".md", ".txt", ".rst", ".html", ".pdf", ".org"]
         .iter()
         .any(|extension| path.to_lowercase().ends_with(extension))
+}
+
+/// The 9.0 front door: the CLI and the service call the same request parser.
+pub(crate) fn shared_request(prompt: &str) -> Result<rheo_effect::Request, String> {
+    rheo_effect::Request::parse(&[prompt.to_string()]).map_err(|missing| missing.to_string())
+}
+
+/// The CLI's richer route projected onto the neutral intent. Repair,
+/// Construct, and Action are `Other` by name; the CLI's handler owns them.
+pub(crate) fn shared_intent(intent: Intent) -> rheo_effect::Intent {
+    match intent {
+        Intent::Question => rheo_effect::Intent::Question,
+        Intent::Unsupported => rheo_effect::Intent::Refuse,
+        Intent::Repair | Intent::Construct | Intent::Action => rheo_effect::Intent::Other,
+    }
 }
 
 pub(crate) fn classify(prompt: &str) -> Request {
@@ -874,5 +809,42 @@ mod tests {
         let p95 = micros[micros.len() * 95 / 100];
         eprintln!("target-parse p95: {p95}us over {} parses", micros.len());
         assert!(p95 < 1_000, "p95 {p95}us");
+    }
+
+    #[test]
+    fn the_front_door_builds_the_shared_request_and_maps_intent() {
+        let document = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
+        let prompt = format!("@{} what is x?", document.display());
+        let request = super::shared_request(&prompt).expect("request");
+        assert_eq!(
+            request.targets,
+            vec![rheo_effect::Target::Document(document)]
+        );
+        assert_eq!(request.question, "what is x?");
+
+        assert_eq!(
+            super::shared_intent(Intent::Question),
+            rheo_effect::Intent::Question
+        );
+        assert_eq!(
+            super::shared_intent(Intent::Repair),
+            rheo_effect::Intent::Other
+        );
+        assert_eq!(
+            super::shared_intent(Intent::Construct),
+            rheo_effect::Intent::Other
+        );
+        assert_eq!(
+            super::shared_intent(Intent::Action),
+            rheo_effect::Intent::Other
+        );
+        assert_eq!(
+            super::shared_intent(Intent::Unsupported),
+            rheo_effect::Intent::Refuse
+        );
+        assert_eq!(
+            super::shared_intent(classify(&prompt).intent()),
+            rheo_serve::shared_intent(&prompt)
+        );
     }
 }

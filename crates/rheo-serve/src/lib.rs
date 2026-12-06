@@ -54,6 +54,26 @@ const TOOL_HELP: &str = "rheo_help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
 
+/// The 9.0 request seam: the service parses a chat prompt with the same
+/// `rheo_effect::Request` the CLI uses. A target named in the prompt is a
+/// path the reader/profile branch may answer; the question is the prompt with
+/// the target token removed.
+pub fn shared_request(prompt: &str) -> Result<rheo_effect::Request, rheo_effect::MissingTarget> {
+    rheo_effect::Request::parse(&[prompt.to_string()])
+}
+
+/// The service's projection of a prompt onto the neutral intent. It shares
+/// `rheo_simplify::classify_intent` with the CLI; the CLI's richer
+/// repair/construct/action route is `Other` there and is handled by its own
+/// handler, not by this subset.
+pub fn shared_intent(prompt: &str) -> rheo_effect::Intent {
+    match rheo_simplify::classify_intent(prompt) {
+        rheo_simplify::AskIntent::Compact => rheo_effect::Intent::Compact,
+        rheo_simplify::AskIntent::AuditLogic => rheo_effect::Intent::AuditLogic,
+        rheo_simplify::AskIntent::Query => rheo_effect::Intent::Question,
+    }
+}
+
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
     dispatch(args, &[])
 }
@@ -1197,6 +1217,19 @@ impl Server {
         {
             user = rewritten;
         }
+        // The same request seam as the CLI: `@path` is a target, the question
+        // is the prompt without it, and a missing path is a named refusal.
+        let request = match shared_request(&user) {
+            Ok(request) => request,
+            Err(missing) => return Ok(Intent::Refuse(missing.to_string())),
+        };
+        let target = request.targets.iter().find_map(|target| match target {
+            rheo_effect::Target::File(path)
+            | rheo_effect::Target::Document(path)
+            | rheo_effect::Target::Function { file: path, .. } => Some(path.clone()),
+            rheo_effect::Target::Dir(_) => None,
+        });
+        let question = request.question.as_str();
         // An update request is a proposal: read the named file under the root,
         // synthesize the replacement, and return the function with its derived
         // test. The service does not write; the client applies the splice.
@@ -1417,7 +1450,7 @@ impl Server {
                 Err(error) => Intent::Final(format!("unknown: {error}")),
             });
         }
-        if rheo_simplify::classify_intent(&user) == rheo_simplify::AskIntent::Compact {
+        if shared_intent(&user) == rheo_effect::Intent::Compact {
             return Ok(Intent::Refuse(
                 "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
             ));
@@ -1456,7 +1489,8 @@ impl Server {
             )));
         }
         if self.profile.is_some() {
-            return Ok(match self.profile_answer(&user, documents, json) {
+            let answer = self.profile_answer(question, documents, target.as_deref(), json);
+            return Ok(match answer {
                 Ok(answer) => Intent::Observed(answer),
                 Err((reason, next)) => {
                     let target = self.reader.clone().or_else(|| {
@@ -1467,7 +1501,8 @@ impl Server {
             });
         }
         if let Some(reader) = self.reader.as_deref() {
-            return Ok(match self.reader_answer(reader, &user, documents, json) {
+            let answer = self.reader_answer(reader, question, documents, target.as_deref(), json);
+            return Ok(match answer {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
@@ -2175,6 +2210,7 @@ impl Server {
         &self,
         question: &str,
         documents: &[Document],
+        target: Option<&Path>,
         json: bool,
     ) -> Result<String, (String, String)> {
         let question = question.trim();
@@ -2184,10 +2220,11 @@ impl Server {
         let dir = self
             .profile_dir()
             .map_err(|reason| (reason, "pass `--profile <dir>` with a profile.tsv".to_string()))?;
-        let paths = match (documents.is_empty(), self.reader.as_deref()) {
-            (false, _) => self.upload_paths(documents),
-            (true, Some(reader)) => self.reader_paths(reader),
-            (true, None) => {
+        let paths = match (documents.is_empty(), self.reader.as_deref(), target) {
+            (false, _, _) => self.upload_paths(documents),
+            (true, Some(reader), _) => self.reader_paths(reader),
+            (true, None, Some(path)) => Ok(vec![path.to_path_buf()]),
+            (true, None, None) => {
                 return Err((
                     "no document named; pass `--reader NAME` or attach a file".to_string(),
                     "start `rheo-serve --reader NAME --profile DIR`".to_string(),
@@ -2295,16 +2332,19 @@ impl Server {
         source: &str,
         question: &str,
         documents: &[Document],
+        target: Option<&Path>,
         json: bool,
     ) -> Result<String, String> {
         let question = question.trim();
         if question.is_empty() {
             return Err("empty question".to_string());
         }
-        let paths = if documents.is_empty() {
-            self.reader_paths(source)?
-        } else {
+        let paths = if !documents.is_empty() {
             self.upload_paths(documents)?
+        } else if let Some(path) = target {
+            vec![path.to_path_buf()]
+        } else {
+            self.reader_paths(source)?
         };
         let reader = reader_binary().ok_or_else(|| {
             "cannot find `rheo-read`; build the workspace or set RHEO_READ_BIN".to_string()
