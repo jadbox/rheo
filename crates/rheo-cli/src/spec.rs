@@ -129,8 +129,10 @@ fn print_report(
         let rows: Vec<serde_json::Value> = set
             .changes
             .iter()
-            .map(|change| {
+            .enumerate()
+            .map(|(index, change)| {
                 serde_json::json!({
+                    "index": index + 1,
                     "id": change.id,
                     "kind": change.kind.label(),
                     "spec": citation_json(&change.spec),
@@ -177,13 +179,15 @@ fn print_report(
         "proposals: {} delete, {} update, {} generate",
         counts.0, counts.1, counts.2
     );
-    for change in set.changes.iter().take(5) {
+    for (index, change) in set.changes.iter().take(5).enumerate() {
+        let short_id = &change.id[..change.id.len().min(8)];
         println!(
-            "  {}: {} `{}` -> `{}` ({})",
+            "  {}. [{}] {}: {} -> {} ({})",
+            index + 1,
+            short_id,
             change.kind.label(),
-            change.spec.file.display(),
             change.spec.sentence,
-            change.code.file.display(),
+            change.code.sentence,
             change.oracle.label()
         );
     }
@@ -194,8 +198,9 @@ fn print_report(
         println!("  refused: {refusal}");
     }
     match outcome {
+        None if set.changes.is_empty() => println!("status: clean (no changes to apply)"),
         None => println!(
-            "preview: say `accept 3`, `accept all`, `and save`, or use `--yes`"
+            "preview: say `accept 1`, `accept 1,3`, `accept all`, `and save`, or use `--yes`"
         ),
         Some(Ok(applied)) => {
             println!("applied: {} change(s)", applied.changes.len());
