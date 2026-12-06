@@ -635,6 +635,9 @@ fn example_sentences(text: &str) -> BTreeSet<(usize, String)> {
                 || first.starts_with("valid example")
                 || first.starts_with("examples for practice")
                 || (first.starts_with("for example") && first.ends_with(':'))
+                || first.starts_with("for example,")
+                || first.starts_with("for instance,")
+                || first.starts_with("suppose")
                 || first.starts_with("here is an example")
                 || first.starts_with("recall")
                 || first.ends_with("example:")
@@ -852,5 +855,16 @@ mod tests {
                 "missing {sentence}: {examples:?}"
             );
         }
+    }
+    #[test]
+    fn a_comma_for_example_is_an_example_context() {
+        let text = "=== page 1 ===\nFor example, a tree is a subclass of a woody plant, and a woody plant is a subclass of a plant. Thus a tree is a subclass of a plant.\n";
+        let examples = example_sentences(text);
+        assert!(
+            examples
+                .iter()
+                .any(|(_, sentence)| sentence.contains("a tree is a subclass")),
+            "{examples:?}"
+        );
     }
 }
