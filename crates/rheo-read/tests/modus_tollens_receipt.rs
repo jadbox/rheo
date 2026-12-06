@@ -1,5 +1,5 @@
 use rheo_read::query::prose::read_document;
-use rheo_reason::spec::{modus_tollens, modus_tollens_in};
+use rheo_reason::spec::{derivations, modus_tollens, modus_tollens_in};
 
 fn is_verb(word: &str) -> bool {
     matches!(
@@ -102,8 +102,7 @@ fn the_two_forms_are_counted_separately() {
                 If it is raining, the ground is wet.\n\
                 It is raining.\n";
     let doc = read_document("doc", text, &is_verb);
-    let derived = modus_tollens(&doc.specs);
-    assert_eq!(derived.len(), 2, "{derived:?}");
+    let derived = derivations(&doc.specs);
     assert_eq!(
         derived.iter().filter(|d| d.rule == "modus tollens").count(),
         1,
