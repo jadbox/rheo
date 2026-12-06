@@ -85,6 +85,23 @@ impl ProposalBasis {
     }
 }
 
+/// One file in a proposal: the expected content and the intended content.
+/// `None` is an absent file (a generation has no `before`; a deletion has no
+/// `after`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: PathBuf,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// The result of applying selected proposals.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Applied {
+    pub changes: Vec<String>,
+    pub files: Vec<PathBuf>,
+}
+
 /// One flat change proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -99,6 +116,8 @@ pub struct Change {
     /// file must not exist (a generation).
     pub before_hashes: BTreeMap<PathBuf, Option<u64>>,
     pub oracle: Oracle,
+    /// The edits the applier writes; a row without one is a preview/review.
+    pub files: Vec<FileChange>,
 }
 
 impl Change {
@@ -122,7 +141,27 @@ impl Change {
             basis,
             before_hashes,
             oracle,
+            files: Vec::new(),
         }
+    }
+
+    /// Attach the edited files and pin the content hashes they were planned
+    /// against. A `Generate` file has no `before`; a `Delete` file has no
+    /// `after`.
+    pub fn with_files(mut self, files: Vec<FileChange>) -> Self {
+        self.before_hashes = files
+            .iter()
+            .map(|file| {
+                (
+                    file.path.clone(),
+                    file.before
+                        .as_deref()
+                        .map(rheo_effect::document_hash),
+                )
+            })
+            .collect();
+        self.files = files;
+        self
     }
 }
 
@@ -296,6 +335,134 @@ impl ChangeSet {
         }
         Ok(selected)
     }
+
+    /// Apply the selected proposals, one logical change at a time. A preview,
+    /// a missing edit, a frozen path, a stale hash, an existing generation
+    /// target, a refused oracle, or a failed oracle refuses by name. Every
+    /// write is restored on failure; an unselected row is never touched.
+    pub fn apply<F>(
+        &self,
+        root: &Path,
+        accept: &Accept,
+        frozen: &std::collections::BTreeSet<PathBuf>,
+        oracle: F,
+    ) -> Result<Applied, Refusal>
+    where
+        F: Fn(&Change) -> Result<(), String>,
+    {
+        if matches!(accept, Accept::Preview) {
+            return Err(Refusal::new(
+                "no_accept",
+                "the changelog is a preview; say `accept 3`, `accept all`, `and save`, or use `--yes`",
+            ));
+        }
+        let selected = self.select(accept)?;
+        let mut applied = Applied::default();
+        for change in selected {
+            if let Oracle::Refused(reason) = &change.oracle {
+                return Err(Refusal::new("oracle", reason.clone()));
+            }
+            if change.files.is_empty() {
+                return Err(Refusal::new(
+                    "no_edits",
+                    format!("{} has no file edit; it is a review, not a write", change.id),
+                ));
+            }
+            let mut originals: Vec<(PathBuf, Option<String>)> = Vec::new();
+            let mut touched: Vec<PathBuf> = Vec::new();
+            for file in &change.files {
+                if frozen.contains(&file.path) {
+                    restore(&originals)?;
+                    return Err(Refusal::new(
+                        "frozen",
+                        format!("{} is frozen", file.path.display()),
+                    ));
+                }
+                let path = match safe_path(root, &file.path) {
+                    Ok(path) => path,
+                    Err(refusal) => {
+                        restore(&originals)?;
+                        return Err(refusal);
+                    }
+                };
+                let current = std::fs::read_to_string(&path).ok();
+                let matches = match (&file.before, &current) {
+                    (Some(before), Some(current)) => before == current,
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !matches {
+                    restore(&originals)?;
+                    return Err(if file.before.is_none() {
+                        Refusal::new(
+                            "exists",
+                            format!("{} exists; a generation must not overwrite it", path.display()),
+                        )
+                    } else {
+                        Refusal::new(
+                            "stale",
+                            format!("{} changed after the preview", path.display()),
+                        )
+                    });
+                }
+                originals.push((path.clone(), current));
+                let written = match &file.after {
+                    Some(after) => std::fs::write(&path, after)
+                        .map_err(|error| Refusal::new("write", format!("{}: {error}", path.display()))),
+                    None => std::fs::remove_file(&path)
+                        .map_err(|error| Refusal::new("remove", format!("{}: {error}", path.display()))),
+                };
+                if let Err(refusal) = written {
+                    restore(&originals)?;
+                    return Err(refusal);
+                }
+                touched.push(file.path.clone());
+            }
+            match oracle(change) {
+                Ok(()) => {
+                    applied.changes.push(change.id.clone());
+                    applied.files.extend(touched);
+                }
+                Err(reason) => {
+                    restore(&originals)?;
+                    return Err(Refusal::new(
+                        "oracle",
+                        format!("{reason}; reverted {}", change.id),
+                    ));
+                }
+            }
+        }
+        Ok(applied)
+    }
+}
+
+/// A relative path under the root. An absolute path or a `..` component is a
+/// refusal, never a write outside the project.
+fn safe_path(root: &Path, path: &Path) -> Result<PathBuf, Refusal> {
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(Refusal::new(
+            "path",
+            format!("{} is not a path under the root", path.display()),
+        ));
+    }
+    Ok(root.join(path))
+}
+
+fn restore(originals: &[(PathBuf, Option<String>)]) -> Result<(), Refusal> {
+    for (path, content) in originals.iter().rev() {
+        match content {
+            Some(content) => std::fs::write(path, content)
+                .map_err(|error| Refusal::new("revert", format!("{}: {error}", path.display())))?,
+            None => {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn indent(diff: &str) -> String {
@@ -427,5 +594,228 @@ mod tests {
         assert!(rendered.contains("diff:"), "{rendered}");
         assert!(rendered.contains("--- a/src/lib.rs"), "{rendered}");
         assert_eq!(ChangeSet::default().render(), "no changes\n");
+    }
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::fs;
+
+    fn root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-apply-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("root");
+        dir
+    }
+
+    fn plan(
+        kind: Kind,
+        path: &str,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> Change {
+        Change::new(
+            kind,
+            Citation::new("docs/whitepaper.md", 1, "law"),
+            Citation::new(path, 1, "code"),
+            "",
+            ProposalBasis::Observed,
+            BTreeMap::new(),
+            Oracle::Command("test".to_string()),
+        )
+        .with_files(vec![FileChange {
+            path: PathBuf::from(path),
+            before: before.map(str::to_string),
+            after: after.map(str::to_string),
+        }])
+    }
+
+    #[test]
+    fn apply_writes_and_keeps_on_success() {
+        let root = root("success");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        let set = ChangeSet::new(vec![plan(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        let applied = set
+            .apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+            .expect("apply");
+        assert_eq!(applied.changes.len(), 1);
+        assert_eq!(applied.files, vec![PathBuf::from("a.txt")]);
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_oracle_restores_the_original() {
+        let root = root("revert");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        let set = ChangeSet::new(vec![plan(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        let error = set
+            .apply(&root, &Accept::All, &BTreeSet::new(), |_| {
+                Err("the covering test failed".to_string())
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "oracle");
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn accept_three_writes_only_the_third() {
+        let root = root("third");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            fs::write(root.join(name), "old").unwrap();
+        }
+        let set = ChangeSet::new(vec![
+            plan(Kind::Update, "a.txt", Some("old"), Some("new")),
+            plan(Kind::Update, "b.txt", Some("old"), Some("new")),
+            plan(Kind::Update, "c.txt", Some("old"), Some("new")),
+        ]);
+        let applied = set
+            .apply(
+                &root,
+                &Accept::One(vec![3]),
+                &BTreeSet::new(),
+                |_| Ok(()),
+            )
+            .expect("apply");
+        assert_eq!(applied.changes.len(), 1);
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(root.join("c.txt")).unwrap(), "new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn preview_a_refused_oracle_and_no_edits_refuse_without_writing() {
+        let root = root("refuse");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        let set = ChangeSet::new(vec![plan(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        assert_eq!(
+            set.apply(&root, &Accept::Preview, &BTreeSet::new(), |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "no_accept"
+        );
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
+
+        let mut refused = plan(Kind::Update, "a.txt", Some("old"), Some("new"));
+        refused.oracle = Oracle::Refused("no covering test".to_string());
+        let set = ChangeSet::new(vec![refused]);
+        assert_eq!(
+            set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "oracle"
+        );
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
+
+        let no_edits = Change::new(
+            Kind::Generate,
+            Citation::new("docs/whitepaper.md", 1, "law"),
+            Citation::new("a.txt", 1, "code"),
+            "",
+            ProposalBasis::Observed,
+            BTreeMap::new(),
+            Oracle::Command("test".to_string()),
+        );
+        let set = ChangeSet::new(vec![no_edits]);
+        assert_eq!(
+            set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "no_edits"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stale_existing_and_frozen_refuse_before_a_write() {
+        let root = root("guards");
+        fs::write(root.join("a.txt"), "changed").unwrap();
+        let set = ChangeSet::new(vec![plan(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        assert_eq!(
+            set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "stale"
+        );
+
+        let set = ChangeSet::new(vec![plan(
+            Kind::Generate,
+            "a.txt",
+            None,
+            Some("new"),
+        )]);
+        assert_eq!(
+            set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "exists"
+        );
+
+        let frozen = BTreeSet::from([PathBuf::from("a.txt")]);
+        let set = ChangeSet::new(vec![plan(
+            Kind::Update,
+            "a.txt",
+            Some("changed"),
+            Some("new"),
+        )]);
+        assert_eq!(
+            set.apply(&root, &Accept::All, &frozen, |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "frozen"
+        );
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "changed");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_generation_creates_a_file_and_a_delete_removes_it() {
+        let root = root("create");
+        let set = ChangeSet::new(vec![plan(
+            Kind::Generate,
+            "new.txt",
+            None,
+            Some("new"),
+        )]);
+        set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+            .expect("generate");
+        assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "new");
+        let set = ChangeSet::new(vec![plan(
+            Kind::Delete,
+            "new.txt",
+            Some("new"),
+            None,
+        )]);
+        set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+            .expect("delete");
+        assert!(!root.join("new.txt").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

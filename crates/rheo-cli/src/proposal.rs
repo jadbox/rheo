@@ -242,6 +242,20 @@ mod tests {
     }
 
     #[test]
+    fn the_real_changelog_has_no_applicable_cut() {
+        use rheo_code::proposal::Accept;
+        use std::collections::BTreeSet;
+
+        let root = root();
+        let report = changelog(&root);
+        let error = report
+            .changes
+            .apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
+            .expect_err("the real changelog is review-only");
+        assert_eq!(error.code, "oracle", "{error}");
+    }
+
+    #[test]
     fn the_real_changelog_is_zero_delete_update_with_named_refusals() {
         let report = changelog(&root());
         let (delete, update, generate) = report.counts();
