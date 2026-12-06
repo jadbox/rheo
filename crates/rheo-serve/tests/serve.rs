@@ -1491,3 +1491,101 @@ fn mcp_is_opt_in_and_absent_by_default() {
     );
     service.stop();
 }
+
+fn harness_tools() -> Value {
+    json!([
+        {"type":"function","function":{"name":"webfetch","parameters":{
+            "type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},
+        {"type":"function","function":{"name":"websearch","parameters":{
+            "type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}
+    ])
+}
+
+fn chat_messages(service: &Service, tools: Value, messages: Value) -> Value {
+    let body = json!({
+        "model": "rheo-llm",
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": "auto"
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+    assert_eq!(status, 200, "{answer}");
+    answer
+}
+
+#[test]
+fn an_explicit_lookup_returns_a_plan_envelope() {
+    let service = Service::start("plan-envelope");
+    wait_for_health(&service);
+    let answer = chat_messages(
+        &service,
+        harness_tools(),
+        json!([{"role":"user","content":r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#}]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    assert_eq!(envelope["reason_code"], "planned", "{envelope}");
+    assert_eq!(envelope["plan"]["max_steps"], 2);
+    let steps = envelope["plan"]["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0]["tool"], "webfetch");
+    assert_eq!(steps[0]["importance"], "primary");
+    assert_eq!(steps[1]["tool"], "websearch");
+    assert_eq!(steps[1]["importance"], "secondary");
+    assert_eq!(envelope["plan"]["tiers"]["external"], 2);
+    assert_eq!(envelope["plan"]["tiers"]["declared"], 0);
+    assert_eq!(envelope["plan"]["deferred"].as_array().expect("deferred").len(), 0);
+    service.stop();
+}
+
+#[test]
+fn a_lookup_chain_runs_fetch_then_search_then_answers() {
+    let service = Service::start("lookup-chain");
+    wait_for_health(&service);
+    let prompt = "search https://example.com/ for changes";
+    let first = chat_messages(
+        &service,
+        harness_tools(),
+        json!([{"role":"user","content": prompt}]),
+    );
+    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    assert_eq!(
+        first["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "webfetch"
+    );
+
+    let second = chat_messages(
+        &service,
+        harness_tools(),
+        json!([
+            {"role":"user","content":prompt},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function",
+                "function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com/\"}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"<html>changed</html>"}
+        ]),
+    );
+    assert_eq!(second["choices"][0]["finish_reason"], "tool_calls", "{second}");
+    let call = &second["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "websearch", "{second}");
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).expect("args");
+    assert_eq!(arguments["query"], "for changes");
+
+    let third = chat_messages(
+        &service,
+        harness_tools(),
+        json!([
+            {"role":"user","content":prompt},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function",
+                "function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com/\"}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"<html>changed</html>"},
+            {"role":"assistant","tool_calls":[{"id":"call_2","type":"function",
+                "function":{"name":"websearch","arguments":"{\"query\":\"for changes\"}"}}]},
+            {"role":"tool","tool_call_id":"call_2","content":"the page changed"}
+        ]),
+    );
+    assert_eq!(third["choices"][0]["finish_reason"], "stop", "{third}");
+    let envelope: Value = serde_json::from_str(chat_text(&third)).expect("envelope");
+    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
+    assert_eq!(envelope["source"]["tool"], "websearch");
+    assert_eq!(envelope["rows"][0]["detail"], "the page changed");
+    service.stop();
+}
