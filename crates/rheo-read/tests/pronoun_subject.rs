@@ -57,6 +57,29 @@ fn a_pronoun_subject_is_an_essential_state() {
 }
 
 #[test]
+fn a_demonstrative_that_is_a_subject() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    // `That is green` is a demonstrative subject, not the relative/complement
+    // lead; `which` stays interrogative and is refused.
+    let rows = report("That is green.\n", &wordnet);
+    assert!(
+        rows.iter()
+            .any(|(class, reason, _)| *class == SentenceClass::Essential
+                && reason == "claim:property"),
+        "{rows:?}"
+    );
+    let rows = report("Which is green.\n", &wordnet);
+    assert!(
+        rows.iter()
+            .all(|(class, _, _)| *class != SentenceClass::Essential),
+        "{rows:?}"
+    );
+}
+
+#[test]
 fn a_negated_pronoun_subject_is_a_visible_negative_candidate() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

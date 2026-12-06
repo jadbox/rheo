@@ -795,7 +795,9 @@ fn definitions(
         // A pronoun is a subject, not a clause lead: `It is raining` is a
         // state. A subordinator, relative pronoun, or existential `there` heads
         // a clause, not a definiendum; a passive `is moved` has no definiens.
-        let pronoun_subject = words.first().is_some_and(|word| is_pronoun(word));
+        // A pronoun subject is one word: a multi-word `that ...` is a
+        // complement clause.
+        let pronoun_subject = words.len() == 1 && is_pronoun(words[0]);
         let clause = words.first().is_some_and(|word| {
             matches!(
                 *word,
@@ -807,7 +809,6 @@ fn definitions(
                     | "while"
                     | "since"
                     | "as"
-                    | "that"
                     | "which"
                     | "there"
                     | "unlike"
@@ -1815,6 +1816,7 @@ mod tests {
             ("It is green.", "property"),
             ("They are complete.", "property"),
             ("This is 20.", "value"),
+            ("That is green.", "property"),
         ] {
             let parsed = parse_sentence(sentence, 1, &verbs());
             assert!(
@@ -1825,13 +1827,16 @@ mod tests {
             );
         }
         // A pronoun subject is not a term, so it never defines one.
-        for sentence in ["It is a cat.", "They are mammals."] {
+        for sentence in ["It is a cat.", "They are mammals.", "That is a cat."] {
             let parsed = parse_sentence(sentence, 1, &verbs());
             assert!(
                 parsed.iter().all(|parse| parse.pattern != "definition"),
                 "{sentence}: a pronoun must not define a term: {parsed:?}"
             );
         }
+        // `which` is interrogative/relative, never a declarative subject.
+        let question = parse_sentence("Which is green.", 1, &verbs());
+        assert!(question.is_empty(), "{question:?}");
     }
 
     #[test]

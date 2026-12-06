@@ -44,11 +44,12 @@ const DETERMINERS: &[&str] = &[
     "your",
 ];
 
-/// Personal and demonstrative pronouns that can stand as a subject. `that` and
-/// `which` are excluded: they also open a relative or complement clause, and
-/// the relative-subject law already owns that shape.
+/// Personal and demonstrative pronouns that can stand as a subject. `which`
+/// is excluded: it is interrogative/relative, never a declarative subject.
+/// `that` is admitted only as a bare demonstrative (`That is green`); the
+/// relative/complement shape is owned by the relative-subject law.
 const PRONOUNS: &[&str] = &[
-    "i", "you", "he", "she", "it", "we", "they", "this", "these", "those",
+    "i", "you", "he", "she", "it", "we", "they", "this", "that", "these", "those",
 ];
 
 const PREPOSITIONS: &[&str] = &[
