@@ -1863,6 +1863,35 @@ fn a_stated_syllogism_is_three_claims_and_one_entailment() {
     assert!(report.invariance.sound);
 }
 
+/// A parenthetical closure (`(... therefore ...)`) and an NBSP label colon
+/// are both read as clauses, and the closure is entailed.
+#[test]
+fn a_parenthetical_closure_and_an_nbsp_label_are_read() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "In practice, chains state the closure (as in: a dog is a mammal, a mammal is \
+                an animal, therefore a dog is an animal).\n\nPremise 1:\u{a0}All cats are mammals.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("compact the parenthetical");
+    let subjects: Vec<(&str, &str)> = report
+        .claims
+        .iter()
+        .map(|claim| (claim.subject.as_str(), claim.object.as_str()))
+        .collect();
+    assert!(subjects.contains(&("dog", "animal")), "{subjects:?}");
+    assert!(subjects.contains(&("cats", "mammals")), "{subjects:?}");
+    assert!(
+        report
+            .entailments
+            .iter()
+            .any(|entail| entail.rule_id == "sentence-conclusion"),
+        "{:?}",
+        report.entailments
+    );
+    assert!(report.invariance.sound);
+}
+
 /// The 40-doc gold corpus: every span cut is sound (0 claim/event/number
 /// diffs) and the mean is at the measured 8.79% ceiling, not a class whitelist.
 #[test]

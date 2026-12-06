@@ -210,7 +210,41 @@ fn parse_clause(
 /// a comma before but/so/and/just-as splits only when both sides carry a verb;
 /// a colon splits only after a cataphoric lead-in. The sentence is the
 /// clause's provenance parent, never a second claim.
+/// A parenthetical that states a conclusion (`(... therefore ...)`) is a
+/// self-contained clause context; its `as in:`/`e.g.,` lead-in is a frame,
+/// not part of the claim. The surrounding prose is kept and processed too.
+fn parenthetical_closure(text: &str) -> Option<(&str, &str, &str)> {
+    let open = text.find('(')?;
+    let close = text[open..].find(')')? + open;
+    let inner = text[open + 1..close].trim();
+    if !inner.to_lowercase().contains("therefore") {
+        return None;
+    }
+    let inner = inner
+        .strip_prefix("as in:")
+        .or_else(|| inner.strip_prefix("e.g.,"))
+        .or_else(|| inner.strip_prefix("for example,"))
+        .unwrap_or(inner)
+        .trim();
+    let after = text[close + 1..]
+        .trim()
+        .trim_start_matches(['.', ',', ';', ':'])
+        .trim();
+    Some((text[..open].trim(), inner, after))
+}
+
 pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<String> {
+    // A non-breaking space is a space; a label colon followed by an NBSP
+    // (`Premise 1:\u{a0}All cats...`) must split like an ASCII one.
+    let normalized = sentence.replace('\u{a0}', " ");
+    let sentence = normalized.as_str();
+    // A parenthetical that states a conclusion is its own clause context.
+    if let Some((before, inner, after)) = parenthetical_closure(sentence) {
+        let mut out = split_clauses_with(before, is_verb);
+        out.extend(split_clauses_with(inner, is_verb));
+        out.extend(split_clauses_with(after, is_verb));
+        return out;
+    }
     let has_verb = |text: &str| {
         tokenize(text)
             .iter()
@@ -2371,6 +2405,46 @@ mod tests {
                 "a mammal is an animal",
                 "Therefore, a dog is an animal.",
             ],
+            "{clauses:?}"
+        );
+    }
+    #[test]
+    fn a_parenthetical_closure_is_its_own_clause_context() {
+        let clauses = split_clauses_with(
+            "In practice, chains state the closure (as in: a dog is a mammal, a mammal is an animal, therefore a dog is an animal). GACS has three tops.",
+            &|word| matches!(word, "has"),
+        );
+        assert!(
+            clauses.iter().any(|clause| clause == "a dog is a mammal"),
+            "{clauses:?}"
+        );
+        assert!(
+            clauses
+                .iter()
+                .any(|clause| clause == "a mammal is an animal"),
+            "{clauses:?}"
+        );
+        assert!(
+            clauses
+                .iter()
+                .any(|clause| clause.starts_with("Therefore,")),
+            "{clauses:?}"
+        );
+        assert!(
+            !clauses.iter().any(|clause| clause.contains("as in")),
+            "{clauses:?}"
+        );
+    }
+
+    #[test]
+    fn a_label_colon_with_a_non_breaking_space_splits() {
+        let clauses = split_clauses_with("Premise 1:\u{a0}All cats are mammals.", &|word| {
+            word == "are"
+        });
+        assert!(
+            clauses
+                .iter()
+                .any(|clause| clause == "All cats are mammals."),
             "{clauses:?}"
         );
     }
