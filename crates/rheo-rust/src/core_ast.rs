@@ -9,9 +9,9 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp,
-    JoinBody, JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape, Theory,
-    Tie, Transform, synthesize,
+    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp, JoinBody,
+    JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape, Theory, Tie, Transform,
+    synthesize,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -39,6 +39,13 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
         return Ok(body);
     }
     Err("not an accumulator or build loop".to_string())
+}
+
+/// One bare expression, read the way a function's tail is read. The writer
+/// emits an expression, not a function; this is its inverse.
+pub fn expression_body(source: &str) -> Result<Body, String> {
+    let wrapped = format!("fn __expression() {{ {source} }}");
+    body_from_ast(&wrapped, "__expression")
 }
 
 /// The same body lowered to the one algebra.
@@ -1327,11 +1334,28 @@ fn build_argmin(statements: &[tree_sitter::Node], source: &str) -> Option<Body> 
     if closure.kind() != "closure_expression" {
         return None;
     }
+    // `Body::ArgMin` carries one binder. A tuple/struct pattern
+    // (`|(_, length)| *length`) cannot be spelled back without inventing a
+    // destructure, so the lens refuses it instead of flattening it.
     let parameters = closure.child_by_field_name("parameters")?;
-    let mut binders = Vec::new();
-    pattern_vars(source, parameters, &mut binders);
-    let binder = binders.first()?.clone();
-    let key = text(source, closure.child_by_field_name("body")?).trim().to_string();
+    let names = if parameters.kind() == "identifier" {
+        vec![parameters]
+    } else {
+        named_children(parameters)
+    };
+    let [only] = names.as_slice() else {
+        return None;
+    };
+    if only.kind() != "identifier" {
+        return None;
+    }
+    let binder = text(source, *only).trim().to_string();
+    if binder.is_empty() {
+        return None;
+    }
+    let key = text(source, closure.child_by_field_name("body")?)
+        .trim()
+        .to_string();
     if key.is_empty() {
         return None;
     }

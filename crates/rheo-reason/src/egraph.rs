@@ -1033,26 +1033,26 @@ fn guards_all() -> Guards {
 }
 
 fn first_sort_term() -> CoreIR {
-    CoreIR::app(
-        "first",
-        vec![CoreIR::app(
-            "sort_by",
-            vec![
-                CoreIR::place("candidates"),
-                CoreIR::lit("|(_, length)| *length"),
-            ],
-        )],
-    )
+    sort_then_first_terms("candidates", "|(_, length)| *length").0
 }
 
 fn argmin_term() -> CoreIR {
-    CoreIR::app(
-        "argmin",
-        vec![
-            CoreIR::place("candidates"),
-            CoreIR::lit("|(_, length)| *length"),
-        ],
-    )
+    sort_then_first_terms("candidates", "|(_, length)| *length").1
+}
+
+/// The site's two terms: the `first(sort_by(coll, key))` source and the
+/// `argmin(coll, key)` realization. One constructor, so the proof and the
+/// adapter writer cannot drift.
+pub fn sort_then_first_terms(collection: &str, key: &str) -> (CoreIR, CoreIR) {
+    let first = CoreIR::app(
+        "first",
+        vec![CoreIR::app(
+            "sort_by",
+            vec![CoreIR::place(collection), CoreIR::lit(key)],
+        )],
+    );
+    let argmin = CoreIR::app("argmin", vec![CoreIR::place(collection), CoreIR::lit(key)]);
+    (first, argmin)
 }
 
 /// The certificate for the real sort_then_first law: the proof checks, the
@@ -1080,14 +1080,7 @@ pub fn sort_then_first_certificate() -> Option<Certificate> {
 /// which form the writer emits. A site that does not join has no certificate.
 pub fn sort_then_first_site(collection: &str, key: &str, guards: Guards) -> Option<Certificate> {
     let mut graph = EGraph::new();
-    let first = CoreIR::app(
-        "first",
-        vec![CoreIR::app(
-            "sort_by",
-            vec![CoreIR::place(collection), CoreIR::lit(key)],
-        )],
-    );
-    let argmin = CoreIR::app("argmin", vec![CoreIR::place(collection), CoreIR::lit(key)]);
+    let (first, argmin) = sort_then_first_terms(collection, key);
     let left = graph.add(&first);
     let right = graph.add(&argmin);
     graph.saturate(guards, 8);
@@ -1711,7 +1704,7 @@ mod tests {
     #[test]
     fn the_real_sort_fixture_is_the_same_law() {
         let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
-        let (out, n) = crate::optimize::sort_then_first(source);
+        let (out, n) = crate::optimize::sort_then_first(source, crate::optimize::rust_spell);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("min_by_key"), "{out}");
         let mut graph = EGraph::new();

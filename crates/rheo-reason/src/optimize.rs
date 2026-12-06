@@ -12,6 +12,7 @@
 
 use crate::block::mentions_word;
 use crate::cegis::{Certificate as CegisCertificate, EGraphWitness, Obligation};
+use crate::core_ir::CoreIR;
 use crate::egraph;
 
 /// A rewrite's proof obligation: it must not erase a binding that names a
@@ -2352,21 +2353,35 @@ fn identifier(name: &str) -> bool {
 /// minimum in source order, and the filtered rows keep their relative order.
 /// A second use of the collection, an unstable sort, or a missing filter
 /// refuses.
-pub fn sort_then_first(text: &str) -> (String, usize) {
-    let (text, rewritten, _) = sort_then_first_certified(text);
+pub fn sort_then_first(
+    text: &str,
+    spell: impl FnMut(&CoreIR) -> Option<String>,
+) -> (String, usize) {
+    let (text, rewritten, _) = sort_then_first_certified(text, spell);
     (text, rewritten)
 }
 
 /// The same law returning the site's proof certificate.
-pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<CegisCertificate>) {
-    sort_then_first_with(text, egraph::sort_then_first_site)
+pub fn sort_then_first_certified(
+    text: &str,
+    spell: impl FnMut(&CoreIR) -> Option<String>,
+) -> (String, usize, Option<CegisCertificate>) {
+    sort_then_first_with(text, egraph::sort_then_first_site, spell)
 }
 
-/// The law with an injected prover. The no-bypass test passes `|_, _, _| None`:
-/// a site that cannot prove must not rewrite.
+/// The site's argmin term. The engine builds and proves it; the adapter's
+/// injected `spell` owns the source spelling, so the engine names no language.
+pub fn sort_then_first_term(collection: &str, key: &str) -> CoreIR {
+    egraph::sort_then_first_terms(collection, key).1
+}
+
+/// The law with an injected prover and writer. The no-bypass test passes
+/// `|_, _, _| None`: a site that cannot prove must not rewrite. A writer that
+/// refuses leaves the site unchanged.
 pub fn sort_then_first_with(
     text: &str,
     mut prove: impl FnMut(&str, &str, egraph::Guards) -> Option<egraph::Certificate>,
+    mut spell: impl FnMut(&CoreIR) -> Option<String>,
 ) -> (String, usize, Option<CegisCertificate>) {
     let mut certificate_at = None;
     let lines: Vec<&str> = text.lines().collect();
@@ -2479,15 +2494,19 @@ pub fn sort_then_first_with(
             at += 1;
             continue;
         };
-        // The extraction's operation is the form; the table spells it. Only
-        // the argmin realization is this law's target.
+        // The extraction's operation is the form; the injected writer spells
+        // it. Only the argmin realization is this law's target.
         if !certificate.realization.starts_with("\"argmin\"(") {
             out.push(line.to_string());
             at += 1;
             continue;
         }
-        let text = format!("{coll}.iter().min_by_key({key})");
-        let replaced = next.replace(&format!("{coll}.first()"), &text);
+        let Some(spelled) = spell(&sort_then_first_term(&coll, &key)) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let replaced = next.replace(&format!("{coll}.first()"), &spelled);
         out.push(replaced);
         rewritten += 1;
         certificate_at = Some(CegisCertificate::EGraph(EGraphWitness {
@@ -2520,15 +2539,16 @@ pub fn sort_then_first_with(
 /// caller that will rebuild the site's e-graph terms.
 pub fn proven_guards(text: &str) -> Option<egraph::Guards> {
     let mut seen = None;
-    let (_, rewritten, _) = sort_then_first_with(text, |coll, key, guards| {
-        seen = Some(guards);
-        egraph::sort_then_first_site(coll, key, guards)
-    });
-    if rewritten == 1 {
-        seen
-    } else {
-        None
-    }
+    // A scan-only writer: this caller reads the guards, not the source.
+    let _ = sort_then_first_with(
+        text,
+        |coll, key, guards| {
+            seen = Some(guards);
+            egraph::sort_then_first_site(coll, key, guards)
+        },
+        |_| None,
+    );
+    seen
 }
 
 /// The e-graph site term a `sort_by(...).first()` slice projects to, with the
@@ -5269,6 +5289,26 @@ mod proof_obligation_tests {
     }
 }
 
+/// The engine's own tests are Rust-shaped. Production callers inject their
+/// adapter's writer; this is the test caller, not a default in the law.
+#[cfg(test)]
+pub(crate) fn rust_spell(term: &CoreIR) -> Option<String> {
+    let crate::core_ir::Node::App { op, args } = &term.node else {
+        return None;
+    };
+    if op != "argmin" || args.len() != 2 {
+        return None;
+    }
+    let crate::core_ir::Node::Atom(crate::core_ir::Atom::Place(collection)) = &args[0].node
+    else {
+        return None;
+    };
+    let crate::core_ir::Node::Atom(crate::core_ir::Atom::Lit(key)) = &args[1].node else {
+        return None;
+    };
+    Some(format!("{collection}.iter().min_by_key({key})"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6900,7 +6940,7 @@ mod fold_tests {
     #[test]
     fn a_stable_sort_then_first_is_a_minimum() {
         let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
-        let (out, n) = super::sort_then_first(source);
+        let (out, n) = super::sort_then_first(source, super::rust_spell);
         assert_eq!(n, 1, "{out}");
         assert!(
             out.contains("events.iter().min_by_key(|event| event.page).map(|event| event.page)"),
@@ -6913,12 +6953,12 @@ mod fold_tests {
     fn a_disabled_prover_refuses_the_rewrite() {
         let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
         // No proof, no rewrite: the e-graph is load-bearing, not decoration.
-        let (out, count, certificate) = super::sort_then_first_with(source, |_, _, _| None);
+        let (out, count, certificate) = super::sort_then_first_with(source, |_, _, _| None, super::rust_spell);
         assert_eq!(count, 0, "{out}");
         assert!(certificate.is_none());
         assert!(out.contains("sort_by_key"), "{out}");
         // The production prover rewrites and returns the site's certificate.
-        let (_, count, certificate) = super::sort_then_first_certified(source);
+        let (_, count, certificate) = super::sort_then_first_certified(source, super::rust_spell);
         assert_eq!(count, 1);
         let certificate = certificate.expect("a site certificate");
         let super::CegisCertificate::EGraph(witness) = certificate else {
@@ -6933,7 +6973,7 @@ mod fold_tests {
     #[test]
     fn a_sort_then_first_without_a_filter_is_min_by_key() {
         let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
-        let (out, n) = super::sort_then_first(source);
+        let (out, n) = super::sort_then_first(source, super::rust_spell);
         assert_eq!(n, 1, "{out}");
         assert!(
             out.contains("candidates.iter().min_by_key(|(_, length)| *length)"),
@@ -6945,31 +6985,31 @@ mod fold_tests {
     #[test]
     fn a_call_key_is_not_a_minimum() {
         let source = "    events.sort_by_key(|event| key(event));\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };";
-        assert_eq!(super::sort_then_first(source).1, 0);
+        assert_eq!(super::sort_then_first(source, super::rust_spell).1, 0);
     }
 
     #[test]
     fn a_take_after_the_filter_is_not_a_minimum() {
         let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .take(1)\n        .collect();";
-        assert_eq!(super::sort_then_first(source).1, 0);
+        assert_eq!(super::sort_then_first(source, super::rust_spell).1, 0);
     }
 
     #[test]
     fn an_unstable_sort_is_not_a_minimum() {
         let source = "    events.sort_unstable_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };";
-        assert_eq!(super::sort_then_first(source).1, 0);
+        assert_eq!(super::sort_then_first(source, super::rust_spell).1, 0);
     }
 
     #[test]
     fn a_sort_for_overlap_is_not_a_minimum() {
         let source = "    spans.sort_by_key(|(start, end, _)| (*start, *end));\n    for pair in spans.windows(2) {";
-        assert_eq!(super::sort_then_first(source).1, 0);
+        assert_eq!(super::sort_then_first(source, super::rust_spell).1, 0);
     }
 
     #[test]
     fn a_second_use_after_first_is_not_a_minimum() {
         let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    events.push(min);\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
-        assert_eq!(super::sort_then_first(source).1, 0);
+        assert_eq!(super::sort_then_first(source, super::rust_spell).1, 0);
     }
 
     #[test]

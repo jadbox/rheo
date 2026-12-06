@@ -93,3 +93,36 @@ its span; the host (`rheo_host::update`) writes the expression via
 engine's text law stays for its own tests until the adapter migration. Falsifier:
 the host's emitted function body does not read back to the same key, or the
 covering test fails.
+
+## Landed (2026-12-06): the writer is the adapter's; the term is the engine's
+
+- `egraph::sort_then_first_terms(collection, key)` is the **one** constructor of
+  the site's `first(sort_by)` source and `argmin` realization; the proof and the
+  writer cannot drift.
+- `optimize::sort_then_first_with(text, prove, spell)` takes the writer as a
+  closure. `sort_then_first_term(coll, key)` builds the term; the injected
+  `spell` returns the source expression or refuses. The engine's production path
+  names no language. Its own tests pass `rust_spell` (test-only).
+- `rheo_rust::core_emit::argmin` is the adapter writer: it prints the term's
+  collection and key **verbatim** (the key closure is the term's `Lit`, so a
+  tuple destructure survives). `core_ast::expression_body` is its inverse for a
+  simple binder.
+- `rheo_host::update::rust_source_laws` injects `core_emit::argmin`. The real
+  `choose_action` fixture still emits exactly
+  `candidates.iter().min_by_key(|(_, length)| *length)` and carries the e-graph
+  certificate (`the_sort_law_carries_its_certificate`).
+- `Body::ArgMin` carries **one** binder, so the lens refuses a tuple/struct key
+  pattern by name instead of flattening `|(_, length)|` to `|length|`; the
+  expression writer still spells the real key verbatim. Test:
+  `a_tuple_key_is_spelled_verbatim_and_refused_as_a_body`.
+- The simple-binder path re-reads to the same body key
+  (`the_written_expression_reads_back_to_the_same_body`), and the body writer's
+  key equality stands (`the_argmin_writer_re_reads_to_the_same_body_key`).
+
+The whole-body `Sequence`/`Let` lens is still open; this slice is the law's
+real site (an expression inside a `let`), not a fake body rewrite.
+
+**Ledger:** the Undivided book's compact is unchanged:
+`compacted_text` FNV **207a99d1183d037b**, 932,190 chars, **4,087** claims, all
+20 JSON keys. Gates: engine **606**, host **82**, rust **136**, `core_argmin`
+**2**, `core_emit` **3**, `forwarder` **11**.

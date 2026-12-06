@@ -6,6 +6,7 @@ pub mod arm_table;
 pub mod census;
 pub mod code_prose;
 pub mod core_ast;
+pub mod core_emit;
 pub mod join_apply;
 pub mod lexicon;
 pub mod oracle;

@@ -2369,7 +2369,10 @@ fn rust_source_laws(
     let (text, arg) = rheo_reason::optimize::argmin_loop(&text);
     // The site's own proof: the law returns the certificate that gated it, so
     // the printed proof is the rewrite's, not a fixed fixture.
-    let (text, sort, certificate) = rheo_reason::optimize::sort_then_first_certified(&text);
+    let (text, sort, certificate) =
+        rheo_reason::optimize::sort_then_first_certified(&text, |term| {
+            rheo_rust::core_emit::argmin(term).ok()
+        });
     let (text, a) = rheo_reason::optimize::inline_returns_with_locals(&text, RUST_LOCALS);
     let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, RUST_LOCALS);
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, RUST_LOCALS);
@@ -4334,7 +4337,13 @@ mod tests {
         let classes = rheo_reason::effect::Declared::new();
         let (text, changed, certificate) = rust_source_laws(source, &classes);
         assert!(changed > 0, "{text}");
-        assert!(text.contains("min_by_key"), "{text}");
+        // The injected writer spells the site's term verbatim: the key closure
+        // keeps its tuple destructure, and the sort is gone.
+        assert!(
+            text.contains("candidates.iter().min_by_key(|(_, length)| *length)"),
+            "{text}"
+        );
+        assert!(!text.contains("sort_by_key"), "{text}");
         let certificate = certificate.expect("the sort law carries a certificate");
         assert!(
             certificate.receipt().starts_with("egraph "),
