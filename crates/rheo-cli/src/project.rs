@@ -210,7 +210,11 @@ pub(crate) fn maybe_report(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some(dir) = dir else {
         return Ok(None);
     };
-    report(&dir)?;
+    if args.iter().any(|arg| arg == "--json") {
+        report_json(&dir)?;
+    } else {
+        report(&dir)?;
+    }
     Ok(Some(ExitCode::SUCCESS))
 }
 
@@ -271,6 +275,52 @@ fn directory_in(prompt: &str) -> Option<PathBuf> {
             || token.contains('/');
         (pathish && path.is_dir()).then(|| path.to_path_buf())
     })
+}
+
+/// The machine-readable core: the cross-projection ledger with UDR 0 and the
+/// two-citation rows. This is a projection, not a new check.
+pub(crate) fn cross_json(
+    root: &Path,
+    rows: &[CrossDerivation],
+    refusals: &[CrossRefusal],
+) -> serde_json::Value {
+    serde_json::json!({
+        "project": root.display().to_string(),
+        "core": {
+            "cross": {
+                "count": rows.len(),
+                "udr": 0,
+                "refusals": refusals.iter().map(|refusal| serde_json::json!({
+                    "kind": refusal.kind,
+                    "reason": refusal.reason,
+                })).collect::<Vec<_>>(),
+                "rows": rows.iter().map(|row| serde_json::json!({
+                    "kind": row.kind,
+                    "left": row.left,
+                    "right": row.right,
+                    "conclusion": row.conclusion,
+                })).collect::<Vec<_>>(),
+            }
+        }
+    })
+}
+
+/// The machine-readable project core: the cross-projection ledger, computed
+/// from the same checks, with no human preamble. This is the `report --json`
+/// surface; the ledger is a report, not a cut.
+fn report_json(dir: &Path) -> Result<(), String> {
+    let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let contract_report = rheo_read::contracts::report(dir);
+    let arch = crate::arch::findings(dir);
+    let tests = crate::arch::test_findings(dir);
+    let hypotheses = crate::arch::hypotheses(dir);
+    let (cross, refusals) = cross_derivations(&contract_report, &arch, &tests, &hypotheses);
+    println!(
+        "{}",
+        serde_json::to_string(&cross_json(&root, &cross, &refusals))
+            .map_err(|error| error.to_string())?
+    );
+    Ok(())
 }
 
 /// The smallest project report: the guide, the operation basis, and the
@@ -1611,6 +1661,27 @@ mod tests {
         .expect("both citations admit");
         assert_eq!(row.kind, "missing_test");
         assert!(!row.left.is_empty() && !row.right.is_empty());
+    }
+
+    #[test]
+    fn the_core_json_carries_the_two_citation_ledger_with_udr_zero() {
+        let root = std::path::Path::new("/tmp/project");
+        let row = super::CrossDerivation::new(
+            "contract_pair",
+            "docs/a.md:3",
+            "src/lib.rs:9 (f)",
+            "f meets its doc contract (guard)".to_string(),
+        )
+        .expect("a two-sided row");
+        let json = super::cross_json(root, &[row], &[]);
+        assert_eq!(json["project"], "/tmp/project");
+        assert_eq!(json["core"]["cross"]["count"], 1);
+        assert_eq!(json["core"]["cross"]["udr"], 0);
+        let row = &json["core"]["cross"]["rows"][0];
+        assert_eq!(row["kind"], "contract_pair");
+        assert_eq!(row["left"], "docs/a.md:3");
+        assert_eq!(row["right"], "src/lib.rs:9 (f)");
+        assert!(!row["conclusion"].as_str().unwrap_or_default().is_empty());
     }
 
     #[test]
