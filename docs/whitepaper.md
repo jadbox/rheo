@@ -558,7 +558,7 @@ Current capabilities:
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.
 
-**Four inference forms, one fragment.** A guarded claim (`When C, S` or
+**Five inference forms, one fragment.** A guarded claim (`When C, S` or
 `If C, then S`) and an asserted condition `C` derive `S` (modus ponens); the
 same conditional and an asserted `not S` derive `not C` (modus tollens). Two
 stated conditionals `A -> B` and `B -> C` derive the chain `A -> C`
@@ -566,7 +566,9 @@ stated conditionals `A -> B` and `B -> C` derive the chain `A -> C`
 derived conditional is a rule, so it never cuts a stated claim. Contraposition
 derives `not B -> not A` from a stated `A -> B`; the receipt cites the
 antecedent guard and the consequent claim, and a negative or fragment side is a
-named refusal. A
+named refusal. A constructive dilemma (`A or B`, `A -> C`, `B -> D`) gives
+`C or D`; all three supports are cited, the third in `extra_spans`, so the
+receipt never loses a premise. A
 proposition's identity is its subject and its predicate object; the auxiliary
 (copula or modal) carries tense and mood, not identity, so `will bark` and
 `did not bark` are the same proposition `the dog barks`. A negated subject, a

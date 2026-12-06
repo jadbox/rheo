@@ -2191,6 +2191,7 @@ impl CompactReport {
                 "consequent": d.consequent,
                 "rule_line": d.rule_span.line,
                 "premise_line": d.premise_span.line,
+                "extra_lines": d.extra_spans.iter().map(|span| span.line).collect::<Vec<_>>(),
                 "stated": d.stated,
             })).collect::<Vec<_>>(),
             "compacted_text": self.compacted_text,
@@ -2235,7 +2236,7 @@ impl CompactReport {
             .filter(|d| d.rule == "disjunctive syllogism")
             .count();
         if self.derivations.is_empty() {
-            out.push_str("  derivations: 0 (modus ponens, modus tollens, hypothetical syllogism, contraposition, disjunctive syllogism)\n");
+            out.push_str("  derivations: 0 (modus ponens, modus tollens, hypothetical syllogism, contraposition, constructive dilemma, disjunctive syllogism)\n");
         } else {
             out.push_str(&format!(
                 "  derivations: {} ({} modus ponens, {} modus tollens, {} disjunctive, {} stated conclusion(s))\n",
