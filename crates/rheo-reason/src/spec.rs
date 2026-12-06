@@ -3015,6 +3015,61 @@ pub fn absorption_in(
     out
 }
 
+/// Exportation: `(A and B) -> C` gives `A -> (B -> C)`. The premise's guard
+/// is a two-part conjunction; the receipt cites the guard and the consequent.
+pub fn exportation(specs: &[Spec]) -> Vec<Derivation> {
+    exportation_in(specs, |_, _| true)
+}
+
+pub fn exportation_in(
+    specs: &[Spec],
+    _same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
+            continue;
+        };
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" || claim.form == "conclusion" {
+            continue;
+        }
+        let condition = guard_condition(&guard.subject);
+        let Some((left, right)) = condition.split_once(" and ") else {
+            continue;
+        };
+        let left = left.trim().trim_end_matches(',');
+        let right = right.trim().trim_end_matches(',');
+        let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+        if left.is_empty()
+            || right.is_empty()
+            || !plausible_conditional(left)
+            || !plausible_conditional(right)
+            || !plausible_conditional(&consequent)
+        {
+            continue;
+        }
+        let derived = format!("{right} -> {consequent}");
+        if !seen.insert((left.to_string(), derived.clone())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition: left.to_string(),
+            premise: consequent,
+            consequent: derived,
+            rule_span: claim.span.clone(),
+            premise_span: guard.span.clone(),
+            extra_spans: Vec::new(),
+            stated: false,
+            rule: "exportation",
+        });
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -3118,8 +3173,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
-/// contraposition, the two dilemmas, absorption, then a disjunctive
-/// syllogism. One entry per rule
+/// contraposition, the two dilemmas, absorption, exportation, then a
+/// disjunctive syllogism. One entry per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -3137,6 +3192,7 @@ pub fn derivations_in(
     out.extend(constructive_dilemma_in(specs, &same_block));
     out.extend(destructive_dilemma_in(specs, &same_block));
     out.extend(absorption_in(specs, &same_block));
+    out.extend(exportation_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
