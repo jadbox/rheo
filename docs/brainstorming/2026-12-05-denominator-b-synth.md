@@ -15,7 +15,7 @@ the arm-inversion law at repository scale with a frozen external oracle.
   the built binary with all 10 flags and asserting the joined output. The writer
   never edits this file.
 
-Source: **1294 lines**; 24 tests.
+Source (rustfmt-normalized): **1426 lines**; 24 tests; frozen external suite **87 lines**.
 
 ## Live run
 
@@ -23,9 +23,12 @@ Source: **1294 lines**; 24 tests.
 rheo ask 'simplify tmpagent/denominator-b and overwrite'
 ```
 
-- **1294 -> 464 lines (-830, -64.1%)**.
+- production source: **1426 -> 785 lines (-641, -44.9%)**.
+- repo (source + frozen external): **1513 -> 872 (-641, -42.4%)**.
 - **12 rewritten, 14 unchanged, 0 no test, 0 refused, 0 failed**.
-- `cargo test`: **12 unit + 12 external passed**.
+- `cargo test`: **12 unit + 12 external passed** after the write; the frozen
+  external suite (`tests/external.rs`, 87 lines, sha256 `3ae5f0a4...`) was not
+  edited.
 - `ΔR_dist` **8000 bps** per parser (10 arms, 1 message parameter, 0 target
   parameters); one **shared** `value` helper for the whole file.
 

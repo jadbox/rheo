@@ -2969,6 +2969,52 @@ pub fn destructive_dilemma_in(
     out
 }
 
+/// Absorption: a stated conditional `A -> B` gives `A -> (A and B)`. The
+/// derived conditional is a rule, not a claim; the two spans are the guard and
+/// the consequent of the premise.
+pub fn absorption(specs: &[Spec]) -> Vec<Derivation> {
+    absorption_in(specs, |_, _| true)
+}
+
+pub fn absorption_in(
+    specs: &[Spec],
+    _same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
+            continue;
+        };
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" || claim.form == "conclusion" {
+            continue;
+        }
+        let antecedent = guard_condition(&guard.subject);
+        let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+        if !plausible_conditional(&antecedent) || !plausible_conditional(&consequent) {
+            continue;
+        }
+        let conjunction = format!("{antecedent} and {consequent}");
+        if !seen.insert((antecedent.clone(), conjunction.clone())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition: antecedent,
+            premise: consequent,
+            consequent: conjunction,
+            rule_span: claim.span.clone(),
+            premise_span: guard.span.clone(),
+            extra_spans: Vec::new(),
+            stated: false,
+            rule: "absorption",
+        });
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -3072,8 +3118,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
-/// contraposition, the two dilemmas, then a disjunctive syllogism. One entry
-/// per rule
+/// contraposition, the two dilemmas, absorption, then a disjunctive
+/// syllogism. One entry per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -3090,6 +3136,7 @@ pub fn derivations_in(
     out.extend(contraposition_in(specs, &same_block));
     out.extend(constructive_dilemma_in(specs, &same_block));
     out.extend(destructive_dilemma_in(specs, &same_block));
+    out.extend(absorption_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
