@@ -308,14 +308,21 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
         let continued = quoting != Quoting::None;
         let mut open = Vec::new();
         track_brackets(line, &mut quoting, &mut open);
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        // A line that begins inside a triple-quoted string is the string's
+        // content: its indentation is literal, not the block's, so it is kept
+        // verbatim. A blank line outside one is layout.
+        if continued {
+            lines.push(line.to_string());
+            continue;
+        }
         if line.trim().is_empty() {
             lines.push(String::new());
             continue;
         }
-        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
         // Only a *statement* line at the head's indent ends the body; a
         // triple-quoted span's own line is content and continues it.
-        if !continued && line_indent <= indent {
+        if line_indent <= indent {
             break;
         }
         let base = *body_indent.get_or_insert(line_indent);
@@ -773,7 +780,9 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
 /// only the whole body's value is spelled `returns`.
 /// A logical line is one statement even when a triple-quoted value inside it
 /// carries physical newlines. Strip the statement's own indent from every
-/// embedded line, so the span is context-free; the writer re-adds the pad.
+/// embedded code line, so the span is context-free; a line inside a
+/// triple-quoted string is literal content and is never stripped, because its
+/// indentation is the string, not the block's.
 fn dedent_logical(text: &str, indent: usize) -> String {
     let head = text.trim_start();
     // A nested declaration owns its own span and dedents it by the block
@@ -785,16 +794,29 @@ fn dedent_logical(text: &str, indent: usize) -> String {
     {
         return text.to_string();
     }
-    let mut out = String::with_capacity(text.len());
-    for (index, line) in text.lines().enumerate() {
+    dedent_span(text.lines(), indent)
+}
+
+/// Strip `base` from each line's indentation, except inside a triple-quoted
+/// string: that content is literal and keeps the column the source gave it.
+/// The first line is the statement's own head, so its leading layout is not
+/// content.
+fn dedent_span<'a>(lines: impl IntoIterator<Item = &'a str>, base: usize) -> String {
+    let mut quoting = Quoting::None;
+    let mut open = Vec::new();
+    let mut out = String::new();
+    for (index, line) in lines.into_iter().enumerate() {
         if index > 0 {
             out.push('\n');
         }
         if index == 0 {
             out.push_str(line.trim_start());
+        } else if quoting == Quoting::None {
+            out.push_str(&strip_indent(line.trim_end(), base));
         } else {
-            out.push_str(&strip_indent(line.trim_end(), indent));
+            out.push_str(line.trim_end());
         }
+        track_brackets(line, &mut quoting, &mut open);
     }
     out
 }
@@ -1276,11 +1298,11 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             // line -- the string content a docstring carries. A blank line
             // inside the span is content (a paragraph break); only the trailing
             // run, which belongs to the next sibling, is dropped.
-            let mut span: Vec<String> = block[at..end]
-                .iter()
-                .flat_map(|line| line.split('\n'))
-                .map(|line| strip_indent(line.trim_end(), indent))
-                .collect();
+            let span_text = dedent_span(
+                block[at..end].iter().flat_map(|line| line.split('\n')),
+                indent,
+            );
+            let mut span: Vec<String> = span_text.lines().map(str::to_string).collect();
             while span.last().is_some_and(|line| line.trim().is_empty()) {
                 span.pop();
             }
@@ -3393,21 +3415,32 @@ fn py_expr(expr: &rheo_reason::adapter::Expr) -> Result<String, String> {
     }
 }
 
-/// A quoted span at a new indentation: its continuation lines shift with the
-/// block, without carrying the source's indentation.
+/// A quoted span at a new indentation. Code lines shift with the block; a line
+/// inside a triple-quoted string is literal content, so it keeps the column the
+/// source gave it (the reader preserved that column on purpose).
 fn py_reindent(value: &str, pad: &str) -> String {
+    let mut quoting = Quoting::None;
+    let mut open = Vec::new();
     let mut lines = value.lines();
     let Some(first) = lines.next() else {
         return String::new();
     };
     let base = first.chars().take_while(|ch| *ch == ' ').count();
     let mut out = format!("{}{}", pad, first.trim_start());
+    track_brackets(first, &mut quoting, &mut open);
     for line in lines {
         // A blank line inside a multi-line value is content: a docstring's
         // paragraph break is the string's own text, and dropping it rewrites
         // the source. Nothing else in a body carries a blank line.
+        if quoting != Quoting::None {
+            out.push('\n');
+            out.push_str(line.trim_end());
+            track_brackets(line, &mut quoting, &mut open);
+            continue;
+        }
         if line.trim().is_empty() {
             out.push('\n');
+            track_brackets(line, &mut quoting, &mut open);
             continue;
         }
         let indent = line.chars().take_while(|ch| *ch == ' ').count();
@@ -3417,6 +3450,7 @@ fn py_reindent(value: &str, pad: &str) -> String {
             " ".repeat(shift),
             line.trim_start()
         ));
+        track_brackets(line, &mut quoting, &mut open);
     }
     out
 }
@@ -3947,6 +3981,25 @@ mod tests {
         assert!(prose.contains("one\ntwo"), "{prose}");
         let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
         let made = synthesize_spec_with("f", "y, q", None, false, &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_triple_quoted_nested_assignment_round_trips() {
+        let source = "def f(self):\n    if self.x:\n        x = f\"\"\"\n        {self.x}\n        \"\"\"\n    return x\n";
+        let prose = explain_function(source, "f").expect("nested triple");
+        let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
+        let made = synthesize_spec("f", "self", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_triple_quoted_return_round_trips() {
+        let source =
+            "def f(self):\n    return dedent(f\"\"\"\n        {self.x}\n        \"\"\").strip()\n";
+        let prose = explain_function(source, "f").expect("return triple");
+        let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
+        let made = synthesize_spec("f", "self", &spec).expect("emit");
         assert_eq!(made.source, source);
     }
 
@@ -4882,6 +4935,18 @@ class NotAHeader:
         let made = synthesize_spec("f", "self", &spec).expect("emit");
         let again = explain_function(&made.source, "f").expect("re-read");
         assert_eq!(again, text);
+        // The string's own lines keep their literal column; the call around it
+        // is joined to one line, a named layout gap (not a span loss).
+        assert!(
+            made.source.contains("            {self.x}\n"),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source.contains("            \"\"\".strip()"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]
