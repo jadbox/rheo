@@ -4009,16 +4009,41 @@ fn verify_compaction_invariance_with(
     roster: Option<&Roster>,
     allowed: &BTreeSet<CanonicalClaimKey>,
 ) -> InvarianceCheck {
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
     let base_norm = page_normalized_text(original_slice);
     let after_norm = page_normalized_text(compacted_text);
 
+    let mut lap = std::time::Instant::now();
     let base_idx = index::build_filtered(original_slice, roster, Some(wordnet));
+    if profile {
+        eprintln!("  verify base index: {} ms", lap.elapsed().as_millis());
+    }
+    lap = std::time::Instant::now();
     let base_graph = graph::build(original_slice, &base_idx, wordnet);
+    if profile {
+        eprintln!("  verify base graph: {} ms", lap.elapsed().as_millis());
+    }
+    lap = std::time::Instant::now();
     let base_lp = plugin_lp::prose::audit(&base_norm);
+    if profile {
+        eprintln!("  verify base audit: {} ms", lap.elapsed().as_millis());
+    }
 
+    lap = std::time::Instant::now();
     let after_idx = index::build_filtered(compacted_text, roster, Some(wordnet));
+    if profile {
+        eprintln!("  verify after index: {} ms", lap.elapsed().as_millis());
+    }
+    lap = std::time::Instant::now();
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
+    if profile {
+        eprintln!("  verify after graph: {} ms", lap.elapsed().as_millis());
+    }
+    lap = std::time::Instant::now();
     let after_lp = plugin_lp::prose::audit(&after_norm);
+    if profile {
+        eprintln!("  verify after audit: {} ms", lap.elapsed().as_millis());
+    }
 
     let base_claims = admitted_claim_keys(&base_graph);
     let after_claims = admitted_claim_keys(&after_graph);
@@ -4379,7 +4404,13 @@ pub fn compact_prose_with_pack(
     opts: CompactOptions,
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
 ) -> Result<CompactReport, String> {
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let profile_start = std::time::Instant::now();
     let full_index = index::build_filtered(text, roster, Some(wordnet));
+    if profile {
+        eprintln!("profile index: {} ms", profile_start.elapsed().as_millis());
+    }
+    let graph_start = std::time::Instant::now();
     let term_counts: BTreeMap<String, usize> = full_index
         .terms
         .iter()
@@ -4397,6 +4428,10 @@ pub fn compact_prose_with_pack(
         full_index
     };
     let mut slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    if profile {
+        eprintln!("profile graph: {} ms", graph_start.elapsed().as_millis());
+    }
+    let entail_start = std::time::Instant::now();
     if let Some(pack) = pack {
         for (index, (from, to)) in pack.aliases().into_iter().enumerate() {
             let sentence = format!("{from} is {to}");
@@ -4415,6 +4450,10 @@ pub fn compact_prose_with_pack(
     }
     let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
     entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
+    if profile {
+        eprintln!("profile entailments: {} ms", entail_start.elapsed().as_millis());
+    }
+    let render_start = std::time::Instant::now();
     // A pack law is a cited premise: when the document states X <premise> and
     // X <conclusion>, the pack supplies the step. The subject must be the same
     // claim and the classes must be the pack's two phrases; anything else is a
@@ -5802,6 +5841,13 @@ pub fn compact_prose_with_pack(
     }
 
     let closure = class_closure(&slice_graph.claims, wordnet);
+    if profile {
+        eprintln!(
+            "profile render/condense: {} ms (total {} ms)",
+            render_start.elapsed().as_millis(),
+            profile_start.elapsed().as_millis()
+        );
+    }
     Ok(CompactReport {
         scope_label,
         page_range,
