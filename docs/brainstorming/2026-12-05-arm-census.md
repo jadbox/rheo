@@ -138,4 +138,32 @@ Boundary: the emitter is an example binary, not yet wired into
 `optimize`/`simplify`, and it handles only the four value-flag spellings. A
 fifth shape is a named refusal, never a guessed table.
 
+## Live wiring, differential, fourth dispatcher (2026-12-05)
+
+- `rheo-host::update::optimize_file_with` now runs `fold_arms` before the
+  sentence pass. A preview shows two edits per fold (the helper above the doc
+  block, then the arm rows); a write folds only a function the crate's tests
+  name, and an uncovered function is `no_test` and left byte-identical.
+- **Compiled differential:** `the_emitted_parser_is_a_compiled_differential`
+  compiles the reference and the emitted parser with `rustc` and runs both over
+  eight argument vectors (empty, each flag, repeated, missing value, unknown
+  flag); every result is equal. Adapter tests: **5**.
+- **Live write, fourth dispatcher:** `rheo-cli/src/agent.rs:parse_request`
+  (3 clone arms on `common.rest`) was folded by
+  `rheo ask 'simplify … and overwrite'`; the crate suite gated it.
+  - `parse_request`: **138 -> 115 lines (-23, 16.7%)** post-`rustfmt`.
+  - `ΔR_dist`: **0 bps** (3 arms, 2 parameters) — break-even, admitted.
+  - the file net is **+30** because the two covering tests are the oracle; the
+    arm fold alone is negative.
+  - `rheo-host` **80**, `rheo-rust` adapter 5, `rheo-reason` **598**, full
+    `rheo-cli` green; the off-by-one mutant fails
+    `every_folded_value_flag_binds_its_argument`.
+- The emitter's helper takes `&[String]` and the call passes `&coll`, so
+  `args` (`&[String]`) and `common.rest` (`Vec<String>`) both coerce.
+
+Whitepaper: the LGG bullet said `ΔR_dist ≤ 0` is refused, but the measured
+rule (239) refuses only `< 0`; corrected to net-negative, and the arm-table law
+is stated beside it. That whitepaper hunk is left unstaged because another
+agent has a large uncommitted whitepaper change.
+
 

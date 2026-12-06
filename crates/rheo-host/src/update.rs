@@ -1731,7 +1731,7 @@ pub struct OptimizeReport {
     pub proposal: Option<String>,
 }
 
-/// A shared empty report, so each pass starts from one shape.
+/// One shared empty report, so each pass starts from one shape.
 fn empty_report() -> OptimizeReport {
     OptimizeReport {
         rewritten: Vec::new(),
@@ -1748,6 +1748,94 @@ fn empty_report() -> OptimizeReport {
     }
 }
 
+/// The start of a function's item: walk back over its doc comment and
+/// attributes, so a helper inserted above the doc never splits it.
+fn item_start(source: &str, fn_at: usize) -> usize {
+    let mut at = source[..fn_at].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    loop {
+        let Some(prev_end) = at.checked_sub(1) else {
+            return at;
+        };
+        let prev_start = source[..prev_end].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let prev = source[prev_start..prev_end].trim_start();
+        if prev.starts_with("///") || prev.starts_with("//!") || prev.starts_with("#[") {
+            at = prev_start;
+        } else {
+            return at;
+        }
+    }
+}
+
+/// The arm inversion is a source rewrite, so its oracle is the crate's covering
+/// test: a write folds only a function its tests name; a preview shows every
+/// fold and marks an uncovered one. The helper lands above the doc block, so
+/// the edit's `before`/`after` carry the whole item.
+fn fold_arms(
+    source: &str,
+    only: Option<&str>,
+    preview: bool,
+    context: &CrateContext,
+) -> (String, Vec<OptimizeEdit>, Vec<String>, Vec<String>) {
+    let mut source = source.to_string();
+    let mut edits = Vec::new();
+    let mut folded = Vec::new();
+    let mut uncovered = Vec::new();
+    for name in rheo_reason::code_source::library_function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        let groups = rheo_rust::arm_table::find(&source, &name);
+        if groups.is_empty() {
+            continue;
+        }
+        let covered = context.covers(&name);
+        if !covered && !preview {
+            uncovered.push(name);
+            continue;
+        }
+        let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
+            continue;
+        };
+        let Some(fn_at) = source.find(slice) else {
+            continue;
+        };
+        let start = item_start(&source, fn_at);
+        let (rewritten, helper_at) = rheo_rust::arm_table::emit_at(&source, &name, &groups);
+        let Some(after_slice) = rheo_reason::code_source::function_slice(&rewritten, &name) else {
+            continue;
+        };
+        let Some(after_at) = rewritten.find(after_slice) else {
+            continue;
+        };
+        // Two display edits: the new helper above the item, and the arm rows.
+        // The proposal is one whole-file splice; the edits are its readable
+        // projection, not a second application.
+        let doc_at = item_start(&rewritten, after_at);
+        let helper_text = rewritten[helper_at..doc_at].to_string();
+        let anchor_start = start;
+        let anchor_end = source[anchor_start..]
+            .find('\n')
+            .map(|offset| anchor_start + offset + 1)
+            .unwrap_or(anchor_start);
+        let anchor = &source[anchor_start..anchor_end];
+        edits.push(OptimizeEdit {
+            name: format!("{name} (value-flag helper)"),
+            before: anchor.to_string(),
+            after: format!("{helper_text}{anchor}"),
+            applies: covered,
+        });
+        edits.push(OptimizeEdit {
+            name: format!("{name} (value-flag arms)"),
+            before: source[fn_at..fn_at + slice.len()].to_string(),
+            after: rewritten[after_at..after_at + after_slice.len()].to_string(),
+            applies: covered,
+        });
+        folded.push(name);
+        source = rewritten;
+    }
+    (source, edits, folded, uncovered)
+}
+
 /// One prompt, one pass: explain every library function, synthesize its
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
@@ -1762,18 +1850,12 @@ pub fn preview_file(file: &Path) -> Result<OptimizeReport, String> {
 
 /// One file in a crate whose context the caller already built. A directory
 /// pass uses this so the crate's classes and test text are scanned once.
-pub fn optimize_file_in(
-    file: &Path,
-    context: &CrateContext,
-) -> Result<OptimizeReport, String> {
+pub fn optimize_file_in(file: &Path, context: &CrateContext) -> Result<OptimizeReport, String> {
     optimize_file_with(file, None, false, Some(context))
 }
 
 /// The preview form of `optimize_file_in`.
-pub fn preview_file_in(
-    file: &Path,
-    context: &CrateContext,
-) -> Result<OptimizeReport, String> {
+pub fn preview_file_in(file: &Path, context: &CrateContext) -> Result<OptimizeReport, String> {
     optimize_file_with(file, None, true, Some(context))
 }
 
@@ -2082,7 +2164,23 @@ fn rust_source_laws(
     let (text, k) = rheo_reason::optimize::find_loops(&text);
     (
         text,
-        hist + sums + counts + mapped + arg + sort + a + b + c + d + e + f + g + h + i + j + k + key_hist,
+        hist + sums
+            + counts
+            + mapped
+            + arg
+            + sort
+            + a
+            + b
+            + c
+            + d
+            + e
+            + f
+            + g
+            + h
+            + i
+            + j
+            + k
+            + key_hist,
         certificate,
     )
 }
@@ -2218,6 +2316,8 @@ fn optimize_file_with(
     let crate_dir = context.dir().to_path_buf();
     let mut report = empty_report();
     report.certificates.extend(join_receipts);
+    let (source, arm_edits, arm_folded, arm_uncovered) = fold_arms(&source, only, preview, context);
+    report.no_test.extend(arm_uncovered);
     let classes = file_classes_rust(&source, &context.classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
@@ -2403,7 +2503,11 @@ fn optimize_file_with(
     {
         return Err(not_a_function(file, &source, wanted));
     }
-    if candidates.is_empty() && removed_wrappers.is_empty() && join_edits.is_empty() {
+    if candidates.is_empty()
+        && removed_wrappers.is_empty()
+        && join_edits.is_empty()
+        && arm_edits.is_empty()
+    {
         return Ok(report);
     }
     let mut ordered = candidates.clone();
@@ -2424,7 +2528,8 @@ fn optimize_file_with(
         spliced.replace_range(*start..*end, &format!("\n{indented}\n{close_indent}"));
     }
     if preview {
-        report.edits = removed_edits.clone();
+        report.edits = arm_edits;
+        report.edits.extend(removed_edits.clone());
         report.edits.extend(join_edits.iter().cloned());
         report.edits.extend(
             candidates
@@ -2444,12 +2549,11 @@ fn optimize_file_with(
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_test(&crate_dir, None) {
         Ok(()) => {
-            report.rewritten = joined.iter().cloned().collect();
-            report.rewritten.extend(
-                candidates
-                    .iter()
-                    .map(|(_, _, name, _, _)| name.clone()),
-            );
+            report.rewritten = arm_folded;
+            report.rewritten.extend(joined.iter().cloned());
+            report
+                .rewritten
+                .extend(candidates.iter().map(|(_, _, name, _, _)| name.clone()));
             report.rewritten.extend(removed_wrappers.iter().cloned());
             report.backup = Some(backup);
             Ok(report)
@@ -4378,6 +4482,133 @@ mod tests {
         assert_eq!(old, "sets `x` to `x + 1`");
         assert_eq!(new, "sets `x` to `x + 2`");
     }
+
+    #[test]
+    fn a_value_flag_match_is_previewed_with_its_helper_and_rows() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-arms-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            r#"[package]
+name = "arms-probe"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), ARMS).unwrap();
+        let report = crate::update::preview_file(&dir.join("src/lib.rs")).expect("preview");
+        assert!(
+            report
+                .edits
+                .iter()
+                .any(|edit| edit.name == "parse (value-flag helper)"),
+            "{report:?}"
+        );
+        assert!(
+            report
+                .edits
+                .iter()
+                .any(|edit| edit.name == "parse (value-flag arms)"),
+            "{report:?}"
+        );
+        let proposal = report.proposal.expect("proposal");
+        assert!(proposal.contains("fn value(args: &[String]"));
+        assert!(proposal.contains("value(&args, &mut index"));
+        assert!(proposal.contains("\"--path\", \"a file\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_value_flag_fold_needs_a_covering_test() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-arms-bare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            r#"[package]
+name = "arms-bare"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        let bare = ARMS.replace(
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn parse_binds() {\n        let args: Vec<String> = [\"--path\", \"a\", \"--other\", \"b\"]\n            .into_iter()\n            .map(str::to_string)\n            .collect();\n        let (path, other, _) = super::parse(&args).expect(\"parse\");\n        assert_eq!(path.as_deref(), Some(\"a\"));\n        assert_eq!(other.as_deref(), Some(\"b\"));\n    }\n}\n",
+            "",
+        );
+        let file = dir.join("src/lib.rs");
+        std::fs::write(&file, &bare).unwrap();
+        let preview = crate::update::preview_file(&file).expect("preview");
+        assert!(
+            preview
+                .edits
+                .iter()
+                .filter(|edit| edit.name.starts_with("parse (value-flag"))
+                .all(|edit| !edit.applies),
+            "an uncovered fold is shown but not applied: {preview:?}"
+        );
+        let report = crate::update::optimize_file(&file).expect("write");
+        assert!(
+            report.no_test.iter().any(|name| name == "parse"),
+            "{report:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), bare);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const ARMS: &str = r#"pub fn parse(args: &[String]) -> Result<(Option<String>, Option<String>, Option<String>), String> {
+    let mut index = 0usize;
+    let mut path = None;
+    let mut other = None;
+    let mut third = None;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--path" => {
+                path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--path` requires a file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--other" => {
+                other = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--other` requires text".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--third" => {
+                third = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--third` requires an id".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            _ => return Err("unknown".to_string()),
+        }
+    }
+    Ok((path, other, third))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parse_binds() {
+        let args: Vec<String> = ["--path", "a", "--other", "b"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let (path, other, _) = super::parse(&args).expect("parse");
+        assert_eq!(path.as_deref(), Some("a"));
+        assert_eq!(other.as_deref(), Some("b"));
+    }
+}
+"#;
 
     #[test]
     fn a_rust_const_is_not_a_source_law_substitution() {

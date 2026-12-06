@@ -234,6 +234,18 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
     run_plan(&request, &root, plan, verifier)
 }
 
+/// The value of a flag that takes one argument: the next token, with the
+/// flag's own error, and the two-step index advance. One template, one row
+/// per flag (the arm inversion).
+fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
+    let value = args
+        .get(*index + 1)
+        .ok_or_else(|| format!("`{flag}` requires {what}"))?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
+
 fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Ok(None);
@@ -263,24 +275,10 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 index += 1;
             }
             "--document" => {
-                document = Some(
-                    common
-                        .rest
-                        .get(index + 1)
-                        .ok_or_else(|| "`--document` requires a file".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                document = Some(value(&common.rest, &mut index, "--document", "a file")?)
             }
             "--cache-dir" => {
-                cache_dir = Some(
-                    common
-                        .rest
-                        .get(index + 1)
-                        .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                cache_dir = Some(value(&common.rest, &mut index, "--cache-dir", "a path")?)
             }
             "--top" => {
                 let value = common
@@ -295,16 +293,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 }
                 index += 2;
             }
-            "--test" => {
-                test = Some(
-                    common
-                        .rest
-                        .get(index + 1)
-                        .ok_or_else(|| "`--test` requires a command".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--test" => test = Some(value(&common.rest, &mut index, "--test", "a command")?),
             "--agent" => {
                 return Err("`--agent` was removed; action prompts are detected \
                      automatically (see `rheo ask --help`)"
@@ -1432,8 +1421,7 @@ fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
     // A name used only in the signature is a type: `import type` is the
     // spelling `verbatimModuleSyntax` requires, and it never emits a runtime
     // import for a type. A name the body uses is a value.
-    let open = source.find('{').unwrap_or(source.len());
-    let (signature, body) = source.split_at(open);
+    let (signature, body) = source.split_at(source.find('{').unwrap_or(source.len()));
     let type_only = ts_type_names(signature)
         .into_iter()
         .filter(|name| !body.contains(name.as_str()))
@@ -2110,6 +2098,48 @@ mod import_dedupe_tests {
             "{merged}"
         );
         assert!(!merged.contains("Entry,"), "{merged}");
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn every_folded_value_flag_binds_its_argument() {
+        let request = parse_request(&args(&[
+            "-p",
+            "explain this",
+            "--document",
+            "book.md",
+            "--cache-dir",
+            "cache",
+            "--test",
+            "cargo test",
+        ]))
+        .expect("parse")
+        .expect("request");
+        assert_eq!(request.document.as_deref(), Some("book.md"));
+        assert_eq!(request.cache_dir.as_deref(), Some("cache"));
+        assert_eq!(request.test.as_deref(), Some("cargo test"));
+        assert_eq!(request.prompt, "explain this");
+    }
+
+    #[test]
+    fn a_missing_value_names_its_flag() {
+        // `--document`, `--cache-dir`, and `--test` are shared value flags, so
+        // `parse_common` names the missing value before the arm runs. The
+        // arm's own error stays for a deferred flag; the binding test above is
+        // the arm's oracle.
+        let error = match crate::route::parse_common(&args(&["--document"])) {
+            Ok(_) => panic!("expected a refusal"),
+            Err(error) => error,
+        };
+        assert_eq!(error, "`--document` requires a value");
     }
 }
 

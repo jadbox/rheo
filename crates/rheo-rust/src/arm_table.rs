@@ -91,13 +91,30 @@ pub fn find(source: &str, function: &str) -> Vec<Group> {
 
 /// Emit the fold: the helper before the function, one row per arm.
 pub fn emit(source: &str, function: &str, groups: &[Group]) -> String {
-    let Some(_fn_start) = source.find(&format!("fn {function}(")) else {
-        return source.to_string();
+    emit_at(source, function, groups).0
+}
+
+/// The same emission, with the byte offset where the helper was inserted, so a
+/// preview can show the new item as well as the rows.
+pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize) {
+    let Some(function_slice) = function_slice(source, function) else {
+        return (source.to_string(), 0);
     };
-    let helper_name = if source.contains("fn value(") || source.contains("fn next_value(") {
-        "next_value"
-    } else {
-        "value"
+    let Some(fn_at) = source.find(function_slice) else {
+        return (source.to_string(), 0);
+    };
+    let helper_name = {
+        let mut name = "value".to_string();
+        let mut suffix = 0;
+        while source.contains(&format!("fn {name}(")) {
+            suffix += 1;
+            name = if suffix == 1 {
+                "next_value".to_string()
+            } else {
+                format!("next_value_{suffix}")
+            };
+        }
+        name
     };
 
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
@@ -111,7 +128,7 @@ pub fn emit(source: &str, function: &str, groups: &[Group]) -> String {
                 .chars()
                 .take_while(|c| c.is_whitespace())
                 .collect();
-            let call = call(group, row, helper_name);
+            let call = call(group, row, &helper_name);
             edits.push((
                 line_start,
                 span.end,
@@ -133,14 +150,11 @@ pub fn emit(source: &str, function: &str, groups: &[Group]) -> String {
     }
     out.push_str(&source[at..]);
 
-    let fn_line = out[..out.find(&format!("fn {function}(")).unwrap_or(out.len())]
-        .rfind('\n')
-        .map(|at| at + 1)
-        .unwrap_or(0);
+    let fn_line = out[..fn_at].rfind('\n').map(|at| at + 1).unwrap_or(0);
     let insert = doc_block_start(&out, fn_line);
-    let helper = helper(helper_name);
+    let helper = helper(&helper_name);
     out.insert_str(insert, &helper);
-    out
+    (out, insert)
 }
 
 /// Walk back over a doc comment or attribute block so the helper is inserted
@@ -164,7 +178,7 @@ fn doc_block_start(source: &str, fn_line: usize) -> usize {
 fn call(group: &Group, row: &ArmRow, helper: &str) -> String {
     let flag = error_flag(&row.flag);
     let args = format!(
-        "{helper}({}, &mut {}, \"{flag}\", \"{}\")",
+        "{helper}(&{}, &mut {}, \"{flag}\", \"{}\")",
         group.coll, group.index, row.what
     );
     match group.kind {
@@ -273,10 +287,22 @@ fn read_arm(pattern: &str, body: &str) -> Option<(ValueKind, String, String, Arm
         .to_string();
     let get = text.find(".get(")?;
     let before = text[..get].trim_end();
-    let coll = before
-        .rsplit(|c: char| c.is_whitespace() || c == '(')
-        .next()?
-        .to_string();
+    // The collection may be a chain split across lines (`common\n.rest`), so
+    // squeeze already made it `common .rest`; join the dotted suffix back into
+    // one place. `args` and `Some(args` end the walk immediately.
+    let mut coll = String::new();
+    for token in before.split_whitespace().rev() {
+        if coll.is_empty() {
+            coll = token.to_string();
+        } else if coll.starts_with('.') {
+            coll = format!("{token}{coll}");
+        } else {
+            break;
+        }
+    }
+    if coll.is_empty() {
+        return None;
+    }
     let inside = &text[get + 5..];
     let plus = inside.find("+ 1)")?;
     let index = inside[..plus].trim().trim_start_matches('*').to_string();
