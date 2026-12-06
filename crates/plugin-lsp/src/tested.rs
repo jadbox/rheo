@@ -87,7 +87,7 @@ struct Definition {
     reference: TestedFunction,
     public: bool,
     test: bool,
-    calls: Vec<String>,
+    calls: Vec<(Option<String>, String)>,
 }
 
 /// Scan one file; tests and public functions in that file form the graph.
@@ -183,7 +183,7 @@ fn is_public(tokens: &[crate::constants::Token], fn_index: usize) -> bool {
     false
 }
 
-fn calls(tokens: &[crate::constants::Token]) -> Vec<String> {
+fn calls(tokens: &[crate::constants::Token]) -> Vec<(Option<String>, String)> {
     let mut out = Vec::new();
     for index in 1..tokens.len() {
         if tokens[index].text != "(" {
@@ -198,11 +198,35 @@ fn calls(tokens: &[crate::constants::Token]) -> Vec<String> {
         {
             continue;
         }
-        out.push(callee.clone());
+        let qualifier = if index >= 4
+            && tokens[index - 2].text == ":"
+            && tokens[index - 3].text == ":"
+            && is_ident(&tokens[index - 4].text)
+        {
+            Some(tokens[index - 4].text.clone())
+        } else {
+            None
+        };
+        out.push((qualifier, callee.clone()));
     }
     out.sort();
     out.dedup();
     out
+}
+
+fn path_matches_qualifier(path: &Path, qualifier: &str) -> bool {
+    let hyphen = qualifier.replace('_', "-");
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+        && (stem == qualifier || stem == hyphen)
+    {
+        return true;
+    }
+    path.components().any(|component| {
+        component
+            .as_os_str()
+            .to_str()
+            .is_some_and(|part| part == qualifier || part == hyphen)
+    })
 }
 
 fn coverage(definitions: Vec<Definition>) -> TestedReport {
@@ -226,7 +250,7 @@ fn coverage(definitions: Vec<Definition>) -> TestedReport {
             continue;
         }
         let file = &definitions[index].reference.file;
-        for call in &definitions[index].calls {
+        for (qualifier, call) in &definitions[index].calls {
             let Some(targets) = by_name.get(call.as_str()) else {
                 continue;
             };
@@ -239,6 +263,31 @@ fn coverage(definitions: Vec<Definition>) -> TestedReport {
                 same_file
             } else if targets.len() == 1 {
                 targets.clone()
+            } else if let Some(qualifier) = qualifier.as_deref().filter(|q| {
+                q.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                    && !matches!(*q, "crate" | "super" | "self")
+            }) {
+                let matched: Vec<usize> = targets
+                    .iter()
+                    .copied()
+                    .filter(|&target| {
+                        path_matches_qualifier(&definitions[target].reference.file, qualifier)
+                    })
+                    .collect();
+                if matched.len() == 1 {
+                    matched
+                } else {
+                    let public_matched: Vec<usize> = matched
+                        .into_iter()
+                        .filter(|&target| definitions[target].public)
+                        .collect();
+                    if public_matched.len() == 1 {
+                        public_matched
+                    } else {
+                        ambiguous_calls += 1;
+                        continue;
+                    }
+                }
             } else {
                 // A bare name with several cross-file definitions cannot be
                 // attributed; refuse the edge instead of marking a function
@@ -303,6 +352,27 @@ mod tests {
         let report = scan_file(Path::new("x.rs"), source);
         assert_eq!(report.tested.len(), 1, "{report:?}");
         assert!(report.untested.is_empty(), "{report:?}");
+    }
+
+    #[test]
+    fn a_qualified_cross_crate_call_resolves_an_otherwise_ambiguous_name() {
+        let mut defs = Vec::new();
+        defs.extend(parse_file(
+            Path::new("crates/plugin-api/src/text.rs"),
+            "pub fn normalize_question(s: &str) -> String { s.to_string() }\n",
+        ));
+        defs.extend(parse_file(
+            Path::new("crates/rheo-host/src/soft.rs"),
+            "fn normalize_question(s: &str) -> String { s.to_string() }\n",
+        ));
+        defs.extend(parse_file(
+            Path::new("crates/personality-plugin/src/lib.rs"),
+            "#[test]\nfn checks() { let _ = plugin_api::normalize_question(\"hi\"); }\n",
+        ));
+        let report = coverage(defs);
+        assert_eq!(report.tested.len(), 1, "{report:?}");
+        assert!(report.untested.is_empty(), "{report:?}");
+        assert_eq!(report.ambiguous_calls, 0);
     }
 
     #[test]
