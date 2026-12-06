@@ -27,7 +27,7 @@ rheo ask 'simplify tmpagent/denominator-b and overwrite'
 - repo (source + frozen external): **1513 -> 872 (-641, -42.4%)**.
 - **12 rewritten, 14 unchanged, 0 no test, 0 refused, 0 failed**.
 - `cargo test`: **12 unit + 12 external passed** after the write; the frozen
-  external suite (`tests/external.rs`, 87 lines, sha256 `3ae5f0a4...`) was not
+  external suite (`tests/external.rs`, 87 lines, sha256 `3d889a26b809ea30...`) was not
   edited.
 - `ΔR_dist` **8000 bps** per parser (10 arms, 1 message parameter, 0 target
   parameters); one **shared** `value` helper for the whole file.
