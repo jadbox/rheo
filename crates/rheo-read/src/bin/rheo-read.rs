@@ -474,6 +474,7 @@ enum Command {
         pages: Option<(usize, usize)>,
         wordnet: Option<String>,
         roster: Option<String>,
+        cache: Option<String>,
         condense: bool,
         core: bool,
         span_cut: bool,
@@ -627,6 +628,7 @@ impl Raw {
                 pages: self.pages.take(),
                 wordnet: self.wordnet.take(),
                 roster: self.roster.take(),
+                cache: self.cache.take(),
                 condense: self.options.condense_mode,
                 core: self.options.core_mode,
                 span_cut: self.options.span_cut_mode,
@@ -1837,6 +1839,7 @@ fn run_compact(
     pages: Option<(usize, usize)>,
     wordnet: Option<String>,
     roster: Option<String>,
+    cache: Option<String>,
     condense: bool,
     core: bool,
     span_cut: bool,
@@ -1851,7 +1854,25 @@ fn run_compact(
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
         None => None,
     };
-    let report = ops::compact_prose(
+    // A sidecar caches the reasoning, not the render. A chapter/page slice has
+    // its own graph, so it rebuilds; a full document can reuse the body.
+    let cache_dir = cache.map(std::path::PathBuf::from);
+    let key = rheo_read::knowledge::KnowledgeKey::new(
+        index::document_hash(&text),
+        rheo_read::knowledge::roster_digest(roster.as_ref()),
+        rheo_read::wordnet::lexicon_digest(&wordnet_dir),
+        READER_VERSION,
+    );
+    let slice = chapter.is_some() || pages.is_some();
+    let (knowledge, cached) = match &cache_dir {
+        Some(dir) if !slice => match rheo_read::knowledge::load(&key.path(dir), &key) {
+            rheo_read::knowledge::Loaded::Hit(knowledge) => (Some(knowledge), true),
+            rheo_read::knowledge::Loaded::Missing => (None, false),
+            rheo_read::knowledge::Loaded::Invalid(error) => return Err(error),
+        },
+        _ => (None, false),
+    };
+    let report = ops::compact_prose_with_knowledge(
         &text,
         &wordnet,
         roster.as_ref(),
@@ -1862,7 +1883,26 @@ fn run_compact(
             condense,
             core,
         },
+        None,
+        knowledge.as_ref(),
     )?;
+    if let Some(dir) = &cache_dir
+        && !slice
+        && !cached
+    {
+        let body = rheo_read::ops::DerivedKnowledge {
+            entailments: report.entailments.clone(),
+            closure: report.closure.clone(),
+            weed: report.weed_findings.clone(),
+        };
+        rheo_read::knowledge::save(&key.path(dir), &key, &body)?;
+    }
+    if cache_dir.is_some() && !slice {
+        eprintln!(
+            "knowledge: {}",
+            if cached { "cached" } else { "rebuilt" }
+        );
+    }
     if json {
         println!(
             "{}",
@@ -2064,12 +2104,13 @@ fn run() -> Result<ExitCode, String> {
             pages,
             wordnet,
             roster,
+            cache,
             condense,
             core,
             span_cut,
             json,
         } => run_compact(
-            text, chapter, pages, wordnet, roster, condense, core, span_cut, json,
+            text, chapter, pages, wordnet, roster, cache, condense, core, span_cut, json,
         ),
         Command::ModalityCheck {
             spec,
@@ -2763,7 +2804,7 @@ fn print_help() {
          or:    rheo-read --condense --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --core --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
-         [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
+         [--json] [--wordnet <dir>] [--roster <characters.tsv>] [--cache <dir>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }

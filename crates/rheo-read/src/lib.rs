@@ -14,6 +14,7 @@ pub mod field;
 pub mod functions;
 pub mod graph;
 pub mod index;
+pub mod knowledge;
 pub mod layout;
 pub mod ops;
 pub mod schemas;

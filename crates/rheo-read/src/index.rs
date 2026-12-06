@@ -71,6 +71,28 @@ pub struct Roster {
 }
 
 impl Roster {
+    /// The roster's content digest. A reordered file is the same roster; an
+    /// edited alias is not, so a cache keyed on it invalidates.
+    pub fn digest(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut eat = |text: &str| {
+            for byte in text.bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            hash ^= 0xff;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for (alias, display) in &self.aliases {
+            eat(alias);
+            eat(display);
+        }
+        for (display, name) in &self.displays {
+            eat(display);
+            eat(name);
+        }
+        hash
+    }
     pub fn load(path: &Path) -> Result<Self, String> {
         let input =
             fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;

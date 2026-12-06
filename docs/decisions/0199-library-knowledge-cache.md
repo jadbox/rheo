@@ -86,3 +86,40 @@ answer with a checkable-looking citation; the lexicon digest is mandatory.
    disk; the win is entailments/closure).
 3. Only then the `--compact` knowledge cache; its cost is now 21.8 s warm and its
    phases are measured, so the cache must beat a measured phase, not a guess.
+
+## Landed (2026-12-06): the entailment, closure, and weed sidecar
+
+- `rheo_read::knowledge` persists the **derived body** only: `entailments.tsv`,
+  `closure.tsv`, `weed.tsv`. It never stores a rendered answer. A
+  `knowledge.manifest.tsv` carries the key and a body digest.
+- Key: `knowledge-{document}-{roster}-l{lexicon}-r{reader}-c{envelope}-k{version}`.
+  The roster is a **content** digest (`Roster::digest`, sorted aliases and
+  displays), not its path; the lexicon is `lexicon_digest`; the envelope is
+  `rheo_effect::ENVELOPE_CONTRACT`; `KNOWLEDGE_VERSION = 1`.
+- `ops::compact_prose_with_knowledge` reuses the cached entailments, closure,
+  and weed; a pack is refused with a cache (a pack is a premise source). The
+  graph, index, sentence ledger, and render still run.
+- `rheo-read --compact --cache <dir>`: a full document caches; a
+  `--chapter`/`--pages` slice rebuilds (its graph is a slice). Prints
+  `knowledge: cached` or `knowledge: rebuilt`.
+- Read outcomes are `Hit`, `Missing`, `Invalid`; `Invalid` is a refusal (a
+  tampered body is never hidden by a rebuild). Tests:
+  `the_sidecar_round_trips_and_reuses_the_derived_body`,
+  `a_tampered_body_is_a_refusal_not_a_rebuild`,
+  `a_changed_component_is_a_different_key`, `an_absent_sidecar_is_a_miss`,
+  `a_cached_derived_body_is_used_without_reasoning`.
+
+### Measured (The Undivided Universe, 932,190-char render)
+
+| Run | Wall | Profile |
+|---|---|---|
+| fresh | **23.16 s** | graph 4.37 s, entailments 1.63 s, weed 4.00 s, render 15.5 s |
+| cached | **17.41 s** | entailments **0 ms (cached)**, weed **0 ms**, render 11.7 s |
+
+The full 20-key JSON is **byte-identical** (`cmp -s` 0): 4,087 claims,
+`compacted_text` FNV **207a99d1183d037b**, 932,190 chars. The render is not
+cached; the remaining 17 s is the index/graph, sentence ledger, and the
+invariance render.
+
+Gates: `rheo-read` lib **194**, `compact_render` **47**, bin **4**; the
+pre-existing `bohm_gold` input loss is unchanged.

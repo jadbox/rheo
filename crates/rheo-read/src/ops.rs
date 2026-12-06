@@ -1653,6 +1653,16 @@ fn cut_ledger(cuts: &[Cut]) -> String {
     out
 }
 
+/// The reader's derived body: the entailment edges, the class closure, and the
+/// weed receipts. It carries no rendered text. A sidecar may persist it; a
+/// derived edge is never `Observed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DerivedKnowledge {
+    pub entailments: Vec<Entailment>,
+    pub closure: ClosureReport,
+    pub weed: Vec<WeedFinding>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeedFinding {
     pub kind: String,
@@ -4495,6 +4505,23 @@ pub fn compact_prose_with_pack(
     opts: CompactOptions,
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
 ) -> Result<CompactReport, String> {
+    compact_prose_with_knowledge(text, wordnet, roster, opts, pack, None)
+}
+
+/// The same reader with a derived body from a sidecar. The render is rebuilt;
+/// the entailments, closure, and weed are reused. A pack is a premise source
+/// and is not cacheable with the derived body.
+pub fn compact_prose_with_knowledge(
+    text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    opts: CompactOptions,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    knowledge: Option<&DerivedKnowledge>,
+) -> Result<CompactReport, String> {
+    if pack.is_some() && knowledge.is_some() {
+        return Err("a knowledge cache does not carry a domain pack".to_string());
+    }
     let profile = std::env::var_os("RHEO_PROFILE").is_some();
     let profile_start = std::time::Instant::now();
     let full_index = index::build_filtered(text, roster, Some(wordnet));
@@ -4542,10 +4569,20 @@ pub fn compact_prose_with_pack(
             });
         }
     }
-    let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
-    entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
+    let mut entailments = match knowledge {
+        Some(knowledge) => knowledge.entailments.clone(),
+        None => {
+            let mut entailments = entailments_with_wordnet(&slice_graph, wordnet);
+            entailments.extend(reduction_entailments(&slice_graph.claims, wordnet));
+            entailments
+        }
+    };
     if profile {
-        eprintln!("profile entailments: {} ms", entail_start.elapsed().as_millis());
+        eprintln!(
+            "profile entailments: {} ms{}",
+            entail_start.elapsed().as_millis(),
+            if knowledge.is_some() { " (cached)" } else { "" }
+        );
     }
     let render_start = std::time::Instant::now();
     // A pack law is a cited premise: when the document states X <premise> and
@@ -4984,7 +5021,8 @@ pub fn compact_prose_with_pack(
             .clone()
             .unwrap_or_else(|| "whole document".to_string()),
     };
-    if let Ok(reply) = consistency::check(
+    if knowledge.is_none()
+        && let Ok(reply) = consistency::check(
         "weed",
         Some(&slice_text),
         &check_scope,
@@ -5041,6 +5079,10 @@ pub fn compact_prose_with_pack(
             });
         }
     }
+    for finding in knowledge.map(|knowledge| &knowledge.weed).into_iter().flatten() {
+        weed_findings.push(finding.clone());
+    }
+    if knowledge.is_none() {
     for finding in &lp_audit.findings {
         match finding {
             plugin_lp::prose::Finding::DimensionError {
@@ -5081,6 +5123,7 @@ pub fn compact_prose_with_pack(
                 })
             }
         }
+    }
     }
 
     let build_render = |spans: &[(usize, (usize, usize), SentenceClass)],
@@ -5987,7 +6030,10 @@ pub fn compact_prose_with_pack(
             .or_default() += 1;
     }
 
-    let closure = class_closure(&slice_graph.claims, wordnet);
+    let closure = match knowledge {
+        Some(knowledge) => knowledge.closure.clone(),
+        None => class_closure(&slice_graph.claims, wordnet),
+    };
     if profile {
         eprintln!(
             "profile render/condense: {} ms (total {} ms)",
@@ -6419,6 +6465,58 @@ mod tests {
         );
         let compacted = report.compacted_text.expect("a sound compaction renders");
         assert!(compacted.contains("two types of state"), "{compacted}");
+    }
+
+    #[test]
+    fn a_cached_derived_body_is_used_without_reasoning() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let text = "=== page 1 ===\nThe door is open.\n";
+        let cached = DerivedKnowledge {
+            entailments: vec![Entailment {
+                premise: "cached-premise".to_string(),
+                rule_id: "sentence-conclusion".to_string(),
+                conclusion: "cached-conclusion".to_string(),
+                page: 1,
+                interval: "p1".to_string(),
+                witness: "cached".to_string(),
+            }],
+            closure: ClosureReport {
+                direct: 7,
+                derived: 8,
+                covered: 15,
+                top: 1,
+                pairs: vec!["cached -> pair".to_string()],
+                reduction: 7,
+                redundant: 0,
+                redundant_pairs: Vec::new(),
+            },
+            weed: vec![WeedFinding {
+                kind: "contradiction".to_string(),
+                page: Some(1),
+                detail: "cached weed".to_string(),
+                left: None,
+                right: None,
+            }],
+        };
+        let report = compact_prose_with_knowledge(
+            text,
+            &wordnet,
+            None,
+            CompactOptions::default(),
+            None,
+            Some(&cached),
+        )
+        .expect("cached compact");
+        assert_eq!(report.entailments, cached.entailments);
+        assert_eq!(report.closure, cached.closure);
+        assert_eq!(report.weed_findings, cached.weed);
     }
 
     #[test]
