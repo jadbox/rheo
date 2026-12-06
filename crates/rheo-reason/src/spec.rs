@@ -3118,6 +3118,56 @@ pub fn material_implication_in(
     out
 }
 
+/// Double negation: a predicate whose object is `not not X` gives the same
+/// predicate with `X`. The two spans are the premise claim and its object.
+fn double_negated(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("not not ") {
+        return Some(text[8..].trim().to_string());
+    }
+    let at = lower.find(" not not ")?;
+    Some(format!("{} {}", text[..at].trim(), text[at + 9..].trim()))
+}
+
+pub fn double_negation(specs: &[Spec]) -> Vec<Derivation> {
+    double_negation_in(specs, |_, _| true)
+}
+
+pub fn double_negation_in(
+    specs: &[Spec],
+    _same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" || claim.form == "conclusion" {
+            continue;
+        }
+        let Some(positive) = double_negated(&claim.object) else {
+            continue;
+        };
+        let premise = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+        let consequent = format!("{} {} {}", claim.subject, claim.relation, positive);
+        if !seen.insert((premise.clone(), consequent.clone())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition: consequent.clone(),
+            premise,
+            consequent,
+            rule_span: claim.span.clone(),
+            premise_span: claim.span.clone(),
+            extra_spans: Vec::new(),
+            stated: false,
+            rule: "double negation",
+        });
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -3222,7 +3272,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
 /// contraposition, the two dilemmas, absorption, exportation, material
-/// implication, then a disjunctive syllogism. One entry per rule
+/// implication, double negation, then a disjunctive syllogism. One entry per
+/// rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -3242,6 +3293,7 @@ pub fn derivations_in(
     out.extend(absorption_in(specs, &same_block));
     out.extend(exportation_in(specs, &same_block));
     out.extend(material_implication_in(specs, &same_block));
+    out.extend(double_negation_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
