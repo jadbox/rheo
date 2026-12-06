@@ -914,6 +914,114 @@ fn save_last_documents(host: &Host, documents: &[Document]) {
     let _ = fs::write(path, value.to_string());
 }
 
+/// The per-session document manifests. `session_id` is the request body's
+/// `session_id` or OpenAI `user`; an absent id is the shared `default`.
+const SESSIONS_DIR: &str = "sessions";
+
+fn session_slug(raw: &str) -> String {
+    let mut slug = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            slug.push(ch.to_ascii_lowercase());
+        } else if !slug.ends_with('_') {
+            slug.push('_');
+        }
+        if slug.len() >= 64 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('_').to_string();
+    if slug.is_empty() {
+        "default".to_string()
+    } else {
+        slug
+    }
+}
+
+fn session_id(body: &Value) -> String {
+    let raw = body
+        .get("session_id")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("user").and_then(Value::as_str))
+        .unwrap_or("default");
+    session_slug(raw)
+}
+
+fn session_path(host: &Host, id: &str) -> std::path::PathBuf {
+    host.cache_dir()
+        .join(SESSIONS_DIR)
+        .join(format!("session-{id}.json"))
+}
+
+/// The knowledge key the reader will use for this document. A chat document
+/// has no roster, so its roster component is 0; the lexicon and reader
+/// versions are the shared constants, so the manifest names the sidecar the
+/// reader actually writes.
+fn knowledge_key(text: &str, lexicon: u64) -> String {
+    format!(
+        "knowledge-{:016x}-0-l{:016x}-r{}-c{}-k{}",
+        rheo_effect::document_hash(text),
+        lexicon,
+        rheo_effect::READER_VERSION,
+        rheo_effect::ENVELOPE_CONTRACT,
+        rheo_effect::KNOWLEDGE_VERSION
+    )
+}
+
+fn load_session_documents(host: &Host, id: &str) -> Vec<Document> {
+    let path = session_path(host, id);
+    let Ok(metadata) = fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if metadata.len() > (MAX_CHAT_DOCUMENT_BYTES as u64) * 2 {
+        return Vec::new();
+    }
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_string();
+            let text = item.get("text")?.as_str()?.to_string();
+            let mime = match item.get("mime").and_then(Value::as_str) {
+                Some("text/markdown") => "text/markdown",
+                _ => "text/plain",
+            };
+            Some(Document {
+                uri: format!("upload://{name}"),
+                name,
+                text,
+                mime,
+            })
+        })
+        .collect()
+}
+
+fn save_session_documents(host: &Host, id: &str, documents: &[Document], lexicon: u64) {
+    let path = session_path(host, id);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let value = Value::Array(
+        documents
+            .iter()
+            .map(|document| {
+                json!({
+                    "name": document.name,
+                    "text": document.text,
+                    "mime": document.mime,
+                    "knowledge": knowledge_key(&document.text, lexicon),
+                })
+            })
+            .collect(),
+    );
+    let _ = fs::write(path, value.to_string());
+}
+
 /// The attachment bound: count and total extracted text. A turn that exceeds
 /// it is refused by name; a stale cache that exceeds it is dropped.
 fn document_bounds(documents: &[Document]) -> Result<(), String> {
@@ -1025,7 +1133,9 @@ impl Server {
         if let Ok(mut last) = self.last_documents.lock() {
             last.clear();
         }
+        let session = session_id(&body);
         let cache = self.host.cache_dir();
+        let _ = fs::remove_file(session_path(&self.host, &session));
         let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
         if reader {
             // Do not delete the reader index under an in-flight reader.
@@ -1090,28 +1200,57 @@ impl Server {
                 eprintln!("chat msg[{i}] role={role} {shape}");
             }
         }
+        let session = session_id(&body);
         let mut documents = match self.documents(raw_messages) {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
         };
-        // A later turn may omit the attachment. Reuse the last explicit one
-        // only when this turn names a document: an unmentioned upload is not
+        // A later turn may omit the attachment. Reuse the session's explicit
+        // documents only when this turn names one: an unmentioned upload is not
         // in scope, and the service never invents an attachment for a request
-        // that carries none. A new attachment replaces the cached one.
+        // that carries none. A new attachment replaces the session set.
         if documents.is_empty() {
             let prompt = last_user_content(raw_messages).unwrap_or_default();
-            // A clear command is a barrier: a cached attachment from before
-            // it must not be inherited into the cleared chat.
+            // A clear command is a barrier: a session document from before it
+            // must not be inherited into the cleared chat.
             let cleared = session_start(raw_messages) > 0;
-            if !cleared
-                && let Ok(last) = self.last_documents.lock()
-                && names_a_document(&prompt, &last)
-            {
-                documents = last.clone();
+            if cleared {
+                let _ = fs::remove_file(session_path(&self.host, &session));
+                if session == "default"
+                    && let Ok(mut last) = self.last_documents.lock()
+                {
+                    last.clear();
+                }
+            } else {
+                let saved = if session == "default" {
+                    let memory = self
+                        .last_documents
+                        .lock()
+                        .map(|last| last.clone())
+                        .unwrap_or_default();
+                    if memory.is_empty() {
+                        load_session_documents(&self.host, &session)
+                    } else {
+                        memory
+                    }
+                } else {
+                    load_session_documents(&self.host, &session)
+                };
+                if !saved.is_empty() && names_a_document(&prompt, &saved) {
+                    documents = saved;
+                }
             }
-        } else if let Ok(mut last) = self.last_documents.lock() {
-            *last = documents.clone();
-            save_last_documents(&self.host, &documents);
+        } else {
+            let lexicon = find_lexicons()
+                .map(|(dir, _)| rheo_effect::lexicon_digest(std::path::Path::new(&dir)))
+                .unwrap_or(0);
+            save_session_documents(&self.host, &session, &documents, lexicon);
+            if session == "default" {
+                if let Ok(mut last) = self.last_documents.lock() {
+                    *last = documents.clone();
+                }
+                save_last_documents(&self.host, &documents);
+            }
         }
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
@@ -1177,17 +1316,25 @@ impl Server {
                 .iter()
                 .any(|document| rheo_host::soft::known_or_conflict(&document.text, fact))
         {
+            // A soft fact is conversation memory: `Declared`, with the turn
+            // that carries the assertion. It is never `Observed`.
+            let turn = messages
+                .iter()
+                .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+                .map(|index| index + 1)
+                .unwrap_or(0);
             intent = if json_answer {
                 Intent::Direct(json!({
                     "status": "answer",
-                    "tier": "user_asserted",
+                    "tier": "Declared",
+                    "turn": turn,
                     "soft_fact": fact.sentence,
                     "question": user,
                     "rows": [],
                 }))
             } else {
                 Intent::Final(format!(
-                    "answer: yes — user asserted (soft fact: {})",
+                    "answer: yes — declared by you (session turn {turn}; soft fact: {})",
                     fact.sentence
                 ))
             };
@@ -2681,6 +2828,46 @@ impl Server {
         }
     }
 
+    /// The one `rheo-read --ask` command. Both the answer path and the test
+    /// use it, so the persistent cache flag cannot drift out of one of them.
+    fn reader_command(
+        &self,
+        reader: &Path,
+        question: &str,
+        paths: &[std::path::PathBuf],
+        wordnet: &Path,
+        verbnet: Option<&Path>,
+        json: bool,
+    ) -> Command {
+        let mut command = Command::new(reader);
+        rheo_effect::reader_contract(&mut command);
+        command.arg("--ask");
+        if json {
+            command.arg("--json");
+        }
+        if paths.len() == 1 {
+            command.arg("--text").arg(&paths[0]);
+        } else {
+            for path in paths {
+                command.arg("--scope-text").arg(path);
+            }
+            command.arg("--any");
+        }
+        command
+            .arg("--question")
+            .arg(question)
+            .arg("--wordnet")
+            .arg(wordnet)
+            // The same persistent reader cache as the compact path: the
+            // second question on a book is a ledger hit.
+            .arg("--cache")
+            .arg(self.reader_cache());
+        if let Some(verbnet) = verbnet {
+            command.arg("--verbnet").arg(verbnet);
+        }
+        command
+    }
+
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
     /// The exact JSON and tool paths win before this is reached.
     fn reader_answer(
@@ -2712,30 +2899,14 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let mut command = Command::new(reader);
-        rheo_effect::reader_contract(&mut command);
-        command.arg("--ask");
-        // The reader is the one writer of the answer envelope; JSON mode asks
-        // for it and passes it through instead of wrapping the text.
-        if json {
-            command.arg("--json");
-        }
-        if paths.len() == 1 {
-            command.arg("--text").arg(&paths[0]);
-        } else {
-            for path in &paths {
-                command.arg("--scope-text").arg(path);
-            }
-            command.arg("--any");
-        }
-        command
-            .arg("--question")
-            .arg(question)
-            .arg("--wordnet")
-            .arg(wordnet);
-        if let Some(verbnet) = verbnet {
-            command.arg("--verbnet").arg(verbnet);
-        }
+        let mut command = self.reader_command(
+            &reader,
+            question,
+            &paths,
+            &wordnet,
+            verbnet.as_deref(),
+            json,
+        );
         let output = command
             .output()
             .map_err(|error| format!("rheo-read: {error}"))?;
@@ -4575,6 +4746,37 @@ impl Server {
         self.host.cache_dir().join("reader")
     }
 
+    /// The one `rheo-read --compact` command for a chat document.
+    fn compact_command(
+        &self,
+        reader: &Path,
+        path: &Path,
+        wordnet: &Path,
+        tokens: &[String],
+        json: bool,
+    ) -> Command {
+        let mut cmd = Command::new(reader);
+        rheo_effect::reader_contract(&mut cmd);
+        cmd.arg("--compact")
+            .arg("--text")
+            .arg(path)
+            .arg("--wordnet")
+            .arg(wordnet)
+            // The service's persistent reader cache: graphs and derived
+            // knowledge survive a turn, and `serve clear cache` removes it.
+            .arg("--cache")
+            .arg(self.reader_cache());
+        for flag in ["--chapter", "--pages", "--roster"] {
+            if let Some(pair) = tokens.windows(2).find(|w| w[0] == flag) {
+                cmd.arg(flag).arg(&pair[1]);
+            }
+        }
+        if json {
+            cmd.arg("--json");
+        }
+        cmd
+    }
+
     fn compact_prose_for_chat(
         &self,
         path: &Path,
@@ -4590,36 +4792,16 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let build_cmd = |json: bool| {
-            let mut cmd = Command::new(&reader);
-            rheo_effect::reader_contract(&mut cmd);
-            cmd.arg("--compact")
-                .arg("--text")
-                .arg(path)
-                .arg("--wordnet")
-                .arg(&wordnet)
-                // The service's persistent reader cache: graphs and derived
-                // knowledge survive a turn, and `serve clear cache` removes it.
-                .arg("--cache")
-                .arg(self.reader_cache());
-            for flag in ["--chapter", "--pages", "--roster"] {
-                if let Some(pair) = tokens.windows(2).find(|w| w[0] == flag) {
-                    cmd.arg(flag).arg(&pair[1]);
-                }
-            }
-            if json {
-                cmd.arg("--json");
-            }
-            cmd
-        };
-        let json_out = build_cmd(true)
+        let json_out = self
+            .compact_command(&reader, path, &wordnet, tokens, true)
             .output()
             .map_err(|e| format!("rheo-read: {e}"))?;
         if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
         {
             return Err(problem);
         }
-        let text_out = build_cmd(false)
+        let text_out = self
+            .compact_command(&reader, path, &wordnet, tokens, false)
             .output()
             .map_err(|e| format!("rheo-read: {e}"))?;
         drop(_guard);
@@ -5050,11 +5232,15 @@ mod tests {
         let content = reply["choices"][0]["message"]["content"]
             .as_str()
             .expect("content");
-        assert!(content.contains("answer: yes — user asserted"), "{content}");
+        assert!(
+            content.contains("answer: yes — declared by you (session turn 3"),
+            "{content}"
+        );
         assert!(
             content.contains("A FLIPFLIP is a kind of yellow horse"),
             "{content}"
         );
+        assert!(!content.contains("Observed"), "{content}");
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -5397,6 +5583,100 @@ mod tests {
     }
 
     #[test]
+    fn a_named_session_persists_its_documents_and_knowledge_keys() {
+        let dir = std::env::temp_dir().join(format!("rheo-session-docs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let host = Host::new(HostOptions {
+            root: dir.clone(),
+            cache_dir: dir.join("cache"),
+            pdf_script: dir.join("pdf.sh"),
+            library: false,
+        });
+        let text = "Rheo performs one act.\nA body is a projection.\n";
+        let documents = vec![Document {
+            uri: "upload://book.pdf".to_string(),
+            name: "book.pdf".to_string(),
+            text: text.to_string(),
+            mime: "text/plain",
+        }];
+        save_session_documents(&host, "alpha_team", &documents, 0x2a);
+        let loaded = load_session_documents(&host, "alpha_team");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].text, text);
+        let raw = fs::read_to_string(session_path(&host, "alpha_team")).unwrap();
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        let key = parsed[0]["knowledge"].as_str().unwrap();
+        assert!(
+            key.starts_with(&format!(
+                "knowledge-{:016x}-0-l{:016x}-r",
+                rheo_effect::document_hash(text),
+                0x2a
+            )),
+            "{key}"
+        );
+        assert!(
+            key.ends_with(&format!(
+                "-c{}-k{}",
+                rheo_effect::ENVELOPE_CONTRACT,
+                rheo_effect::KNOWLEDGE_VERSION
+            )),
+            "{key}"
+        );
+        assert_eq!(session_id(&json!({"session_id": "Alpha Team"})), "alpha_team");
+        assert_eq!(session_id(&json!({"user": "bob"})), "bob");
+        assert_eq!(session_id(&json!({})), "default");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_reader_commands_carry_the_service_cache() {
+        let dir = std::env::temp_dir().join(format!("rheo-commands-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let reader = Path::new("/bin/true");
+        let args = |command: &Command| -> Vec<String> {
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect()
+        };
+        let ask = service.reader_command(
+            reader,
+            "q",
+            &[std::path::PathBuf::from("a.md")],
+            Path::new("/wn"),
+            None,
+            true,
+        );
+        let ask = args(&ask);
+        let at = ask.iter().position(|arg| arg == "--cache").expect("ask cache");
+        assert_eq!(ask[at + 1], service.reader_cache().to_string_lossy());
+        let compact = service.compact_command(reader, Path::new("a.md"), Path::new("/wn"), &[], true);
+        let compact = args(&compact);
+        let at = compact
+            .iter()
+            .position(|arg| arg == "--cache")
+            .expect("compact cache");
+        assert_eq!(compact[at + 1], service.reader_cache().to_string_lossy());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn restart_inherits_the_run_flags() {
         let parts: Vec<String> = [
             "rheo-serve",
@@ -5610,7 +5890,7 @@ mod tests {
             {"role": "assistant", "content": "cleared"},
             {"role": "user", "content": "Are flipflips related to horses?"}
         ]));
-        assert!(!stale.contains("user asserted"), "{stale}");
+        assert!(!stale.contains("declared by you"), "{stale}");
         let fresh = chat(json!([
             {"role": "user", "content": "A FLIPFLIP is a kind of yellow horse."},
             {"role": "assistant", "content": "soft fact recorded"},

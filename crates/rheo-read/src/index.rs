@@ -1285,12 +1285,7 @@ fn is_pronoun(token: &str) -> bool {
 }
 
 pub fn document_hash(text: &str) -> u64 {
-    let mut hash = 1469598103934665603u64;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(1099511628211);
-    }
-    hash
+    rheo_effect::document_hash(text)
 }
 
 #[cfg(test)]

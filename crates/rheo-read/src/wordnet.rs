@@ -16,21 +16,7 @@ pub fn shared_cache_dir() -> PathBuf {
 /// lexicon must invalidate a ledger; the file name is part of the digest so a
 /// rename is a change too.
 pub fn lexicon_digest(dir: &Path) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
-        for byte in file.bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        let Ok(bytes) = std::fs::read(dir.join(file)) else {
-            continue;
-        };
-        for byte in bytes {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-    hash
+    rheo_effect::lexicon_digest(dir)
 }
 
 pub struct WordNet {

@@ -797,6 +797,47 @@ pub struct PlanBody {
 /// the envelope's refusal or row shape changes.
 pub const ENVELOPE_CONTRACT: u32 = 1;
 
+/// The reader's output version. A change to the reader's claims changes the
+/// ledger and knowledge key, so it is one constant shared by the reader, the
+/// CLI, and the service.
+pub const READER_VERSION: u32 = 27;
+
+/// The derived-knowledge sidecar's body version.
+pub const KNOWLEDGE_VERSION: u32 = 1;
+
+/// The content key of a text: one definition shared by the reader's ledger and
+/// the service's session manifest. The offset/prime are the reader's historical
+/// values; changing them would orphan every ledger.
+pub fn document_hash(text: &str) -> u64 {
+    let mut hash = 1469598103934665603u64;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    hash
+}
+
+/// The four WordNet data files' content digest, for a cache key. A changed
+/// lexicon must invalidate a ledger; the file name is part of the digest so a
+/// rename is a change too.
+pub fn lexicon_digest(dir: &std::path::Path) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
+        for byte in file.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        let Ok(bytes) = std::fs::read(dir.join(file)) else {
+            continue;
+        };
+        for byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
+}
+
 /// The outer envelope keys, in writer order. A document query is the reader's
 /// envelope on both surfaces, and a profile answer is this serializer; the
 /// list is the parity witness, not a second shape.

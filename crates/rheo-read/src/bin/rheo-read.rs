@@ -22,9 +22,9 @@ use rheo_reason::support::SupportProfile;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Bump when the reader's output changes. A ledger keyed only by the input hash
-/// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 27;
+/// Bump when the reader's output changes. The one constant lives in
+/// `rheo-effect`, shared with the service's knowledge keys.
+use rheo_effect::READER_VERSION;
 
 /// The basis an answer carries: a library-resolved document names its entry;
 /// an explicit target names its path. `RHEO_LIBRARY_ENTRY` is set by the `rheo`

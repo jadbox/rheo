@@ -59,9 +59,32 @@ manifest, so the global and session views cannot drift into two parsers.
 
 ## First slice (landed)
 
-- `Server::compact_prose_for_chat` passes the service reader cache.
-- Test: `the_chat_compact_cache_is_the_service_reader_cache`.
+- `Server::reader_cache` is the one root; `reader_command` (`--ask`) and
+  `compact_command` (`--compact`) both pass it. Tests:
+  `the_chat_compact_cache_is_the_service_reader_cache`,
+  `the_reader_commands_carry_the_service_cache`.
+- **Measured ask:** the Undivided book **6.21 s -> 0.62 s** on the second
+  question (`ledger: cached`), same answer.
+- **Session manifest:** `session-{id}.json` in `cache/sessions`, selected by the
+  request body's `session_id` or OpenAI `user` (default `default`). Each entry
+  carries the document and its full **knowledge key**
+  (`knowledge-{doc}-0-l{lexicon}-r{reader}-c{envelope}-k{knowledge}`).
+  `save_session_documents`/`load_session_documents`; a named session is loaded
+  on a later turn that names one of its documents; `clear` removes it. The
+  content hash, `READER_VERSION`, `KNOWLEDGE_VERSION`, and `lexicon_digest` are
+  one definition in `rheo-effect`, shared with the reader.
+- **Declared tier:** a matched soft fact answers with `"tier": "Declared"`,
+  `"turn": N`, and `declared by you (session turn N)`; the test asserts the
+  answer never says `Observed`. Test:
+  `a_soft_assertion_survives_turns_and_answers_a_related_question`.
 - The graph-v2 and derived sidecar (C7.514/C7.515) are the store's format.
+
+**Named boundaries.** The `Declared` tier is the direct soft-fact answer, not yet
+a claim in the reader pack; an `Observed` vs `Declared` **two-citation receipt**
+is open. The session knowledge key assumes no roster; a `--roster` token changes
+the reader's key, so the manifest label is advisory for that case. The global
+library scope and the session scope are both content-addressed but the union is
+the service's current document set, not yet a pack-level manifest merge.
 
 ## Next
 

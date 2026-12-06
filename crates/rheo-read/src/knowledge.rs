@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Bump when the sidecar's body meaning changes. It is part of the key.
-pub const KNOWLEDGE_VERSION: u32 = 1;
+pub const KNOWLEDGE_VERSION: u32 = rheo_effect::KNOWLEDGE_VERSION;
 
 /// One cache identity. Every component is an input to the derived body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
