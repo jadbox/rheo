@@ -4869,7 +4869,7 @@ const DOCUMENT_MARKERS: &[&str] = &[
 /// that exists only relative to the root still counts.
 /// Rewrite a bare document token under `--root` to its absolute path, so the
 /// existing document resolver sees the file the user named.
-fn absolutize_documents(args: &[String]) -> Vec<String> {
+pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
     let Some(root) = args
         .windows(2)
         .find(|pair| pair[0] == "--root")
