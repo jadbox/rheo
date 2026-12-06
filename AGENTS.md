@@ -4043,6 +4043,22 @@ review rules for every change.
     mismatched instance (`I am a robot`) inherits nothing. Falsifier: an instance
     seeds the class closure, or a label/heading is glued to its claim.
 
+346. **A guard arm is not a flag row.** The arm recognizer read
+    `value if value.starts_with('-')` as a flag arm and emitted it as a row,
+    producing an unclosed `parse_common`; `read_arm` now requires a quoted-flag
+    pattern (`"--x"`, `"-x" | "--x"`). Measured on the pre-fold `route.rs`
+    (923 lines, `510ba162^`) in a HEAD worktree (live verb present): `find` -> 6
+    rows, `emit_at` **923 -> 891**, the emitted body re-reads, and
+    `cargo test -p rheo-cli` is green (53 `--test ask`, 4 `--test code_apply`,
+    94 lib); the cursor mutant (`*index += 2` -> `+= 1`) is killed by
+    `the_flag_table_parses_repair_and_defers_ask_flags`. 3-tuple: applied/known
+    **1/1**, dead/seeded **1/1**, function **170 -> 128 (-42, 24.7%)**, file
+    **923 -> 891 (-32, 3.5%)**. The live batch `simplify . and overwrite` on the
+    reconstructed file reverted on a `--test ask` failure; the emission in
+    isolation passes, so the batch failure is a separate harness issue, named
+    not hidden. Falsifier: a guard arm is read as a flag row, or an emitted body
+    fails the re-read.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

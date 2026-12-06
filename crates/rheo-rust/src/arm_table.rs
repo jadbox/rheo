@@ -344,8 +344,23 @@ fn arms(source: &str, from: usize, to: usize) -> Vec<(usize, usize, String)> {
     out
 }
 
+/// A flag arm's pattern is one or more quoted literals (`"--x"`, `"-x" |
+/// "--x"`). A binding or guard (`value if ...`, `other`) is not a flag row: it
+/// has no flag to name, and emitting it as a row produces invalid code.
+fn is_flag_pattern(pattern: &str) -> bool {
+    let pattern = pattern.trim();
+    !pattern.is_empty()
+        && pattern.split('|').all(|alt| {
+            let alt = alt.trim();
+            alt.len() >= 2 && alt.starts_with('"') && alt.ends_with('"')
+        })
+}
+
 /// Read one arm: its kind, the collection and cursor, and its row.
 fn read_arm(pattern: &str, body: &str) -> Option<(ValueKind, String, String, ArmRow)> {
+    if !is_flag_pattern(pattern) {
+        return None;
+    }
     let squeezed = body.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = squeezed
         .split_once("=>")

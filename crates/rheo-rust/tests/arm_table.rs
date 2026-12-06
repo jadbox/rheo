@@ -549,3 +549,49 @@ fn the_emitted_number_parser_is_a_compiled_differential() {
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "ok");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_guard_arm_is_not_a_flag_row() {
+    // A `value if ...` binding/guard has no flag to name; folding it as a row
+    // emits invalid code. Only quoted flag patterns are rows.
+    let source = r#"
+fn parse(args: &[String]) -> Result<Vec<String>, String> {
+    let mut index = 0usize;
+    let mut name = None;
+    let mut path = None;
+    while index < args.len() {
+        match args[index].as_str() {
+            value if value.starts_with('-') => {
+                index += 1;
+            }
+            "--name" => {
+                name = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--name` requires a value".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--path" => {
+                path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--path` requires a value".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    out.extend(name);
+    out.extend(path);
+    Ok(out)
+}
+"#;
+    let groups = rheo_rust::arm_table::find(source, "parse");
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert_eq!(groups[0].rows.len(), 2, "{groups:?}");
+}
