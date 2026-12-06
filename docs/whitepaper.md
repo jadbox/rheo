@@ -3,9 +3,11 @@
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
 > idempotent; a proof is the shadow it casts.
+> Deduction unfolds ($\sqcap$); Equivalence relates shadows ($\equiv$);
+> Anti-Unification enfolds ($\sqcup$); Abduction probes the boundary ($\Delta$).
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
-> abstains. A compaction is the form that remains when every witness still
-> stands.
+> abstains. A compaction is the smallest set of distinctions from which the
+> rest is derived, and remains valid only while every witness still stands.
 
 `rheo-reason` is an exact, provenance-native engine over discourse. It reads a
 source into one canonical complex of typed facts, rules, intervals, and proofs,
@@ -107,35 +109,56 @@ corpus, and falsifier. The judgment is the same in every surface: unify the
 requirement across spans and folds; a contradiction is a counter-fold that
 names the two supports; a missing support refuses.
 
-**North star.** The long-term aim is generalized intelligence over Rust, code
-in general, and prose: writing code from a prose specification and analyzing
-prose with code-like reasoning. Prose and code share one effect/contract
-representation, and the judgment runs both ways. The **consumer rule is
-relaxed for this goal**: an abstraction may precede a corpus when it has a
-falsifier and a bounded claim, recorded in the same work. This does not relax
-the answer path: it still admits only source-attested facts, and a projection
-without a rule refuses.
+**North star.** The long-term aim is generalized, Commander Data-inspired
+intelligence over Rust, code in general, and prose — without an LLM or
+transformer in the answer path. Rheo is neither a conventional compiler nor a
+prose summarizer: when it optimizes or condenses an artifact, the core is not
+"the shortest text," it is the **smallest set of distinctions from which the
+rest is derived**. Prose and code share one relational-equational-inductive
+complex and one 8-primitive algebraic contract IR (`CoreIR`), so the judgment
+runs both ways: a whitepaper or feature specification projects into checked,
+optimal code, and code projects back into its irreducible contract, architectural
+proofs, and prose laws. Because humans and LLMs habitually overcomplexify
+solutions by "divide and conquer" — multiplying local branches, copy-pasted
+helpers, and repetitive prose paragraphs — Rheo is designed to ascend to the
+highest common laws and fold scattered surface forms into their purest optimal
+realization. The **consumer rule is relaxed for this goal**: an abstraction may
+precede a corpus when it has a falsifier and a bounded claim, recorded in the
+same work. This does not relax the answer path: it still admits only
+source-attested or oracle-proved facts, and a projection without a rule refuses.
 
 ## 2. One complex
 
 ```text
-C = (T, F, R, ∂)
+C = (T, F, E, R, ∂)
 
-T : terms             0-cells   typed constants; canonical ids
-F : facts             1-cells   oriented, signed, interval-labelled
-R : rule applications 2-cells   premises -> conclusion; rule id, bindings, spans
-∂ : boundary          proof DAG premises and conclusion of each application
+T : terms             0-cells   typed constants & bounded algebraic CoreIR terms
+F : facts             1-cells   oriented, signed, interval-labelled distinctions
+E : equivalences      quotient  proof-producing congruence e-classes (v0.2; S1)
+R : derivations       2-cells   Horn rules, guarded rewrites, & LGG folds with spans
+∂ : boundary          proof DAG premises and conclusion of each derivation step
 ```
+
+> **Boundary of what is shipped vs. planned.** In **v0.1 (shipped today)**,
+> `rheo-reason` implements the flat ground-term complex `(T, F, R, ∂)` with
+> semi-naive Datalog closure, validity intervals, `BranchView`, and `.rheom` v3
+> certificates, while code and prose specs live in separate string-held IR
+> modules (`spec.rs`, `synth_body.rs`, `optimize.rs`, `rheo-read/ops.rs`). In
+> **v0.2 (the authoritative target architecture, stages `S0`–`S5` in
+> `tasks.md`)**, code and prose lower into **one** relational-equational complex
+> `(T, F, E, R, ∂)` over the 8-primitive `CoreIR` so the formal symbolic engine
+> drives both code super-compilation and prose reasoning directly.
 
 | Element | Meaning |
 |---|---|
-| `Term` | A typed constant or a `?variable`. |
+| `Term` / `CoreIR` | A typed constant, `?variable`, or bounded algebraic term (`CoreIR`, v0.2). |
 | `Span` | A source label plus first-appearance order. |
 | `Interval` | `[start, end)` over span order; an open end means onward. |
 | `Atom` | Predicate, argument terms, and sign. |
 | `GroundAtom` | Canonical content id: `pred(arg,arg)` or `!pred(...)`. |
 | `FactSupport` | Tier, source spans, and validity intervals. |
-| `ProofNode` | Atom, fact/rule support, interval, tier. |
+| `EClass` | Congruence equivalence class of lawful realizations with proof-forest edges (v0.2). |
+| `ProofNode` | Atom or equivalence, fact/rule/rewrite support, interval, tier. |
 | `Answer` | `Proven`, `Unknown`, or `Contradiction`. |
 
 A fact is an oriented distinction. A rule application is a proof node whose
@@ -146,6 +169,136 @@ same interval; the two proof DAGs are the certificate.
 The **discourse circuit** is the span-ordered sequence of clauses. The **proof
 DAG** is its dependency closure. They are two readings of one state; there is no
 separate circuit, knowledge graph, and trace to keep in sync.
+
+### 2.1 The Reasoning Triad and Epistemic Boundary (v0.2 Architecture)
+
+Super-intelligent symbolic reasoning across arbitrary domains — without learned
+weights — requires more than forward deduction alone. A system that can only
+deduce cannot see that two different algorithms realize the same operation,
+cannot factor ten copy-pasted handlers or paragraphs into one higher law, and
+stalls passively when a premise is missing.
+
+Rheo resolves this with **one triad** over a single lattice of distinctions —
+plus one boundary operator that turns `Unknown` into active inquiry:
+
+```text
+   Deduction (Unification / Datalog, ⊓)
+       ⋈  Equivalence (Proof-Producing Relational E-Graph, ≡)
+       ⋈  Generalization (Plotkin Anti-Unification / LGG, ⊔)
+       +  Abduction (Counterfactual Branch Inquiry, Δ)
+```
+
+Each component has one precise mathematical role, one provenance discipline, and
+one synergy with the others:
+
+1. **Deduction — Unification / Datalog ($\sqcap$, the Meet / Unfolding).**
+   - *What it is:* Bottom-up semi-naive Horn-clause entailment with syntactic
+     unification, stratified negation-as-failure, validity intervals, and
+     canonical proof DAGs (`rheo-reason`, shipped in v0.1; extended to whole-program
+     code and signed prose facts in `S0`).
+   - *What it achieves:* Unfolds explicate consequences from implicate laws
+     (`Law + Context ⊢ Instance`), detects contradictions with two-span proofs,
+     and — crucially — **proves the side-condition obligations** required by
+     equational rewrites and refactorings (`pure(f)`, `total_order(k)`,
+     `exact_int(T)`, `order_unobserved(xs)`, `panics(f)`, whitepaper↔code
+     architectural invariants).
+   - *Why alone it is not enough:* Deduction unfolds known rules; it cannot hold
+     multiple algebraically equivalent realizations of an operation in one
+     structure, nor invent a missing higher abstraction across scattered code
+     or prose.
+
+2. **Equivalence — Proof-Producing Relational E-Graph ($\equiv$, the Implicate Quotient).**
+   - *What it is:* Native, CPU-only, fuel- and node-capped congruence closure
+     over the 8-primitive `CoreIR` inside `rheo-reason` (`S1`, zero external
+     solver crates), backed by a **Proof-Producing Union-Find (`Explain`
+     forest)** and **AC-canonicalization** (deterministic sorted n-ary forms for
+     commutative/associative operators to prevent exponential blowup). Every
+     rewrite axiom is **Horn-guarded**:
+     ```text
+     LHS ≡ RHS   :-   dlog_obligation_1, ..., dlog_obligation_k
+     ```
+     An equation fires **if and only if** Datalog discharges every obligation on
+     the current complex; merging two e-classes updates canonical term IDs in
+     the Datalog complex, unlocking further deductions in one shared fixpoint
+     (the Egglog relational e-graph synthesis).
+   - *What it achieves:* An e-class is the **implicate order** of a computation
+     or claim — holding all lawful explicate forms enfolded together (imperative
+     loops, iterator chains, `sort_then_first`, `argmin`, per-class rescans,
+     single-pass histograms, active/passive prose voices, quantifier duals
+     `No A is B ≡ Every A is not B`, exact dimensional conversions). **Pareto
+     `ResourceProfile` extraction** acts as the observer idempotent, projecting
+     the asymptotically optimal realization (`O(n log n) → O(n)`,
+     `O(C·n) → O(n + C)`, `k` passes `→ 1` pass) together with a flat,
+     $O(|\text{proof}|)$-checkable equational certificate verifiable offline in
+     `.rheom` without re-running saturation. This retires brittle per-idiom
+     source-text splicers and replaces them with language-neutral axioms.
+
+3. **Generalization — Plotkin Anti-Unification / LGG ($\sqcup$, the Join / Enfolding).**
+   - *What it is:* The exact mathematical dual of unification (`S2`). Where
+     unification computes the Most General Unifier (specializing laws onto
+     instances), **anti-unification** computes the **Least General
+     Generalization (LGG)** across e-classes of `CoreIR` terms or `Complex` Horn
+     clauses — even when two implementations are spelled differently on the
+     surface (e.g. a `for`-loop and an iterator chain that share an e-class).
+     Every candidate abstraction is scored by **Distinction Core Reduction
+     ($\Delta R_{\text{dist}}$)** under the irreducible-basis measure, and
+     net-negative abstractions ($\Delta R_{\text{dist}} < 0$) are refused; a
+     break-even abstraction is admitted and a positive one is the target.
+   - *What it achieves:* Directly defeats the "divide-and-conquer" overcomplexity
+     of human and LLM artifacts. In **code**, it discovers parametric higher
+     laws (turning $k$ near-duplicate functions or structs into one generic
+     abstraction + $k$ minimal parameter bindings, or $k$ repetitive handlers
+     into one dispatch law + one data table). In **prose**, it separates two
+     strictly typed outcomes:
+     - *Lossless finite-domain factoring (`Observed`/`Inferred`):* collapses
+       repetitive clauses over a declared finite set into one quantified law
+       plus a data table with zero ledger diff.
+     - *Open-world rule induction (`Tier::Hypothesized`, never auto-admitted):*
+       proposes candidate universal laws (`P(?x) :- C(?x)`), immediately scans
+       the complex for counterexamples (`!P(y)` rejects outright), and surfaces
+       unattested instances as explicit `Unknown` verification obligations.
+4. **Abduction — Counterfactual Branch Inquiry ($\Delta$, Probing the Boundary).**
+   - *What it is:* Backward minimal-premise computation over forked
+     `BranchView`s (`S2.4`). When Deduction returns `Unknown`, or when an
+     e-graph axiom or induced law lacks an unproved obligation (`pure(f)`,
+     `associative(op)`), Abduction computes the smallest consistent missing
+     distinction set $\Delta$ such that `BranchView(Complex ∪ Δ) ⊢ Q` with zero
+     contradictions — without mutating the base complex.
+   - *What it achieves:* Turns `Unknown` from a dead end into active,
+     Commander Data-style epistemic inquiry. Rather than guessing, Rheo emits a
+     typed verification action: a targeted document/code lookup, a sandboxed
+     falsifying property probe (e.g., testing associativity on adversarial
+     inputs before admitting a domain fold law), or a single precise question
+     naming the missing distinction. Unverified $\Delta$ never upgrades above
+     `Hypothesized`.
+
+**What the Triad Achieves Together.** Because all four operators act on **one
+complex** and **one 8-primitive `CoreIR`**, every advance in prose reasoning
+transfers directly to code condensation and vice versa:
+
+```text
+  Prose Docs / Whitepapers ──┐                             ┌──▶ Optimal Synthesized Code
+  Rust / TS / Python ASTs  ──┼──▶ 8-Primitive CoreIR ──────┤    (Pareto E-Graph + table.rs
+  DomainPack Axioms        ──┘         │                   │     + Datalog + rheo-math)
+                                       ▼                   ├──▶ Higher-Law Refactorings
+                         ONE Complex C = (T, F, E, R, ∂)   │    (Anti-Unification, ΔR_dist > 0)
+                         Deduction (⊓) ⋈ Equivalence (≡)   ├──▶ Irreducible Prose Core
+                         ⋈ Generalization (⊔) + Abduction  │    (Axioms + Data Tables)
+                                       │                   └──▶ Two-Span Contradictions &
+                                       ▼                        Offline Certificates (.rheom)
+                         100% Live Mutant-Kill Oracle
+                         (else UnknownWeakOracle refusal)
+```
+
+| Triad Stage | Prose Projection | Code Projection |
+|---|---|---|
+| **Relational Lowering (`S0`)** | Signed clauses, quantifiers, modals, definitions, intervals, spans. | Types, call graph, CFG/effects, doc contracts, `CoreIR` terms, spans. |
+| **Deduction ($\sqcap$)** | Definitional + normative chaining (`A is B`, `when B, must not C` ⇒ `A must not C`); cross-doc contradictions. | Whole-program `pure`/`panics`/`order_unobserved` propagation; whitepaper↔code architectural law verification. |
+| **Equivalence ($\equiv$)** | Paraphrase/voice/quantifier/unit e-classes (`No A is B ≡ Every A is not B`). | Loop fusion, deforestation, `sort_then_first → argmin`, `rescan → histogram`, dead-arm collapse via Pareto extraction. |
+| **Generalization ($\sqcup$)** | Repetitive paragraphs factored into 1 axiom + data table; counterexample-checked `Hypothesized` rules. | Copy-pasted / divide-and-conquer bodies factored into 1 parametric abstraction or table-driven law (`R_dist > 0`). |
+| **Abduction ($\Delta$)** | Names the minimal missing premise or unattested scope that would settle `Unknown`. | Designs a sandboxed falsifying probe or targeted doc/user query to discharge an unproved rewrite obligation. |
+| **Domain Adaptation (`S3`)** | Self-bootstraps a span-attested `DomainPack` (definitions, exclusives, functional keys) from any domain's texts. | Self-bootstraps domain types, traits, symbol bindings, and probe-verified algebraic laws into the same `DomainPack`. |
+| **Decidable Synthesis (`S4`)** | Emits minimal, contradiction-free specification tables from tangled policy prose. | Connects `CoreIR` to four terminating synthesizers: `table.rs` (minimal decision trees), `egraph.rs` (pipelines/loops), `reason.rs` (relational joins), and `rheo-math` (exact affine/MILP guards) — all gated by **100% Live Mutant-Kill (`OracleVerdict::Live`)**. |
 
 ## 3. Two projections
 
@@ -217,7 +370,12 @@ The fragment is deliberately small:
   graph has no negative cycle and the predicate/arity is declared
   `closed p/n.`. A negative literal reads only completed lower strata. Absence
   is never inferred from an unclosed predicate.
-- **No negative heads.** No equality axioms. No defaults. No aggregates.
+- **No negative heads.** No unbounded equality axioms. No defaults. No aggregates.
+  In **v0.2 (`S0`–`S1`)**, bounded-depth algebraic `CoreIR` terms and
+  Horn-guarded congruence axioms (`lhs = rhs :- obligations`) enter the complex
+  under deterministic depth, node, and fuel caps with AC-canonicalization —
+  preserving guaranteed termination, order-independent hashes, and
+  $O(|\text{proof}|)$ offline certificate verification.
 - **Declared sorts** close the predicate vocabulary when any `sort` is present;
   constants and variables must stay in one sort. Sorts are labels, not a
   runtime type lattice.
@@ -243,21 +401,28 @@ The engine needs five properties at once:
 | Deterministic target | A translator can be constrained and scored. |
 
 Datalog delivers these with a least fixpoint. Prolog's SLD search adds
-expressiveness the core cannot audit; `egg` preserves equality, not truth; ASP is
-the natural extension when defaults or aggregates become central, but answer-set
-semantics and provenance are harder; a differential-dataflow engine is the right
-choice only when frequent updates, not proof, dominate.
+expressiveness the core cannot audit; standalone `egg` preserves equality rather
+than truth, intervals, or provenance; ASP is the natural extension when defaults
+or aggregates become central, but answer-set semantics and provenance are
+harder; a differential-dataflow engine is the right choice only when frequent
+updates, not proof, dominate.
 
-| Property | Datalog | Prolog | ASP | `egg` |
-|---|---|---|---|---|
-| Termination | Guaranteed when function-free | Not guaranteed | Guaranteed grounding | Rewrite-dependent |
-| Closure | Least fixpoint | SLD search | Answer sets | Equality saturation |
-| Provenance | Carried per derivation | Meta-interpretation | Meta-programming | Not a truth notion |
-| Retraction | DRed / counting / rederive | Not logical | Re-solve | Not applicable |
-| Determinism | Canonical order | Search-order dependent | Solver-dependent | Extraction-order dependent |
+| Property | Datalog | Relational E-Graph (v0.2) | Prolog | ASP | Standalone `egg` |
+|---|---|---|---|---|---|
+| Termination | Guaranteed when function-free | Guaranteed (depth/node/fuel cap + AC norm) | Not guaranteed | Guaranteed grounding | Rewrite-dependent |
+| Closure | Least fixpoint | Joint Datalog + congruence fixpoint | SLD search | Answer sets | Equality saturation |
+| Provenance | Carried per derivation | Horn proofs + `Explain` forest | Meta-interpretation | Meta-programming | Not a truth notion |
+| Retraction | DRed / counting / rederive | Rebuilds affected strata/e-classes | Not logical | Re-solve | Not applicable |
+| Determinism | Canonical order | Canonical order + Pareto rank | Search-order dependent | Solver-dependent | Extraction-order dependent |
 
-**Decision.** The core stays a function-free Datalog fragment with a proof DAG,
-stratified negation, explicit closure, intervals, and a materialized closure.
+**Decision.** The v0.1 truth core stays a function-free Datalog fragment with a
+proof DAG, stratified negation, explicit closure, intervals, and a materialized
+closure. For v0.2 super-compilation (`S0`–`S1`), rather than bolting on a
+second external runtime (`egg`), Rheo extends this single complex natively with
+**proof-producing congruence closure** and **Horn-guarded equational axioms**
+(the Egglog relational e-graph architecture): Datalog decides truth and proves
+side-condition obligations, while congruence closure relates algebraically
+equivalent `CoreIR` realizations inside one fixpoint and one proof ledger.
 The materialized closure **is** the query table; there is no second lazy or
 retrieval execution path. `Knowledge::query` resolves open atoms by indexed
 scan, and a ground query is a closure lookup with a stored proof.
@@ -1219,14 +1384,30 @@ are recorded in `tasks.md`.
 ### The shared effect/contract IR
 
 The contract work is one representation, not a code checker bolted onto the
-reader. A `Spec` is an observed claim plus an ordered effect sequence; a code
-body and a prose mechanism project into the same shape. The directions are
-projections of that one IR, not separate engines:
+reader. In v0.1, a `Spec` is an observed claim plus an ordered effect sequence
+lowered through `Body`/`Block`; a code body and a prose mechanism project into
+the same shape. In v0.2 (`S0`–`S1`), the fragmented v0.1 `Body` enum variants
+and `Block` tree collapse via a strangler-fig migration into **one 8-primitive
+algebraic `CoreIR`** lowered directly into the Datalog/E-Graph `Complex`:
+
+1. `Atom(Lit | Var | Place)` — constants, alpha-canonicalized binders, and places;
+2. `App(Op, args)` — pure algebraic and primitive operations;
+3. `Let(binder, val, body)` — scoped binding (surface declaration spelling kept separate from semantic key);
+4. `Branch(cond, then, else)` — unified total/partial conditional and pattern dispatch;
+5. `Fold { iter, init, acc, elem, step }` — universal catamorphism subsuming reduce, map, filter, quantify, first, argmin, and join;
+6. `Loop / Unfold` — bounded or imperative state transitions not yet proved to be catamorphisms;
+7. `Seq / Effect / Opaque(span)` — explicit sequencing, mutations, returns, recovery, and unprojected source spans;
+8. `Law { quantifiers, guard, body_or_claim, modality, interval, span }` — the **shared prose/code contract primitive**, expressing both a function's signature/guards/body and a prose norm/definition's scope/modality/interval.
+
+Language adapters (`rheo-rust`, `rheo-ts`, `rheo-py`) remain thin syntax and
+real-AST lowering tables (`tree-sitter` in adapters, keeping `rheo-reason`
+dependency-free — Decision [`0163`](./decisions/0163-one-adaptation-fold.md)).
+The directions are projections of that one IR, not separate engines:
 
 ```text
-prose specification ──translate──▶ IR ──synthesize──▶ code
-code body ──────────translate──▶ IR ──check───────▶ prose contract
-mechanism prose ─────translate──▶ IR ──check──────▶ code/mechanism
+prose specification ──translate──▶ CoreIR ⋈ Complex ──synthesize──▶ optimal code
+code body ──────────lower AST───▶ CoreIR ⋈ Complex ──check/fold──▶ prose contract & laws
+whitepaper + code ──unify───────▶ CoreIR ⋈ Complex ──verify──────▶ two-span receipts
 ```
 
 **One order, two projections.** The recent prose laws are not a prose reasoner
@@ -3589,7 +3770,7 @@ validate it (both sides independently verbatim) is not available in the local
 sources. The sound part is the provenance, the refusals, and the audited
 precision; the coverage is the open problem.
 
-The reader is not a second engine.The reader is not a second engine.The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
+The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
 unattested guess.
@@ -4621,15 +4802,30 @@ The project is revised or rejected if any of these fails:
     from provenance alone.
 20. `check-answer` accepts a resealed support swap or a quote that is not the
     attested sentence; an answer certificate claims a source it did not read.
+21. An equational rewrite fires without its Datalog side-condition obligations
+    proved, or its extracted `Explain` proof fails offline verification.
+22. An anti-unification candidate upgrades an unattested open-world prose
+    generalization to `Observed`, deletes a sentence without finite-domain
+    invariance, or factors code with $\Delta R_{\text{dist}} \le 0$.
+23. A behavioral code rewrite or higher-law refactoring is accepted when any
+    seeded behavioral mutant survives its test oracle (`UnknownWeakOracle` must
+    refuse).
+24. An abductive counterfactual inquiry mutates the base complex, produces a
+    contradicting $\Delta$, or upgrades an unverified hypothesis above
+    `Hypothesized`.
 
 ## 14. Non-goals
 
 Full natural-language understanding; defaults and "usually"; aggregates in
-rules; function symbols; equality axioms; negative heads; distributed
-evaluation; GPU; mmap/zero-copy; a REPL; ZX diagrams; persistent homology;
-multi-user; prose generation; a generic `Complex` trait; full temporal logic;
-a presheaf layer; a second GA stack; Prolog/`egg` in the default runtime; a
-model in the core. Each is a later feature with a measured consumer.
+rules; unbounded recursive function symbols; undecidable first-order equality;
+negative heads; distributed evaluation; GPU; mmap/zero-copy; a REPL; ZX
+diagrams; persistent homology; multi-user; ungrounded prose generation; a
+generic `Complex` trait; full temporal logic; a presheaf layer; a second GA
+stack; Prolog or an external opaque `egg`/SMT runtime in the default answer
+path; an LLM or neural model in the core. Bounded algebraic `CoreIR` terms,
+native proof-producing congruence closure, Plotkin anti-unification, and
+`BranchView` abduction are **in-scope** v0.2 extensions (`S0`–`S5` in
+`tasks.md`); every other item waits for a measured consumer.
 
 ## 15. Relationship to dzog3d
 
@@ -4644,42 +4840,6 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 depend on `rheo-dzog`, the renderer, `wgpu`, or `bevy`, and it does not modify
 the graphics workspace. A needed algebra change is proposed and measured in
 `dzog3d` first.
-
-## 16. Decision map
-
-| Decision | Subject |
-|---|---|
-| [`0001`](./decisions/0001-logic-and-tooling.md) | Datalog, Prolog/ASP/`egg` boundaries |
-| [`0002`](./decisions/0002-schema-and-lexicon.md) | schema-defined predicates; refusal over similarity |
-| [`0003`](./decisions/0003-materialized-table.md) | the materialized closure is the table |
-| [`0007`](./decisions/0007-retrieval-lazy-falsified.md) | lazy/BM25/BFS measured and rejected |
-| [`0008`](./decisions/0008-compact-encoding.md) | 50 MB compact encoding |
-| [`0015`](./decisions/0015-predicate-local-rederive.md) | predicate-local retraction |
-| [`0018`](./decisions/0018-stratified-negation.md) | stratified negation |
-| [`0027`](./decisions/0027-explicit-closure.md) | explicit closure for NAF |
-| [`0028`](./decisions/0028-canonical-proof-roots.md) | canonical proof roots |
-| [`0030`](./decisions/0030-translator-admission.md) | candidates, gate, admission |
-| [`0109`](./decisions/0109-single-cli.md) | one CLI; `rheo-agent` removed |
-| [`0113`](./decisions/0113-lsp-plugin.md) | LSP code intelligence |
-| [`0117`](./decisions/0117-post-edit-verification.md) | post-edit compiler gate |
-| [`0118`](./decisions/0118-plugin-foundation.md) | capability-separated plugins |
-| [`0119`](./decisions/0119-plan-and-services.md) | open steps, one composer, verifier, profiles |
-| [`0120`](./decisions/0120-composition-root-and-sandbox.md) | `rheo-cli` root; explicit sandbox |
-| [`0121`](./decisions/0121-local-service.md) | local OpenAI/MCP service; exact requests or refusal |
-| [`0129`](./decisions/0129-document-consistency.md) | document consistency; state change is not contradiction |
-| [`0130`](./decisions/0130-given-name-identity.md) | a bare given name resolves to its full name, labelled |
-| [`0132`](./decisions/0132-corpus-driven-code-development.md) | the book is the code lexicon |
-| [`0133`](./decisions/0133-language-neutral-lsp.md) | language-neutral LSP profiles |
-| [`0134`](./decisions/0134-serve-prose-reader.md) | the service's prose reader |
-| [`0135`](./decisions/0135-composed-construction.md) | a construction is a composition of artifacts |
-| [`0136`](./decisions/0136-form-oracle-offline.md) | the form oracle is offline, not a service |
-| [`0137`](./decisions/0137-support-obligation.md) | support is a checked obligation, not a score |
-| [`0138`](./decisions/0138-cross-domain-join.md) | one quantity, two artifacts |
-| [`0139`](./decisions/0139-exact-compaction.md) | the form that remains |
-| [`0159`](./decisions/0159-effect-classes.md) | an effect class is declared; liveness is judged |
-| [`0161`](./decisions/0161-probability-and-rolls.md) | probability is a count; a roll is a sample |
-| [`0163`](./decisions/0163-one-adaptation-fold.md) | shapes in the core, spellings in the adapter |
-| [`0167`](./decisions/0167-artifact-foundation.md) | artifact catalog, checked promotion, one authority |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work
