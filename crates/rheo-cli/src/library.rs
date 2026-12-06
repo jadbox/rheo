@@ -581,10 +581,11 @@ pub(crate) fn resolve_for_question(
     top: usize,
     cache_dir: Option<&str>,
     verbose: bool,
+    quiet: bool,
 ) -> Result<String, String> {
     convert_missing_folder_pdfs(cache_dir);
     let outcome = lib::resolve_question(question, top)?;
-    print_candidates(&outcome, verbose);
+    print_candidates(&outcome, verbose, quiet);
     Ok(outcome.winner_path.display().to_string())
 }
 
@@ -595,6 +596,7 @@ pub(crate) fn resolve_folder(
     top: usize,
     cache_dir: Option<&str>,
     refresh: bool,
+    quiet: bool,
 ) -> Result<String, String> {
     let name = folder
         .file_name()
@@ -608,7 +610,7 @@ pub(crate) fn resolve_folder(
         );
     }
     let outcome = lib::resolve_in_folder(folder, question, top)?;
-    print_candidates(&outcome, true);
+    print_candidates(&outcome, true, quiet);
     Ok(outcome.winner_path.display().to_string())
 }
 
@@ -629,7 +631,10 @@ fn convert_missing_folder_pdfs(cache_dir: Option<&str>) {
     }
 }
 
-fn print_candidates(outcome: &lib::AskOutcome, verbose: bool) {
+fn print_candidates(outcome: &lib::AskOutcome, verbose: bool, quiet: bool) {
+    if quiet {
+        return;
+    }
     eprintln!("library: {}", outcome.winner_relpath);
     if outcome.full_reindex {
         eprintln!("  (ledger reindexed)");

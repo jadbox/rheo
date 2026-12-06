@@ -215,6 +215,28 @@ fn global_library_add_ls_ask_and_rm() {
     assert_eq!(ask_rust.status.code(), Some(0), "{stderr}");
     assert!(stderr.contains("library: rust.txt"), "{stderr}");
 
+    // 3b. `--quiet` suppresses the library attribution on stderr.
+    let quiet = Command::new(binary())
+        .args(["-p", "What is ownership in Rust?", "--quiet"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask library quiet");
+    let quiet_err = String::from_utf8_lossy(&quiet.stderr);
+    assert_eq!(quiet.status.code(), Some(0), "{quiet_err}");
+    assert!(!quiet_err.contains("library:"), "{quiet_err}");
+
+    // 3c. `--explain` lists the ranked candidates with scores.
+    let explain = Command::new(binary())
+        .args(["-p", "What is ownership in Rust?", "--explain"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask library explain");
+    let explain_err = String::from_utf8_lossy(&explain.stderr);
+    assert_eq!(explain.status.code(), Some(0), "{explain_err}");
+    assert!(explain_err.contains(" 1. "), "{explain_err}");
+
     // 4. `rm` removes by stem.
     let rm = Command::new(binary())
         .args(["rm", "bash"])

@@ -2265,6 +2265,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut cert: Option<String> = None;
     let mut what_if: Option<String> = None;
     let mut suggest = false;
+    let mut quiet = false;
     let mut any = false;
     let mut all = false;
     let mut roster: Option<String> = None;
@@ -2405,6 +2406,10 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 suggest = true;
                 index += 1;
             }
+            "--quiet" => {
+                quiet = true;
+                index += 1;
+            }
             "--retract" => {
                 retract = Some(next_value(rest, &mut index, "--retract", "a ground atom")?)
             }
@@ -2532,6 +2537,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     top.unwrap_or(5),
                     cache_dir.as_deref(),
                     explain || why,
+                    quiet,
                 )?
             }
             None => {
@@ -2578,6 +2584,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             top.unwrap_or(5),
             cache_dir.as_deref(),
             refresh,
+            quiet,
         )?
     } else {
         document
@@ -3907,6 +3914,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let support_test = test_at.is_some();
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
+    let quiet = args.iter().any(|arg| arg == "--quiet");
     let (positionals, mut rest) = split_discover(args);
     if (support_test || answer_cert.is_some()) && !rest.iter().any(|arg| arg == "--json") {
         rest.push("--json".to_string());
@@ -3915,7 +3923,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
         (
-            crate::library::resolve_for_question("", 5, cache.as_deref(), false)?,
+            crate::library::resolve_for_question("", 5, cache.as_deref(), false, quiet)?,
             None,
         )
     } else {
@@ -4092,18 +4100,15 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                     ]));
                 }
                 let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
-                let mut envelope = rheo_effect::Envelope::rows(
-                    None,
-                    rheo_effect::Basis::Library {
-                        entry: found.source.clone(),
-                    },
-                    rows,
-                );
+                let mut envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
                 envelope.reason_code = "suggested".to_string();
                 println!("{}", envelope.render());
             } else {
                 println!("question: {q}");
-                eprintln!("source: {}", found.source);
+                if !quiet {
+                    eprintln!("source: {}", found.source);
+                }
                 for (cmd_line, quote) in &found.lines {
                     println!("  - {cmd_line} — \"{quote}\"");
                 }
