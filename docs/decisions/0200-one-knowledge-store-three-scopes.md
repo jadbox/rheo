@@ -136,9 +136,22 @@ door|red|negative|is|2` prints
 `a_negative_assertion_keeps_its_polarity_and_answers_the_opposite_question`,
 `a_negative_declaration_answers_no_to_the_positive_question`.
 
-**Named boundaries.** The service uses the **configured** library source
-(`--reader`); the automatic global-library selection without that flag remains
-the CLI path. The pack is per-document; the global-library scope and the
+**Automatic library scope (C7.522).** `Server::library_scope` selects the same
+ranked entry the CLI selects: `rheo_library::resolve_question(question, 5)` when
+the request carries no attachment, no `--reader` source, and the host library
+is enabled. The soft-fact scan reads that entry’s text for the conflict, and its
+path is one `--scope-text` entry in the same pack. `PackReport` reports `scopes`
+and `signed`; the service test
+`a_shared_content_key_enters_the_service_pack_once` passes a session document
+and the library entry with the same text and asserts **2 scopes, 1 signed
+claim**. Test `an_automatic_library_entry_is_the_pack_scope` sends a chat turn
+with no attachment and asserts the receipt cites `door.md`.
+
+**Named boundaries.** The automatic library scope is consumed by the declared
+pack. A normal prose question with no attachment and no `--reader` still follows
+the CLI or exact-only path; the pack is the current automatic library consumer.
+The service also uses the **configured** library source (`--reader`) when one is
+present. The pack is per-document; the global-library scope and the
 session scope are both content-addressed but the union is the service's current
 document set, not yet a pack-level manifest merge. The session knowledge key assumes no roster; a `--roster` token changes
 the reader's key, so the manifest label is advisory for that case. The global

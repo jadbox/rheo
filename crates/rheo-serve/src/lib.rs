@@ -1317,7 +1317,31 @@ impl Server {
             // that carries the assertion. It is never `Observed`.
             let fact = matched.assertion;
             let turn = fact.turn;
-            let observed = documents.iter().find_map(|document| {
+            // No attachment and no configured reader: the automatic global
+            // library is the scope. Its text is checked for the conflict and
+            // its path is one `--scope-text` entry in the one pack.
+            let library = if documents.is_empty() && self.reader.is_none() {
+                self.library_scope(&user)
+            } else {
+                None
+            };
+            let mut scope_documents = documents.clone();
+            if let Some(path) = &library
+                && let Ok(text) = std::fs::read_to_string(path)
+            {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("library")
+                    .to_string();
+                scope_documents.push(Document {
+                    uri: format!("library://{name}"),
+                    name,
+                    text,
+                    mime: "text/plain",
+                });
+            }
+            let observed = scope_documents.iter().find_map(|document| {
                 rheo_host::soft::conflict(&document.text, fact).map(|conflict| (document, conflict))
             });
             if let Some((document, conflict)) = observed {
@@ -1329,7 +1353,8 @@ impl Server {
                     // sentence pair is the named fallback when no reader is
                     // available. The receipt keeps both citations.
                     let receipt = self
-                        .reader_pack(&documents, fact)
+                        .reader_pack(&documents, library.as_deref(), fact)
+                        .and_then(|report| report.receipt)
                         .map(|receipt| format!("{receipt}\n(document {})", document.name))
                         .unwrap_or_else(|| {
                             format!(
@@ -4464,6 +4489,14 @@ struct SimplifyOutcome {
     sound: bool,
 }
 
+/// One reader pack response: the first receipt and the two counts that prove
+/// a shared content key entered once.
+struct PackReport {
+    receipt: Option<String>,
+    signed: usize,
+    scopes: usize,
+}
+
 impl SimplifyOutcome {
     fn try_explicit_save(&self, prompt: &str) -> Result<Option<String>, String> {
         let Some(orig_path) = self.orig_path.as_ref() else {
@@ -4822,24 +4855,42 @@ impl Server {
     /// The reader's own pack proof for one declared claim against one
     /// document. The service does not re-implement the contradiction: it asks
     /// the reader for the pack receipt and returns it.
-    /// The reader's own pack proof for one declared claim against one
-    /// document. The service does not re-implement the contradiction: it asks
-    /// the reader for the pack receipt and returns it.
+    /// The automatic global-library scope: the same ranked entry the CLI
+    /// selects, when no configured reader source exists.
+    fn library_scope(&self, question: &str) -> Option<std::path::PathBuf> {
+        if self.reader.is_some() || !self.host.library_enabled() {
+            return None;
+        }
+        rheo_library::resolve_question(question, 5)
+            .ok()
+            .map(|outcome| outcome.winner_path)
+    }
+
+    /// The reader's own pack proof for one declared claim against the session
+    /// documents and an optional library entry. The service does not
+    /// re-implement the contradiction: it asks the reader for the pack receipt.
     fn reader_pack(
         &self,
         documents: &[Document],
+        library: Option<&Path>,
         fact: &rheo_host::soft::SoftAssertion,
-    ) -> Option<String> {
+    ) -> Option<PackReport> {
         let (subject, predicate) = fact.normalized_terms();
         if subject.contains('|') || predicate.contains('|') {
             return None;
         }
         let reader = reader_binary()?;
-        let mut paths = self.upload_paths(documents).ok()?;
-        // The configured reader source is the library scope; the attachment
-        // paths are the session scope. One pack deduplicates a shared content
-        // key across both scopes.
-        if let Some(source) = self.reader.as_deref()
+        let mut paths = if documents.is_empty() {
+            Vec::new()
+        } else {
+            self.upload_paths(documents).ok()?
+        };
+        // The configured reader source is the library scope; otherwise the
+        // automatic ranked entry is the library scope. The attachment paths are
+        // the session scope. One pack deduplicates a shared content key.
+        if let Some(path) = library {
+            paths.push(path.to_path_buf());
+        } else if let Some(source) = self.reader.as_deref()
             && let Ok(mut library) = self.reader_paths(source)
         {
             paths.append(&mut library);
@@ -4866,13 +4917,23 @@ impl Server {
         }
         let output = command.output().ok()?;
         let parsed: Value = serde_json::from_slice(&output.stdout).ok()?;
-        parsed
-            .get("contradictions")?
-            .as_array()?
-            .first()?
-            .get("receipt")?
-            .as_str()
-            .map(str::to_string)
+        let signed = parsed.get("signed").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let scopes = parsed.get("scopes").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if scopes == 0 || signed == 0 {
+            return None;
+        }
+        let receipt = parsed
+            .get("contradictions")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.get("receipt"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        Some(PackReport {
+            receipt,
+            signed,
+            scopes,
+        })
     }
 
     fn compact_prose_for_chat(
@@ -5018,6 +5079,9 @@ fn profile_answer(user: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serialize the two tests that set the process-global library directory.
+    static LIBRARY_ENV: Mutex<()> = Mutex::new(());
 
     #[test]
     fn profile_questions_answer_before_any_document() {
@@ -5756,7 +5820,10 @@ mod tests {
             sentence: "The door is red.".to_string(),
             turn: 1,
         };
-        let receipt = service.reader_pack(std::slice::from_ref(&document), &fact);
+        let report = service
+            .reader_pack(std::slice::from_ref(&document), None, &fact)
+            .expect("pack");
+        let receipt = report.receipt;
         eprintln!("PACK RECEIPT {receipt:?}");
         assert!(
             receipt
@@ -5764,6 +5831,114 @@ mod tests {
                 .is_some_and(|receipt| receipt.contains("session turn 1")),
             "{receipt:?}"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_shared_content_key_enters_the_service_pack_once() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-shared-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        fs::create_dir_all(&library_dir).unwrap();
+        let library_path = library_dir.join("door.md");
+        fs::write(&library_path, "The door is not red.\n").unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        if reader_binary().is_none() {
+            eprintln!("skip: no rheo-read binary");
+            unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let document = Document {
+            uri: "upload://door.txt".to_string(),
+            name: "door.txt".to_string(),
+            text: "The door is not red.\n".to_string(),
+            mime: "text/plain",
+        };
+        let fact = rheo_host::soft::SoftAssertion {
+            subject: "door".to_string(),
+            predicate: "red".to_string(),
+            polarity: "positive".to_string(),
+            sentence: "The door is red.".to_string(),
+            turn: 1,
+        };
+        let report = service
+            .reader_pack(std::slice::from_ref(&document), Some(&library_path), &fact)
+            .expect("pack");
+        assert_eq!(report.scopes, 2, "two scope entries");
+        assert_eq!(report.signed, 1, "the shared content key enters once");
+        assert!(report.receipt.is_some());
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_automatic_library_entry_is_the_pack_scope() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-auto-lib-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        fs::create_dir_all(&library_dir).unwrap();
+        fs::write(library_dir.join("door.md"), "The door is not red.\n").unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        if reader_binary().is_none() {
+            eprintln!("skip: no rheo-read binary");
+            unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let messages = json!([
+            {"role": "user", "content": "The door is red."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "Is the door red?"}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("contradicts observed"), "{content}");
+        assert!(content.contains("door.md"), "{content}");
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
     }
 
