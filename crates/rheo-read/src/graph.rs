@@ -362,6 +362,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         if matches!(
             parse.pattern.as_str(),
             "definition"
+                | "instance"
                 | "property"
                 | "value"
                 | "state"
@@ -384,6 +385,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         let admitted_shape = matches!(
             parse.pattern.as_str(),
             "definition"
+                | "instance"
                 | "property"
                 | "value"
                 | "state"
@@ -492,7 +494,10 @@ fn is_active_rule(parse: &patterns::PatternParse) -> bool {
             | "these"
             | "those"
             | "it"
-    ) {
+    ) && !rheo_reason::spec::is_conclusion(&parse.clause)
+    {
+        // A deictic subject is not a universal rule, but a **marked
+        // conclusion** (`Therefore, I need oxygen`) is a stated instance.
         return false;
     }
     if is_page_furniture(&parse.sentence) || is_meta_discourse(&parse.sentence) {

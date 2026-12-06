@@ -544,7 +544,7 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
             .iter()
             .find(|(_, line)| !line.trim().is_empty())
             .map(|(_, line)| *line);
-        if heading_line(line) || title_line(line, next) {
+        if heading_line(line) || title_line(line, next) || cataphoric_line(line) {
             scan_prose(text, start, line_start, &fences, &mut out);
             push_trimmed_span(&mut out, text, line_start, line_start + line.len());
             start = line_start + line.len();
@@ -577,6 +577,17 @@ fn scan_prose(
 
 /// A Markdown section anchor or link definition: its own line, navigation
 /// only. It is a boundary like a heading, not the opening of a sentence.
+/// A line that is a cataphoric label (`Example of a Sound Argument:`) announces
+/// the following clause; it is its own passage, never the next sentence's
+/// subject. A dialogue or thought frame (`He thought:`) is not a label.
+fn cataphoric_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(body) = trimmed.strip_suffix(':') else {
+        return false;
+    };
+    !body.trim().is_empty() && crate::patterns::is_cataphoric_lead_in(body.trim())
+}
+
 fn label_line(line: &str) -> bool {
     let trimmed = line.trim();
     let anchor = trimmed.starts_with("r[") && trimmed.ends_with(']');
@@ -614,7 +625,7 @@ fn heading_line(line: &str) -> bool {
 fn title_line(line: &str, next: Option<&str>) -> bool {
     let trimmed = line.trim();
     if trimmed.is_empty()
-        || trimmed.ends_with(['.', '!', '?', ':', ';', ',', '"', '”', ')'])
+        || trimmed.ends_with(['.', '!', '?', ':', ';', ',', '"', '”'])
         || !numbered_title(trimmed)
     {
         return false;
@@ -872,6 +883,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_numbered_title_with_a_parenthetical_is_its_own_passage() {
+        // `(Mortality)` ends the surface, but the numbered title is a heading;
+        // left glued it becomes the premise's subject.
+        assert!(title_line(
+            "7. The Classic Syllogism (Mortality)",
+            Some("Premise 1: All humans need oxygen to live.")
+        ));
+        assert!(cataphoric_line("Example of a Sound Argument:"));
+        assert!(!cataphoric_line("He thought:"));
+    }
 
     #[test]
     fn prose_before_and_after_a_fence_survives() {
@@ -882,7 +904,9 @@ mod tests {
             .map(|(start, end)| &text[*start..*end])
             .collect();
         assert!(
-            sentences.iter().any(|sentence| sentence.contains("Implicit borrows")),
+            sentences
+                .iter()
+                .any(|sentence| sentence.contains("Implicit borrows")),
             "the lead-in before the fence is lost: {sentences:?}"
         );
         assert!(
@@ -890,7 +914,9 @@ mod tests {
             "the prose after the fence is lost: {sentences:?}"
         );
         assert!(
-            sentences.iter().all(|sentence| !sentence.contains("let x = 1")),
+            sentences
+                .iter()
+                .all(|sentence| !sentence.contains("let x = 1")),
             "the fence is read as prose: {sentences:?}"
         );
     }

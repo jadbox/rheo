@@ -1483,6 +1483,7 @@ fn claim_not_admitted_cause(
         matches!(
             pattern,
             "definition"
+                | "instance"
                 | "property"
                 | "value"
                 | "state"
@@ -2772,7 +2773,19 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         let Some(head) = words.next() else {
             return String::new();
         };
-        let head = lemma(head);
+        // A symmetric plural stem: `humans`/`human` -> `human`, and a word
+        // WordNet lists unchanged (`humans`) still matches its singular.
+        let lower = head.to_ascii_lowercase();
+        let stem = if let Some(base) = lower.strip_suffix("ies") {
+            format!("{base}y")
+        } else if lower.ends_with("ss") {
+            lower.clone()
+        } else if let Some(base) = lower.strip_suffix('s') {
+            base.to_string()
+        } else {
+            lower.clone()
+        };
+        let head = lemma(&stem);
         let rest: Vec<String> = words.map(|word| word.to_ascii_lowercase()).collect();
         if rest.is_empty() {
             head
@@ -2863,7 +2876,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             .push(claim);
     }
     for premise in &admitted {
-        if !matches!(premise.verb.as_str(), "is" | "are") {
+        if !matches!(premise.verb.as_str(), "am" | "is" | "are") {
             continue;
         }
         // The positive chain (Barbara/Darii/property) never starts from a
@@ -2983,7 +2996,7 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
         // Rule inheritance: `All C must V P` and `x is a C` give `x must V P`.
         // A universal deontic instantiates over its class; the conclusion must
         // be stated, so the law marks an attested claim, never invents one.
-        if premise.pattern == "definition"
+        if matches!(premise.pattern.as_str(), "definition" | "instance")
             && let Some(rules) = rule_by_class.get(&class_key(&premise.object))
         {
             for rule in rules {

@@ -321,7 +321,7 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
 /// (`the following syllogism: ...`); a dialogue or thought frame does not.
 /// A list label (`Premise II:`, `4-Premise I:`, `Conclusion:`) is the same
 /// shape: a short verbless noun phrase naming the following clause.
-fn is_cataphoric_lead_in(text: &str) -> bool {
+pub(crate) fn is_cataphoric_lead_in(text: &str) -> bool {
     let words: Vec<String> = text
         .split(|ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '\u{2019}')
         .filter(|word| !word.is_empty())
@@ -710,7 +710,7 @@ fn capitalized_in(sentence: &str, word: &str) -> bool {
 pub(crate) fn is_copula_token(token: &str) -> bool {
     matches!(
         token,
-        "is" | "are" | "was" | "were" | "be" | "been" | "being"
+        "am" | "is" | "are" | "was" | "were" | "be" | "been" | "being"
     )
 }
 
@@ -765,7 +765,7 @@ const KIND_CUES: &[&str] = &[
 fn kind_cue_at(tokens: &[String]) -> Option<(usize, usize)> {
     let index = tokens
         .iter()
-        .position(|token| token == "is" || token == "are")?;
+        .position(|token| token == "am" || token == "is" || token == "are")?;
     if !matches!(
         tokens.get(index + 1).map(String::as_str),
         Some("a" | "an" | "one")
@@ -875,7 +875,7 @@ fn definitions(
     // `is` is filtered by that bound and by the term filter in `what_is`.
     if let Some(index) = tokens
         .iter()
-        .position(|token| token == "is" || token == "are")
+        .position(|token| token == "am" || token == "is" || token == "are")
     {
         let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
@@ -979,21 +979,23 @@ fn definitions(
             })
             && let Some(kind) = predicate_kind(sentence, &tokens[index + 1..], verbs, nouns)
         {
-            // A pronoun subject carries a state/property/value claim; a
-            // definition needs a term, so `It is a cat` is not a definition of
-            // `it`. The article branch above already refuses it; this refuses
-            // the bare-noun fallback too.
-            if !(pronoun_subject && kind == "definition") {
-                push_definition(
-                    &mut out,
-                    sentence,
-                    page,
-                    kind,
-                    subject,
-                    tokens[index].clone(),
-                    object,
-                );
-            }
+            // A pronoun is an individual, not a term: `I am a human` is an
+            // **instance** claim, so it joins property/rule inheritance but
+            // never the class closure. A state/property/value stays its kind.
+            let pattern = if pronoun_subject && kind == "definition" {
+                "instance"
+            } else {
+                kind
+            };
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                pattern,
+                subject,
+                tokens[index].clone(),
+                object,
+            );
         }
     }
     if let Some(index) = tokens
@@ -1495,7 +1497,7 @@ fn relations(
         {
             continue;
         }
-        let subject = phrase(&tokens[..index], true);
+        let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
         if subject.is_empty() || object.is_empty() {
             continue;

@@ -4027,6 +4027,22 @@ review rules for every change.
     `rheo-read` lib 178, `kind_of_chain` 4. Falsifier: a mismatched class
     inherits the rule, or a conclusion is marked without being stated.
 
+345. **A pronoun instance is not a class; a label line and a parenthetical title
+    are passages.** The human/oxygen argument (`All humans need oxygen to live`
+    + `I am a human` -> `I need oxygen to live`) needed four small laws: a
+    numbered title ending in a parenthetical (`7. The Classic Syllogism
+    (Mortality)`) is still a heading; a cataphoric label line ending with `:`
+    (`Example of a Sound Argument:`) is its own passage; `am` is a copula; and a
+    pronoun + determiner noun (`I am a human`) is an **instance** claim, which
+    joins property/rule inheritance but never the class closure (the closure
+    indexes definitions only). Measured on the block-preserving intellspot
+    extraction: **3 property + 2 rule** edges (sound argument, square/rectangle,
+    robin; humans/oxygen, employees/goggles), render sound; Undivided essential
+    **2842 -> 2863**, claims **4054 -> 4079**; whitepaper essential **1176 ->
+    1184**, claims **1648 -> 1665**; `rheo-read` lib 179, `kind_of_chain` 5. A
+    mismatched instance (`I am a robot`) inherits nothing. Falsifier: an instance
+    seeds the class closure, or a label/heading is glued to its claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

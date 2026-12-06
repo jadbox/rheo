@@ -11,6 +11,71 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_pronoun_instance_inherits_a_rule_but_is_not_a_class() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    let text = "7. The Classic Syllogism (Mortality)\n\n\
+                Premise 1: All humans need oxygen to live.\n\n\
+                Premise 2: I am a human.\n\n\
+                Conclusion: Therefore, I need oxygen to live.\n";
+    let run = |text: &str| {
+        compact_prose(
+            text,
+            &wordnet,
+            None,
+            CompactOptions {
+                chapter: None,
+                pages: None,
+                condense: false,
+                core: false,
+                span_cut: false,
+            },
+        )
+        .expect("compact")
+    };
+    let report = run(text);
+    assert!(
+        report
+            .entailments
+            .iter()
+            .any(|edge| edge.rule_id == "rule-inheritance"
+                && edge.witness.contains("I am a human")
+                && edge.witness.contains("humans")),
+        "{:?}",
+        report.entailments
+    );
+    // An instance is an individual, never a class definition.
+    assert!(
+        report.claims.iter().any(|claim| claim.pattern == "instance"
+            && claim.subject == "i"
+            && claim.object == "human"),
+        "{:?}",
+        report.claims
+    );
+    assert!(
+        report
+            .claims
+            .iter()
+            .all(|claim| !(claim.pattern == "definition" && claim.subject == "i")),
+        "{:?}",
+        report.claims
+    );
+    // A mismatched instance does not inherit the human rule.
+    let mismatch = run(&text.replace("I am a human.", "I am a robot."));
+    assert!(
+        mismatch
+            .entailments
+            .iter()
+            .all(|edge| !(edge.rule_id == "rule-inheritance"
+                && edge.witness.contains("I am a robot"))),
+        "{:?}",
+        mismatch.entailments
+    );
+}
+
+#[test]
 fn a_rule_inherits_to_its_instance() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

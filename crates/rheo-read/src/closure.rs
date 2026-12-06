@@ -57,8 +57,8 @@ const PREPOSITIONS: &[&str] = &[
 ];
 
 const AUXILIARIES: &[&str] = &[
-    "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "do", "does", "did",
-    "can", "will", "would", "could", "should", "may", "might", "must",
+    "am", "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "do", "does",
+    "did", "can", "will", "would", "could", "should", "may", "might", "must",
 ];
 
 #[cfg(test)]
