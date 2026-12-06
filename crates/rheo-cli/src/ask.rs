@@ -2205,6 +2205,23 @@ fn asks_manner(question: &str) -> bool {
     .any(|prefix| lower.starts_with(prefix))
 }
 
+/// The value of a flag that takes one argument: the next token, with the
+/// flag's own error, and the two-step index advance. One template, one row per
+/// flag (the arm inversion).
+fn next_value(
+    rest: &[String],
+    index: &mut usize,
+    flag: &str,
+    what: &str,
+) -> Result<String, String> {
+    let value = rest
+        .get(*index + 1)
+        .ok_or_else(|| format!("`{flag}` requires {what}"))?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
+
 fn parse_options(args: &[String]) -> Result<Options, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Err("`ask` requires a document; see --help".to_string());
@@ -2248,12 +2265,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     while index < rest.len() {
         match rest[index].as_str() {
             "--profile" => {
-                profile = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--profile` requires a directory".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                profile = Some(next_value(rest, &mut index, "--profile", "a directory")?)
             }
             "--limit" => {
                 let value = rest
@@ -2269,37 +2281,25 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 2;
             }
             "--cache-dir" => {
-                cache_dir = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                cache_dir = Some(next_value(rest, &mut index, "--cache-dir", "a path")?)
             }
             "--constants" => {
-                constants = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--constants` requires a Rust source".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                constants = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--constants",
+                    "a Rust source",
+                )?)
             }
             "--map" => {
-                map_path = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--map` requires a term<TAB>SYMBOL file".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                map_path = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--map",
+                    "a term<TAB>SYMBOL file",
+                )?)
             }
-            "--lexicon" => {
-                lexicon = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--lexicon` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--lexicon" => lexicon = Some(next_value(rest, &mut index, "--lexicon", "a path")?),
             "--through-page" => {
                 let value = rest
                     .get(index + 1)
@@ -2337,69 +2337,43 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
-            "--section" => {
-                section = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--section` requires a number".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--pages" => {
-                pages = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--pages` requires A-B".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--section" => section = Some(next_value(rest, &mut index, "--section", "a number")?),
+            "--pages" => pages = Some(next_value(rest, &mut index, "--pages", "A-B")?),
             "--through-scope" => {
-                through_scope = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--through-scope` requires a scope id".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                through_scope = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--through-scope",
+                    "a scope id",
+                )?)
             }
             "--against" => {
-                against = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--against` requires a narrative .rhl".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                against = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--against",
+                    "a narrative .rhl",
+                )?)
             }
-            "--cert" => {
-                cert = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--cert` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--cert" => cert = Some(next_value(rest, &mut index, "--cert", "a path")?),
             "--test" => {
-                test = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--test` requires `proof` or a JSON file".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                test = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--test",
+                    "`proof` or a JSON file",
+                )?)
             }
             "--answer-cert" => {
-                answer_cert = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--answer-cert` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                answer_cert = Some(next_value(rest, &mut index, "--answer-cert", "a path")?)
             }
             "--what-if" => {
-                what_if = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--what-if` requires `<id>=false` or `auto`".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                what_if = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--what-if",
+                    "`<id>=false` or `auto`",
+                )?)
             }
             "--top" => {
                 let value = rest
@@ -2435,45 +2409,26 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 1;
             }
             "--retract" => {
-                retract = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                retract = Some(next_value(rest, &mut index, "--retract", "a ground atom")?)
             }
             "--query-atom" => {
-                query_atom = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                query_atom = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--query-atom",
+                    "a ground atom",
+                )?)
             }
             "--scope-tag" => {
-                scope_tag = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--scope-tag` requires a library entry name".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                scope_tag = Some(next_value(
+                    rest,
+                    &mut index,
+                    "--scope-tag",
+                    "a library entry name",
+                )?)
             }
-            "--roster" => {
-                roster = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--states" => {
-                states = Some(
-                    rest.get(index + 1)
-                        .ok_or_else(|| "`--states` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--roster" => roster = Some(next_value(rest, &mut index, "--roster", "a TSV")?),
+            "--states" => states = Some(next_value(rest, &mut index, "--states", "a TSV")?),
             "--any" => {
                 any = true;
                 index += 1;
@@ -7526,5 +7481,15 @@ mod tests {
             serde_json::from_str(r#"{"rows":[{"page":2}]}"#).expect("wrong");
         let error = subset(&wrong, &actual, "").expect_err("wrong page");
         assert!(error.contains("rows[0].page"), "{error}");
+    }
+    #[test]
+    fn a_value_flag_keeps_its_argument() {
+        let parsed = parse_options(&[
+            "book.txt".to_string(),
+            "--pages".to_string(),
+            "1-2".to_string(),
+        ])
+        .expect("parsed");
+        assert_eq!(parsed.pages.as_deref(), Some("1-2"));
     }
 }

@@ -82,3 +82,25 @@ The general `anti_unify::cluster_arms` (one parametric `CoreIR` law + one
 finite `Complex` table, Datalog disjointness/purity) remains the next slice;
 this is its first real witness.
 
+## Second landing — `ask.rs` `parse_options` (2026-12-05)
+
+`units.rs:140` (`lookup_physical`) is the same **skeleton artifact** as
+`numeric.rs:170`: its arms are distinct `("mm", Dimension::Length, ratio(1,
+1_000))` data tuples, so a table of the same tuples is not net-negative.
+The second real witness is `ask.rs` `parse_options`: 18 string-value flags
+repeat the six-line `rest.get(index + 1) … clone()` template.
+
+Folded: one `next_value(rest, &mut index, flag, what)` helper + 18 one-line
+rows.
+
+- `parse_options`: **479 -> 417 lines (-62, 13%)**.
+- file net: **88 insertions / 123 deletions = -35** (the helper + the test).
+- existing `parse_options` tests (positional, repeated questions) plus a new
+  `a_value_flag_keeps_its_argument` are green.
+- **mutant kill:** the off-by-one mutant (`*index += 1`) fails the
+  `rheo-cli` suite; the restored `*index += 2` is green.
+
+Two independent dispatchers, two different crates (`rheo-read`, `rheo-cli`),
+the same law.
+
+
