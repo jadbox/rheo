@@ -17,7 +17,26 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
         return Ok(None);
     };
     let Some((name, arguments)) = rheo_tool::plan::explicit_call(&common.prompt) else {
-        return Ok(None);
+        // No explicit tool; the other explicit JSON shape is a lookup plan.
+        // It is rendered before `root()`, so a plan does not need a
+        // canonicalizable working directory.
+        let Some(slots) = rheo_tool::plan::request_slots(&common.prompt) else {
+            return Ok(None);
+        };
+        let catalog =
+            rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
+        if common.json {
+            println!(
+                "{}",
+                rheo_tool::plan::envelope(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
+            );
+        } else {
+            println!(
+                "{}",
+                rheo_tool::plan::describe(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
+            );
+        }
+        return Ok(Some(ExitCode::SUCCESS));
     };
     // A native engine name keeps the existing path.
     if name.starts_with("rheo_") {

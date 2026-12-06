@@ -1148,30 +1148,6 @@ fn multiple_questions(args: &[String]) -> bool {
 /// A construction the grammar does not recognize is answered by the goal
 /// boundary in `ask_one`, before any source is resolved. A recognized goal is
 /// still the build plugin's plan and refuses nothing here.
-/// An explicit `{"lookup": {...}}` prints the shared plan envelope over the
-/// harness catalog; the service computes the same plan from the same `tools[]`.
-fn maybe_lookup_plan(args: &[String]) -> Result<Option<ExitCode>, String> {
-    let Some(common) = crate::route::parse_common(args)? else {
-        return Ok(None);
-    };
-    let Some(slots) = rheo_tool::plan::request_slots(&common.prompt) else {
-        return Ok(None);
-    };
-    let catalog = rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
-    if common.json {
-        println!(
-            "{}",
-            rheo_tool::plan::envelope(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
-        );
-    } else {
-        println!(
-            "{}",
-            rheo_tool::plan::describe(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
-        );
-    }
-    Ok(Some(ExitCode::SUCCESS))
-}
-
 /// A prose replace is the same certificate on the CLI and the service: parse,
 /// guard the path under `--root`, plan, verify, write, print the envelope.
 fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
@@ -1288,9 +1264,6 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(code) = crate::tool_exec::maybe_tool(args)? {
-        return Ok(code);
-    }
-    if let Some(code) = maybe_lookup_plan(args)? {
         return Ok(code);
     }
     if let Some(code) = maybe_transform(args)? {
