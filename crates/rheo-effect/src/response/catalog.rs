@@ -6,10 +6,7 @@
 //! another, so selection is order-independent and lifting to `.rhl` later is
 //! lossless.
 
-use rheo_effect::{Act, Intent, ResponseTier, Status};
-
-pub mod frames;
-pub mod render;
+use crate::{Act, Intent, ResponseTier, Status};
 
 /// The pragmatic frame of a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

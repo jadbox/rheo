@@ -7,6 +7,14 @@
 
 use crate::{Basis, Body, Envelope, Status};
 
+pub mod catalog;
+pub mod frames;
+pub mod render;
+
+pub use catalog::{
+    Frame, Guard, IntentMatch, ResponseCatalog, ResponseContext, ResponseKind, default_catalog,
+};
+
 /// Epistemic tier carried separately from `Basis` (provenance): Neon 11.0a
 /// seam fix so `Basis` stays pure source attribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

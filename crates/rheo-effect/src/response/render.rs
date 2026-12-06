@@ -7,8 +7,8 @@
 //!   `FILLER_SUPPRESSION = TRUE` outside direct double-quoted spans, refuses
 //!   `Solicit` without a non-empty `Next`, and renders byte-identically.
 
-use crate::{ResponseCatalog, ResponseContext, ResponseKind};
-use rheo_effect::{Act, Basis, Body, Envelope, Response};
+use super::catalog::{ResponseCatalog, ResponseContext, ResponseKind};
+use crate::{Act, Basis, Body, Envelope, Response};
 
 /// Closed set of allowed non-slot signpost tokens in a `ResponseKind.template`.
 /// No numbers, currency, entity names, or factual atoms may appear here.
@@ -117,7 +117,7 @@ impl EnvelopeSlots {
     }
 }
 
-fn extract_detail(row: &rheo_effect::Json) -> String {
+fn extract_detail(row: &crate::Json) -> String {
     let rendered = row.render();
     // `rheo_effect::row(label, detail)` renders `{"label":"...","detail":"..."}`.
     if let Some((_, rest)) = rendered.split_once("\"detail\":\"")
@@ -258,8 +258,8 @@ pub fn render_kind(kind: &ResponseKind, envelope: &Envelope) -> Result<Response,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Frame, Guard, default_catalog};
-    use rheo_effect::{Intent, Next, ResponseTier, Status, row};
+    use super::super::catalog::{Frame, Guard, default_catalog};
+    use crate::{Intent, Next, ResponseTier, Status, row};
 
     #[test]
     fn template_injection_of_currency_number_or_name_refuses() {

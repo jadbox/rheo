@@ -5,8 +5,8 @@
 //! admitted only when a host policy explicitly declares a non-neutral stance,
 //! and is tagged as `Act::Evaluate(Stance)` — never evidence, never in `cited`.
 
-use crate::{Frame, Guard, IntentMatch, ResponseCatalog, ResponseKind, default_catalog};
-use rheo_effect::{Act, Intent, ResponseTier, Stance, Status};
+use super::catalog::{Frame, Guard, IntentMatch, ResponseCatalog, ResponseKind, default_catalog};
+use crate::{Act, Intent, ResponseTier, Stance, Status};
 
 const NON_PERSONA: &[Intent] = &[Intent::Profile, Intent::Courtesy];
 
@@ -62,9 +62,9 @@ pub fn service_catalog(stance: Stance) -> ResponseCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ResponseContext;
-    use crate::render::{render, render_kind};
-    use rheo_effect::{Basis, Envelope, row};
+    use super::super::catalog::ResponseContext;
+    use super::super::render::{render, render_kind};
+    use crate::{Basis, Envelope, row};
 
     #[test]
     fn coffee_fixture_literal_vs_service_vs_cordial_stance() {

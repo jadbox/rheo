@@ -457,7 +457,6 @@ dependencies = [
  "plugin-api",
  "plugin-formalities",
  "rheo-effect",
- "rheo-persona",
 ]
 
 [[package]]
@@ -675,13 +674,6 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
-]
-
-[[package]]
-name = "rheo-persona"
-version = "0.1.0"
-dependencies = [
- "rheo-effect",
 ]
 
 [[package]]

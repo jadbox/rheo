@@ -3,10 +3,10 @@
 //! Pins expected kind, acts, cited bases, `next`, and verifies that a seeded
 //! filler word and a seeded uncited claim both fail by name.
 
+use rheo_effect::response::frames::service_catalog;
+use rheo_effect::response::render::{check_data_register, render, validate_template};
+use rheo_effect::response::{Frame, ResponseContext, default_catalog};
 use rheo_effect::{Act, Basis, Envelope, Intent, Next, ResponseTier, Stance, Status, row};
-use rheo_persona::frames::service_catalog;
-use rheo_persona::render::{check_data_register, render, validate_template};
-use rheo_persona::{Frame, ResponseContext, default_catalog};
 
 #[test]
 fn frozen_personality_corpus_passes_every_row_and_falsifier() {

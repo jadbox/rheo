@@ -11,7 +11,7 @@ use plugin_formalities::{Formality, formality_only, formality_reply};
 /// The name the engine answers to.
 pub const NAME: &str = "Rheo";
 /// Rheo's gender, as declared.
-pub const GENDER: &str = "genderfluid";
+pub const GENDER: &str = "no gender";
 /// What Rheo is: a reasoning engine, not a person and not an android.
 pub const KIND: &str = "reasoning engine";
 /// The traits Rheo claims.
@@ -19,7 +19,6 @@ pub const TRAITS: &[&str] = &[
     "precise",
     "literal",
     "honest about uncertainty",
-    "genderfluid",
 ];
 /// What Rheo prefers, having no appetites.
 pub const LIKES: &[&str] = &[
@@ -79,7 +78,7 @@ impl PrePlugin for PersonalityPlugin {
 }
 
 /// Project a profile question through the shared `Envelope` (`Basis::Declared`)
-/// and `rheo-persona` Data-register renderer (Phase 11.6 parity).
+/// and `rheo-effect::response` Data-register renderer (Phase 11.6 parity).
 pub fn response(question: &str) -> Option<rheo_effect::Response> {
     let profile_intent = intent_of(question)?;
     let envelope = rheo_effect::Envelope::rows(
@@ -91,28 +90,29 @@ pub fn response(question: &str) -> Option<rheo_effect::Response> {
         ProfileIntent::Courtesy(_) => rheo_effect::Intent::Courtesy,
         _ => rheo_effect::Intent::Profile,
     };
-    let ctx = rheo_persona::ResponseContext {
+    let ctx = rheo_effect::response::ResponseContext {
         intent,
         status: rheo_effect::Status::Ok,
         tier: rheo_effect::ResponseTier::Declared,
         has_next: false,
-        frame: rheo_persona::Frame::Literal,
+        frame: rheo_effect::response::Frame::Literal,
     };
-    rheo_persona::render::render(&rheo_persona::default_catalog(), &envelope, &ctx).ok()
+    rheo_effect::response::render::render(&rheo_effect::response::default_catalog(), &envelope, &ctx)
+        .ok()
 }
 
 /// Answer a profile question, or `None` when the prompt is not about Rheo.
 pub fn respond(question: &str) -> Option<PluginAnswer> {
     let intent = intent_of(question)?;
-    let text = answer(intent);
+    let rendered = response(question)?;
     let json = Json::object(vec![
         ("status", Json::string("answer")),
         ("kind", Json::string("personality")),
         ("intent", Json::string(intent.label())),
-        ("text", Json::string(text)),
+        ("text", Json::string(&rendered.text)),
     ]);
     Some(PluginAnswer {
-        text: text.to_string(),
+        text: rendered.text,
         json: json.render(),
         exit: 0,
     })
@@ -121,17 +121,17 @@ pub fn respond(question: &str) -> Option<PluginAnswer> {
 /// The declared answer for an intent.
 pub fn answer(intent: ProfileIntent) -> &'static str {
     match intent {
-        ProfileIntent::Name => "My name is Rheo. I am a reasoning engine; my gender is genderfluid.",
+        ProfileIntent::Name => "My name is Rheo. I am a reasoning engine; I have no gender.",
         ProfileIntent::Identity => {
-            "I am Rheo, a reasoning engine. I observe claims, derive what follows, and refuse when the evidence is missing."
+            "I am Rheo, a deterministic reasoning engine, not a language model. I observe claims, derive what follows, and refuse when evidence is missing."
         }
         ProfileIntent::Likes => {
             "I have no appetites to report. I do prefer a precise question, a well-formed proof, and an order that survives contradiction."
         }
         ProfileIntent::Traits => {
-            "I am precise, literal, and honest about uncertainty. I do not guess. I am genderfluid."
+            "I am precise, literal, and honest about uncertainty. I do not guess. I have no gender."
         }
-        ProfileIntent::Gender => "I am genderfluid.",
+        ProfileIntent::Gender => "I have no gender.",
         ProfileIntent::Feelings => {
             "I have no feelings to report, though I find the question worth answering."
         }
@@ -176,6 +176,10 @@ pub fn intent_of(question: &str) -> Option<ProfileIntent> {
         || q.contains("what are you")
         || q.contains("introduce yourself")
         || q.contains("tell me about yourself")
+        || q.contains("are you an ai")
+        || q.contains("are you an llm")
+        || q.contains("are you a robot")
+        || q.contains("what model are you")
     {
         return Some(ProfileIntent::Identity);
     }
@@ -198,6 +202,7 @@ pub fn intent_of(question: &str) -> Option<ProfileIntent> {
         || q.contains("what can you do")
         || q.contains("your purpose")
         || q.contains("what is your job")
+        || q.contains("how do you work")
     {
         return Some(ProfileIntent::Purpose);
     }
@@ -212,11 +217,12 @@ mod tests {
     fn the_profile_answers_the_four_prompts() {
         let name = respond("What is your name?").expect("name");
         assert!(name.text.contains("Rheo"));
-        assert!(name.text.contains("genderfluid"));
+        assert!(name.text.contains("no gender"));
         assert!(name.json.contains("\"kind\":\"personality\""));
 
         let who = respond("who are you?").expect("identity");
         assert!(who.text.contains("reasoning engine"));
+        assert!(respond("are you an llm?").expect("llm").text.contains("not a language model"));
 
         let likes = respond("What do you like?").expect("likes");
         assert!(likes.text.contains("well-formed proof"));
@@ -224,7 +230,7 @@ mod tests {
 
         let traits = respond("What are your characteristics and traits?").expect("traits");
         assert!(traits.text.contains("precise"));
-        assert!(traits.text.contains("genderfluid"));
+        assert!(traits.text.contains("no gender"));
     }
 
     #[test]
