@@ -101,6 +101,28 @@ entailed or layout, or a one-sided citation.
 `Clarify`/`Transform` plan shapes; the end-to-end download/README chain. This is
 product, not the dream's proof.
 
+## First measurements (2026-12-06)
+
+- **P1 receipt (real).** `implicatemodel/crates/rheo-hd/src/hud.rs:104` promised
+  a panic when a field does not fit; the body checked only the horizontal fit and
+  `rows <= height`. A plate shorter than the 5-row glyph plus the 3-row offset
+  (`rows < 8`) rendered out of bounds. A `should_panic` test failed red, the
+  assertion `rows >= 3 + HD_FONT[0].len()` made it green, and the 2-test crate
+  suite passes. The patch is an isolated worktree branch (`rheo/hud-rows`,
+  `3e0b5d54`, +14 lines), not merged or pushed. The contract checker returned
+  `Satisfied`; the finding is manual. Receipt:
+  `docs/brainstorming/2026-12-06-hud-rows-receipt.md`.
+- **P0 survey.** No external crate has a real equi-join with a naming test. The
+  only real-workload site with mutant-killing tests is the engine's
+  `rheo-read::ops::entailments_with` (O(n²) definitional scan); `rheo-read` is
+  not green (`bohm_gold`, rule 353), so the covering scope is the gold edge tests.
+  `implicatemodel/qa.rs::coverage_report` has the right shape (4 passes -> 1) but
+  its test only asserts `> 0.0`; it needs a numeric red test first.
+- **P0 index is neutral.** Keying the definitional conclusions by
+  subject/verb/head measured **106.4 s** vs the current **107.7 s** on the
+  Undivided; the earlier 23.5 s baseline was a stale binary. Reverted. The pair
+  scan is not the dominant cost; profile the compact before rewriting.
+
 ## What to delete or defer
 
 - **Delete:** more line-count peepholes as “code core” (rule 66/67); more
