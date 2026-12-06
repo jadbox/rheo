@@ -3973,6 +3973,18 @@ review rules for every change.
     (`rheo-serve/src/lib.rs:1119 intent`, a pre-existing new body), not 15.
     Falsifier: a loop binding is a `sets`, or the re-emitted value gains a `;`.
 
+341. **A class-inclusion cue is a definition.** `X is a kind/type/sort/form/
+    species/class/category/instance/subset/variety/genre/branch/family of Y`
+    states `X is Y`. The cue consumes the sentence, so the generic copula never
+    keeps `type of Y` as the object; `member`/`part`/`example` are not subclass
+    relations. A particular or pronoun subject refuses. Measured: the natural
+    intellspot page goes **0 -> 1** entailment (`A robin is a type of bird` +
+    `All birds have feathers` -> `A robin has feathers`), essential 133,
+    unparsed **67 -> 66**, render sound; the chain fixture derives
+    `robin -> animal`; `rheo-read` lib 176; clippy 0. Falsifier: a cue keeps
+    `type of` as the object, a particular/pronoun subject is admitted as a
+    class premise, or a `member`/`part` sentence is read as a class.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

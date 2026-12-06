@@ -718,6 +718,37 @@ fn subject_phrase(tokens: &[String]) -> String {
     }
 }
 
+/// The class-inclusion cue nouns: `A robin is a kind of bird` states the same
+/// class relation as `A robin is a bird`. A cue noun is a table row, not a
+/// mechanism; `member`/`part`/`example` are deliberately absent (they are not
+/// subclass relations).
+const KIND_CUES: &[&str] = &[
+    "type", "kind", "sort", "form", "species", "class", "category", "instance", "subset",
+    "variety", "genre", "branch", "family",
+];
+
+/// `X is a <cue> of Y` finds `(copula index, object start)`. The generic copula
+/// would otherwise keep `type of Y` as the object and break the class chain.
+fn kind_cue_at(tokens: &[String]) -> Option<(usize, usize)> {
+    let index = tokens
+        .iter()
+        .position(|token| token == "is" || token == "are")?;
+    if !matches!(
+        tokens.get(index + 1).map(String::as_str),
+        Some("a" | "an" | "one")
+    ) {
+        return None;
+    }
+    let cue = tokens.get(index + 2)?;
+    if !KIND_CUES.contains(&cue.as_str()) {
+        return None;
+    }
+    if tokens.get(index + 3).map(String::as_str) != Some("of") {
+        return None;
+    }
+    Some((index, index + 4))
+}
+
 fn definitions(
     sentence: &str,
     page: usize,
@@ -727,6 +758,30 @@ fn definitions(
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
     let particular = particular_subject(tokens);
+    // `X is a kind/type/... of Y` is the definition `X is Y`. The cue consumes
+    // the sentence: a particular or pronoun subject is a refusal, never the
+    // garbage object `type of Y`.
+    if let Some((index, object_start)) = kind_cue_at(tokens) {
+        let subject = subject_phrase(&tokens[..index]);
+        let object = phrase(&tokens[object_start..], false);
+        let words: Vec<&str> = subject.split_whitespace().collect();
+        if !particular
+            && !subject.is_empty()
+            && !object.is_empty()
+            && !(words.len() == 1 && is_pronoun(words[0]))
+        {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                "definition",
+                subject,
+                tokens[index].clone(),
+                object,
+            );
+        }
+        return out;
+    }
     // A bounded relative subject: `All that is clear about X is that ...`.
     // The relative clause is part of the subject span; the matrix copula is
     // the last one, after the relative clause. A complementizer `that` after a
@@ -1837,6 +1892,41 @@ mod tests {
         // `which` is interrogative/relative, never a declarative subject.
         let question = parse_sentence("Which is green.", 1, &verbs());
         assert!(question.is_empty(), "{question:?}");
+    }
+
+    #[test]
+    fn a_kind_of_cue_is_the_class_definition() {
+        for (sentence, subject, object) in [
+            ("A robin is a type of bird.", "robin", "bird"),
+            ("Dogs are a kind of mammal.", "dogs", "mammal"),
+            ("The whale is a species of mammal.", "whale", "mammal"),
+            ("A circle is a form of ellipse.", "circle", "ellipse"),
+        ] {
+            let parsed = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parsed.iter().any(|parse| parse.pattern == "definition"
+                    && parse.subject == subject
+                    && parse.object == object),
+                "{sentence}: {parsed:?}"
+            );
+            assert!(
+                parsed
+                    .iter()
+                    .all(|parse| !parse.object.starts_with("type of")
+                        && !parse.object.starts_with("kind of")
+                        && !parse.object.starts_with("species of")),
+                "{sentence}: the cue must consume the object: {parsed:?}"
+            );
+        }
+        // A particular subject is not a universal premise, and a pronoun is not
+        // a term: both refuse rather than keep `type of ...` as the object.
+        for sentence in ["Some robins are a type of bird.", "It is a kind of test."] {
+            let parsed = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parsed.iter().all(|parse| parse.pattern != "definition"),
+                "{sentence}: {parsed:?}"
+            );
+        }
     }
 
     #[test]
