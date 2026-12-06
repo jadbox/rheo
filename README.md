@@ -319,6 +319,45 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 No `rheo-dzog`, renderer, `wgpu`, or `bevy`. The graphics workspace is never
 modified from here; see [`AGENTS.md`](./AGENTS.md).
 
+## Workspace policy (`rheo.toml`)
+
+An optional `rheo.toml` at the workspace root declares the write policy. The
+root is the nearest ancestor with a `Cargo.toml` or `.git`, walking up from the
+file being edited; every `simplify`/`optimize` and every `receipt` in that tree
+inherits it.
+
+```toml
+frozen = ["src/lib.rs", "crates/core/src/generated.rs"]
+test = "cargo test -p my-crate --lib"
+write = false
+strict = true
+```
+
+| Key | Type | Effect |
+|---|---|---|
+| `frozen` | array of strings | Exact workspace-relative paths the write gate must not edit. A write refuses before touching the file. |
+| `test` | string | The suite the write gate runs instead of the whole crate (`cargo test` when absent). A failing command reverts the batch. |
+| `write` | bool | `true` makes the naked verb write; `false` or absent keeps preview-first. |
+| `strict` | bool | Exit `1` when the report carries a refusal or a no-test skip. |
+
+Receipts carry the policy, so a result names the contract that judged it:
+
+```text
+policy: 3f6a1c0d9e2b4a71
+```
+
+The JSON `policy` object repeats `digest`, `frozen`, `test`, `write`, and
+`strict`. Editing `rheo.toml` changes the digest, so a tampered policy cannot
+reuse an old receipt. The format is a deliberately small TOML subset: scalar
+keys and an array of strings; an unknown key or a malformed value is a named
+refusal, not a silent default.
+
+```bash
+rheo ask "simplify src/lib.rs"          # preview (or write, if write = true)
+rheo ask "simplify src/lib.rs --write"  # explicit write, gated by `test`
+rheo receipt --assess src/lib.rs        # receipt carries the policy digest
+```
+
 ## License
 
 MIT OR Apache-2.0.
