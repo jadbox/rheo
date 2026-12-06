@@ -4569,6 +4569,12 @@ impl Server {
         })
     }
 
+    /// The persistent reader cache for chat documents: the sidecar's root.
+    /// `serve clear cache` removes this directory already.
+    fn reader_cache(&self) -> std::path::PathBuf {
+        self.host.cache_dir().join("reader")
+    }
+
     fn compact_prose_for_chat(
         &self,
         path: &Path,
@@ -4591,7 +4597,11 @@ impl Server {
                 .arg("--text")
                 .arg(path)
                 .arg("--wordnet")
-                .arg(&wordnet);
+                .arg(&wordnet)
+                // The service's persistent reader cache: graphs and derived
+                // knowledge survive a turn, and `serve clear cache` removes it.
+                .arg("--cache")
+                .arg(self.reader_cache());
             for flag in ["--chapter", "--pages", "--roster"] {
                 if let Some(pair) = tokens.windows(2).find(|w| w[0] == flag) {
                     cmd.arg(flag).arg(&pair[1]);
@@ -4979,6 +4989,29 @@ mod tests {
         assert!(content.contains("static VIEWS"), "{content}");
         assert!(content.contains("Page rendered"), "{content}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_chat_compact_cache_is_the_service_reader_cache() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        assert_eq!(service.reader_cache(), dir.join("cache/reader"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

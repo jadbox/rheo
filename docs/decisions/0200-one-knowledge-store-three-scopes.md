@@ -1,0 +1,93 @@
+# 0200 — One knowledge store, three scopes; the service defaults its cache
+
+**Status:** accepted, 2026-12-06.
+**Scope:** `rheo serve`, the global library, chat attachments, and soft facts.
+**Builds on:** decision 0199 (the derived-knowledge sidecar) and the graph-v2
+sidecar (C7.515).
+
+## A. The service cache is a default, not a flag
+
+`rheo serve`'s chat compact now passes `--cache <state>/cache/reader` to
+`rheo-read` (`Server::reader_cache`). The graph and the derived body survive
+across turns; `serve clear cache` already removes that directory. The service's
+`reader_lock` serialises the two render invocations, so one process never races
+its own sidecar.
+
+Where it lives:
+
+- **Library content** is `$RHEO_LIBRARY_DIR` > `$XDG_CONFIG_HOME/rheo-llm/library`
+  > `~/.config/rheo-llm/library` (`rheo-library/src/dir.rs`). The library's BM25
+  ledger is its sibling (`~/.config/rheo-llm/ledger.json`).
+- **The service cache** is `$XDG_STATE_HOME/rheo/cache/reader` >
+  `~/.local/state/rheo/cache/reader` (`default_state_dir`). `--state-dir` moves
+  both the attachment cache and the reader cache.
+
+A derived sidecar is disposable and rebuilds, so XDG state/cache is the correct
+default; the library remains content in `.config`. An operator who wants the
+sidecar beside the library runs `--state-dir ~/.config/rheo-llm`. A future
+`RHEO_KNOWLEDGE_DIR` can name the sidecar root without moving the attachment
+state.
+
+## B. One store, three scopes; a soft fact is `Declared`
+
+The cache is not "the session cache plus the global cache". It is **one
+content-addressed store** with three scopes:
+
+| Scope | Contents | Key | Tier |
+|---|---|---|---|
+| `Global` | library books | document + roster + lexicon + reader + envelope + version | `Observed` spans, `Derived` edges |
+| `Session` | uploaded/attached documents | the same key; a session manifest lists the keys in play | `Observed` spans, `Derived` edges |
+| `Declared` | user assertions ("a FLIPFLIP is a yellow horse") | session + turn, no document hash | `Declared` only |
+
+- An uploaded PDF is extracted, parsed once into a sidecar, and its content key
+  is added to the **session manifest**. A later turn in the session queries the
+  same sidecar; a later session with the same file hits the same content key.
+  The upload does **not** enter the library catalog; `rheo add` remains the
+  explicit library action.
+- A soft fact is conversation memory, not a document claim. It is
+  `Declared { turn }`, never `Observed`, and it is not written into a book's
+  sidecar. It joins the query pack with its tier.
+- A conflict between an `Observed` document claim and a `Declared` soft fact is
+  a **two-tier receipt** (document span vs session turn), not an overwrite. The
+  answer cites both, and the soft fact cannot silently outrank a source.
+- A query scope is the union of the session's document keys (plus a selected
+  library entry). The reader emits the same clause shape; the tier and the
+  citation are the only difference.
+
+This is the one-order rule: the store is content-addressed and the scope is a
+manifest, so the global and session views cannot drift into two parsers.
+
+## First slice (landed)
+
+- `Server::compact_prose_for_chat` passes the service reader cache.
+- Test: `the_chat_compact_cache_is_the_service_reader_cache`.
+- The graph-v2 and derived sidecar (C7.514/C7.515) are the store's format.
+
+## Next
+
+1. A **session manifest** (`session-{id}.tsv`) of knowledge keys; a chat turn
+   adds an attached document's key and a query reads the union.
+2. Parse an upload into the sidecar **once**, before the first question, and
+   report `knowledge: rebuilt|cached` in the turn.
+3. A `Declared` claim tier in the pack: a soft fact carries its turn citation;
+   a contradiction against `Observed` is a two-citation receipt.
+4. A service-level `RHEO_KNOWLEDGE_DIR` / `--knowledge-dir` override for
+   operators who want the store beside the library.
+
+## Gates
+
+1. A second chat compact on the same attachment prints `ledger: cached` /
+   `knowledge: cached` and re-parses nothing.
+2. A changed lexicon changes the key and rebuilds both the graph and the
+   derived body.
+3. A soft fact is answered with `Declared` and a turn citation; it is never
+   `Observed`.
+4. An upload is not listed by `rheo ls` unless the user adds it.
+5. A tampered sidecar is a refusal, not a silent rebuild; an absent one is a
+   rebuild.
+6. The global and session stores use the same sidecar format; a shared content
+   key is the same derived body.
+
+**Falsifier:** a second session query re-parses the PDF, a soft fact is served
+as an observed source, an upload silently enters the library, or the service
+cache changes an answer.
