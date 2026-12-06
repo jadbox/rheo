@@ -2621,6 +2621,86 @@ pub fn demonstrative_implication_in(
 /// and `not B` gives `A`. Both disjuncts must be full clauses; an elliptical
 /// disjunct (`Either the butler or the gardener did it`) is a named boundary in
 /// `split_disjunction`, never a guessed reconstruction.
+/// A pure hypothetical syllogism: two stated conditionals `A -> B` and
+/// `B -> C` give the derived conditional `A -> C`. Both premises must be rules
+/// (guarded specs), not conclusions; the middle term must match exactly. The
+/// derived sentence is a rule, so it never cuts a stated claim; a stated
+/// conditional conclusion marks it `stated`.
+pub fn hypothetical_syllogism(specs: &[Spec]) -> Vec<Derivation> {
+    hypothetical_syllogism_in(specs, |_, _| true)
+}
+
+pub fn hypothetical_syllogism_in(
+    specs: &[Spec],
+    same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    struct Rule {
+        condition: String,
+        condition_key: String,
+        consequent: String,
+        consequent_key: String,
+        span: Span,
+        conclusion: bool,
+    }
+    let rules: Vec<Rule> = specs
+        .iter()
+        .filter_map(|spec| {
+            let guard = spec.effects.iter().find(|effect| effect.kind == "guard")?;
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" {
+                return None;
+            }
+            let condition = guard_condition(&guard.subject);
+            if condition.is_empty() {
+                return None;
+            }
+            let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            Some(Rule {
+                condition_key: condition_key(&condition),
+                condition,
+                consequent_key: condition_key(&consequent),
+                consequent,
+                span: guard.span.clone(),
+                conclusion: claim.form == "conclusion",
+            })
+        })
+        .collect();
+    let stated: std::collections::BTreeSet<(String, String)> = rules
+        .iter()
+        .filter(|rule| rule.conclusion)
+        .map(|rule| (rule.condition_key.clone(), rule.consequent_key.clone()))
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for first in &rules {
+        if first.conclusion {
+            continue;
+        }
+        for second in &rules {
+            if second.conclusion || second.condition_key != first.consequent_key {
+                continue;
+            }
+            if first.span == second.span || !same_block(&first.span, &second.span) {
+                continue;
+            }
+            if !seen.insert((first.condition.clone(), second.consequent.clone())) {
+                continue;
+            }
+            out.push(Derivation {
+                condition: first.condition.clone(),
+                premise: first.consequent.clone(),
+                consequent: second.consequent.clone(),
+                rule_span: second.span.clone(),
+                premise_span: first.span.clone(),
+                stated: stated
+                    .contains(&(first.condition_key.clone(), second.consequent_key.clone())),
+                rule: "hypothetical syllogism",
+            });
+        }
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -2722,7 +2802,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 }
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
-/// demonstrative implication, then a disjunctive syllogism. One entry per rule
+/// demonstrative implication, then a hypothetical syllogism, then a
+/// disjunctive syllogism. One entry per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -2735,6 +2816,7 @@ pub fn derivations_in(
     let mut out = modus_ponens_in(specs, &same_block);
     out.extend(modus_tollens_in(specs, &same_block));
     out.extend(demonstrative_implication_in(specs, &same_block));
+    out.extend(hypothetical_syllogism_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
