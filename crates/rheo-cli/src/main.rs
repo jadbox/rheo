@@ -22,6 +22,7 @@ mod fix;
 mod ledger_io;
 mod library;
 mod plugin_host;
+mod policy;
 mod project;
 mod receipt;
 mod repair;

@@ -3093,3 +3093,52 @@ fn a_named_callable_reads_and_explains_its_binding_site() {
         "{stdout}"
     );
 }
+
+#[test]
+fn a_receipt_inherits_the_workspace_policy() {
+    let dir = std::env::temp_dir().join("rheo-receipt-policy");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"policy-site\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
+    )
+    .expect("lib");
+    let policy = dir.join("rheo.toml");
+    fs::write(
+        &policy,
+        "frozen = [\"src/lib.rs\"]\ntest = \"cargo test\"\nwrite = false\nstrict = true\n",
+    )
+    .expect("policy");
+    let run = || {
+        Command::new(binary())
+            .args(["receipt", "--assess", "src/lib.rs", "--json"])
+            .current_dir(&dir)
+            .output()
+            .expect("receipt")
+    };
+    let first = String::from_utf8_lossy(&run().stdout).into_owned();
+    assert!(first.contains("\"strict\": true"), "{first}");
+    let digest = first
+        .split("\"digest\": \"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("policy digest")
+        .to_string();
+    fs::write(
+        &policy,
+        "frozen = [\"src/lib.rs\"]\ntest = \"cargo test\"\nwrite = false\nstrict = false\n",
+    )
+    .expect("tamper");
+    let second = String::from_utf8_lossy(&run().stdout).into_owned();
+    assert!(
+        !second.contains(&digest),
+        "a tampered policy kept the digest: {digest}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

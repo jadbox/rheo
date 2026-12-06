@@ -121,6 +121,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         .parent()
         .and_then(|parent| parent.parent())
         .and_then(|parent| parent.parent());
+    let policy = crate::policy::Policy::load(root.unwrap_or(Path::new(".")))?;
     let mut frozen = Vec::new();
     for observation in ledger
         .observations
@@ -156,6 +157,13 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 "tests": tests,
                 "live": live_text,
                 "unknown": unknown,
+                "policy": policy.as_ref().map(|policy| json!({
+                    "digest": policy.digest(),
+                    "frozen": policy.frozen,
+                    "test": policy.test,
+                    "write": policy.write,
+                    "strict": policy.strict,
+                })),
             }))
             .map_err(|error| format!("receipt: {error}"))?
         );
@@ -172,6 +180,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                     frozen["digest"].as_str().unwrap_or("")
                 );
             }
+        }
+        match &policy {
+            Some(policy) => println!("policy: {}", policy.digest()),
+            None => println!("policy: none"),
         }
         println!("tests: {tests}");
         println!("live: {live_text}");
@@ -230,6 +242,7 @@ fn assess_receipt(
     } else {
         100.0 * (1.0 - core_chars as f64 / source_chars as f64)
     };
+    let policy = crate::policy::Policy::load(workspace_root(Path::new(file)))?;
     if as_json {
         println!(
             "{}",
@@ -245,6 +258,13 @@ fn assess_receipt(
                 "source_chars": source_chars,
                 "core_chars": core_chars,
                 "reduction_percent": reduction,
+                "policy": policy.as_ref().map(|policy| json!({
+                    "digest": policy.digest(),
+                    "frozen": policy.frozen,
+                    "test": policy.test,
+                    "write": policy.write,
+                    "strict": policy.strict,
+                })),
             }))
             .map_err(|error| format!("receipt: {error}"))?
         );
@@ -257,8 +277,26 @@ fn assess_receipt(
         print!("{selected}");
         println!("goal: {goal}");
         println!("refusal: {refusal}");
+        match &policy {
+            Some(policy) => println!("policy: {}", policy.digest()),
+            None => println!("policy: none"),
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The nearest directory with a manifest or `.git`: the policy root.
+fn workspace_root(file: &Path) -> &Path {
+    let mut current = file.parent().unwrap_or(Path::new("."));
+    loop {
+        if current.join("Cargo.toml").exists() || current.join(".git").exists() {
+            return current;
+        }
+        match current.parent() {
+            Some(parent) if parent != current => current = parent,
+            _ => return file.parent().unwrap_or(Path::new(".")),
+        }
+    }
 }
 
 #[cfg(test)]
