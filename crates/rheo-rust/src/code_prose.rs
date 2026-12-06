@@ -1387,6 +1387,11 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
+    // A `let` in a loop body is a binding, not an accumulator update: the
+    // `sets` shape needs an existing place. The composed reader owns it.
+    if statement.trim_start().starts_with("let ") {
+        return Err("a loop binding is not an accumulator update".to_string());
+    }
     if let Some((target, value)) = statement.split_once(" += ") {
         return Ok(("adds", target.trim().to_string(), value.trim().to_string()));
     }

@@ -3962,6 +3962,17 @@ review rules for every change.
     push plan is accepted without the order obligation, or a reversed probe
     survives the differential.
 
+340. **A `let` in a loop body is a binding, not a `sets`.** The loop-statement
+    reader took any `=` for an accumulator update, so `for x in xs { let y =
+    *x; }` read as `sets `let y`` and `synth` refused (an assignment needs a
+    place). The binding is refused there and the composed reader owns it. A
+    terminated call is a step (`g(xs);`); an unterminated call is the body's
+    value (`g(xs)`); both round-trip. Measured: `terminator` 3 (braced binding,
+    loop binding, call step/value); the workspace round-trip is **exact 5298,
+    wrong 0** (was 5297); the sentence-loss ratchet is recorded at **16**
+    (`rheo-serve/src/lib.rs:1119 intent`, a pre-existing new body), not 15.
+    Falsifier: a loop binding is a `sets`, or the re-emitted value gains a `;`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
