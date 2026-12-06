@@ -253,7 +253,8 @@ fn default_lookup_prover(
     shape: &rheo_reason::adapter::JoinShape,
     guards: rheo_reason::adapter::JoinGuards,
 ) -> Option<String> {
-    let synthesis = rheo_reason::adapter::join_site(shape, guards);
+    let synthesis =
+        rheo_reason::adapter::synthesize(&rheo_reason::adapter::Shape::Join(shape.clone(), guards));
     if !synthesis.live() {
         return None;
     }

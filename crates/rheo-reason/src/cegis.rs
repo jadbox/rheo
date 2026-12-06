@@ -805,6 +805,35 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
     }
 }
 
+/// The reader-minted shape a site carries. The one driver matches the shape to
+/// its theory; a caller never branches on a theory or a certificate type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shape {
+    Table(CoreIR),
+    EGraph {
+        collection: String,
+        key: String,
+        guards: Guards,
+    },
+    Join(JoinShape, JoinGuards),
+    Math(MathShape),
+}
+
+/// The one synthesis entry point: a site's shape selects the theory, and every
+/// theory returns the same `Synthesis` with the one `Certificate` enum.
+pub fn synthesize(shape: &Shape) -> Synthesis {
+    match shape {
+        Shape::Table(term) => table(term, Options::default()),
+        Shape::EGraph {
+            collection,
+            key,
+            guards,
+        } => egraph_site(collection, key, *guards),
+        Shape::Join(shape, guards) => join_site(shape, *guards),
+        Shape::Math(shape) => math_site(shape),
+    }
+}
+
 fn guard_term(subject: &str, guard: &Guard) -> CoreIR {
     CoreIR::app(
         "guard",
@@ -1294,5 +1323,64 @@ mod tests {
             mutants_total: 2,
         };
         assert!(!survivor.is_live());
+    }
+    #[test]
+    fn the_driver_dispatches_each_theory_with_its_certificate() {
+        let table = synthesize(&Shape::Table(CoreIR::branch(
+            CoreIR::var("heavy"),
+            CoreIR::lit("IRON"),
+            CoreIR::branch(
+                CoreIR::var("clothed"),
+                CoreIR::lit("SKIN"),
+                CoreIR::lit("SKIN"),
+            ),
+        )));
+        assert!(table.live(), "{}", table.receipt());
+        assert!(matches!(table.certificate, Some(Certificate::Table(_))));
+
+        let egraph = synthesize(&Shape::EGraph {
+            collection: "candidates".to_string(),
+            key: "|x| *x".to_string(),
+            guards: guards(),
+        });
+        assert!(egraph.live(), "{}", egraph.receipt());
+        assert!(matches!(egraph.certificate, Some(Certificate::EGraph(_))));
+
+        let join = synthesize(&Shape::Join(
+            JoinShape {
+                left: "relations".to_string(),
+                right: "accepted".to_string(),
+                left_key: "relation".to_string(),
+                right_key: "row.relation".to_string(),
+                residual: None,
+                body: JoinBody::First,
+                projection: None,
+            },
+            JoinGuards {
+                independent_inner: true,
+                pure_keys: true,
+                total_key_eq: true,
+                no_aliasing_mutation: true,
+                no_control_escape: true,
+                order_preserving_probe: true,
+            },
+        ));
+        assert!(join.live(), "{}", join.receipt());
+        assert!(matches!(join.certificate, Some(Certificate::Join(_))));
+
+        let math = synthesize(&Shape::Math(MathShape {
+            subject: "distance".to_string(),
+            first: Guard {
+                op: GuardOp::Le,
+                bound: "1.0".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Lt,
+                bound: "1.0e-6".to_string(),
+            },
+            join: GuardJoin::Or,
+        }));
+        assert!(math.live(), "{}", math.receipt());
+        assert!(matches!(math.certificate, Some(Certificate::Math(_))));
     }
 }

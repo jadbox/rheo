@@ -48,8 +48,8 @@ pub use crate::anti_unify::{apply as apply_lgg, generalize_with};
 pub use crate::arm_table::{ArmRow, ArmTable, enfold as enfold_arms};
 pub use crate::cegis::{
     Certificate as CegisCertificate, CostDelta, Guard, GuardJoin, GuardOp, JoinBody, JoinGuards,
-    JoinShape, MathShape, Obligation, Synthesis, Theory, egraph_site, join_site, math_site,
-    table as synthesize_table,
+    JoinShape, MathShape, Obligation, Shape, Synthesis, Theory, egraph_site, join_site, math_site,
+    synthesize, table as synthesize_table,
 };
 pub use crate::core_ir::{Atom, CoreIR, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};
