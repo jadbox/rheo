@@ -11,6 +11,56 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_rule_inherits_to_its_instance() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    let text = "15. Employee Compliance\n\n\
+                Premise 1: All employees working in the lab must wear safety goggles.\n\n\
+                Premise 2: Dr. Evans is an employee working in the lab.\n\n\
+                Conclusion: Therefore, Dr. Evans must wear safety goggles.\n";
+    let run = |text: &str| {
+        compact_prose(
+            text,
+            &wordnet,
+            None,
+            CompactOptions {
+                chapter: None,
+                pages: None,
+                condense: false,
+                core: false,
+                span_cut: false,
+            },
+        )
+        .expect("compact")
+    };
+    let report = run(text);
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "rule-inheritance")
+        .unwrap_or_else(|| panic!("no rule inheritance: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("Evans") && edge.witness.contains("employees"),
+        "{edge:?}"
+    );
+    // A mismatched class does not inherit the rule.
+    let mismatch = run(&text.replace(
+        "Dr. Evans is an employee working in the lab.",
+        "Dr. Evans is a manager.",
+    ));
+    assert!(
+        mismatch
+            .entailments
+            .iter()
+            .all(|edge| edge.rule_id != "rule-inheritance"),
+        "{:?}",
+        mismatch.entailments
+    );
+}
+
+#[test]
 fn a_multi_word_label_does_not_glue_the_premise() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

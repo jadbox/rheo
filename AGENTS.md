@@ -4015,6 +4015,18 @@ review rules for every change.
     39/57 (68%). `rheo-read` lib 178, `compact_render` 44. Falsifier: a
     dialogue/thought frame splits, or a label is glued into the subject.
 
+344. **A universal deontic instantiates over its class.** `All employees working
+    in the lab must wear safety goggles` + `Dr. Evans is an employee working in
+    the lab` -> `Dr. Evans must wear safety goggles`. The class matches by
+    head-noun lemma (`employees` = `employee`) plus the modifier phrase; the
+    conclusion must be a **stated** `rule` on the same page, so the law marks an
+    attested claim and never invents one. Measured: the natural intellspot
+    employees/goggles chain fires (**rule-inheritance=1**; page law coverage 3
+    property + 1 rule); a mismatched class (`Evans is a manager`) derives
+    nothing; Undivided/whitepaper entailments are unchanged (18/7);
+    `rheo-read` lib 178, `kind_of_chain` 4. Falsifier: a mismatched class
+    inherits the rule, or a conclusion is marked without being stated.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -2765,6 +2765,21 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             .map(|wordnet| wordnet.noun_lemma(&base))
             .unwrap_or(base)
     };
+    // A class term's head is its first word: `employees working in the lab` and
+    // `employee working in the lab` are one class. The modifiers stay verbatim.
+    let class_key = |term: &str| -> String {
+        let mut words = term.split_whitespace();
+        let Some(head) = words.next() else {
+            return String::new();
+        };
+        let head = lemma(head);
+        let rest: Vec<String> = words.map(|word| word.to_ascii_lowercase()).collect();
+        if rest.is_empty() {
+            head
+        } else {
+            format!("{head} {}", rest.join(" "))
+        }
+    };
     let mut definitions_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     let mut defined_terms: BTreeSet<String> = BTreeSet::new();
@@ -2773,6 +2788,9 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     let mut positive_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut positive_by_subject: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
     let mut particular_by_object: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut rule_by_class: BTreeMap<String, Vec<&crate::graph::ClaimRow>> = BTreeMap::new();
+    let mut rule_conclusions: BTreeMap<(String, String, String), Vec<&crate::graph::ClaimRow>> =
+        BTreeMap::new();
     let mut by_subject_object: BTreeMap<(String, String), Vec<&crate::graph::ClaimRow>> =
         BTreeMap::new();
     for claim in &admitted {
@@ -2803,6 +2821,24 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                 .entry(lemma(&claim.object))
                 .or_default()
                 .push(claim);
+        }
+        if claim.pattern == "rule" {
+            // A rule is a class obligation (`All C must V P`); its conclusion is
+            // an instance obligation (`x must V P`), stated on the same page.
+            rule_conclusions
+                .entry((
+                    lemma(&claim.subject),
+                    claim.verb.clone(),
+                    lemma(&claim.object),
+                ))
+                .or_default()
+                .push(claim);
+            if premise_ok {
+                rule_by_class
+                    .entry(class_key(&claim.subject))
+                    .or_default()
+                    .push(claim);
+            }
         }
         if premise_ok
             && matches!(claim.pattern.as_str(), "definition" | "property" | "rule")
@@ -2937,6 +2973,49 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                         witness: format!(
                             "`{}` (p{}) and `{}` (p{})",
                             premise.clause, premise.page, bridge.clause, bridge.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
+            }
+        }
+        // Rule inheritance: `All C must V P` and `x is a C` give `x must V P`.
+        // A universal deontic instantiates over its class; the conclusion must
+        // be stated, so the law marks an attested claim, never invents one.
+        if premise.pattern == "definition"
+            && let Some(rules) = rule_by_class.get(&class_key(&premise.object))
+        {
+            for rule in rules {
+                if rule.id == premise.id || concluded.contains(&rule.id) {
+                    continue;
+                }
+                let target = (
+                    lemma(&premise.subject),
+                    rule.verb.clone(),
+                    lemma(&rule.object),
+                );
+                let Some(conclusions) = rule_conclusions.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if conclusion.pattern != "rule"
+                        || conclusion.id == premise.id
+                        || conclusion.id == rule.id
+                        || concluded.contains(&conclusion.id)
+                        || !chain_precedes(premise, rule, conclusion)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "rule-inheritance".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!("p{}-p{}-p{}", premise.page, rule.page, conclusion.page),
+                        witness: format!(
+                            "`{}` (p{}) and `{}` (p{})",
+                            premise.clause, premise.page, rule.clause, rule.page
                         ),
                     });
                     concluded.insert(conclusion.id.clone());
