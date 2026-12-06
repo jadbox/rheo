@@ -9,8 +9,8 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardOp, JoinBody, JoinGuards,
-    JoinShape, MathShape, Reduction, Transform, synthesize_table,
+    Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp, JoinBody,
+    JoinGuards, JoinShape, MathShape, Reduction, Transform, synthesize_table,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -883,13 +883,17 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), St
         if let Some(rest) = body.strip_suffix('{') {
             body = rest.trim_end();
         }
-        let Some(and_at) = body.find(" && ") else {
+        let (join, at) = if let Some(at) = body.find(" && ") {
+            (GuardJoin::And, at)
+        } else if let Some(at) = body.find(" || ") {
+            (GuardJoin::Or, at)
+        } else {
             continue;
         };
-        let Some((subject, first_op, first_bound)) = side(&body[..and_at]) else {
+        let Some((subject, first_op, first_bound)) = side(&body[..at]) else {
             continue;
         };
-        let Some((other, second_op, second_bound)) = side(&body[and_at + 4..]) else {
+        let Some((other, second_op, second_bound)) = side(&body[at + 4..]) else {
             continue;
         };
         if subject != other {
@@ -905,6 +909,7 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), St
                 op: second_op,
                 bound: second_bound,
             },
+            join,
         };
         let synthesis = rheo_reason::adapter::math_site(&shape);
         if !synthesis.live() {
@@ -920,43 +925,11 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), St
         let guard_end = guard_start + body.len();
         let mut out = String::with_capacity(source.len());
         out.push_str(&source[..guard_start]);
-        out.push_str(&format!("{subject} {}", witness.kept));
+        out.push_str(&format!("{subject} {}", witness.kept_source));
         out.push_str(&source[guard_end..]);
         return Ok((out, witness.removed.clone()));
     }
     Err("no redundant guard site".to_string())
-}
-
-/// The cascade value: a tail `if`, or the first `let name = if ...`. A
-/// `let`-bound cascade is the dominant real shape; the name is returned for a
-/// future applier that must replace the value's own span.
-fn cascade_value<'a>(
-    source: &str,
-    body: tree_sitter::Node<'a>,
-) -> Result<(Option<String>, tree_sitter::Node<'a>), String> {
-    let statements = named_children(body);
-    if let [only] = statements.as_slice() {
-        let expression = expression(*only);
-        if expression.kind() == "if_expression" {
-            return Ok((None, expression));
-        }
-    }
-    for statement in &statements {
-        if statement.kind() != "let_declaration" {
-            continue;
-        }
-        let Some(value) = statement.child_by_field_name("value") else {
-            continue;
-        };
-        if value.kind() != "if_expression" {
-            continue;
-        }
-        let name = statement
-            .child_by_field_name("pattern")
-            .map(|pattern| text(source, pattern).trim().to_string());
-        return Ok((name, value));
-    }
-    Err("not an if-cascade".to_string())
 }
 
 /// One arm: a literal or a bare const/path. A call or a compound expression is
@@ -1510,6 +1483,19 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
         assert_eq!(removed, ">= 1.75");
         assert!(applied.contains("energy >= 1.8"), "{applied}");
         assert!(!applied.contains("1.75"), "{applied}");
+    }
+
+    #[test]
+    fn a_dead_disjunct_is_removed() {
+        // `distance <= 1.0 || distance < 1.0e-6`: the second disjunct implies
+        // the first, so the disjunction is `distance <= 1`. The dual of the
+        // `&&` law; the exponent is parsed exactly.
+        let source = "pub fn near(distance: f64) -> bool {\n    if distance <= 1.0 || distance < 1.0e-6 {\n        true\n    } else {\n        false\n    }\n}\n";
+        let (applied, removed) = apply_math_guard(source, "near").expect("applied");
+        assert_eq!(removed, "< 0.000001");
+        // The canonical proof is `<= 1`; the writer keeps the source `1.0`.
+        assert!(applied.contains("distance <= 1.0"), "{applied}");
+        assert!(!applied.contains("1.0e-6"), "{applied}");
     }
 
     #[test]

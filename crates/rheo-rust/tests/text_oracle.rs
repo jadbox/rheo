@@ -21,7 +21,6 @@ fn cases() -> Vec<String> {
     out
 }
 
-
 /// The e-graph's argmin realization, compiled: the stable sort + first and the
 /// one-scan minimum return the same element, and the tie/max mutants die.
 #[test]
@@ -75,7 +74,6 @@ fn the_argmin_realization_agrees_on_compiled_code() {
         );
     }
 }
-
 
 /// The join plan, compiled: the nested equi-join and the inner-build/outer-probe
 /// plan count the same pairs over every pair of lists of length 0..=3 over two
@@ -158,7 +156,6 @@ fn the_join_plan_agrees_on_compiled_code() {
     }
 }
 
-
 /// The math theory's guard removal, compiled: `x >= 1.8 && x >= 1.75` and
 /// `x >= 1.8` agree on every grid value around the boundary, and the weaker,
 /// strict, and shifted mutants die.
@@ -184,6 +181,45 @@ fn the_implied_guard_is_live_on_compiled_code() {
         ("weaker", "if x >= 1.75 { 1 } else { 0 }"),
         ("strict", "if x > 1.8 { 1 } else { 0 }"),
         ("shifted", "if x >= 1.81 { 1 } else { 0 }"),
+    ] {
+        let verdict = differential(&Differential {
+            reference,
+            candidate: mutant,
+            input: "f64",
+            output: "i32",
+            cases: &cases,
+        });
+        assert!(
+            matches!(verdict, Verdict::UnknownWeakOracle { .. }),
+            "the {name} mutant survived: {verdict:?}"
+        );
+    }
+}
+
+/// The dual: `x <= 1.0 || x < 0.000001` and `x <= 1.0` agree on every grid
+/// value, and a stronger disjunct, a strict bound, or a shift dies.
+#[test]
+fn the_dead_disjunct_is_live_on_compiled_code() {
+    let _ = rheo_rust::oracle::install();
+    let reference = "if x <= 1.0 || x < 0.000001 { 1 } else { 0 }";
+    let candidate = "if x <= 1.0 { 1 } else { 0 }";
+    let cases: Vec<String> = [0.0, 0.0000005, 0.5, 0.999, 1.0, 1.0000001, 2.0]
+        .iter()
+        .map(|value| format!("{value}f64"))
+        .collect();
+    let live = differential(&Differential {
+        reference,
+        candidate,
+        input: "f64",
+        output: "i32",
+        cases: &cases,
+    });
+    assert!(matches!(live, Verdict::Live { .. }), "{live:?}");
+
+    for (name, mutant) in [
+        ("stronger", "if x < 0.000001 { 1 } else { 0 }"),
+        ("strict", "if x < 1.0 { 1 } else { 0 }"),
+        ("shifted", "if x <= 0.999 { 1 } else { 0 }"),
     ] {
         let verdict = differential(&Differential {
             reference,

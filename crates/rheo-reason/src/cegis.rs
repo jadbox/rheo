@@ -298,20 +298,45 @@ pub struct Guard {
     pub bound: String,
 }
 
-/// Two guards on one subject. If one implies the other, the weaker is a dead
+/// The connective that joins the two guards. `And` keeps the stronger guard;
+/// `Or` keeps the weaker one (a disjunct that implies the other is dead).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuardJoin {
+    #[default]
+    And,
+    Or,
+}
+
+impl GuardJoin {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::And => "and",
+            Self::Or => "or",
+        }
+    }
+}
+
+/// Two guards on one subject. If one implies the other, one is a dead
 /// distinction and the exact rationals are the witness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MathShape {
     pub subject: String,
     pub first: Guard,
     pub second: Guard,
+    pub join: GuardJoin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MathWitness {
     pub site: String,
+    /// The kept guard in exact canonical form (the proof).
     pub kept: String,
+    /// The removed guard in exact canonical form (the proof).
     pub removed: String,
+    /// The kept guard in the source's own spelling (the writer).
+    pub kept_source: String,
+    /// The removed guard in the source's own spelling.
+    pub removed_source: String,
     pub witness: String,
 }
 
@@ -691,7 +716,7 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
 /// implies the other. The witness is the exact rational comparison; no float.
 pub fn math_site(shape: &MathShape) -> Synthesis {
     let source = CoreIR::app(
-        "and",
+        shape.join.text(),
         vec![
             guard_term(&shape.subject, &shape.first),
             guard_term(&shape.subject, &shape.second),
@@ -705,22 +730,34 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
     };
     let first_implies = implies(shape.first.op, &first, shape.second.op, &second);
     let second_implies = implies(shape.second.op, &second, shape.first.op, &first);
-    let (kept, removed, kept_bound, removed_bound) = match (first_implies, second_implies) {
-        (true, false) => (&shape.first, &shape.second, &first, &second),
-        (false, true) => (&shape.second, &shape.first, &second, &first),
-        (true, true) => (&shape.first, &shape.second, &first, &second),
-        (false, false) => return math_refusal(source, "neither guard is redundant"),
+    let (kept, removed, kept_bound, removed_bound) = match shape.join {
+        // A conjunction keeps the stronger guard: the one that implies the other.
+        GuardJoin::And => match (first_implies, second_implies) {
+            (true, false) => (&shape.first, &shape.second, &first, &second),
+            (false, true) => (&shape.second, &shape.first, &second, &first),
+            (true, true) => (&shape.first, &shape.second, &first, &second),
+            (false, false) => return math_refusal(source, "neither guard is redundant"),
+        },
+        // A disjunction keeps the weaker guard: a disjunct that implies the
+        // other is dead, so `A || B` is `B` when A implies B.
+        GuardJoin::Or => match (first_implies, second_implies) {
+            (true, false) => (&shape.second, &shape.first, &second, &first),
+            (false, true) => (&shape.first, &shape.second, &first, &second),
+            (true, true) => (&shape.first, &shape.second, &first, &second),
+            (false, false) => return math_refusal(source, "neither disjunct is redundant"),
+        },
     };
     let kept_text = format!("{} {}", kept.op.text(), format_exact(kept_bound));
     let removed_text = format!("{} {}", removed.op.text(), format_exact(removed_bound));
-    let reason = format!(
-        "{} {} {} implies {} {}",
-        shape.subject,
-        kept.op.text(),
-        format_exact(kept_bound),
-        removed.op.text(),
-        format_exact(removed_bound)
-    );
+    // The proof is canonical; the writer keeps the source spelling so a float
+    // bound stays `1.0`, not the integer `1`.
+    let kept_source = format!("{} {}", kept.op.text(), kept.bound);
+    let removed_source = format!("{} {}", removed.op.text(), removed.bound);
+    let reason = if shape.join == GuardJoin::And {
+        format!("{} {kept_text} implies {removed_text} (and)", shape.subject)
+    } else {
+        format!("{} {removed_text} implies {kept_text} (or)", shape.subject)
+    };
     let obligations = vec![
         Obligation {
             name: "same_subject",
@@ -743,6 +780,8 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
         site: shape.subject.clone(),
         kept: kept_text,
         removed: removed_text,
+        kept_source,
+        removed_source,
         witness: reason,
     };
     Synthesis {
@@ -1124,6 +1163,7 @@ mod tests {
                 op: GuardOp::Ge,
                 bound: "1.75".to_string(),
             },
+            join: GuardJoin::And,
         };
         let synthesis = math_site(&shape);
         assert!(synthesis.live(), "{}", synthesis.receipt());
@@ -1157,6 +1197,7 @@ mod tests {
                 op: GuardOp::Ge,
                 bound: "3".to_string(),
             },
+            join: GuardJoin::And,
         };
         let synthesis = math_site(&shape);
         let Certificate::Math(witness) = synthesis.certificate.expect("certificate") else {
@@ -1164,6 +1205,56 @@ mod tests {
         };
         assert_eq!(witness.kept, ">= 3");
         assert_eq!(witness.removed, ">= 2");
+    }
+
+    #[test]
+    fn a_weaker_disjunct_is_kept() {
+        // `distance <= 1.0 || distance < 1.0e-6`: the second disjunct implies
+        // the first, so the disjunction is `distance <= 1.0`.
+        let shape = MathShape {
+            subject: "distance".to_string(),
+            first: Guard {
+                op: GuardOp::Le,
+                bound: "1.0".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Lt,
+                bound: "1.0e-6".to_string(),
+            },
+            join: GuardJoin::Or,
+        };
+        let synthesis = math_site(&shape);
+        assert!(synthesis.live(), "{}", synthesis.receipt());
+        let Certificate::Math(witness) = synthesis.certificate.expect("certificate") else {
+            panic!("expected a math witness");
+        };
+        assert_eq!(witness.kept, "<= 1");
+        assert_eq!(witness.kept_source, "<= 1.0");
+        assert_eq!(witness.removed, "< 0.000001");
+        assert_eq!(witness.removed_source, "< 1.0e-6");
+        assert!(witness.witness.contains("(or)"), "{witness:?}");
+    }
+
+    #[test]
+    fn an_or_pair_with_no_implication_refuses() {
+        let shape = MathShape {
+            subject: "x".to_string(),
+            first: Guard {
+                op: GuardOp::Ge,
+                bound: "1".to_string(),
+            },
+            second: Guard {
+                op: GuardOp::Le,
+                bound: "2".to_string(),
+            },
+            join: GuardJoin::Or,
+        };
+        let synthesis = math_site(&shape);
+        assert!(!synthesis.live());
+        assert!(matches!(
+            synthesis.verdict,
+            Verdict::Refused { phase: "math", .. }
+        ));
     }
 
     #[test]
@@ -1178,6 +1269,7 @@ mod tests {
                 op: GuardOp::Le,
                 bound: "2.0".to_string(),
             },
+            join: GuardJoin::And,
         };
         let synthesis = math_site(&shape);
         assert!(!synthesis.live());

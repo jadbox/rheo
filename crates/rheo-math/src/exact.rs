@@ -69,6 +69,20 @@ fn parse_atom(input: &str) -> Result<Exact, MathError> {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
     };
+    // Scientific notation is exact when the mantissa is decimal: `1.0e-6` is
+    // 1/1,000,000. A huge exponent is refused rather than allocated.
+    let (text, exponent) = match text.find(['e', 'E']) {
+        Some(at) => {
+            let exponent: i32 = text[at + 1..]
+                .parse()
+                .map_err(|_| MathError::Invalid(input.to_string()))?;
+            if exponent.abs() > 1000 {
+                return Err(MathError::Invalid(input.to_string()));
+            }
+            (&text[..at], exponent)
+        }
+        None => (text, 0),
+    };
     let (whole, fraction) = match text.split_once('.') {
         Some((whole, fraction)) => (whole, fraction),
         None => (text, ""),
@@ -82,8 +96,14 @@ fn parse_atom(input: &str) -> Result<Exact, MathError> {
         return Err(MathError::Invalid(input.to_string()));
     }
     let digits = format!("{whole}{fraction}");
-    let numerator = BigInt::from_str(&digits).map_err(|_| MathError::Invalid(input.to_string()))?;
-    let denominator = BigInt::from(10u32).pow(fraction.len() as u32);
+    let mut numerator =
+        BigInt::from_str(&digits).map_err(|_| MathError::Invalid(input.to_string()))?;
+    let mut denominator = BigInt::from(10u32).pow(fraction.len() as u32);
+    if exponent >= 0 {
+        numerator *= BigInt::from(10u32).pow(exponent as u32);
+    } else {
+        denominator *= BigInt::from(10u32).pow((-exponent) as u32);
+    }
     let value = Exact::new(numerator, denominator);
     Ok(if negative { -value } else { value })
 }
@@ -296,6 +316,15 @@ mod tests {
         assert_eq!(exact("12%"), Exact::new(3.into(), 25.into()));
         assert_eq!(exact("3/4"), Exact::new(3.into(), 4.into()));
         assert_eq!(exact("-0.5"), Exact::new((-1).into(), 2.into()));
+    }
+
+    #[test]
+    fn parses_scientific_notation_exactly() {
+        assert_eq!(exact("1.0e-6"), Exact::new(1.into(), 1_000_000.into()));
+        assert_eq!(exact("1E3"), Exact::from_integer(1000.into()));
+        assert_eq!(exact("1.5e2"), Exact::from_integer(150.into()));
+        assert_eq!(exact("-2.5e-1"), Exact::new((-1).into(), 4.into()));
+        assert!(parse("1e1001").is_err(), "a huge exponent is not allocated");
     }
 
     #[test]
