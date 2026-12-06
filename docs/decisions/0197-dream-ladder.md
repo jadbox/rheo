@@ -133,8 +133,10 @@ render compares against it. Undivided: **108.9 s -> 88.5 s (-20.4 s, -18.7%)**
 on the same input; all **20** JSON keys are identical, including
 `compacted_text` and `text`; `rheo-read` lib **187**, `compact_render` **47**,
 `kind_of_chain` **8**, 0 failed. This is a real self-dogfood resource receipt,
-not a line count. The remaining ~82 s is the five after-side passes plus the
-per-page reads; profile the next phase before touching it.
+not a line count. The remaining ~82 s is now attributed: **sentence ledger
+38.6 s**, five after-side verify passes **23.3 s**, **near-duplicates 11.5 s**
+(an O(n²) pair scan), page reads 0.3 s. The ledger and the pair scan are the next
+targets; the `entailments_with` pair scan (1.6 s) is not the cost.
 
 The target policy (AGENTS.md): `implicatemodel` is retired; `../dzog3d` is the
 active external target behind a worktree/branch; self-dogfood is the default.
