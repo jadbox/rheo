@@ -13,7 +13,6 @@ rheo-math = { path = "../rheo-math" }
 plugin-api = { path = "../plugin-api" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }
-plugin-lsp = { path = "../plugin-lsp" }
 rheo-effect = { path = "../rheo-effect" }
 serde_json = "1"
 unicode-segmentation = "1"

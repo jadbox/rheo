@@ -111,3 +111,53 @@ deletion. Neon's advice is recorded beside this decision.
 
 Prompt: [`2026-12-06-milestone-10-codegen-neon-prompt.md`](../brainstorming/2026-12-06-milestone-10-codegen-neon-prompt.md).
 Reply: [`2026-12-06-milestone-10-codegen-neon-reply.md`](../brainstorming/2026-12-06-milestone-10-codegen-neon-reply.md).
+
+## Neon review (2026-12-06)
+
+Neon chose **(b)**: move the `public_tested` check to the CLI/host and drop
+`plugin-lsp` from `rheo-read`. The exact spec sentence is
+`docs/whitepaper.md:555` — “the reader package owns document extraction and
+query. `rheo-read` does not build the LSP or bash clients” — and the
+architecture table lists `rheo-read` as engine/`plugin-api`/calc/LP/math, with
+no `plugin-lsp`. Option (a) would put a Rust-only, file-walking scanner into
+the language-neutral, I/O-free engine and add a `plugin-lsp -> rheo-reason`
+edge; (c) is false by the named sentence. Option (b) is minimal:
+`ops.rs:1136` is the only `plugin_lsp` call; the CLI and host already depend on
+`plugin-lsp`; `arch.rs::test_findings` already owns the global missing-test
+proof; no integration test invokes `rheo-read --public-tested`.
+
+Oracle: `cargo tree -p rheo-read` contains no `plugin-lsp`, the real
+architecture findings are 0, the relocated CLI/host check passes the four
+seeded fixtures, and `rheo-read --public-tested` refuses with a concrete
+`next`.
+
+For the proposal IR, Neon kept the **flat row first**, with two additions:
+`before_hashes` (a per-touched-path digest map; a later `accept 3` refuses
+`stale`) and `oracle` (a declared verification command/postcondition, or
+`Refused` for an unproven generation). The row id is deterministic from
+`(kind, spec citation, code citation)`, and a single logical fix that touches
+several files is **one atomic multi-file proposal**. A `Complex` pack is forced
+only when selective multi-accept lets distinct proposals conflict, subsume, or
+require one another across files — the P1 delete `foo` / P2 add `tests_foo`
+falsifier, or the real `reason_code` x3 prerequisite.
+
+## Second executed proposal — the architecture contradiction (C7.541)
+
+Neon’s option (b) is landed. `plugin-lsp` is removed from
+`crates/rheo-read/Cargo.toml`; the reader’s `public_tested` branch is a named
+refusal (`the code scan is owned by the CLI/host; run \`rheo report <dir>\``)
+with no scan. The global missing-test proof remains in
+`rheo-cli::arch::test_findings`, which already ran `plugin_lsp::scan_workspace`
+and the `ComplexProgram` obligation. `cargo tree -p rheo-read` contains **0**
+`plugin-lsp`; `report ./crates` now prints `architecture: none` and the
+unchanged `tests: 168 missing`. The real `arch::findings` is empty, and the
+real cross-derivation test uses the `missing_test` rows instead of the removed
+contradiction.
+
+The reader’s scoped `--public-tested` variant is removed with the dependency;
+the CLI’s global obligation is the product path. A host-scoped check is a
+follow-up, named rather than silently dropped.
+
+Oracle: reader lib **196**, CLI bin **105**, serve **43**, `transform_parity`
+**6**, `one_value` **1**, workspace clippy **0**, `cargo tree -p rheo-read`
+**0** `plugin-lsp`.

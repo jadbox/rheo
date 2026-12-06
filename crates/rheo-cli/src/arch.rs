@@ -483,22 +483,12 @@ mod tests {
     }
 
     #[test]
-    fn the_real_workspace_has_a_two_span_contradiction() {
+    fn the_real_workspace_has_no_no_link_contradiction() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let findings = findings(&root);
-        let finding = findings
-            .iter()
-            .find(|finding| finding.from == "rheo-read" && finding.to == "plugin-lsp")
-            .expect("rheo-read links plugin-lsp against the whitepaper");
         assert!(
-            finding.claim.contains("whitepaper.md:"),
-            "{}",
-            finding.claim
-        );
-        assert!(
-            finding.manifest.contains("Cargo.toml:"),
-            "{}",
-            finding.manifest
+            findings.is_empty(),
+            "the real workspace still links a plugin against the guide: {findings:?}"
         );
     }
 
@@ -600,11 +590,14 @@ mod tests {
             vec![r#"depends_on("rheo-read","plugin-bash")"#.to_string()],
             "the premise is the rule body grounded by the query: {bash:?}"
         );
-        assert!(
-            hypotheses.iter().all(
-                |hypothesis| !(hypothesis.from == "rheo-read" && hypothesis.to == "plugin-lsp")
-            ),
-            "a contradicted invariant is a finding, not a hypothesis"
+        let lsp = hypotheses
+            .iter()
+            .find(|hypothesis| hypothesis.from == "rheo-read" && hypothesis.to == "plugin-lsp")
+            .expect("a satisfied no-link invariant has its breaking premise as a hypothesis");
+        assert_eq!(
+            lsp.missing,
+            vec![r#"depends_on("rheo-read","plugin-lsp")"#.to_string()],
+            "the premise is the rule body grounded by the query: {lsp:?}"
         );
     }
 

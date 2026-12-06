@@ -700,7 +700,6 @@ dependencies = [
  "plugin-calc",
  "plugin-formalities",
  "plugin-lp",
- "plugin-lsp",
  "rheo-effect",
  "rheo-math",
  "rheo-reason",

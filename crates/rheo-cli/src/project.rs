@@ -1689,12 +1689,13 @@ mod tests {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let contracts = rheo_read::contracts::report(&root);
         let arch = crate::arch::findings(&root);
-        let (rows, refusals) = super::cross_derivations(&contracts, &arch, &[], &[]);
+        let tests = crate::arch::test_findings(&root);
+        let (rows, refusals) = super::cross_derivations(&contracts, &arch, &tests, &[]);
         assert!(!rows.is_empty(), "the real tree has a two-span derivation");
         assert!(refusals.is_empty(), "{refusals:?}");
         assert!(
-            rows.iter().any(|row| row.kind == "arch_contradiction"),
-            "the real guide/manifest contradiction is a row: {rows:?}"
+            rows.iter().any(|row| row.kind == "missing_test"),
+            "the real guide/test obligation is a row: {rows:?}"
         );
         assert!(
             rows.iter()

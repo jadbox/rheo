@@ -1128,89 +1128,10 @@ pub fn check_structural(
     }
 
     if public_tested {
-        let sentence = policy.lines().enumerate().find(|(_, line)| {
-            let lower = line.to_lowercase();
-            lower.contains("public function") && lower.contains("test")
-        });
-        if let Some((index, line)) = sentence {
-            let coverage = plugin_lsp::scan_workspace(root)?;
-            // Backticked crate names in the obligation declare its API
-            // surface; no name means the whole workspace. An unresolvable
-            // name refuses instead of silently widening the scope.
-            let scope = match declared_scope(line, &crates) {
-                Ok(scope) => scope,
-                Err(reason) => {
-                    refused.push(("public_tested".to_string(), reason));
-                    return Ok(StructuralReport {
-                        policy_file: policy_path.display().to_string(),
-                        root: root.display().to_string(),
-                        checked_manifests: manifests.len(),
-                        findings,
-                        refused,
-                    });
-                }
-            };
-            let in_scope = |relative_text: &str| match &scope {
-                Some(selected) => selected.iter().any(|member| {
-                    if member == "." {
-                        relative_text.starts_with("src/")
-                    } else {
-                        relative_text.starts_with(&format!("{member}/"))
-                    }
-                }),
-                None => {
-                    relative_text.starts_with("src/")
-                        || crates
-                            .iter()
-                            .any(|krate| relative_text.starts_with(&format!("{krate}/")))
-                }
-            };
-            let mut untested = 0usize;
-            for function in &coverage.untested {
-                let relative = function.file.strip_prefix(root).unwrap_or(&function.file);
-                let relative_text = relative.to_string_lossy();
-                if !in_scope(&relative_text) {
-                    continue;
-                }
-                untested += 1;
-                findings.push(StructuralFinding {
-                    predicate: "public_tested".to_string(),
-                    policy_file: policy_path.display().to_string(),
-                    policy_line: index + 1,
-                    policy_sentence: clean_policy_line(line),
-                    code_file: relative.display().to_string(),
-                    code_line: Some(function.line as usize),
-                    detail: format!(
-                        "public function `{}` is not reachable from a #[test]",
-                        function.name
-                    ),
-                    ok: false,
-                });
-            }
-            if untested == 0 {
-                let scope_text = scope
-                    .as_ref()
-                    .map(|selected| format!(" in {}", selected.join(", ")))
-                    .unwrap_or_default();
-                findings.push(StructuralFinding {
-                    predicate: "public_tested".to_string(),
-                    policy_file: policy_path.display().to_string(),
-                    policy_line: index + 1,
-                    policy_sentence: clean_policy_line(line),
-                    code_file: root.display().to_string(),
-                    code_line: None,
-                    detail: format!(
-                        "all public functions{scope_text} are reachable from a #[test]"
-                    ),
-                    ok: true,
-                });
-            }
-        } else {
-            refused.push((
-                "public_tested".to_string(),
-                "no `public function`/`test` sentence in the policy".to_string(),
-            ));
-        }
+        refused.push((
+            "public_tested".to_string(),
+            "the code scan is owned by the CLI/host; run `rheo report <dir>` (the reader does not link plugin-lsp)".to_string(),
+        ));
     }
 
     Ok(StructuralReport {
@@ -1222,40 +1143,6 @@ pub fn check_structural(
     })
 }
 
-/// The backticked crate names in a policy sentence declare its API surface.
-/// A name resolves to a workspace member by full path, crate directory name,
-/// or short name under `crates/`; an unresolved name refuses.
-fn declared_scope(sentence: &str, members: &[String]) -> Result<Option<Vec<String>>, String> {
-    let mut tokens = Vec::new();
-    let mut rest = sentence;
-    while let Some(start) = rest.find('`') {
-        let after = &rest[start + 1..];
-        let Some(end) = after.find('`') else {
-            break;
-        };
-        tokens.push(after[..end].trim().to_string());
-        rest = &after[end + 1..];
-    }
-    if tokens.is_empty() {
-        return Ok(None);
-    }
-    let mut selected = Vec::new();
-    for token in tokens {
-        let normalized = token.trim_end_matches('/');
-        let member = members.iter().find(|member| {
-            member.as_str() == normalized
-                || member.rsplit('/').next() == Some(normalized)
-                || member.as_str() == format!("crates/{normalized}")
-        });
-        let Some(member) = member else {
-            return Err(format!("scope `{token}` is not a workspace member"));
-        };
-        selected.push(member.clone());
-    }
-    selected.sort();
-    selected.dedup();
-    Ok(Some(selected))
-}
 
 fn clean_policy_line(line: &str) -> String {
     line.trim()
@@ -6543,76 +6430,20 @@ mod tests {
             clean.format_text()
         );
 
-        // Public-function coverage: `crates/a/src/lib.rs` has one public
-        // function and no test, then a test that calls it.
-        fs::create_dir_all(dir.join("crates/a/src")).unwrap();
-        fs::write(dir.join("crates/a/src/lib.rs"), "pub fn untested() {}\n").unwrap();
-        let uncovered = check_structural(&policy, &dir, true).expect("public");
+        // The reader does not link the LSP scanner; the check is the
+        // CLI/host's, and the reader refuses with a concrete next.
+        let moved = check_structural(&policy, &dir, true).expect("public");
         assert!(
-            uncovered.findings.iter().any(|finding| {
-                finding.predicate == "public_tested"
-                    && finding.code_file == "crates/a/src/lib.rs"
-                    && finding.code_line == Some(1)
-            }),
-            "{uncovered:?}"
+            moved.refused.iter().any(|(predicate, detail)| predicate == "public_tested"
+                && detail.contains("rheo report")),
+            "{moved:?}"
         );
-        fs::write(
-            dir.join("crates/a/src/lib.rs"),
-            "pub fn untested() {}\n\n#[test]\nfn checks() { untested(); }\n",
-        )
-        .unwrap();
-        let covered = check_structural(&policy, &dir, true).expect("covered");
         assert!(
-            !covered
+            moved
                 .findings
                 .iter()
-                .any(|finding| finding.predicate == "public_tested" && !finding.ok),
-            "{covered:?}"
-        );
-
-        // A declared scope restricts the obligation to the named members.
-        fs::create_dir_all(dir.join("crates/b/src")).unwrap();
-        fs::write(dir.join("crates/a/src/lib.rs"), "pub fn untested_a() {}\n").unwrap();
-        fs::write(dir.join("crates/b/src/lib.rs"), "pub fn untested_b() {}\n").unwrap();
-        fs::write(
-            dir.join("AGENTS.md"),
-            "The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.\n\
-             package, add it to `default-members` too: a stale reader.\n\
-             Every public function in `b` must have a test.\n",
-        )
-        .unwrap();
-        let scoped = check_structural(&policy, &dir, true).expect("scoped");
-        assert!(
-            scoped.findings.iter().any(|finding| {
-                finding.predicate == "public_tested"
-                    && finding.code_file == "crates/b/src/lib.rs"
-                    && !finding.ok
-            }),
-            "{scoped:?}"
-        );
-        assert!(
-            !scoped.findings.iter().any(|finding| {
-                finding.predicate == "public_tested" && finding.code_file == "crates/a/src/lib.rs"
-            }),
-            "{scoped:?}"
-        );
-
-        // An unresolvable scope refuses instead of widening.
-        fs::write(
-            dir.join("AGENTS.md"),
-            "The core is CPU-only: no `wgpu`.\n\
-             add it to `default-members`.\n\
-             Every public function in `nowhere` must have a test.\n",
-        )
-        .unwrap();
-        let bad_scope = check_structural(&policy, &dir, true).expect("bad scope");
-        assert!(
-            bad_scope
-                .refused
-                .iter()
-                .any(|(predicate, detail)| predicate == "public_tested"
-                    && detail.contains("nowhere")),
-            "{bad_scope:?}"
+                .all(|finding| finding.predicate != "public_tested"),
+            "{moved:?}"
         );
 
         // A missing policy sentence refuses rather than guessing.
