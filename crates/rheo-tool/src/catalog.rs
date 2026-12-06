@@ -113,6 +113,20 @@ impl Catalog {
             .ok_or_else(|| format!("tool_undeclared: `{name}` is not declared"))
     }
 
+    /// Record a discovered spec. A duplicate name refuses; the caller decides
+    /// whether that is a declaration error or a namespace collision.
+    pub fn insert(&mut self, spec: ToolSpec) -> Result<(), String> {
+        if self.entries.contains_key(&spec.name) {
+            return Err(format!("tool_duplicate: `{}` is declared twice", spec.name));
+        }
+        self.entries.insert(spec.name.clone(), spec);
+        Ok(())
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
     /// The declared names, for the research heuristic. Exact-name selection
     /// still goes through `get`.
     pub fn names(&self) -> Vec<String> {
@@ -162,6 +176,15 @@ fn capability_of(name: &str, origin: Origin) -> Capability {
     } else {
         Capability::Other
     }
+}
+
+/// The capability a declared name carries, before its origin is known.
+pub fn capability(name: &str) -> Capability {
+    CAPABILITIES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, capability)| *capability)
+        .unwrap_or(Capability::Other)
 }
 
 #[cfg(test)]
