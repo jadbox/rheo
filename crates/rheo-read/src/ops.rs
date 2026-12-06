@@ -4689,9 +4689,13 @@ pub fn compact_prose_with_pack(
     let mut kept_by_page: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut span_index: Vec<(usize, (usize, usize), SentenceClass)> = Vec::new();
 
+    let sentence_loop_start = std::time::Instant::now();
+    let mut span_parse_ns = 0u128;
     for page in reader::pages(&slice_text) {
+        let span_start = std::time::Instant::now();
         let page_spans = reader::sentence_spans(&page.text);
         let page_sentences = reader::sentences(&page.text);
+        span_parse_ns += span_start.elapsed().as_nanos();
         for ((start, end), sent) in page_spans.into_iter().zip(page_sentences) {
             let line = page.text[..start].matches('\n').count() + 1;
             let key = (page.number, sent.clone());
@@ -4938,7 +4942,14 @@ pub fn compact_prose_with_pack(
         }
     }
 
+    if profile {
+        eprintln!(
+            "profile sentence loop: {} ms",
+            sentence_loop_start.elapsed().as_millis()
+        );
+    }
     // Integrated illogicality weed: consistency::check + plugin_lp::prose findings.
+    let weed_start = std::time::Instant::now();
     let mut weed_findings = Vec::new();
     let (start_p, end_p) = page_range.unwrap_or((1, usize::MAX));
     let check_scope = Scope {
@@ -5074,7 +5085,12 @@ pub fn compact_prose_with_pack(
         emitted
     };
     if profile {
-        eprintln!("profile sentence ledger: {} ms", ledger_start.elapsed().as_millis());
+        eprintln!(
+            "profile sentence ledger: {} ms (span parse {} ms, weed {} ms)",
+            ledger_start.elapsed().as_millis(),
+            span_parse_ns / 1_000_000,
+            weed_start.elapsed().as_millis()
+        );
     }
     let near_start = std::time::Instant::now();
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
