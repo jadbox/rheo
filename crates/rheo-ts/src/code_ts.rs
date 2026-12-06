@@ -780,10 +780,7 @@ fn build_transform(
 /// keyOf(item); const bucket = groups[key]; if (bucket) bucket.push(item);
 /// else groups[key] = [item]; } return groups`. The seed, the key, and the
 /// append are the mechanism; the bucket name is syntax.
-fn group_by(
-    source: &str,
-    statements: &[tree_sitter::Node],
-) -> Option<rheo_reason::adapter::Body> {
+fn group_by(source: &str, statements: &[tree_sitter::Node]) -> Option<rheo_reason::adapter::Body> {
     if statements.len() != 3 {
         return None;
     }
@@ -894,13 +891,7 @@ fn pushes(source: &str, node: tree_sitter::Node, receiver: &str, value: &str) ->
     values.len() == 1 && text(source, values[0]).trim() == value
 }
 
-fn assigns(
-    source: &str,
-    node: tree_sitter::Node,
-    groups: &str,
-    key: &str,
-    item: &str,
-) -> bool {
+fn assigns(source: &str, node: tree_sitter::Node, groups: &str, key: &str, item: &str) -> bool {
     let Some(assignment) = one_expression(node) else {
         return false;
     };
@@ -2746,7 +2737,9 @@ pub(crate) fn function_node<'t>(
     src: &str,
     name: &str,
 ) -> Option<tree_sitter::Node<'t>> {
-    binding_for(tree, src, name).ok().map(|binding| binding.node)
+    binding_for(tree, src, name)
+        .ok()
+        .map(|binding| binding.node)
 }
 
 fn binding_for<'t>(
@@ -5243,7 +5236,9 @@ pub fn synthesize_spec_in(
             body: expression.to_string(),
         });
     }
-    Ok(made)
+    // An expression arrow whose body is multi-line and not parenthesized has
+    // no stated spelling; emitting a braced body would silently re-spell it.
+    Err("an expression-bodied arrow's multi-line body is not declared".to_string())
 }
 
 fn synthesize_braced(
@@ -8693,6 +8688,32 @@ mod fence_tests {
             "{}",
             made.source
         );
+    }
+}
+
+#[cfg(test)]
+mod arrow_tests {
+    use super::*;
+
+    #[test]
+    fn a_multiline_expression_arrow_refuses_by_name() {
+        let spec = rheo_reason::adapter::project_prose("body", "`f` returns `x > 0 ?\n  1 : 0`.")
+            .expect("spec");
+        let error = synthesize_spec_in(&spec, "const f = (x: number) =>", true)
+            .expect_err("a multi-line expression arrow has no stated spelling");
+        assert!(error.contains("multi-line body"), "{error}");
+    }
+
+    #[test]
+    fn a_single_expression_arrow_is_exact() {
+        let source = "const f = (x: number) => x > 0 ? 1 : 0;\n";
+        let prose = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("body", &prose).expect("project");
+        let (start, end) = function_range(source, "f").expect("range");
+        let slice = &source[start..end];
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(made.source, source);
     }
 }
 
