@@ -167,10 +167,32 @@ Each task lands with one gate and one falsifier:
    the same `Inform` projection with `Basis::Declared`; its strings are
    declared facts, not template hacks.
 
+## Second opinion (Neon)
+
+Before 10.1, ask Neon (the Hydrogen model, `skills.md`) whether the
+envelope-projected `ResponseKind` table is the right seam, or whether the
+catalog should be a `Complex` pack from the start. This is a design question,
+not an implementation one; the reply is advisory and must be confirmed against
+the source or a measured gate.
+
+```bash
+agy -p "<one concrete question>" --model gemini-4-neon --mode plan
+```
+
+Give it `docs/whitepaper.md`, `docs/philosophy.md`, `docs/testing.md`, and this
+decision. Save the prompt and reply under
+`docs/brainstorming/2026-12-06-milestone-10-neon-{prompt,reply}.md`. At most
+one or two hard questions per prompt.
+
 ## Tasks
 
 - **10.0 Plan (this decision).** Assess `personality.md`; write the response
   law, catalog, and gates; add the milestone to `tasks.md`. Lands now.
+- **10.0a Neon second opinion (before 10.1).** Ask Neon via `skills.md` whether
+  the response-projection seam is right: the envelope-derived `ResponseKind`
+  table versus a `Complex` pack from the start. Record the prompt/reply under
+  `docs/brainstorming/2026-12-06-milestone-10-neon-{prompt,reply}.md`; accept
+  or refuse the advice with a stated reason. Advisory only.
 - **10.1 `Response`/`Act`/`Stance` in `rheo-effect`.** The envelope carries a
   response projection; the CLI and service share it. Gate: one answer renders
   one `Response` with the envelope’s `next` and bases unchanged.
