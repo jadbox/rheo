@@ -4094,6 +4094,15 @@ fn invariance_base(original_slice: &str, graph: &GraphReport) -> InvarianceBase 
     }
 }
 
+fn profile_hash(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 fn verify_with_base(
     base: &InvarianceBase,
     compacted_text: &str,
@@ -4103,6 +4112,13 @@ fn verify_with_base(
 ) -> InvarianceCheck {
     let profile = std::env::var_os("RHEO_PROFILE").is_some();
     let lap = std::time::Instant::now();
+    if profile {
+        eprintln!(
+            "  verify candidate: {} bytes, fnv {:016x}",
+            compacted_text.len(),
+            profile_hash(compacted_text.as_bytes())
+        );
+    }
     let after_idx = index::build_filtered(compacted_text, roster, Some(wordnet));
     let after_norm = page_normalized_text(compacted_text);
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
