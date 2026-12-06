@@ -123,6 +123,21 @@ impl Catalog {
         Ok(())
     }
 
+    /// Merge another catalog. A name declared by both sources refuses; there
+    /// is no last-wins shadowing.
+    pub fn extend(&mut self, other: &Catalog) -> Result<(), String> {
+        for spec in other.entries.values() {
+            if self.entries.contains_key(&spec.name) {
+                return Err(format!(
+                    "tool_duplicate: `{}` is declared by two sources",
+                    spec.name
+                ));
+            }
+            self.entries.insert(spec.name.clone(), spec.clone());
+        }
+        Ok(())
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.entries.contains_key(name)
     }

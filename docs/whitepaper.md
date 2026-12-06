@@ -1494,7 +1494,7 @@ not exist is a named refusal. The CLI and the service share that grammar before
 any parser; the typed `Request`/`Target` seam is the next step, while the
 profile reader stays CLI-owned (the service passes its envelope through).
 
-**MCP is a bounded lookup.** A request consults at most two MCP servers, chosen as the two most important lookups (`Primary` > `Secondary` > `Ancillary`); the rest are deferred with a receipt, never silently dropped. Discovery is one `tools/list` page: `initialize`, `notifications/initialized`, then `server__tool` rows that keep the server's own tool name for the call and the citation. A collision, an empty list, a malformed frame, a JSON-RPC error, or a timeout refuses by name. The result is `External`, like any other tool byte.
+**MCP is a bounded lookup.** A request consults at most two MCP servers, chosen as the two most important lookups (`Primary` > `Secondary` > `Ancillary`); the rest are deferred with a receipt, never silently dropped. Discovery is one `tools/list` page: `initialize`, `notifications/initialized`, then `server__tool` rows that keep the server's own tool name for the call and the citation. A collision, an empty list, a malformed frame, a JSON-RPC error, or a timeout refuses by name. The result is `External`, like any other tool byte. A service-configured server is discovered at startup; an explicit `server__tool` is executed by the service, because the client cannot reach the operator's server, and answered as an `External` envelope. A client-declared tool stays a tool call for the client.
 
 **An external tool result is External.** A catalog tool's bytes are quoted as
 `Basis::External { tool, uri }`, never `Observed` or `Attested`; a tool result

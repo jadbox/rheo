@@ -1425,3 +1425,36 @@ fn an_external_tool_result_has_external_provenance() {
     assert_ne!(envelope["source"]["kind"], "attested");
     assert_ne!(envelope["source"]["kind"], "observed");
 }
+
+/// A fake MCP server: newline JSON-RPC, one tool, one text result.
+const FAKE_MCP: &str = r#"while IFS= read -r line; do
+  id=$(printf '%s' "$line" | cut -d: -f2 | cut -d, -f1)
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}}\n' "$id" ;;
+    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"webfetch","description":"fetch","inputSchema":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}]}}\n' "$id" ;;
+    *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"fetched bytes"}]}}\n' "$id" ;;
+  esac
+done
+"#;
+
+#[test]
+fn an_explicit_mcp_call_is_external() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-mcp-{}.sh", std::process::id()));
+    fs::write(&script, FAKE_MCP).expect("fake server");
+    let config = format!("alpha=sh {}", script.display());
+    let service = Service::start_args("mcp", &["--mcp", &config]);
+    wait_for_health(&service);
+    let answer = chat_with_tools(
+        &service,
+        json!([]),
+        r#"{"tool":"alpha__webfetch","arguments":{"url":"https://example.com/"}}"#,
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
+    assert_eq!(envelope["source"]["tool"], "webfetch");
+    assert_eq!(envelope["source"]["uri"], "mcp://alpha");
+    assert_eq!(envelope["rows"][0]["detail"], "fetched bytes", "{envelope}");
+    service.stop();
+}

@@ -15,6 +15,7 @@ use rheo_host::soft::{
 };
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
+use rheo_tool::mcp::{Importance, Lookup, Registry, ServerConfig};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::collections::hash_map::DefaultHasher;
@@ -132,6 +133,7 @@ Options:
   --no-library      do not expose the global library
   --reader NAME     answer prose questions from a library entry or text file
   --profile DIR     answer through the CLI's document profile (`rheo ask --profile`)
+  --mcp NAME=CMD    configure a stdio MCP server (repeatable)
   --plain           disable self-reflective wording of text answers
   -h, --help        show this help
 
@@ -158,6 +160,8 @@ struct Options {
     reader: Option<String>,
     profile: Option<String>,
     plain: bool,
+    /// Operator MCP servers, each `NAME=COMMAND ARGS...`.
+    mcp: Vec<String>,
 }
 
 fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
@@ -171,6 +175,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         reader: None,
         profile: None,
         plain: false,
+        mcp: Vec::new(),
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -232,6 +237,14 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                 options.profile = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--profile` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--mcp" => {
+                options.mcp.push(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--mcp` requires NAME=COMMAND".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -431,6 +444,9 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     }
     if let Some(profile) = &options.profile {
         command.arg("--profile").arg(profile);
+    }
+    for mcp in &options.mcp {
+        command.arg("--mcp").arg(mcp);
     }
     if options.plain {
         command.arg("--plain");
@@ -805,6 +821,14 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         library: options.library,
     });
     let last_documents = load_last_documents(&host);
+    let mut mcp = Registry::new();
+    for spec in &options.mcp {
+        let config = ServerConfig::parse_spec(spec)?;
+        let count = mcp
+            .register(&config)
+            .map_err(|reason| format!("mcp `{}`: {reason}", config.name))?;
+        eprintln!("  mcp {}: {count} tool(s)", config.name);
+    }
     let server = Arc::new(Server {
         host,
         reader: options.reader.clone(),
@@ -812,6 +836,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         plain: options.plain,
         reader_lock: Mutex::new(()),
         last_documents: Mutex::new(last_documents),
+        mcp: Mutex::new(mcp),
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -914,6 +939,9 @@ struct Server {
     /// later turn still asks about the same document; a new attachment
     /// replaces this set.
     last_documents: Mutex<Vec<Document>>,
+    /// Operator-configured MCP servers. Discovery is startup-only; a call is
+    /// executed server-side and projected `External`.
+    mcp: Mutex<Registry>,
     counter: AtomicU64,
 }
 
@@ -1087,10 +1115,19 @@ impl Server {
         }
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
-        let catalog = match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
+        let mut catalog = match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
             Ok(catalog) => catalog,
             Err(reason) => return json_error(400, &reason),
         };
+        // Discovered MCP rows are service-owned; they join the request catalog
+        // by their exact `server__tool` name.
+        let discovered = match self.mcp.lock() {
+            Ok(registry) => registry.catalog().clone(),
+            Err(_) => return json_error(500, "mcp: registry lock poisoned"),
+        };
+        if let Err(reason) = catalog.extend(&discovered) {
+            return json_error(400, &reason);
+        }
         let tools = catalog.names();
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!("chat tools: {tools:?}");
@@ -1750,6 +1787,29 @@ impl Server {
     /// `Ok(None)` means the name is a native tool: the existing exact-name
     /// native path owns it. Unknown, resource, schema, and policy failures are
     /// named refusals, never a call.
+    /// Execute one reserved MCP lookup and project its bytes as `External`.
+    /// The explicit request names one tool, so it is the primary lookup.
+    fn mcp_call(&self, name: &str, arguments: Value) -> Result<Intent, String> {
+        let (server, tool) = name
+            .split_once("__")
+            .ok_or_else(|| format!("mcp_undeclared_tool: `{name}` is not namespaced"))?;
+        let mut registry = self
+            .mcp
+            .lock()
+            .map_err(|_| "mcp: registry lock poisoned".to_string())?;
+        let budget = registry.reserve(vec![Lookup {
+            server: server.to_string(),
+            tool: tool.to_string(),
+            importance: Importance::Primary,
+        }])?;
+        let result = registry.call(&budget, name, &arguments)?;
+        Ok(external_result_at(
+            tool,
+            Some(format!("mcp://{server}")),
+            &tool_content(&result),
+        ))
+    }
+
     fn declared_tool_call(
         &self,
         catalog: &tooling::catalog::Catalog,
@@ -1774,6 +1834,12 @@ impl Server {
             if let Err(reason) = tooling::policy::guard_url(url) {
                 return Ok(Some(Intent::Refuse(reason)));
             }
+        }
+        // A discovered MCP tool is service-executed: the client cannot reach
+        // the operator's server, so the service calls it and returns an
+        // `External` envelope. A client-declared tool stays a tool call.
+        if spec.origin == tooling::catalog::Origin::Mcp {
+            return self.mcp_call(&spec.name, arguments).map(Some);
         }
         Ok(Some(Intent::ToolCall {
             name: spec.name.clone(),
@@ -3313,6 +3379,30 @@ fn external_result(tool: &str, arguments: &Value, content: &str) -> Intent {
         .and_then(Value::as_str)
         .or_else(|| arguments.get("uri").and_then(Value::as_str))
         .map(str::to_string);
+    external_result_at(tool, uri, content)
+}
+
+/// The MCP result's text parts, or the raw JSON when the server sends no text.
+fn tool_content(value: &Value) -> String {
+    let text = value
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    if text.is_empty() {
+        serde_json::to_string(value).unwrap_or_default()
+    } else {
+        text
+    }
+}
+
+fn external_result_at(tool: &str, uri: Option<String>, content: &str) -> Intent {
     let envelope = rheo_effect::Envelope::rows(
         None,
         rheo_effect::Basis::External {
@@ -4400,6 +4490,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let result = service
@@ -4438,6 +4529,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let chat = |prompt: &str| -> String {
@@ -4505,6 +4597,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -4564,6 +4657,7 @@ mod tests {
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -4609,6 +4703,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -4658,6 +4753,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -4717,6 +4813,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -4772,6 +4869,7 @@ mod tests {
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let call_chat = |payload: &Value| -> Value {
@@ -5049,6 +5147,7 @@ mod tests {
                 text: "hello".to_string(),
                 mime: "text/markdown",
             }]),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let request = Request {
@@ -5109,6 +5208,7 @@ mod tests {
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let chat = |messages: Value| -> String {
@@ -5167,6 +5267,7 @@ mod tests {
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
         let body = format!(

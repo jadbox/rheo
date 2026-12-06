@@ -26,6 +26,21 @@ impl ServerConfig {
         })
     }
 
+    /// Parse the operator spelling `NAME=COMMAND ARGS...`. The command line is
+    /// split with shell quoting (single, double, and backslash) but is never
+    /// handed to a shell.
+    pub fn parse_spec(spec: &str) -> Result<Self, String> {
+        let (name, line) = spec
+            .split_once('=')
+            .ok_or_else(|| format!("mcp_config: `{spec}` is not NAME=COMMAND"))?;
+        let mut argv = split_command(line).map_err(|error| format!("mcp_config: {error}"))?;
+        if argv.is_empty() {
+            return Err(format!("mcp_config: `{name}` has no command"));
+        }
+        let command = argv.remove(0);
+        Ok(Self::new(name, command)?.with_args(argv))
+    }
+
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
         self
@@ -59,6 +74,67 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Split one command line. Quotes group; a backslash escapes outside single
+/// quotes. No expansion, no shell.
+fn split_command(line: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    word.push(ch);
+                }
+            }
+            Some(_) => {
+                if ch == '"' {
+                    quote = None;
+                } else if ch == '\\' {
+                    if let Some(next) = chars.next() {
+                        word.push(next);
+                    }
+                } else {
+                    word.push(ch);
+                }
+            }
+            None => match ch {
+                '\'' | '"' => {
+                    quote = Some(ch);
+                    started = true;
+                }
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        word.push(next);
+                        started = true;
+                    }
+                }
+                ch if ch.is_whitespace() => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                _ => {
+                    word.push(ch);
+                    started = true;
+                }
+            },
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote".to_string());
+    }
+    if started {
+        words.push(word);
+    }
+    Ok(words)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +145,16 @@ mod tests {
         for name in ["", "Files", "a__b", "a-b", "a b"] {
             assert!(ServerConfig::new(name, "server").is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_spec_is_an_argv_without_a_shell() {
+        let config = ServerConfig::parse_spec("files=npx -y '@scope/server mcp'").expect("spec");
+        assert_eq!(config.name, "files");
+        assert_eq!(config.command, "npx");
+        assert_eq!(config.args, ["-y", "@scope/server mcp"]);
+        assert!(ServerConfig::parse_spec("files=npx 'unterminated").is_err());
+        assert!(ServerConfig::parse_spec("files").is_err());
+        assert!(ServerConfig::parse_spec("=npx").is_err());
     }
 }

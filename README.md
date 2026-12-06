@@ -203,6 +203,12 @@ cargo build --release
 
 # Foreground (for a container or a supervisor).
 ./rheo serve run --bind 127.0.0.1:8787 --root . --reader books
+
+# One operator-configured stdio MCP server. Discovered tools are exposed as
+# `server__tool`; an explicit call is executed by the service and answered as
+# an `External` envelope. Repeat --mcp for up to two servers per request.
+./rheo serve start --bind 127.0.0.1:8787 --root . \
+  --mcp 'docs=npx -y @modelcontextprotocol/server-filesystem /srv/docs'
 ```
 
 Point any OpenAI client at it:
