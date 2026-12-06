@@ -4038,6 +4038,10 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
     if let Some(filter) = filter {
         command.arg(filter);
     }
+    // Serial: the write-gate tests spawn the CLI and write fixtures; under the
+    // default parallel harness they interfere, so a good rewrite is reverted
+    // by a flaky test. The gate must be deterministic.
+    command.args(["--", "--test-threads=1"]);
     let output = command
         .current_dir(dir)
         .env_remove("CARGO_TARGET_DIR")
@@ -4047,8 +4051,9 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "cargo test failed in {}:\n{}",
+            "cargo test failed in {}:\n{}{}",
             dir.display(),
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         ))
     }
