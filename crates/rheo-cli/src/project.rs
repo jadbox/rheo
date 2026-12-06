@@ -77,6 +77,120 @@ pub(crate) fn discover(root: &Path) -> Option<&'static ProjectProfile> {
     })
 }
 
+/// One cross-projection derivation: a conclusion and the two spans that
+/// justify it. A row is admitted only with both citations; one side is a
+/// named refusal, never a row. The kinds are the join shapes S5.2 already
+/// computes, not a second checker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CrossDerivation {
+    pub kind: &'static str,
+    pub left: String,
+    pub right: String,
+    pub conclusion: String,
+}
+
+/// A refused derivation and why. A refusal is not a row and never a ratio.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CrossRefusal {
+    pub kind: &'static str,
+    pub reason: &'static str,
+}
+
+impl CrossDerivation {
+    /// The one two-citation guard every kind passes through. An empty left or
+    /// right span is refused, so a fabricated one-sided finding cannot become
+    /// a row.
+    pub(crate) fn new(
+        kind: &'static str,
+        left: &str,
+        right: &str,
+        conclusion: String,
+    ) -> Result<Self, CrossRefusal> {
+        if left.trim().is_empty() || right.trim().is_empty() {
+            return Err(CrossRefusal {
+                kind,
+                reason: "a derivation needs a left and a right citation",
+            });
+        }
+        Ok(Self {
+            kind,
+            left: left.to_string(),
+            right: right.to_string(),
+            conclusion,
+        })
+    }
+}
+
+/// Project the already-computed cross-projection results into one ledger:
+/// a contract proof is a positive `contract_pair`, a contract violation a
+/// two-span `contract_finding`, an architecture contradiction, a missing
+/// test, and a satisfied invariant's typed premise (`hypothesis`). No scan,
+/// no new checker: the rows are the existing findings.
+fn cross_derivations(
+    contracts: &rheo_read::contracts::ContractReport,
+    arch: &[crate::arch::ArchFinding],
+    tests: &[crate::arch::TestFinding],
+    hypotheses: &[crate::arch::ArchHypothesis],
+) -> (Vec<CrossDerivation>, Vec<CrossRefusal>) {
+    let mut rows = Vec::new();
+    let mut refusals = Vec::new();
+    let mut push = |kind: &'static str, left: &str, right: &str, conclusion: String| {
+        match CrossDerivation::new(kind, left, right, conclusion) {
+            Ok(row) => rows.push(row),
+            Err(refusal) => refusals.push(refusal),
+        }
+    };
+    for proof in &contracts.proofs {
+        push(
+            "contract_pair",
+            &proof.doc,
+            &proof.body,
+            format!("{} meets its doc contract ({})", proof.name, proof.law),
+        );
+    }
+    for finding in &contracts.findings {
+        push(
+            "contract_finding",
+            &finding.doc,
+            &finding.body,
+            format!("the body is weaker than the doc ({})", finding.law),
+        );
+    }
+    for finding in arch {
+        push(
+            "arch_contradiction",
+            &finding.claim,
+            &finding.manifest,
+            format!(
+                "{} -> {} contradicts the declared no-link",
+                finding.from, finding.to
+            ),
+        );
+    }
+    for finding in tests {
+        push(
+            "missing_test",
+            &finding.claim,
+            &format!("{} ({})", finding.file, finding.name),
+            format!("{} has no covering test", finding.name),
+        );
+    }
+    for hypothesis in hypotheses {
+        push(
+            "hypothesis",
+            &hypothesis.claim,
+            &hypothesis.missing.join(", "),
+            format!(
+                "{} -> {} holds unless {}",
+                hypothesis.from,
+                hypothesis.to,
+                hypothesis.missing.join(", ")
+            ),
+        );
+    }
+    (rows, refusals)
+}
+
 /// `report <dir>`: the project report, read-only, with the guide picked up
 /// from the root `README.md` and the whitepaper in the root or `docs/`.
 /// A bare `report` is `.`.
@@ -371,6 +485,23 @@ fn report(dir: &Path) -> Result<(), String> {
                 hypothesis.to,
                 hypothesis.missing.join(", ")
             );
+        }
+    }
+    // S5.2 option A: one cross-projection derivation ledger. Each row joins
+    // the prose/guide span to the manifest or body span the existing checks
+    // already cite; a one-sided derivation is a named refusal, never a row.
+    let (cross, cross_refused) = cross_derivations(&contract_report, &arch, &tests, &hypotheses);
+    println!("cross-derivations: {}", cross.len());
+    for row in &cross {
+        println!(
+            "  {}: {} -> {} — {}",
+            row.kind, row.left, row.right, row.conclusion
+        );
+    }
+    if !cross_refused.is_empty() {
+        println!("cross-refusals: {}", cross_refused.len());
+        for refusal in &cross_refused {
+            println!("  {}: {}", refusal.kind, refusal.reason);
         }
     }
     // The semantic frontier: each guide-named operation is checked against
@@ -1455,5 +1586,49 @@ mod tests {
         fs::write(node.join("package.json"), "{\"scripts\":{\"test\":\"x\"}}").expect("manifest");
         assert_eq!(discover(&node).map(|profile| profile.name), Some("node"));
         let _ = fs::remove_dir_all(&node);
+    }
+
+    #[test]
+    fn a_derivation_without_a_right_citation_is_refused() {
+        use super::CrossDerivation;
+        let refusal = CrossDerivation::new(
+            "missing_test",
+            "docs/whitepaper.md:12",
+            "",
+            "orphan has no covering test".to_string(),
+        )
+        .expect_err("a one-sided derivation must refuse");
+        assert_eq!(refusal.kind, "missing_test");
+        assert!(refusal.reason.contains("right"), "{refusal:?}");
+
+        // The same finding with both spans is the row.
+        let row = CrossDerivation::new(
+            "missing_test",
+            "docs/whitepaper.md:12",
+            "src/lib.rs:3 (orphan)",
+            "orphan has no covering test".to_string(),
+        )
+        .expect("both citations admit");
+        assert_eq!(row.kind, "missing_test");
+        assert!(!row.left.is_empty() && !row.right.is_empty());
+    }
+
+    #[test]
+    fn the_real_tree_projects_a_cross_derivation() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let contracts = rheo_read::contracts::report(&root);
+        let arch = crate::arch::findings(&root);
+        let (rows, refusals) = super::cross_derivations(&contracts, &arch, &[], &[]);
+        assert!(!rows.is_empty(), "the real tree has a two-span derivation");
+        assert!(refusals.is_empty(), "{refusals:?}");
+        assert!(
+            rows.iter().any(|row| row.kind == "arch_contradiction"),
+            "the real guide/manifest contradiction is a row: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .all(|row| !row.left.is_empty() && !row.right.is_empty()),
+            "{rows:?}"
+        );
     }
 }
