@@ -1136,13 +1136,14 @@ fn load_ask_document(
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
         None => None,
     };
+    let lexicon = rheo_read::wordnet::lexicon_digest(Path::new(wordnet));
     let wordnet = match states {
         Some(path) => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?
             .with_states(rheo_read::states::States::load(Path::new(path))?),
         None => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?,
     };
     let ledger_dir = cache_dir.join(format!(
-        "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
+        "ledger-{document_hash:016x}-{roster_hash:016x}-l{lexicon:016x}-v{READER_VERSION}"
     ));
     let cached = match (
         index::IndexReport::load(&ledger_dir),

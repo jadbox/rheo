@@ -12,6 +12,27 @@ pub fn shared_cache_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-lexicon"))
 }
 
+/// The four WordNet data files' content digest, for a cache key. A changed
+/// lexicon must invalidate a ledger; the file name is part of the digest so a
+/// rename is a change too.
+pub fn lexicon_digest(dir: &Path) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
+        for byte in file.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        let Ok(bytes) = std::fs::read(dir.join(file)) else {
+            continue;
+        };
+        for byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
+}
+
 pub struct WordNet {
     /// Sorted lemma membership. Always present; the ask path needs only this.
     lemmas: Vec<String>,
@@ -980,5 +1001,25 @@ mod tests {
         assert!(wordnet.is_antonym("open", "closed"));
         assert!(!wordnet.is_antonym("open", "open"));
         assert_eq!(wordnet.states().loaded(), 0);
+    }
+}
+
+#[cfg(test)]
+mod lexicon_digest_tests {
+    use super::lexicon_digest;
+
+    #[test]
+    fn the_lexicon_digest_changes_with_the_data() {
+        let dir = std::env::temp_dir().join(format!("rheo-wn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("data.noun"), "a").expect("noun");
+        let first = lexicon_digest(&dir);
+        std::fs::write(dir.join("data.noun"), "b").expect("noun");
+        let second = lexicon_digest(&dir);
+        assert_ne!(first, second);
+        std::fs::write(dir.join("data.verb"), "c").expect("verb");
+        assert_ne!(second, lexicon_digest(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
