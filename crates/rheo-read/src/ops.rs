@@ -3939,6 +3939,80 @@ fn content_words(text: &str) -> BTreeSet<String> {
 /// contained in another (at least four, and at least 70% of the smaller).
 /// Bibliographic lines and page furniture are excluded; a candidate is never a
 /// cut.
+/// The exact near-duplicate pairs. A pair needs `inter >= 4` and 70% of the
+/// smaller set. Probe the globally rarest `s - ceil(0.7 s) + 1` words of the
+/// smaller row: if the overlap is at least `ceil(0.7 s)`, that prefix cannot
+/// be disjoint from the other row. The candidate list is therefore a superset
+/// of the true pairs; the same intersection check keeps it exact.
+fn near_pairs(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, usize, usize)> {
+    let mut frequency: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, _, words) in rows {
+        for word in words {
+            *frequency.entry(word.as_str()).or_default() += 1;
+        }
+    }
+    let mut postings: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, (_, _, words)) in rows.iter().enumerate() {
+        for word in words {
+            postings.entry(word.as_str()).or_default().push(index);
+        }
+    }
+    let mut pairs = Vec::new();
+    for (i, (_, _, a)) in rows.iter().enumerate() {
+        let size = a.len();
+        if size < 4 {
+            continue;
+        }
+        let required = (7 * size + 9) / 10;
+        let prefix_len = size - required + 1;
+        let mut prefix: Vec<&str> = a.iter().map(String::as_str).collect();
+        prefix.sort_by_key(|word| frequency.get(word).copied().unwrap_or(usize::MAX));
+        let mut candidates: BTreeSet<usize> = BTreeSet::new();
+        for word in prefix.into_iter().take(prefix_len) {
+            if let Some(ids) = postings.get(word) {
+                for &j in ids {
+                    if j != i {
+                        candidates.insert(j);
+                    }
+                }
+            }
+        }
+        for j in candidates {
+            let b = &rows[j].2;
+            // i is the smaller row, or the equal row with the lower index; a
+            // smaller (or equal higher-index) j is handled when j is processed.
+            if b.len() < size || (b.len() == size && j < i) || a == b {
+                continue;
+            }
+            let inter = a.intersection(b).count();
+            if inter >= 4 && inter * 10 >= size * 7 {
+                pairs.push((inter, size, i.min(j), i.max(j)));
+            }
+        }
+    }
+    pairs
+}
+
+#[cfg(test)]
+fn near_pairs_naive(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, usize, usize)> {
+    let mut pairs = Vec::new();
+    for i in 0..rows.len() {
+        for j in i + 1..rows.len() {
+            let (_, _, a) = &rows[i];
+            let (_, _, b) = &rows[j];
+            if a.len() < 4 || b.len() < 4 || a == b {
+                continue;
+            }
+            let inter = a.intersection(b).count();
+            let smaller = a.len().min(b.len());
+            if inter >= 4 && inter * 10 >= smaller * 7 {
+                pairs.push((inter, smaller, i, j));
+            }
+        }
+    }
+    pairs
+}
+
 fn near_duplicates(sentences: &[CompactSentence]) -> (Vec<NearDuplicate>, usize) {
     let rows: Vec<(usize, String, BTreeSet<String>)> = sentences
         .iter()
@@ -3956,21 +4030,7 @@ fn near_duplicates(sentences: &[CompactSentence]) -> (Vec<NearDuplicate>, usize)
             )
         })
         .collect();
-    let mut pairs: Vec<(usize, usize, usize, usize)> = Vec::new();
-    for i in 0..rows.len() {
-        for j in i + 1..rows.len() {
-            let (_, _, a) = &rows[i];
-            let (_, _, b) = &rows[j];
-            if a.len() < 4 || b.len() < 4 || a == b {
-                continue;
-            }
-            let inter = a.intersection(b).count();
-            let smaller = a.len().min(b.len());
-            if inter >= 4 && inter * 10 >= smaller * 7 {
-                pairs.push((inter, smaller, i, j));
-            }
-        }
-    }
+    let mut pairs = near_pairs(&rows);
     pairs.sort_by(|left, right| right.cmp(left));
     let count = pairs.len();
     let list = pairs
@@ -5906,6 +5966,43 @@ pub fn compact_prose_with_pack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_prefix_join_matches_the_naive_pair_scan() {
+        let mut rows: Vec<(usize, String, BTreeSet<String>)> = (0..80)
+            .map(|index| {
+                let size = 4 + (index % 9);
+                let words: BTreeSet<String> = (0..size)
+                    .map(|word| format!("w{}", (index * 3 + word * 5) % 17))
+                    .collect();
+                (index / 10, format!("s{index}"), words)
+            })
+            .collect();
+        rows.push((
+            8,
+            "crafted-a".to_string(),
+            ["alpha", "beta", "gamma", "delta"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        ));
+        rows.push((
+            8,
+            "crafted-b".to_string(),
+            ["alpha", "beta", "gamma", "delta", "epsilon"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        ));
+        let mut fast = near_pairs(&rows);
+        let mut slow = near_pairs_naive(&rows);
+        fast.sort();
+        slow.sort();
+        let only_fast: Vec<_> = fast.iter().filter(|pair| !slow.contains(pair)).collect();
+        let only_slow: Vec<_> = slow.iter().filter(|pair| !fast.contains(pair)).collect();
+        assert!(only_fast.is_empty() && only_slow.is_empty(), "fast-only {only_fast:?} slow-only {only_slow:?}");
+        assert!(!fast.is_empty());
+    }
 
     #[test]
     fn an_additive_suffix_is_not_the_object() {
