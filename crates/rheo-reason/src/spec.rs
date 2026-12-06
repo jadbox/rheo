@@ -3225,9 +3225,17 @@ fn split_disjunction<'a>(
         return None;
     }
     let rest = &body["either ".len()..];
+    // `A, or B, or both` is a two-way disjunction with an additive tail, not a
+    // third disjunct. Strip the idiom before the two-way split; a trailing
+    // comma is punctuation, not a conjunct.
+    let rest = rest.trim();
+    let rest = rest
+        .strip_suffix(", or both")
+        .or_else(|| rest.strip_suffix(" or both"))
+        .unwrap_or(rest);
     let at = rest.find(" or ")?;
-    let left = rest[..at].trim();
-    let right = rest[at + " or ".len()..].trim();
+    let left = rest[..at].trim().trim_end_matches(',');
+    let right = rest[at + " or ".len()..].trim().trim_end_matches(',');
     if left.is_empty() || right.is_empty() {
         return None;
     }

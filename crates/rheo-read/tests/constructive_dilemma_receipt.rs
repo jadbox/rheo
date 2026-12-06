@@ -31,3 +31,15 @@ fn a_cross_block_dilemma_is_refused() {
     let doc = read_document("doc", text, &is_verb);
     assert!(constructive_dilemma_in(&doc.specs, |a, b| doc.same_block(a, b)).is_empty());
 }
+
+#[test]
+fn an_or_both_disjunction_still_derives_the_dilemma() {
+    let text = "Either the sky is dark, or the ground is wet, or both.\nIf the sky is dark, then the game is lost.\nIf the ground is wet, then the crowd is sad.\n";
+    let doc = read_document("doc", text, &is_verb);
+    let derived = constructive_dilemma_in(&doc.specs, |a, b| doc.same_block(a, b));
+    assert_eq!(derived.len(), 1, "{derived:?}");
+    assert_eq!(
+        derived[0].consequent,
+        "the game is lost or the crowd is sad"
+    );
+}
