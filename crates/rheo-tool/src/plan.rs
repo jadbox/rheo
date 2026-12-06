@@ -207,43 +207,45 @@ pub fn request_slots(text: &str) -> Option<Slots> {
 /// the envelope carries.
 pub fn describe(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
     match plan(catalog, slots, max_steps) {
-        Ok(selection) => {
-            let mut out = format!(
-                "plan ({} lookup{}):",
-                selection.steps.len(),
-                if selection.steps.len() == 1 { "" } else { "s" }
-            );
-            for (index, step) in selection.steps.iter().enumerate() {
-                let (capability, executor) = match catalog.get(&step.call.name) {
-                    Ok(spec) => (
-                        spec.capability.label().to_string(),
-                        if spec.external() { "agent" } else { "local" }.to_string(),
-                    ),
-                    Err(_) => ("other".to_string(), "unknown".to_string()),
-                };
-                out.push_str(&format!(
-                    "\n  {}. {} {}  [{}, {}, {}]",
-                    index + 1,
-                    step.call.name,
-                    arguments_text(&step.call.arguments),
-                    step.importance.label(),
-                    capability,
-                    executor
-                ));
-            }
-            if !selection.deferred.is_empty() {
-                let names = selection
-                    .deferred
-                    .iter()
-                    .map(|step| step.call.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                out.push_str(&format!("\n  deferred: {names}"));
-            }
-            out
-        }
+        Ok(selection) => describe_selection(catalog, &selection),
         Err(refusal) => format!("refused: {refusal}"),
     }
+}
+
+pub fn describe_selection(catalog: &Catalog, selection: &Selection) -> String {
+    let mut out = format!(
+        "plan ({} lookup{}):",
+        selection.steps.len(),
+        if selection.steps.len() == 1 { "" } else { "s" }
+    );
+    for (index, step) in selection.steps.iter().enumerate() {
+        let (capability, executor) = match catalog.get(&step.call.name) {
+            Ok(spec) => (
+                spec.capability.label().to_string(),
+                if spec.external() { "agent" } else { "local" }.to_string(),
+            ),
+            Err(_) => ("other".to_string(), "unknown".to_string()),
+        };
+        out.push_str(&format!(
+            "\n  {}. {} {}  [{}, {}, {}]",
+            index + 1,
+            step.call.name,
+            arguments_text(&step.call.arguments),
+            step.importance.label(),
+            capability,
+            executor
+        ));
+    }
+    if !selection.deferred.is_empty() {
+        let names = selection
+            .deferred
+            .iter()
+            .map(|step| step.call.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("\n  deferred: {names}"));
+    }
+    out
 }
 
 fn arguments_text(arguments: &serde_json::Value) -> String {
@@ -254,55 +256,105 @@ fn arguments_text(arguments: &serde_json::Value) -> String {
 /// A refusal is the same envelope, refused with its `next`.
 pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
     match plan(catalog, slots, max_steps) {
-        Ok(selection) => {
-            let steps: Vec<rheo_effect::Json> = selection
-                .steps
-                .iter()
-                .enumerate()
-                .map(|(index, step)| step_json(catalog, index, step))
-                .collect();
-            let deferred: Vec<rheo_effect::Json> = selection
-                .deferred
-                .iter()
-                .enumerate()
-                .map(|(index, step)| step_json(catalog, steps.len() + index, step))
-                .collect();
-            let external = selection
-                .steps
-                .iter()
-                .filter(|step| {
-                    catalog
-                        .get(&step.call.name)
-                        .is_ok_and(|spec| spec.external())
-                })
-                .count();
-            let declared = steps.len() - external;
-            let bound = max_steps.min(MAX_LOOKUPS_PER_REQUEST);
-            rheo_effect::Envelope::plan(
-                None,
-                rheo_effect::Basis::None,
-                steps,
-                deferred,
-                bound,
-                vec![
-                    ("declared", declared),
-                    ("external", external),
-                    ("observed", 0),
-                ],
-            )
-            .render()
-        }
-        Err(refusal) => {
-            let mut envelope =
-                rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
-            envelope.refuse(
-                &refusal.code,
-                &refusal.next,
-                rheo_effect::Next::command(&refusal.next),
-            );
-            envelope.render()
-        }
+        Ok(selection) => envelope_selection(catalog, &selection, max_steps),
+        Err(refusal) => refusal_envelope(&refusal),
     }
+}
+
+pub fn envelope_selection(catalog: &Catalog, selection: &Selection, max_steps: usize) -> String {
+    let steps: Vec<rheo_effect::Json> = selection
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| step_json(catalog, index, step))
+        .collect();
+    let deferred: Vec<rheo_effect::Json> = selection
+        .deferred
+        .iter()
+        .enumerate()
+        .map(|(index, step)| step_json(catalog, steps.len() + index, step))
+        .collect();
+    let external = selection
+        .steps
+        .iter()
+        .filter(|step| catalog.get(&step.call.name).is_ok_and(|spec| spec.external()))
+        .count();
+    let declared = steps.len() - external;
+    let bound = max_steps.min(MAX_LOOKUPS_PER_REQUEST);
+    rheo_effect::Envelope::plan(
+        None,
+        rheo_effect::Basis::None,
+        steps,
+        deferred,
+        bound,
+        vec![
+            ("declared", declared),
+            ("external", external),
+            ("observed", 0),
+        ],
+    )
+    .render()
+}
+
+pub fn refusal_envelope(refusal: &Refusal) -> String {
+    let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
+    envelope.refuse(
+        &refusal.code,
+        &refusal.next,
+        rheo_effect::Next::command(&refusal.next),
+    );
+    envelope.render()
+}
+
+/// A lookup with no slot is a question, not a refusal. The envelope carries
+/// the missing slot and a concrete next question.
+pub fn clarify_envelope(missing: &str) -> String {
+    let question = format!("Which {missing}? Name a URL, a query, or a `replace ...` request.");
+    let mut envelope = rheo_effect::Envelope::rows(
+        None,
+        rheo_effect::Basis::None,
+        vec![rheo_effect::row("clarify", missing)],
+    );
+    envelope.reason_code = "clarify".to_string();
+    envelope.next = vec![question];
+    envelope.render()
+}
+
+pub fn clarify_text(missing: &str) -> String {
+    format!("clarify: which {missing}? Name a URL, a query, or a `replace ...` request.")
+}
+
+/// The one shape of a prompt the shared harness understands. `Transform` is a
+/// marker only: `rheo-tool` never depends on `rheo-code`; the caller parses it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    Calls(Selection),
+    Transform,
+    Clarify { missing: &'static str },
+    Refuse(Refusal),
+}
+
+/// Classify a prompt against the harness catalog. `None` is not a tool shape:
+/// the prose/code handlers own it.
+pub fn shape(text: &str) -> Option<Shape> {
+    shape_with(&crate::harness::catalog().ok()?, text)
+}
+
+pub fn shape_with(catalog: &Catalog, text: &str) -> Option<Shape> {
+    if let Some(slots) = request_slots(text) {
+        if slots.url.is_none() && slots.query.is_none() {
+            return Some(Shape::Clarify {
+                missing: "url or query",
+            });
+        }
+        return Some(match plan(catalog, &slots, MAX_LOOKUPS_PER_REQUEST) {
+            Ok(selection) => Shape::Calls(selection),
+            Err(refusal) => Shape::Refuse(refusal),
+        });
+    }
+    let lower = text.trim().to_ascii_lowercase();
+    (lower.starts_with("replace ") && lower.contains(" with ") && lower.contains(" in "))
+        .then_some(Shape::Transform)
 }
 
 fn step_json(catalog: &Catalog, index: usize, step: &Step) -> rheo_effect::Json {
@@ -355,6 +407,31 @@ mod tests {
                 "type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
         ]);
         Catalog::parse(Some(&tools), &[]).expect("catalog")
+    }
+
+    #[test]
+    fn a_shape_is_a_call_a_transform_a_clarify_or_none() {
+        let catalog = crate::harness::catalog().expect("harness");
+        let calls = shape_with(
+            &catalog,
+            r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#,
+        )
+        .expect("calls");
+        match calls {
+            Shape::Calls(selection) => assert_eq!(selection.steps.len(), 2),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            shape_with(&catalog, "replace \"dogs\" with \"cats\" in notes.md"),
+            Some(Shape::Transform)
+        );
+        assert_eq!(
+            shape_with(&catalog, r#"{"lookup":{}}"#),
+            Some(Shape::Clarify {
+                missing: "url or query"
+            })
+        );
+        assert_eq!(shape_with(&catalog, "what is a dog?"), None);
     }
 
     #[test]

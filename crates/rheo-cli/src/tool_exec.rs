@@ -16,33 +16,54 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(common) = route::parse_common(args)? else {
         return Ok(None);
     };
-    let Some((name, arguments)) = rheo_tool::plan::explicit_call(&common.prompt) else {
-        // No explicit tool; the other explicit JSON shape is a lookup plan.
-        // It is rendered before `root()`, so a plan does not need a
-        // canonicalizable working directory.
-        let Some(slots) = rheo_tool::plan::request_slots(&common.prompt) else {
-            return Ok(None);
-        };
-        let catalog =
-            rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
-        if common.json {
-            println!(
-                "{}",
-                rheo_tool::plan::envelope(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
-            );
-        } else {
-            println!(
-                "{}",
-                rheo_tool::plan::describe(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
-            );
+    let catalog = rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
+    if let Some(shape) = rheo_tool::plan::shape_with(&catalog, &common.prompt) {
+        match shape {
+            rheo_tool::plan::Shape::Calls(selection) => {
+                if common.json {
+                    println!(
+                        "{}",
+                        rheo_tool::plan::envelope_selection(
+                            &catalog,
+                            &selection,
+                            rheo_tool::MAX_LOOKUPS_PER_REQUEST
+                        )
+                    );
+                } else {
+                    println!(
+                        "{}",
+                        rheo_tool::plan::describe_selection(&catalog, &selection)
+                    );
+                }
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            rheo_tool::plan::Shape::Clarify { missing } => {
+                if common.json {
+                    println!("{}", rheo_tool::plan::clarify_envelope(missing));
+                } else {
+                    println!("{}", rheo_tool::plan::clarify_text(missing));
+                }
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            rheo_tool::plan::Shape::Refuse(refusal) => {
+                if common.json {
+                    println!("{}", rheo_tool::plan::refusal_envelope(&refusal));
+                } else {
+                    println!("refused: {refusal}");
+                }
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            // The marker: `maybe_transform` owns the parser and the write.
+            rheo_tool::plan::Shape::Transform => return Ok(None),
         }
-        return Ok(Some(ExitCode::SUCCESS));
+    }
+    let Some((name, arguments)) = rheo_tool::plan::explicit_call(&common.prompt) else {
+        return Ok(None);
     };
     // A native engine name keeps the existing path.
     if name.starts_with("rheo_") {
         return Ok(None);
     }
-    let catalog = rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
     let spec = match catalog.get(&name) {
         Ok(spec) => spec,
         Err(reason) => return Ok(Some(refuse(&common, "tool", &reason))),

@@ -223,6 +223,12 @@ fn the_cli_and_the_service_emit_the_same_plan_envelope() {
         .args(["ask", "--json", prompt])
         .output()
         .expect("cli");
+    let clarify = r#"{"lookup":{}}"#;
+    let service_clarify = chat(&bind, clarify, rheo_tool::harness::tools());
+    let clarify_output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--json", clarify])
+        .output()
+        .expect("cli clarify");
     let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["serve", "stop", "--bind", &bind, "--state-dir"])
         .arg(&state)
@@ -236,7 +242,34 @@ fn the_cli_and_the_service_emit_the_same_plan_envelope() {
     assert_eq!(cli, service);
     assert_eq!(service["plan"]["steps"][0]["tool"], "webfetch");
     assert_eq!(service["plan"]["steps"][1]["tool"], "websearch");
+    assert!(
+        clarify_output.status.success(),
+        "cli clarify failed: {}",
+        String::from_utf8_lossy(&clarify_output.stderr)
+    );
+    let cli_clarify: Value =
+        serde_json::from_slice(&clarify_output.stdout).expect("cli clarify json");
+    assert_eq!(cli_clarify, service_clarify);
+    assert_eq!(service_clarify["reason_code"], "clarify");
     let _ = fs::remove_dir_all(Path::new(&dir));
+}
+
+#[test]
+fn the_cli_clarifies_an_empty_lookup() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--json", r#"{"lookup":{}}"#])
+        .output()
+        .expect("cli");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let envelope: Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(envelope["reason_code"], "clarify", "{envelope}");
+    assert_eq!(envelope["rows"][0]["label"], "clarify");
+    assert_eq!(envelope["rows"][0]["detail"], "url or query");
+    assert!(!envelope["next"].as_array().expect("next").is_empty());
 }
 
 #[test]

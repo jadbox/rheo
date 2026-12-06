@@ -1576,6 +1576,39 @@ fn chat_messages(service: &Service, tools: Value, messages: Value) -> Value {
 }
 
 #[test]
+fn an_empty_lookup_clarifies_on_the_service() {
+    let service = Service::start("clarify");
+    wait_for_health(&service);
+    let answer = chat_messages(
+        &service,
+        harness_tools(),
+        json!([{"role":"user","content":r#"{"lookup":{}}"#}]),
+    );
+    let envelope: Value = serde_json::from_str(chat_text(&answer)).expect("envelope");
+    assert_eq!(envelope["reason_code"], "clarify", "{envelope}");
+    assert_eq!(envelope["rows"][0]["label"], "clarify");
+    assert_eq!(envelope["rows"][0]["detail"], "url or query");
+    assert!(!envelope["next"].as_array().expect("next").is_empty());
+    service.stop();
+}
+
+#[test]
+fn the_cli_and_the_service_share_the_prompt_shape() {
+    for prompt in [
+        r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#,
+        r#"replace "dogs" with "cats" in notes.md"#,
+        r#"{"lookup":{}}"#,
+        "what is a dog?",
+    ] {
+        assert_eq!(
+            rheo_serve::shared_shape(prompt),
+            rheo_tool::plan::shape(prompt),
+            "{prompt}"
+        );
+    }
+}
+
+#[test]
 fn an_explicit_lookup_returns_a_plan_envelope() {
     let service = Service::start("plan-envelope");
     wait_for_health(&service);

@@ -77,6 +77,13 @@ pub fn shared_intent(prompt: &str) -> rheo_effect::Intent {
     }
 }
 
+/// The service's projection of a prompt onto the shared harness shape. The
+/// CLI calls `rheo_tool::plan::shape` directly; this wrapper proves both
+/// surfaces share the same classifier.
+pub fn shared_shape(prompt: &str) -> Option<rheo_tool::plan::Shape> {
+    rheo_tool::plan::shape(prompt)
+}
+
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
     dispatch(args, &[])
 }
@@ -1519,6 +1526,15 @@ impl Server {
             return Ok(Intent::Observed(content));
         }
         if let Some(slots) = rheo_tool::plan::request_slots(&prompt) {
+            // An empty lookup is a question, not a refusal.
+            if let Some(rheo_tool::plan::Shape::Clarify { missing }) =
+                rheo_tool::plan::shape(&prompt)
+            {
+                let envelope: Value =
+                    serde_json::from_str(&rheo_tool::plan::clarify_envelope(missing))
+                        .unwrap_or(Value::Null);
+                return Ok(Intent::Direct(envelope));
+            }
             return Ok(self.plan_intent(catalog, &slots));
         }
         // A prose span transform: the certificate is the oracle, the file is
