@@ -165,6 +165,49 @@ mod tests {
         );
     }
 
+    /// 9.3: ten URL/path variants write and verify; text-as-PNG refuses.
+    #[test]
+    fn ten_url_path_variants_write_and_text_as_png_refuses() {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-download-ten-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("root");
+        let variants = [
+            ("txt", "hello"),
+            ("md", "# hi"),
+            ("rhl", "a(b)."),
+            ("rheom", "cert"),
+            ("rs", "fn main() {}"),
+            ("ts", "const a = 1;"),
+            ("tsx", "const a = <b />;"),
+            ("py", "print(1)"),
+            ("json", "{\"a\":1}"),
+            ("toml", "a = 1"),
+        ];
+        for (index, (extension, content)) in variants.iter().enumerate() {
+            let url = format!("https://example.com/{index}/doc.{extension}");
+            let file = format!("doc-{index}.{extension}");
+            let download = prepare(&url, &file, content).unwrap_or_else(|error| {
+                panic!("{extension}: {error}");
+            });
+            let written = write(&root, &download).expect(extension);
+            assert_eq!(written.file, file);
+            assert_eq!(
+                std::fs::read_to_string(root.join(&file)).expect("read"),
+                *content,
+                "{extension}"
+            );
+        }
+        assert_eq!(
+            prepare("https://example.com/a.png", "a.png", "hello")
+                .unwrap_err()
+                .code,
+            "content_mismatch"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_page_writes_and_verifies() {
         let root = std::env::temp_dir().join(format!("rheo-download-{}", std::process::id()));
