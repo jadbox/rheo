@@ -251,9 +251,8 @@ impl Reply {
                             at += 1;
                             keep
                         });
-                        evidence.clear();
                         self.retries.push(format!(
-                            "{term}: kept the supported definition over its mentions"
+                            "{term}: kept the supported definition and its mentions"
                         ));
                     }
                 }
@@ -1277,7 +1276,7 @@ mod tests {
     }
 
     #[test]
-    fn a_supported_definition_replaces_its_mentions() {
+    fn a_supported_definition_keeps_its_mentions() {
         let mut reply = Reply::new(
             "what is refused",
             Verdict::Definition {
@@ -1305,7 +1304,10 @@ mod tests {
         };
         assert_eq!(claims.len(), 1);
         assert!(claims[0].sentence.starts_with("refused means"));
-        assert!(evidence.is_empty());
+        assert!(
+            !evidence.is_empty(),
+            "the definition keeps the term's passages as evidence"
+        );
     }
 
     #[test]

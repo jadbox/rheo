@@ -4152,6 +4152,17 @@ review rules for every change.
     lost corpus. Falsifier: a gold excerpt is absent from the OCR, or the PDF
     yields a text layer.
 
+354. **A definition keeps its passages; the passage list is wide enough to cite
+    the term's discussion.** `what is X?` keeps the term's passages as evidence
+    beside the definition (the old law cleared them), and `rank_passages` caps at
+    **30** (was 10). Measured: `bohm_gold` **12 -> 16 / 21** with **0 false
+    citations**; a cap of 50 reaches 17/21 but produces **31 false citations**,
+    so 30 is the widest sound width. The remaining 5 (wave function, EPR,
+    Gell-Mann/Hartle, Bell, and one) are the gold's pages below the rank or the
+    12-mention entity cap, a named retrieval gap. `prompts_holdout` green, the
+    `reply` policy tests green; only `bohm_gold` still fails. Falsifier: a wider
+    cap introduces a false citation, or a definition drops its passages.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

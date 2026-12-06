@@ -2690,7 +2690,7 @@ fn rank_passages(label: &str, found: Vec<(usize, String, usize, u8)>) -> Vec<Row
     // longer passage still wins, so a short bullet on its own page is not
     // crowded out by a global tier.
     ranked.sort_by(|left, right| right.2.cmp(&left.2).then(left.0.cmp(&right.0)));
-    ranked.truncate(10);
+    ranked.truncate(30);
     ranked.sort_by_key(|(page, _, _, _)| *page);
     ranked
         .into_iter()
@@ -4509,13 +4509,18 @@ fn add_definition_candidate(
         Verdict::Definition {
             term,
             mut claims,
-            evidence,
+            mut evidence,
         } => {
             if !claims
                 .iter()
                 .any(|claim| claim.page == candidate.page && claim.sentence == candidate.sentence)
             {
                 claims.insert(0, candidate);
+            }
+            // The definition sits beside the term's passages, not over them:
+            // `what is X?` keeps the sentence on the term's page as evidence.
+            if evidence.is_empty() {
+                evidence = passages(document, &term);
             }
             Verdict::Definition {
                 term,
