@@ -2507,6 +2507,26 @@ fn redact_spans(text: &str, cuts: &[(usize, usize)]) -> String {
         .join("\n")
 }
 
+/// An irregular plural a class term uses. WordNet lists some (`men`) as their
+/// own noun lemma, so `noun_lemma` returns the plural unchanged; the class
+/// chain needs the singular. A closed table, not a general English pluralizer.
+fn irregular_plural(word: &str) -> Option<&'static str> {
+    match word {
+        "men" => Some("man"),
+        "women" => Some("woman"),
+        "children" => Some("child"),
+        "people" => Some("person"),
+        "teeth" => Some("tooth"),
+        "feet" => Some("foot"),
+        "geese" => Some("goose"),
+        "mice" => Some("mouse"),
+        "lice" => Some("louse"),
+        "dice" => Some("die"),
+        "oxen" => Some("ox"),
+        _ => None,
+    }
+}
+
 fn normalize_claim_term(term: &str) -> String {
     let mut norm = index::normalize(term);
     for prefix in ["a ", "an "] {
@@ -2762,6 +2782,11 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     // `A dog is a mammal` and `Mammals are animals` form one chain.
     let lemma = |term: &str| -> String {
         let base = normalize_claim_term(term);
+        // An irregular plural that is also a WordNet noun lemma (`men`) is
+        // returned unchanged by `noun_lemma`; the class chain needs `man`.
+        if let Some(singular) = irregular_plural(&base) {
+            return singular.to_string();
+        }
         wordnet
             .map(|wordnet| wordnet.noun_lemma(&base))
             .unwrap_or(base)
@@ -4052,7 +4077,12 @@ pub fn reduction_entailments(
     claims: &[crate::graph::ClaimRow],
     wordnet: &WordNet,
 ) -> Vec<Entailment> {
-    let lemma = |term: &str| wordnet.noun_lemma(&normalize_claim_term(term));
+    let lemma = |term: &str| -> String {
+        let base = normalize_claim_term(term);
+        irregular_plural(&base)
+            .map(str::to_string)
+            .unwrap_or_else(|| wordnet.noun_lemma(&base))
+    };
     let mut direct: BTreeMap<(String, String), &crate::graph::ClaimRow> = BTreeMap::new();
     let mut adjacency: BTreeMap<String, Vec<(String, &crate::graph::ClaimRow)>> = BTreeMap::new();
     for claim in claims {
@@ -4251,7 +4281,12 @@ pub fn closure_answer(
     subject: &str,
     object: &str,
 ) -> Option<String> {
-    let lemma = |term: &str| wordnet.noun_lemma(&normalize_claim_term(term));
+    let lemma = |term: &str| -> String {
+        let base = normalize_claim_term(term);
+        irregular_plural(&base)
+            .map(str::to_string)
+            .unwrap_or_else(|| wordnet.noun_lemma(&base))
+    };
     let subject = lemma(subject);
     let object = lemma(object);
     if report.claims.iter().any(|claim| {

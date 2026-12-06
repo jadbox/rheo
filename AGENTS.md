@@ -4115,6 +4115,19 @@ review rules for every change.
     conditional is counted as an assertion, a disjunction spec does not render,
     or a predicate claim is unsigned.
 
+351. **An irregular plural that is also a noun lemma is the singular in a class
+    chain.** `men` is a WordNet noun lemma, so `noun_lemma("men")` returns
+    `men`, and `Socrates is a man` + `All men are carrots` did not chain. A
+    closed irregular-plural table (`men`->`man`, `women`->`woman`,
+    `children`->`child`, `people`->`person`, ...) is applied in the class lemma
+    (the derivation and the class closure), never the general `noun_lemma`, so
+    `rose` stays a flower. Measured: the forallx `Socrates -> man -> carrot`
+    chain fires (`definitional-chain`); `logic_corpus` and `kind_of_chain`
+    receipts are green; the books are unchanged (Undivided 2867/4085,
+    whitepaper 1191/1682); `rheo-read` fails only `bohm_gold` (input loss).
+    Falsifier: an irregular plural is kept in a class bridge, or a noun lemma
+    that is not an irregular plural is singularized.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

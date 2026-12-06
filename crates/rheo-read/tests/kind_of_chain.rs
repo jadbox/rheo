@@ -11,6 +11,39 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn an_irregular_plural_chains() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    // `men` is also a WordNet noun lemma, so `noun_lemma` keeps it; the class
+    // chain needs the singular `man` to bridge `Socrates -> man -> carrot`.
+    let text = "Socrates is a man.\n\nAll men are carrots.\n\nTherefore, Socrates is a carrot.\n";
+    let report = compact_prose(
+        text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+            span_cut: false,
+        },
+    )
+    .expect("compact");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "definitional-chain")
+        .unwrap_or_else(|| panic!("no Socrates chain: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("Socrates") && edge.witness.contains("men"),
+        "{edge:?}"
+    );
+}
+
+#[test]
 fn an_intransitive_modal_inherits_to_an_instance() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");
