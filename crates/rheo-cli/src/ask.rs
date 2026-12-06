@@ -6708,7 +6708,7 @@ fn refusal_envelope(
         None => rheo_effect::Basis::None,
     };
     let mut envelope = rheo_effect::Envelope::rows(target, source, Vec::new());
-    envelope.status = status;
+    envelope = envelope.with_status(status);
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
     envelope.next = vec!["rephrase the question or add a source".to_string()];
@@ -6887,7 +6887,7 @@ fn print_json(answer: &Answer<'_>) {
         );
         envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
         if !refused {
-            envelope.status = rheo_effect::Status::Unknown;
+            envelope = envelope.with_status(rheo_effect::Status::Unknown);
         }
         println!("{}", envelope.render());
         return;
@@ -6922,14 +6922,14 @@ fn print_json(answer: &Answer<'_>) {
     let mut rows = vec![plugin_api::Json::Object(row)];
     rows.extend(witnesses);
     let mut envelope = rheo_effect::Envelope::rows(Some(target), source.clone(), rows);
-    envelope.status = match answer.outcome() {
+    envelope = envelope.with_status(match answer.outcome() {
         "answered" => rheo_effect::Status::Ok,
         "unknown" => rheo_effect::Status::Unknown,
         _ => rheo_effect::Status::Refused,
-    };
+    });
     envelope.reason_code = reason_code;
     envelope.reason = reason;
-    if envelope.status != rheo_effect::Status::Ok {
+    if envelope.status() != rheo_effect::Status::Ok {
         envelope.next = vec!["rephrase the question or add a source".to_string()];
     }
     println!("{}", envelope.render());

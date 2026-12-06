@@ -785,7 +785,7 @@ fn run_plan(
         }
         .to_string();
         if !execution.verified {
-            envelope.status = rheo_effect::Status::Refused;
+            envelope = envelope.with_status(rheo_effect::Status::Refused);
             envelope.reason = detail.clone();
             envelope.next = vec!["inspect the diff, then re-run with --yes".to_string()];
         }

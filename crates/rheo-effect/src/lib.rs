@@ -835,7 +835,9 @@ impl Next {
 /// one artifact, never both.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Envelope {
-    pub status: Status,
+    /// Constructor-only: `status()` reads it, `with_status`/`refuse`/`unknown`
+    /// write it. A direct flip cannot bypass the refusal's `next`.
+    status: Status,
     pub target: Option<String>,
     pub source: Basis,
     pub reason_code: String,
@@ -895,6 +897,19 @@ impl Envelope {
             next: next.0,
             body: Body::Rows(Vec::new()),
         }
+    }
+
+    /// The envelope's verdict.
+    pub fn status(&self) -> Status {
+        self.status
+    }
+
+    /// Replace the verdict. The caller that changes the status is also the
+    /// caller that must carry the reason and `next`; the constructor path is
+    /// `refused`/`unknown`.
+    pub fn with_status(mut self, status: Status) -> Self {
+        self.status = status;
+        self
     }
 
     /// Turn an existing envelope into a refusal, carrying the next step.

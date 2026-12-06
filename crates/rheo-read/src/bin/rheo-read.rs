@@ -29,11 +29,7 @@ const READER_VERSION: u32 = 27;
 /// The basis an answer carries: a library-resolved document names its entry;
 /// an explicit target names its path. `RHEO_LIBRARY_ENTRY` is set by the `rheo`
 /// CLI when the resolver picked a library book.
-fn basis_for(
-    target: Option<&str>,
-    document_hash: u64,
-    entry: Option<&str>,
-) -> rheo_effect::Basis {
+fn basis_for(target: Option<&str>, document_hash: u64, entry: Option<&str>) -> rheo_effect::Basis {
     if let Some(entry) = entry {
         return rheo_effect::Basis::Library {
             entry: entry.to_string(),
@@ -1413,7 +1409,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                     if options.json_mode {
                         let mut envelope =
                             rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
-                        envelope.status = rheo_effect::Status::Unknown;
+                        envelope = envelope.with_status(rheo_effect::Status::Unknown);
                         envelope.reason_code = "no_attested_answer".to_string();
                         envelope.reason = message;
                         envelope.next = vec!["rephrase the question or add a source".to_string()];
@@ -1455,9 +1451,10 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             if options.json_mode {
                 let mut envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
-                envelope.status = rheo_effect::Status::Unknown;
+                envelope = envelope.with_status(rheo_effect::Status::Unknown);
                 envelope.reason_code = "no_attested_answer".to_string();
                 envelope.reason = message;
+                envelope.next = vec!["rephrase the question or add a source".to_string()];
                 println!("{}", envelope.render());
             } else {
                 println!("unknown: {message}");
@@ -1689,7 +1686,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             rows.clear();
         }
         let mut envelope = rheo_effect::Envelope::rows(Some(target), source, rows);
-        envelope.status = status;
+        envelope = envelope.with_status(status);
         envelope.reason_code = reply.reason_code().to_string();
         envelope.reason = reply.reason().unwrap_or_default().to_string();
         if status != rheo_effect::Status::Ok {
@@ -2409,7 +2406,7 @@ fn print_scope_envelope(reply: &query::multidoc::ScopeReply, label: &str) {
         std::env::var("RHEO_LIBRARY_ENTRY").ok().as_deref(),
     );
     let mut envelope = rheo_effect::Envelope::rows(Some(label.to_string()), source, rows);
-    envelope.status = status;
+    envelope = envelope.with_status(status);
     envelope.reason_code = value
         .get("reason_code")
         .and_then(serde_json::Value::as_str)
@@ -2706,7 +2703,7 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
         }
         let source = rheo_effect::Basis::Declared;
         let mut envelope = rheo_effect::Envelope::rows(None, source, rows);
-        envelope.status = status;
+        envelope = envelope.with_status(status);
         envelope.reason_code = if reason.is_empty() {
             if report.changed {
                 "changed".to_string()

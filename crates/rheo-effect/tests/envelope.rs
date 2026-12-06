@@ -127,9 +127,6 @@ fn a_clock_artifact_carries_its_spec_not_a_timestamp() {
     assert!(!has_key(&clock, "now"), "{clock:?}");
 }
 
-
-
-
 #[test]
 fn the_envelope_keys_are_the_parity_witness() {
     let envelope = Envelope::rows(
@@ -156,7 +153,10 @@ fn a_stale_reader_is_named() {
 
 #[test]
 fn a_refusal_carries_a_next_step() {
-    assert!(Next::many(&[]).is_none(), "an empty refusal is not constructible");
+    assert!(
+        Next::many(&[]).is_none(),
+        "an empty refusal is not constructible"
+    );
     let next = Next::command("rheo doctor");
     assert_eq!(next.as_slice(), ["rheo doctor"]);
     let refused = Envelope::refused(
@@ -204,4 +204,22 @@ fn the_renderer_is_compact_and_escapes() {
     assert!(rendered.contains("a\\\"b"), "{rendered}");
     assert!(rendered.contains("line\\nnext"), "{rendered}");
     assert!(!rendered.contains(' '), "{rendered}");
+}
+
+#[test]
+fn the_status_is_constructor_only_and_read_by_accessor() {
+    let mut envelope = Envelope::rows(None, Basis::None, Vec::new());
+    assert_eq!(envelope.status(), rheo_effect::Status::Ok);
+    envelope = envelope.with_status(rheo_effect::Status::Unknown);
+    assert_eq!(envelope.status(), rheo_effect::Status::Unknown);
+    // The refusal constructor always carries a concrete next step.
+    let refused = Envelope::refused(
+        None,
+        Basis::None,
+        "unsupported_request",
+        "no source supports the question",
+        Next::command("rheo doctor"),
+    );
+    assert_eq!(refused.status(), rheo_effect::Status::Refused);
+    assert!(!refused.next.is_empty(), "a refusal must carry a next step");
 }

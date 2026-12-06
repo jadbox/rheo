@@ -133,7 +133,7 @@ fn check_envelope(
     };
     let mut envelope = rheo_effect::Envelope::rows(Some(target.to_string()), source, rows);
     if refused > 0 {
-        envelope.status = rheo_effect::Status::Refused;
+        envelope = envelope.with_status(rheo_effect::Status::Refused);
         envelope.reason_code = "refused_bodies".to_string();
         envelope.reason = format!(
             "{refused} bod{} refused",
@@ -320,7 +320,7 @@ fn check_named_envelope(
         rows,
     );
     if !report.refused.is_empty() {
-        envelope.status = rheo_effect::Status::Refused;
+        envelope = envelope.with_status(rheo_effect::Status::Refused);
         envelope.reason_code = "refused_bodies".to_string();
         envelope.reason = "1 body refused".to_string();
     } else if !report.not_exact.is_empty() {
