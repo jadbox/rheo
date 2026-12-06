@@ -255,10 +255,9 @@ fn default_lookup_prover(
 ) -> Option<String> {
     let synthesis =
         rheo_reason::adapter::synthesize(&rheo_reason::adapter::Shape::Join(shape.clone(), guards));
-    if !synthesis.live() {
-        return None;
-    }
-    let certificate = synthesis.certificate.clone()?;
+    let certificate =
+        rheo_reason::adapter::apply_synthesis(&synthesis, rheo_reason::adapter::Theory::Join)
+            .ok()?;
     Some(format!(
         "{}; {}",
         synthesis.receipt(),

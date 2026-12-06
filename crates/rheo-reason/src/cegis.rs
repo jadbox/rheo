@@ -177,6 +177,9 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
     pub theory: Theory,
+    /// The reader-minted site name (a function, a key pair, a subject). The
+    /// engine carries an id; it never branches on an adapter's syntax.
+    pub site: String,
     pub source: CoreIR,
     pub candidate: CoreIR,
     pub measure: Measure,
@@ -407,11 +410,35 @@ impl Synthesis {
         matches!(self.verdict, Verdict::Live(_))
     }
 
+    /// The one gate an applier must pass before it emits: a `Live` verdict and
+    /// a certificate of the theory the proposal names. A live synthesis with no
+    /// certificate, or a certificate of another theory, is a named refusal.
+    pub fn certified(&self, theory: Theory) -> Result<&Certificate, String> {
+        if !self.live() {
+            return Err(format!("the synthesis is not live: {}", self.receipt()));
+        }
+        let Some(certificate) = &self.certificate else {
+            return Err(format!(
+                "the synthesis has no certificate: {}",
+                self.receipt()
+            ));
+        };
+        if certificate.theory() != theory || self.proposal.theory != theory {
+            return Err(format!(
+                "the certificate is {}, not {}",
+                certificate.theory().label(),
+                theory.label()
+            ));
+        }
+        Ok(certificate)
+    }
+
     pub fn receipt(&self) -> String {
         let measure = &self.proposal.measure;
         format!(
-            "{}: {} -> {} distinctions; passes {} -> {}; cost: {}; {}",
+            "{} {}: {} -> {} distinctions; passes {} -> {}; cost: {}; {}",
             self.proposal.theory.label(),
+            self.proposal.site,
             measure.distinctions_before,
             measure.distinctions_after,
             measure.passes_before,
@@ -455,6 +482,7 @@ pub fn table(source: &CoreIR, options: Options) -> Synthesis {
             Synthesis {
                 proposal: Proposal {
                     theory: Theory::Table,
+                    site: certificate.conditions.join(","),
                     source: source.clone(),
                     candidate: certificate.core.clone(),
                     measure,
@@ -478,6 +506,7 @@ pub fn table(source: &CoreIR, options: Options) -> Synthesis {
         Err(error) => Synthesis {
             proposal: Proposal {
                 theory: Theory::Table,
+                site: "cascade".to_string(),
                 source: source.clone(),
                 candidate: source.clone(),
                 measure: empty_measure(),
@@ -546,6 +575,7 @@ pub fn egraph_site(collection: &str, key: &str, guards: Guards) -> Synthesis {
             Synthesis {
                 proposal: Proposal {
                     theory: Theory::EGraph,
+                    site: format!("{collection} sort_by {key}"),
                     source,
                     candidate,
                     measure,
@@ -565,6 +595,7 @@ pub fn egraph_site(collection: &str, key: &str, guards: Guards) -> Synthesis {
         None => Synthesis {
             proposal: Proposal {
                 theory: Theory::EGraph,
+                site: format!("{collection} sort_by {key}"),
                 candidate: source.clone(),
                 source,
                 measure: empty_measure(),
@@ -683,6 +714,7 @@ pub fn join_site(shape: &JoinShape, guards: JoinGuards) -> Synthesis {
     Synthesis {
         proposal: Proposal {
             theory: Theory::Join,
+            site: format!("{} join {}", shape.left, shape.right),
             source,
             candidate,
             measure: Measure {
@@ -726,7 +758,11 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
         parse_exact(&shape.first.bound),
         parse_exact(&shape.second.bound),
     ) else {
-        return math_refusal(source, "the guard bounds are not exact numbers");
+        return math_refusal(
+            source,
+            shape.subject.clone(),
+            "the guard bounds are not exact numbers",
+        );
     };
     let first_implies = implies(shape.first.op, &first, shape.second.op, &second);
     let second_implies = implies(shape.second.op, &second, shape.first.op, &first);
@@ -736,7 +772,9 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
             (true, false) => (&shape.first, &shape.second, &first, &second),
             (false, true) => (&shape.second, &shape.first, &second, &first),
             (true, true) => (&shape.first, &shape.second, &first, &second),
-            (false, false) => return math_refusal(source, "neither guard is redundant"),
+            (false, false) => {
+                return math_refusal(source, shape.subject.clone(), "neither guard is redundant");
+            }
         },
         // A disjunction keeps the weaker guard: a disjunct that implies the
         // other is dead, so `A || B` is `B` when A implies B.
@@ -744,7 +782,13 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
             (true, false) => (&shape.second, &shape.first, &second, &first),
             (false, true) => (&shape.first, &shape.second, &first, &second),
             (true, true) => (&shape.first, &shape.second, &first, &second),
-            (false, false) => return math_refusal(source, "neither disjunct is redundant"),
+            (false, false) => {
+                return math_refusal(
+                    source,
+                    shape.subject.clone(),
+                    "neither disjunct is redundant",
+                );
+            }
         },
     };
     let kept_text = format!("{} {}", kept.op.text(), format_exact(kept_bound));
@@ -787,6 +831,7 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
     Synthesis {
         proposal: Proposal {
             theory: Theory::Math,
+            site: shape.subject.clone(),
             source,
             candidate: guard_term(&shape.subject, kept),
             measure: Measure {
@@ -803,6 +848,13 @@ pub fn math_site(shape: &MathShape) -> Synthesis {
         verdict: Verdict::Live(evidence),
         certificate: Some(Certificate::Math(witness)),
     }
+}
+
+/// The one gate a host- or adapter-applied rewrite passes: a `Live` verdict
+/// and the certificate of the theory the site names. A live synthesis with no
+/// certificate, or a certificate of another theory, is a named refusal.
+pub fn apply_synthesis(synthesis: &Synthesis, theory: Theory) -> Result<&Certificate, String> {
+    synthesis.certified(theory)
 }
 
 /// The reader-minted shape a site carries. The one driver matches the shape to
@@ -858,10 +910,11 @@ fn implies(strong: GuardOp, a: &rheo_math::Exact, weak: GuardOp, b: &rheo_math::
     }
 }
 
-fn math_refusal(source: CoreIR, why: &str) -> Synthesis {
+fn math_refusal(source: CoreIR, site: String, why: &str) -> Synthesis {
     Synthesis {
         proposal: Proposal {
             theory: Theory::Math,
+            site,
             candidate: source.clone(),
             source,
             measure: empty_measure(),
@@ -1337,6 +1390,12 @@ mod tests {
         )));
         assert!(table.live(), "{}", table.receipt());
         assert!(matches!(table.certificate, Some(Certificate::Table(_))));
+        assert!(
+            table.proposal.site.contains("heavy"),
+            "{}",
+            table.proposal.site
+        );
+        assert!(apply_synthesis(&table, Theory::Table).is_ok());
 
         let egraph = synthesize(&Shape::EGraph {
             collection: "candidates".to_string(),
@@ -1345,6 +1404,7 @@ mod tests {
         });
         assert!(egraph.live(), "{}", egraph.receipt());
         assert!(matches!(egraph.certificate, Some(Certificate::EGraph(_))));
+        assert_eq!(egraph.proposal.site, "candidates sort_by |x| *x");
 
         let join = synthesize(&Shape::Join(
             JoinShape {
@@ -1367,6 +1427,7 @@ mod tests {
         ));
         assert!(join.live(), "{}", join.receipt());
         assert!(matches!(join.certificate, Some(Certificate::Join(_))));
+        assert_eq!(join.proposal.site, "relations join accepted");
 
         let math = synthesize(&Shape::Math(MathShape {
             subject: "distance".to_string(),
@@ -1382,5 +1443,39 @@ mod tests {
         }));
         assert!(math.live(), "{}", math.receipt());
         assert!(matches!(math.certificate, Some(Certificate::Math(_))));
+        assert_eq!(math.proposal.site, "distance");
+    }
+    #[test]
+    fn a_rewrite_cannot_fire_without_its_certificate() {
+        let live = table(
+            &CoreIR::branch(
+                CoreIR::var("heavy"),
+                CoreIR::lit("IRON"),
+                CoreIR::branch(
+                    CoreIR::var("clothed"),
+                    CoreIR::lit("SKIN"),
+                    CoreIR::lit("SKIN"),
+                ),
+            ),
+            Options::default(),
+        );
+        assert!(apply_synthesis(&live, Theory::Table).is_ok());
+        assert!(
+            apply_synthesis(&live, Theory::Math).is_err(),
+            "a table certificate is not a math certificate"
+        );
+
+        let mut missing = live.clone();
+        missing.certificate = None;
+        let error = apply_synthesis(&missing, Theory::Table)
+            .expect_err("a live synthesis with no certificate");
+        assert!(error.contains("no certificate"), "{error}");
+
+        let mut refused = live.clone();
+        refused.verdict = Verdict::Refused {
+            phase: "test",
+            why: "the driver refused".to_string(),
+        };
+        assert!(apply_synthesis(&refused, Theory::Table).is_err());
     }
 }

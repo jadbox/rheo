@@ -10,7 +10,7 @@
 
 use rheo_reason::adapter::{
     Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp, JoinBody,
-    JoinGuards, JoinShape, MathShape, Reduction, Shape, Transform, synthesize,
+    JoinGuards, JoinShape, MathShape, Reduction, Shape, Theory, Transform, synthesize,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -807,11 +807,14 @@ pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
     let mut reason = String::new();
     for candidate in candidates {
         let synthesis = synthesize(&Shape::Table(candidate.core));
-        if !synthesis.live() {
-            reason = format!("the cascade is not certified: {}", synthesis.receipt());
-            continue;
-        }
-        let Some(CegisCertificate::Table(witness)) = synthesis.certificate.as_ref() else {
+        let certificate = match rheo_reason::adapter::apply_synthesis(&synthesis, Theory::Table) {
+            Ok(certificate) => certificate,
+            Err(why) => {
+                reason = format!("the cascade is not certified: {why}");
+                continue;
+            }
+        };
+        let CegisCertificate::Table(witness) = certificate else {
             reason = "the cascade certificate is not the table theory".to_string();
             continue;
         };
@@ -912,10 +915,11 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), St
             join,
         };
         let synthesis = synthesize(&Shape::Math(shape));
-        if !synthesis.live() {
+        let Ok(certificate) = rheo_reason::adapter::apply_synthesis(&synthesis, Theory::Math)
+        else {
             continue;
-        }
-        let Some(CegisCertificate::Math(witness)) = &synthesis.certificate else {
+        };
+        let CegisCertificate::Math(witness) = certificate else {
             continue;
         };
         let Some(guard_at) = line.find(body) else {
