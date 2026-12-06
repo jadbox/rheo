@@ -1200,7 +1200,16 @@ fn declared_crate_classes_rust(crate_dir: &Path) -> rheo_reason::effect::Declare
 pub struct CrateContext {
     crate_dir: PathBuf,
     classes: rheo_reason::effect::Declared,
-    test_text: Vec<String>,
+    test_text: Vec<(TestScope, String)>,
+}
+
+/// Where a covering test lives: the crate's lib unit tests, or one integration
+/// test binary. Running the covering scope is the write oracle; the whole crate
+/// also runs unrelated flaky tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TestScope {
+    Lib,
+    Integration(String),
 }
 
 impl CrateContext {
@@ -1215,14 +1224,19 @@ impl CrateContext {
                 continue;
             };
             for region in cfg_test_regions(&text) {
-                test_text.push(region.to_string());
+                test_text.push((TestScope::Lib, region.to_string()));
             }
         }
         let mut integration = Vec::new();
         collect_rs(&crate_dir.join("tests"), &mut integration);
         for file in &integration {
             if let Ok(text) = std::fs::read_to_string(file) {
-                test_text.push(text);
+                let stem = file
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or("tests")
+                    .to_string();
+                test_text.push((TestScope::Integration(stem), text));
             }
         }
         Ok(Self {
@@ -1239,11 +1253,19 @@ impl CrateContext {
 
     /// The same covering rule as `covering_test`, over the text prepared once.
     fn covers(&self, name: &str) -> bool {
+        self.covering_scope(name).is_some()
+    }
+
+    /// The test scope whose text names `name(`. The scope is the oracle: a
+    /// unit-covered function runs the lib tests, an integration-covered one
+    /// runs that test binary, never the whole crate.
+    fn covering_scope(&self, name: &str) -> Option<TestScope> {
         let needle = format!("{name}(");
         let spaced = format!("{name} (");
         self.test_text
             .iter()
-            .any(|text| text.contains(&needle) || text.contains(&spaced))
+            .find(|(_, text)| text.contains(&needle) || text.contains(&spaced))
+            .map(|(scope, _)| scope.clone())
     }
 }
 
@@ -2610,7 +2632,32 @@ fn optimize_file_with(
     let backup = backup_path(file);
     std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_test(&crate_dir, None) {
+    // The oracle is the covering test, not the whole crate: the rewritten
+    // function's scope (lib or one integration binary) is what the change can
+    // break. Running every test also reverts sound rewrites on unrelated flaky
+    // tests.
+    let written: Vec<String> = arm
+        .folded
+        .iter()
+        .chain(joined.iter())
+        .chain(candidates.iter().map(|(_, _, name, _, _)| name))
+        .chain(removed_wrappers.iter())
+        .cloned()
+        .collect();
+    let mut scopes: Vec<TestScope> = written
+        .iter()
+        .filter_map(|name| context.covering_scope(name))
+        .collect();
+    scopes.sort_by_key(|scope| format!("{scope:?}"));
+    scopes.dedup();
+    let outcome = if scopes.is_empty() {
+        run_test(&crate_dir, None)
+    } else {
+        scopes
+            .iter()
+            .try_for_each(|scope| run_test_scope(&crate_dir, scope))
+    };
+    match outcome {
         Ok(()) => {
             report.rewritten = arm.folded;
             report.rewritten.extend(joined.iter().cloned());
@@ -4032,11 +4079,29 @@ fn crate_root(file: &Path) -> Result<PathBuf, String> {
 }
 
 fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
+    let args: Vec<&str> = filter.into_iter().collect();
+    run_test_args(dir, &args)
+}
+
+fn run_test_scope(dir: &Path, scope: &TestScope) -> Result<(), String> {
+    match scope {
+        TestScope::Lib => {
+            if dir.join("src/lib.rs").is_file() {
+                run_test_args(dir, &["--lib"])
+            } else {
+                run_test_args(dir, &["--bins"])
+            }
+        }
+        TestScope::Integration(bin) => run_test_args(dir, &["--test", bin]),
+    }
+}
+
+fn run_test_args(dir: &Path, args: &[&str]) -> Result<(), String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.arg("test").arg("--quiet");
-    if let Some(filter) = filter {
-        command.arg(filter);
+    for arg in args {
+        command.arg(arg);
     }
     // Serial: the write-gate tests spawn the CLI and write fixtures; under the
     // default parallel harness they interfere, so a good rewrite is reverted

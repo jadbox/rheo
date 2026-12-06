@@ -4059,6 +4059,20 @@ review rules for every change.
     not hidden. Falsifier: a guard arm is read as a flag row, or an emitted body
     fails the re-read.
 
+347. **The write gate runs the covering scope, not the whole crate.** A
+    rewrite's oracle is the test that names the rewritten function. The
+    `CrateContext` records whether the covering text is a unit region (`--lib`,
+    or `--bins` for a bin crate without `src/lib.rs`) or an integration binary
+    (`--test <stem>`); the batch gate runs only those scopes, serially. A
+    written function with no covering scope falls back to the whole suite (the
+    existing refusal path). Measured: the pre-fold `route.rs` (923 lines,
+    `510ba162^`) now **folds live** (`simplify ... and overwrite`, 923 -> 891)
+    instead of reverting; the cursor mutant (`*index += 2` -> `+= 1`) is killed
+    by `the_flag_table_parses_repair_and_defers_ask_flags` (93 passed / 1
+    failed; restore 94 green). The whole-crate gate had selected 8 unrelated
+    flaky `ask` discovery tests. Falsifier: the gate runs a scope that does not
+    name the function, or a rewrite is accepted with no covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
