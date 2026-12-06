@@ -758,6 +758,24 @@ line is a named refusal, never a premise. Each derivation carries the
 conditional's span, the premise's span, and its form; a repeated rule is one
 atom with many spans, and a premise in another paragraph is another argument.
 
+**A sentence's `therefore` is a local derivation.** `A is B, B is C, therefore A
+is C` is one sentence with two premise clauses and a conclusion clause: `,
+therefore` (and `, thus`, `, hence`, `, consequently`) is a clause boundary when
+both sides carry a clause, including a copular clause the verb lexicon does not
+list. The conclusion is provenance, not a premise; a local `therefore` is a one-premise
+derivation, and a two-premise class chain is checked by `definitional-chain`.
+It is marked entailed only inside the sentence; a different subject, or an object
+before the marker, does not derive. A natural
+text that states its closure is sparse; the measured state is in `tasks.md`.
+
+**A parenthetical closure and an NBSP are surface, not a new claim.** A
+parenthetical that contains `therefore` is its own clause context (`as in:`,
+`e.g.,`, `for example,` stripped), so the surrounding prose keeps its claim and
+the closure is read inside the aside. A non-breaking space is a space, so a
+label colon (`Premise 1:` followed by an NBSP) splits like an ASCII label.
+Neither invents a premise; an example block still owns its premises under the
+example law.
+
 **A purpose and an evidential frame are premises.** `In order to C, ... would
 require that S` is a necessary condition `C -> S`, and `It is clear that S`
 asserts `S`; the evidential frame is meta-discourse, not the claim. A
@@ -998,10 +1016,14 @@ candidate**, not a denial: the narrative may have moved between the spans. A
 genuine state contradiction is not downgraded without an interval.
 
 A **pedagogical example** has the same shape: a heading (`Invalid example`,
-`Valid example`) or a quoted example marks the following claims as examples, not
-factual premises. A reduction or chain must not use an example's conclusion as a
-premise; a logic worksheet is a text *about* arguments, not a closed factual
-spec.
+`Valid example`), a cue block (`Here is an example:`), a list heading (`Ten
+Examples ...`), a paragraph-tail cue (`Recall this one:`), or a quoted example
+owns the following premise/conclusion block, and the block's claims are
+candidates, not factual premises. A reduction or chain must not use an example's
+conclusion as a premise; a logic worksheet is a text *about* arguments, not a
+closed factual spec. The natural core is illustrations and examples, not a
+factual closed taxonomy: a factual closure corpus is the missing consumer, and
+its measured state is in `tasks.md`.
 
 **`never ... without ...` is a necessary condition, not a denial.** "A clause is
 never asserted without a span" does not contradict "The clause is a span." The
@@ -1089,6 +1111,15 @@ navigation page (contents, list of figures) as a named `navigation` class. The
 lossless witness stays byte-preserving; the reading render keeps its page
 citations in the sentence ledger. A kept sentence can still open with a
 dangling `This`/`Nor`/`It`; antecedent binding is a separate semantic rule.
+
+**A lossless span cut is a byte redaction of layout.** The span cut removes
+exact source bytes for layout causes — code, page furniture, a sentence with no
+verb or no terminal, non-declarative prose, and other non-claim layout — and
+never reflows a page. It is the lossless counterpart of the reading render: each
+candidate cut is verified against the rebuilt claim/event/number ledger, and an
+unsound trial is a refusal, never a lossy render; a table, heading, or candidate
+neighbour is a layout boundary that binds the cut. It never claims a ratio: the
+cause-aware boundary and the measured corpus figures are in `tasks.md`.
 
 **A shared branch is one proof graph with a base.** A branch that appends nodes
 to a base graph is `ProofGraph::with_base(base)`; it is a view of one graph, not
@@ -1429,6 +1460,25 @@ The adapter is a lexer, a block splitter, and a statement table; the mechanism
 the proof: a prose sentence and its adapter body are the same operation iff
 `Body::key()` / `Spec` is equal. A second code optimizer is not the design.
 
+**One synthesis driver, four theories, one certificate.** A synthesis request is
+a `Shape` — `Table` (a finite branch cascade), `EGraph` (a proof-producing
+equivalence obligation), `Join` (a nested lookup or equi-join), or `Math` (an
+exact affine guard) — passed to one `synthesize`; the result is one `Synthesis`
+carrying a `Proposal` and one `Certificate` enum. The proposal names its
+reader-minted **site** (the cascade conditions, the collection and key, the two
+relation names, or the math subject), so the certificate is about the body
+actually read, not a fixture. The one gate is `Synthesis::certified(theory)`
+(equivalently `cegis::apply_synthesis`): the synthesis must be `Live` — its
+theory's evidence (an exhaustive table, a replayed proof or grid, or a compiled
+differential with its seeded mutants dead) — **and** carry the matching theory's
+certificate, or no edit is emitted. A host that
+receives a `CertifiedEdit` re-validates the same synthesis before it uses the
+source, so an applier cannot bypass the gate. The boundary: all four theories
+run on real Rust; the join theory also has one TypeScript applier (the
+first-match lookup). TS table/e-graph/math appliers, real TS sites, and a nested
+count/push production join are named stop-losses, and the current measurements
+are in `tasks.md`.
+
 **The project is the same fold at the directory altitude.** A directory prompt
 is not a new verb: `ask -p "condense ./"` reads the project's own guide
 (`README.md`, the whitepaper in the root or `docs/`) and prints the operation
@@ -1464,6 +1514,21 @@ guide names functions the reader quotes or classifies, not the operation basis;
 the finding classes (sequence, loop, quote, control, restate) are the next
 law's partition, and the largest is the sequence composition. A matched name is
 a review item, not a verdict.
+
+**A cross-projection derivation is two citations.** A proof that joins a guide
+or document claim to a manifest or a body is one derivation with a left and a
+right span: a contract pair (doc guard versus body guard), a contract finding (a
+violated guard, still two spans), an architecture contradiction (guide invariant
+versus manifest dependency), a missing test (guide clause versus `file:name`), or
+an invariant hypothesis (the claim versus the typed premise that would satisfy or
+break it). `report <dir> --json` emits them as one `core.cross` object — `count`,
+`udr: 0`, and one row `{kind, left, right, conclusion}` per derivation — from the
+same projection that prints the human ledger. A one-sided derivation is a named
+refusal, never a row: a claim without its body, a body without its guide, or a
+manifest entry without an invariant does not count. This is **core coverage**
+across the two projections, not a natural-prose derivation and not a cut; the
+condensation and the natural core are separate projections, and their measured
+state is in `tasks.md`.
 
 **A sequence is a composition, not a distinction.** A guide-named body whose
 census class is a sequence is read through its composed prose into the one
