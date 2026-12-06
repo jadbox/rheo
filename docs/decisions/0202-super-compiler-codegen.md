@@ -78,12 +78,12 @@ one). The measured changelog drops **3 → 2 duplicate groups**; the remaining
 two are named false positives. Source cut: `agent.rs` **−8** lines; the test is
 the gate, not the reduction.
 
-## The open proposal — the architecture contradiction
+## The architecture contradiction — resolved (C7.541)
 
-`docs/whitepaper.md:555` says "the engine does not link a plugin";
-`crates/rheo-read/Cargo.toml:16` links `plugin-lsp`, used at
-`crates/rheo-read/src/ops.rs:1136` for the `public_tested` structural check via
-the pure `plugin_lsp::tested::scan_workspace` scanner.
+The finding was `docs/whitepaper.md:555` ("the engine does not link a plugin")
+against the old `crates/rheo-read/Cargo.toml:16` (`plugin-lsp`), used for the
+`public_tested` structural check via the pure `plugin_lsp::tested::scan_workspace`
+scanner. The cut is recorded below.
 
 Options:
 

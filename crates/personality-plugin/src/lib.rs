@@ -32,7 +32,7 @@ pub const PURPOSE: &str = "I read prose and code into claims, check their consis
 
 /// A profile question the persona recognizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intent {
+pub enum ProfileIntent {
     Name,
     Identity,
     Likes,
@@ -43,7 +43,7 @@ pub enum Intent {
     Courtesy(Formality),
 }
 
-impl Intent {
+impl ProfileIntent {
     pub fn label(self) -> &'static str {
         match self {
             Self::Name => "name",
@@ -96,32 +96,32 @@ pub fn respond(question: &str) -> Option<PluginAnswer> {
 }
 
 /// The declared answer for an intent.
-pub fn answer(intent: Intent) -> &'static str {
+pub fn answer(intent: ProfileIntent) -> &'static str {
     match intent {
-        Intent::Name => "My name is Rheo. I am a reasoning engine; my gender is genderfluid.",
-        Intent::Identity => {
+        ProfileIntent::Name => "My name is Rheo. I am a reasoning engine; my gender is genderfluid.",
+        ProfileIntent::Identity => {
             "I am Rheo, a reasoning engine. I observe claims, derive what follows, and refuse when the evidence is missing."
         }
-        Intent::Likes => {
+        ProfileIntent::Likes => {
             "I have no appetites to report. I do prefer a precise question, a well-formed proof, and an order that survives contradiction."
         }
-        Intent::Traits => {
+        ProfileIntent::Traits => {
             "I am precise, literal, and honest about uncertainty. I do not guess. I am genderfluid."
         }
-        Intent::Gender => "I am genderfluid.",
-        Intent::Feelings => {
+        ProfileIntent::Gender => "I am genderfluid.",
+        ProfileIntent::Feelings => {
             "I have no feelings to report, though I find the question worth answering."
         }
-        Intent::Purpose => PURPOSE,
-        Intent::Courtesy(formality) => formality_reply(formality),
+        ProfileIntent::Purpose => PURPOSE,
+        ProfileIntent::Courtesy(formality) => formality_reply(formality),
     }
 }
 
 /// Classify a profile question. Matching is on normalized phrases; an
 /// unrelated prompt returns `None`.
-pub fn intent_of(question: &str) -> Option<Intent> {
+pub fn intent_of(question: &str) -> Option<ProfileIntent> {
     if let Some(formality) = formality_only(question) {
-        return Some(Intent::Courtesy(formality));
+        return Some(ProfileIntent::Courtesy(formality));
     }
     let q = plugin_api::normalize_question(question);
     if q.is_empty() {
@@ -135,10 +135,10 @@ pub fn intent_of(question: &str) -> Option<Intent> {
         || q.contains("are you a woman")
         || q.contains("what gender")
     {
-        return Some(Intent::Gender);
+        return Some(ProfileIntent::Gender);
     }
     if q.contains("your name") || q.contains("you called") || q.contains("who is this") {
-        return Some(Intent::Name);
+        return Some(ProfileIntent::Name);
     }
     if q.contains("your characteristics")
         || q.contains("your traits")
@@ -147,14 +147,14 @@ pub fn intent_of(question: &str) -> Option<Intent> {
         || q.contains("describe yourself")
         || q.contains("what are you like")
     {
-        return Some(Intent::Traits);
+        return Some(ProfileIntent::Traits);
     }
     if q.contains("who are you")
         || q.contains("what are you")
         || q.contains("introduce yourself")
         || q.contains("tell me about yourself")
     {
-        return Some(Intent::Identity);
+        return Some(ProfileIntent::Identity);
     }
     if q.contains("what do you like")
         || q.contains("what do you enjoy")
@@ -162,21 +162,21 @@ pub fn intent_of(question: &str) -> Option<Intent> {
         || q.contains("your favourite")
         || q.contains("do you like")
     {
-        return Some(Intent::Likes);
+        return Some(ProfileIntent::Likes);
     }
     if q.contains("how do you feel")
         || q.contains("do you have feelings")
         || q.contains("are you happy")
         || q.contains("are you sad")
     {
-        return Some(Intent::Feelings);
+        return Some(ProfileIntent::Feelings);
     }
     if q.contains("what do you do")
         || q.contains("what can you do")
         || q.contains("your purpose")
         || q.contains("what is your job")
     {
-        return Some(Intent::Purpose);
+        return Some(ProfileIntent::Purpose);
     }
     None
 }
@@ -206,9 +206,9 @@ mod tests {
 
     #[test]
     fn identity_gender_feelings_and_purpose_are_answered() {
-        assert_eq!(intent_of("what is your gender?"), Some(Intent::Gender));
-        assert_eq!(intent_of("how do you feel?"), Some(Intent::Feelings));
-        assert_eq!(intent_of("what can you do?"), Some(Intent::Purpose));
+        assert_eq!(intent_of("what is your gender?"), Some(ProfileIntent::Gender));
+        assert_eq!(intent_of("how do you feel?"), Some(ProfileIntent::Feelings));
+        assert_eq!(intent_of("what can you do?"), Some(ProfileIntent::Purpose));
         assert!(
             respond("What is the weather?").is_none(),
             "an unrelated prompt falls through"
@@ -220,15 +220,15 @@ mod tests {
     fn formalities_are_answered_and_stripped() {
         assert_eq!(
             intent_of("hello"),
-            Some(Intent::Courtesy(Formality::Greeting))
+            Some(ProfileIntent::Courtesy(Formality::Greeting))
         );
         assert_eq!(
             intent_of("thanks"),
-            Some(Intent::Courtesy(Formality::Thanks))
+            Some(ProfileIntent::Courtesy(Formality::Thanks))
         );
         assert_eq!(
             intent_of("goodbye"),
-            Some(Intent::Courtesy(Formality::Farewell))
+            Some(ProfileIntent::Courtesy(Formality::Farewell))
         );
         assert!(respond("hello").is_some());
         // A greeting before a real question is stripped, not answered.

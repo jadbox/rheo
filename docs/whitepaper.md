@@ -315,10 +315,9 @@ are Clifford constructions over different data, not two ontologies.
 
 The default engine is `Q = 0`. Its implementation is an incidence complex over
 integer ids and bitsets; the Clifford reading is the justification, not a
-runtime cost. The first geometric bridge was measured and deleted: parity and
-rotor associativity passed, but PGA was 2.2× slower for `inside` and about 268×
-slower for 20k transports, with no simplicity win. `rheo-algebra` remains the
-one GA layer for any future measured case.
+runtime cost. The first geometric bridge was measured and deleted: it added runtime cost with
+no simplicity win. `rheo-algebra` remains the one GA layer for any future
+measured case.
 
 This boundary forbids, by construction:
 
@@ -529,10 +528,12 @@ impure boundaries.
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
 | `rheo-effect` | one answer envelope, `Basis`, page/effect/fragment IR, the artifact catalog | `plugin-api` |
 | `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | `rheo-effect`, `rheo-read` |
-| `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
+| `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary; `/mcp` aggregation | engine, host, `rheo-tool` |
+| `rheo-tool` | exact-name tool catalog, `ToolCall`, bounded planner (`Shape`), MCP registry, policy | `rheo-effect` |
+| `rheo-code` | language-neutral code reader, program assembly, span-certified transforms, proposal IR | `rheo-effect`, `rheo-reason`, `rheo-ts`, `rheo-py`, `rheo-rust` |
 | `rheo-simplify` | `TargetKind × AskIntent` router, compaction projections, and safe save | engine, `plugin-api`, `plugin-lsp` |
-| `rheo-cli` | `rheo` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
-| `rheo-read` | document reader library + `rheo-read` binary; rows carry a support tier | engine, `plugin-api`, calc/LP, math |
+| `rheo-cli` | `rheo` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, `rheo-tool`, `rheo-code`, plugins, library |
+| `rheo-read` | document reader library + `rheo-read` binary; rows carry a support tier | engine, `plugin-api`, `plugin-formalities`, `rheo-effect`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
 | `plugin-lsp` | LSP client, code model, edits, discovery, language profile | `plugin-api` |
@@ -799,23 +800,7 @@ because a requirement is not an observed event. The candidate class itself
 stays visible, not admitted (rule 29); this law only refines which sentences
 are speculative.
 
-**Public-function coverage.** `plugin-lsp::tested` extracts public `fn` items
-and `#[test]` functions, builds a same-file/unique-name call graph, and marks a
-public function tested only when a test reaches it. A bare cross-file call with
-several definitions is ambiguous and refused, never resolved by coincidence.
-The policy check joins a prose obligation (“every public function must have a
-test”) to each untested function at `file:line`; a hand-checked gold on
-`rheo-simplify/intent.rs` is 11 public, 11/11 tested. Backticked crate names in
-the obligation declare its API surface: “Every public function in `plugin-api`,
-`plugin-bash`, `plugin-lp`, `plugin-lsp`, `rheo-build`, `rheo-cli`,
-`rheo-host`, `rheo-library`, `rheo-math`, `rheo-read`, `rheo-repair`,
-`rheo-riddle`, and `rheo-serve` must have a test” is satisfied with 0
-violations, while an unresolvable name refuses rather than widening the scope.
-The call extractor no longer skips lowercase `ok`/`err`/`some`/`vec`; macros
-are skipped by the `!` rule, and a function that shares a constructor's name is
-still a definition. A cross-file call with two definitions is ambiguous and
-refused, so a test of a shared name lives in the file that defines it. The scanner counts a newline inside a backslash-continued string, so a
-later `#[test]` is never shifted out of view.
+**Public-function coverage is the CLI's code scan.** `report <dir>` reads the policy's “every public function must have a test” obligation, scans the workspace through the LSP code model, and joins each untested function at `file:line`. The reader does not link `plugin-lsp`: `rheo-read --public-tested` refuses and points to `report <dir>`. A cross-file call with several definitions is ambiguous and refused, never resolved by coincidence; a scoped obligation is refused rather than widened.
 
 **Essential signatures across prose and code.** A documentation sentence
 (`The first_word function takes a string and returns the first word`) and a
@@ -1186,71 +1171,7 @@ identical predicates are one operation, and the one-definition test is the
 oracle. It applies across cores too: the CLI page parser is the reader's
 `pages`, not a second page grammar.
 
-**Held-out contradiction result.** The first frozen set of 20 cited pairs
-(12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
-precision 0.60, recall 0.25, refusal 0.33 before the guard and precision 1.0,
-recall 0.25, refusal 1.0 after it (false positives removed; the missed
-verb-phrase contradictions remain). That set is retired. A **second** holdout
-(10 cases, written after the guard froze) measures precision 1.0, recall 1.0,
-refusal 1.0; it is small and author-written, so it shows the laws generalize to
-new direct positives, superlative classes, doses, quantifiers, and subjective
-claims — not that the engine handles arbitrary prose. A **third** holdout uses
-verbatim correction sentences from Wikipedia's common-misconceptions list (not
-author-written): after the verb selector, precision 1.0, recall 0.857 (6/7);
-the remaining miss is a paraphrase. A **fourth, fresh** holdout (six cases,
-unused corrections, run once after the selector froze): 4/4 verbatim positives
-and both scoped near-misses correct, precision and recall 1.0. The first
-verbatim set is retired; the fourth is small and its near-misses passed partly
-by subject mismatch, so this is generalization evidence, not a large-sample
-result.
-
-**Corpus scale.** A 62-case set of verbatim corrections (53 positives, 9
-qualified near-misses; 41 positives are the correction's own affirmative, 12
-are authored paraphrases of the documented myth) is split by a stable hash.
-Measured once with the engine frozen: **precision 1.0, recall 0.604 (32/53)**
-overall; held-out half **precision 1.0, recall 0.607 (17/28)**, zero false
-positives. The 21 misses are compound subjects and objects, passives,
-multi-clause sentences, and paraphrase — the next work, not a tuning set.
-Degree and frequency adverbs (`always`, `consistently`, `predominantly`,
-`necessarily`, `fully`, …) and `by itself` qualify a claim, so they refuse the
-pair rather than contradict.
-
-**Paraphrased corpus.** The 41 mechanical affirmations were replaced by
-authored paraphrases of the same documented myths, and 50 further documented
-corrections were added: **103 positives** plus 9 qualified near-misses, fresh
-ids and a fresh hash split. Measured once with the engine frozen: dev 53/68
-(0.779), held-out **23/35 (0.657)**, precision 1.0 and zero false positives on
-both. The 27 misses are paraphrase (different subject or predicate), compound
-subjects/objects, and passives; an appositive-subject normalizer was tried but
-measured no gain (the tokenizer has already dropped the comma). This is the
-current corpus-scale boundary for the negation slice: high precision, ~74%
-recall overall, ~66% on unseen paraphrases.
-
-**Semantic normalization.** The copular head is the noun (`a slow-moving
-liquid` → `liquid`) or the adjective before a preposition (`bad for you` →
-`bad`), and the comparison class includes post-modifiers (`longest river in
-Africa`). Intransitive verbs are their own state (`penguins cannot fly`).
-Declared alternations map `belong to` / `count as` to a class, `take to the
-air` to `fly`, `come from` to an inverted `cause`, and `circle`/`orbit` to
-`revolve`. States agree up to a WordNet synonym on the verb or object
-(`larger`/`bigger`, `found`/`discover`), and a demonstrative subject (`this
-attribute`) is bound to its page. Results: shared-wording corpus 79/103
-(0.767), held-out 0.686; independently worded corpus **6/52 dev (0.115), 6/51
-held-out (0.118)**, up from 0.039; precision 1.0. The 40-pair gold, the 21-case
-scope set, and the HTML5 book stay exact. All 12 independent positives were
-audited true. The claim narrows: exact wording, WordNet synonyms, and a few
-declared alternations are handled; general paraphrase is not.
-
-**Third wording, audited.** A third independent wording of the same 103
-corrections (fresh ids and split) measures the current semantic layer: dev
-**11/51 (0.216)**, held-out **7/51 (0.137)**, overall 18/102 (0.176). Every
-found positive was audited: 17 are true pairs, one is a false positive
-(`Napoleon was short for his period` vs `not short for a Frenchman`), so
-held-out precision is **0.875**, not 1.0. The comparison-class scope is not
-recognized; the pair slips through because both complements reduce to `short`.
-This is the plateau: exact wording, WordNet synonyms, and a few alternations
-reach ~0.18 on fresh wording; verb frames and a real clause parser are not
-implemented, and general paraphrase remains outside the engine.
+**Held-out measurements are in `tasks.md`.** The frozen contradiction holdouts, the verbatim and paraphrase corpora, and the semantic-normalization results are measurement records, not laws. The law is: the copular head is the noun or the adjective before a preposition; intransitive verbs are their own state; declared alternations are explicit; states agree up to a WordNet synonym. Exact wording, synonyms, and declared alternations are handled; general paraphrase and fresh wording are named boundaries, never claimed.
 
 **External fact-check validation (negative, before the measurement frame).**
 The first run over the VitaminC test pairs (verbatim claims, evidence, and
@@ -1527,10 +1448,10 @@ profile reader stays CLI-owned (the service passes its envelope through). A bare
 never enters the document ledger or a `.rheom`. Selection is exact-name, the
 arguments are schema-checked, and URL/path policy runs before the call; an
 undeclared tool, a missing or mistyped argument, a private URL, or a path that
-escapes the root refuses by name. MCP discovery and the planner are later.
+escapes the root refuses by name. The `/mcp` endpoint lists the native tools plus every discovered `server__tool`; `resources/list` stays a resource method and never enters `tools/list`. `plan::Shape` classifies a prompt as `Calls`, `Transform`, `Clarify`, or `Refuse` (distinct from `cegis::Shape`, the synthesis theory), and `ToolCall` is the one call record.
 
 **The project is the same fold at the directory altitude.** A directory prompt
-is not a new verb: `ask -p "condense ./"` reads the project's own guide
+is not a new verb: `report ./` reads the project's own guide
 (`README.md`, the whitepaper in the root or `docs/`) and prints the operation
 basis and the duplicate groups; a code root (`./crates`) finds the guide at the
 nearest manifest or `.git`. `optimize ./` keeps the per-file projection. The
@@ -1598,8 +1519,8 @@ claim is a description or does not project. A one-effect description is never a
 finding. The body states are read; the claim grammar — a pre/post state
 sentence in the doc — is the next law.
 
-When the doc/guide is silent, the body's guard is the contract: `condense`
-reports a **body law** (the body states the pre-condition), not a claim law; a
+When the doc/guide is silent, the body's guard is the contract: `report`
+names a **body law** (the body states the pre-condition), not a claim law; a
 body with no guard is a body gap. The condition key normalizes `is_none()` /
 `has no` / `no` / `or` / `and`; a domain function is not a spelling, so a
 differing claim remains a named semantic gap.
@@ -1648,10 +1569,10 @@ the literal (`sign + 2`) for the key; the emitted body keeps the source order.
 A float literal, a string, a call, or a longer expression is not reordered: a
 general commutative law is unsound. A plain sum/product/count fold and the reduce are
 one operation in the key and in the operation identity; a fold with a tail or a
-prefix is a different body. The paired table is 12 equal, 0 named gaps.
+prefix is a different body. The paired table is exact; its current count is in `tasks.md`.
 
-A line-law preview on a real product is a few percent, not a 25–50% cut: local
-folds and guards remove lines, not features. A 25–50% rewrite needs a redundant
+A line-law preview on a real product is not a 25–50% cut: local folds and
+guards remove lines, not features. A 25–50% rewrite needs a redundant
 **feature** and a covering test that names it; without that target the engine
 reports the reduction it can prove, and the larger cut is a named refusal.
 
@@ -3315,7 +3236,7 @@ read. A leading docstring is the source's first statement; it is refused by name
 rather than dropped or flattened, because neither spelling re-emits it.
 
 **An entry point is a spelling; the law is one line.** The dead-code candidate
-set is the engine's (`rheo-code`), and each adapter owns what "called from
+set is the adapter aggregator's (`rheo-code`, which depends on the language adapters and `rheo-effect`), and each adapter owns what "called from
 outside the file" looks like in its language: `pub` and a non-inert attribute in
 Rust, `export` in TypeScript, `test_` in Python. A table of those spellings
 inside the router is the leak the ratchet closes.
@@ -4557,6 +4478,10 @@ bus; it does not grow a verb-specific effect path. C/R is the one place the
 artifact bus meets the host; it is the only bus that writes, and it writes
 source, never a rendered value.
 
+**A change is a proposal, not a write.** The Phase 10 `Change` is one flat row: a deterministic id from `(kind, spec, code)`, the spec span, the code span or missing site, a unified diff, a basis, the `before_hashes` it was planned against, and an oracle. A row without both citations is a refusal; a missing test is a review item, never a deletion; a write needs `accept 3`, `accept all`, `and save`, or `--yes`. `certify` refuses a preview write, a stale hash, an existing generation target, and a refused or failed oracle.
+
+**A response is a projection, not a second answer.** The Phase 11 direction is a `Response` that projects the envelope into a closed act set (`Inform`, `Derive`, `Refuse`, `Clarify`, `Solicit`, `Acknowledge`, `Evaluate`). A total `ResponseKind` table selects over `(intent, status, basis, has_next, frame)`; an act adds no fact, a `Solicit` renders only an existing `next`, and a stance is labelled, never evidence.
+
 **One request, one envelope.** The target is parsed before the question:
 `@path`, `Read <path>.`, or a code verb decides it, and an ambiguous prompt
 requires `--code`/`--prose` rather than a silent guess. The intent is
@@ -4675,7 +4600,7 @@ empty string is an unlabelled claim. No runtime code is emitted for a fragment:
 built, so the metadata cannot drift from what the body says. A passage a
 fragment returns is data, never an instruction.
 
-**Basis: one type, six variants, one JSON shape.**
+**Basis: one type, seven variants, one JSON shape.**
 
 ```text
 Basis = Declared
@@ -4683,14 +4608,15 @@ Basis = Declared
       | Library   { entry }
       | Explicit  { target }
       | Attested  { source, line }
+      | External  { tool, uri }
       | None
 ```
 
 The envelope, an effect row, and a fragment carry this one object with one
 `kind` discriminator; `None` is a variant, not a missing field. `Declared` is
 the artifact's own declaration (the persona's name, a row the catalog declares);
-`Book`, `Library`, `Explicit`, and `Attested` name a book region, a library
-entry, a target the request named, and one source span; `None` is a
+`Book`, `Library`, `Explicit`, `Attested`, and `External` name a book region, a
+library entry, a target the request named, one source span, and a tool result; `None` is a
 self-contained computation or a refusal before reading.
 
 Provenance is per part, not one label for the page: an effect part carries its
@@ -4857,7 +4783,7 @@ Tier = Observed | Inferred | Predicted | Hypothesized | Hypothetical
 An observation is one source fact with its span; it is the unit `Observed`
 labels. `Observed` is stated in the source with a span. `Inferred` is a rule
 consequence. `Predicted` is a forecast about the actual world. `Hypothesized` is
-a branch assumption. `Hypothetical` is a consequence under a hypothesis. The
+a branch assumption. `Hypothetical` is a consequence under a hypothesis. A session soft fact is a separate claim label (`Declared` plus its `turn`, decision 0200), not a proof `Tier`; it never upgrades to `Observed`. The
 join order is `Hypothesized < Hypothetical < Predicted < Inferred < Observed`;
 a branch never downgrades base evidence.
 

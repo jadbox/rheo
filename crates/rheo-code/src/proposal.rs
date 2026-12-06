@@ -69,13 +69,13 @@ impl Oracle {
 
 /// The proposal's evidence class, never the source tier of an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Basis {
+pub enum ProposalBasis {
     Observed,
     Inferred,
     Declared,
 }
 
-impl Basis {
+impl ProposalBasis {
     pub fn label(self) -> &'static str {
         match self {
             Self::Observed => "observed",
@@ -94,7 +94,7 @@ pub struct Change {
     pub spec: Citation,
     pub code: Citation,
     pub diff: String,
-    pub basis: Basis,
+    pub basis: ProposalBasis,
     /// Every touched file and the content hash the plan read. `None` means the
     /// file must not exist (a generation).
     pub before_hashes: BTreeMap<PathBuf, Option<u64>>,
@@ -108,7 +108,7 @@ impl Change {
         spec: Citation,
         code: Citation,
         diff: impl Into<String>,
-        basis: Basis,
+        basis: ProposalBasis,
         before_hashes: BTreeMap<PathBuf, Option<u64>>,
         oracle: Oracle,
     ) -> Self {
@@ -319,7 +319,7 @@ mod tests {
             citation("docs/whitepaper.md", spec),
             citation("src/lib.rs", code),
             "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n".to_string(),
-            Basis::Observed,
+            ProposalBasis::Observed,
             BTreeMap::from([(PathBuf::from("src/lib.rs"), Some(7))]),
             Oracle::Command("cargo test".to_string()),
         )
