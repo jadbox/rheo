@@ -44,14 +44,7 @@ pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
 pub use crate::anti_unify::{apply as apply_lgg, generalize_with};
-pub use crate::synthesis::{
-    CascadeError, Certificate as CascadeCertificate, MAX_CONDITIONS, synthesize_cascade,
-};
-pub use crate::table::Options as CascadeOptions;
-pub use crate::text_oracle::{
-    Differential as OracleDifferential, DifferentialOracle, OracleKind, Verdict as OracleVerdict,
-    install as install_oracle, judge as judge_oracle,
-};
+pub use crate::arm_table::{ArmRow, ArmTable, enfold as enfold_arms};
 pub use crate::cegis::{
     CostDelta, Guard, GuardOp, JoinBody, JoinGuards, JoinShape, MathShape, Obligation, Synthesis,
     Theory, egraph_site, join_site, math_site,
@@ -63,7 +56,15 @@ pub use crate::synth_body::{
     ArgTarget, Body, Filter, FoldBy, KeyDomain, KeyOrder, Leaf, LeafArg, LeafOp, NoWinner,
     Reduction, StateRelation, Tie, Transform, Type, body_from_spec, from_spec, signature,
 };
+pub use crate::synthesis::{
+    CascadeError, Certificate as CascadeCertificate, MAX_CONDITIONS, synthesize_cascade,
+};
+pub use crate::table::Options as CascadeOptions;
 pub use crate::term::SpannedTerm;
+pub use crate::text_oracle::{
+    Differential as OracleDifferential, DifferentialOracle, OracleKind, Verdict as OracleVerdict,
+    install as install_oracle, judge as judge_oracle,
+};
 
 /// Directories a project scan never proposes a rewrite for. A vendored or
 /// third-party tree is read for an interface; a generated file is a projection

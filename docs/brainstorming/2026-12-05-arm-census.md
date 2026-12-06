@@ -103,4 +103,39 @@ rows.
 Two independent dispatchers, two different crates (`rheo-read`, `rheo-cli`),
 the same law.
 
+## Automation — the arm inversion is a law (2026-12-05)
+
+The two manual folds are the same law, and it is now built:
+
+- **Engine** (`rheo-reason/src/arm_table.rs`): `ArmRow::term` lowers one arm
+  to `value_flag(coll, index, flag, target, what)`; `enfold` refuses fewer than
+  three arms, a shadowed flag, or a non-positive `delta_r_dist_bps` (rule 239),
+  and proves one `CoreIR` template with `cluster_arms`. The table is the `Subst`
+  rows, not a table of literals.
+- **Adapter** (`rheo-rust/src/arm_table.rs`): recognizes the four Rust
+  spellings (set/push x `String`/`PathBuf`), groups by `(kind, coll, index)`,
+  and emits the helper plus one row per arm. It preserves the function's doc
+  block, refuses an arm outside the four spellings, and leaves heterogeneous
+  arms untouched.
+- **Fixture** (`crates/rheo-rust/tests/arm_table.rs`): a four-arm set folds,
+  the helper lands before the doc block, the `--root`/`--json` arms are
+  untouched, and a two-arm cluster refuses (net-negative abstraction).
+
+**Third dispatcher, by the emitter:** `rheo-cli/src/route.rs` `parse_common`
+has six `clone()` value arms (`--repro`, `--session`, `--symptom`, `--lsp`,
+`--trace`, `--sarif`); `cargo run -p rheo-rust --example arm_table -- ...`
+produced the rewrite, not a hand edit.
+
+- `parse_common`: **170 -> 128 lines (-42, 24.7%)**.
+- `delta_r_dist`: **5000 bps** (6 arms, 2 parameters).
+- fold: file **923 -> 893 (-30)**; the gate adds the two covering tests, so the
+  staged file is +10 — the test is the oracle, not the reduction.
+- the full `rheo-cli` suite, `rheo-reason` **598**, and the adapter fixture (3)
+  are green; the off-by-one mutant fails
+  `every_folded_value_flag_binds_its_argument`.
+
+Boundary: the emitter is an example binary, not yet wired into
+`optimize`/`simplify`, and it handles only the four value-flag spellings. A
+fifth shape is a named refusal, never a guessed table.
+
 

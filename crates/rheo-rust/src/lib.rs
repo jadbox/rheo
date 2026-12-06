@@ -2,6 +2,7 @@
 //!
 //! The projector is the engine's; this crate spells the body it is handed.
 
+pub mod arm_table;
 pub mod census;
 pub mod code_prose;
 pub mod core_ast;

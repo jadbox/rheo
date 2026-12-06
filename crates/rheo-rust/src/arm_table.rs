@@ -1,0 +1,331 @@
+//! The Rust spelling of the arm-inversion law.
+//!
+//! A value-flag `match` repeats one operation: take the next argument, refuse
+//! when it is absent, bind it to a place, and advance the cursor. This adapter
+//! reads that spelling into the engine's `ArmRow`, asks `enfold_arms` for the
+//! one template and its row table, and emits one helper plus one row per flag.
+//!
+//! The four spellings are the whole Rust table: set/push, `String`/`PathBuf`.
+//! Anything else is a named refusal (the arm is simply not in a group); the
+//! reader never guesses a fifth shape.
+
+use rheo_reason::adapter::{ArmRow, ArmTable, enfold_arms, function_slice, matching_brace};
+
+/// How a value-flag arm binds its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ValueKind {
+    Set,
+    Push,
+    SetPath,
+    PushPath,
+}
+
+/// One arm's byte range in the source, with its match pattern.
+#[derive(Debug, Clone)]
+pub struct ArmSpan {
+    pub start: usize,
+    pub end: usize,
+    pub pattern: String,
+}
+
+/// A homogeneous run of value-flag arms: one kind, one collection, one cursor.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub kind: ValueKind,
+    pub coll: String,
+    pub index: String,
+    pub rows: Vec<ArmRow>,
+    pub spans: Vec<ArmSpan>,
+}
+
+impl Group {
+    /// The engine's table: one `CoreIR` template and the row substitutions.
+    pub fn table(&self) -> Option<ArmTable> {
+        enfold_arms(&self.coll, &self.index, self.rows.clone())
+    }
+}
+
+/// Every value-flag group with at least two arms in the named function.
+pub fn find(source: &str, function: &str) -> Vec<Group> {
+    let slice = match function_slice(source, function) {
+        Some(slice) => slice,
+        None => return Vec::new(),
+    };
+    let Some(offset) = source.find(slice) else {
+        return Vec::new();
+    };
+    let end = offset + slice.len();
+    let mut groups: Vec<Group> = Vec::new();
+    for (start, span_end, pattern) in arms(source, offset, end) {
+        let body = &source[start..span_end];
+        let Some((kind, coll, index, row)) = read_arm(&pattern, body) else {
+            continue;
+        };
+        if let Some(group) = groups
+            .iter_mut()
+            .find(|g| g.kind == kind && g.coll == coll && g.index == index)
+        {
+            group.rows.push(row);
+            group.spans.push(ArmSpan {
+                start,
+                end: span_end,
+                pattern,
+            });
+        } else {
+            groups.push(Group {
+                kind,
+                coll,
+                index,
+                rows: vec![row],
+                spans: vec![ArmSpan {
+                    start,
+                    end: span_end,
+                    pattern,
+                }],
+            });
+        }
+    }
+    groups.retain(|group| group.table().is_some());
+    groups
+}
+
+/// Emit the fold: the helper before the function, one row per arm.
+pub fn emit(source: &str, function: &str, groups: &[Group]) -> String {
+    let Some(_fn_start) = source.find(&format!("fn {function}(")) else {
+        return source.to_string();
+    };
+    let helper_name = if source.contains("fn value(") || source.contains("fn next_value(") {
+        "next_value"
+    } else {
+        "value"
+    };
+
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for group in groups {
+        for (row, span) in group.rows.iter().zip(&group.spans) {
+            let line_start = source[..span.start]
+                .rfind('\n')
+                .map(|at| at + 1)
+                .unwrap_or(0);
+            let indent: String = source[line_start..span.start]
+                .chars()
+                .take_while(|c| c.is_whitespace())
+                .collect();
+            let call = call(group, row, helper_name);
+            edits.push((
+                line_start,
+                span.end,
+                format!("{indent}{} => {call},", span.pattern),
+            ));
+        }
+    }
+    edits.sort_by_key(|(start, _, _)| *start);
+
+    let mut out = String::with_capacity(source.len());
+    let mut at = 0;
+    for (start, end, text) in &edits {
+        if *start < at {
+            continue;
+        }
+        out.push_str(&source[at..*start]);
+        out.push_str(text);
+        at = *end;
+    }
+    out.push_str(&source[at..]);
+
+    let fn_line = out[..out.find(&format!("fn {function}(")).unwrap_or(out.len())]
+        .rfind('\n')
+        .map(|at| at + 1)
+        .unwrap_or(0);
+    let insert = doc_block_start(&out, fn_line);
+    let helper = helper(helper_name);
+    out.insert_str(insert, &helper);
+    out
+}
+
+/// Walk back over a doc comment or attribute block so the helper is inserted
+/// before it, never between the doc and its function.
+fn doc_block_start(source: &str, fn_line: usize) -> usize {
+    let mut at = fn_line;
+    loop {
+        let Some(prev_end) = at.checked_sub(1) else {
+            return at;
+        };
+        let prev_start = source[..prev_end].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let prev = source[prev_start..prev_end].trim_start();
+        if prev.starts_with("///") || prev.starts_with("//!") || prev.starts_with("#[") {
+            at = prev_start;
+        } else {
+            return at;
+        }
+    }
+}
+
+fn call(group: &Group, row: &ArmRow, helper: &str) -> String {
+    let flag = error_flag(&row.flag);
+    let args = format!(
+        "{helper}({}, &mut {}, \"{flag}\", \"{}\")",
+        group.coll, group.index, row.what
+    );
+    match group.kind {
+        ValueKind::Set => format!("{} = Some({args}?)", row.target),
+        ValueKind::Push => format!("{}.push({args}?)", row.target),
+        ValueKind::SetPath => format!("{} = Some(PathBuf::from({args}?))", row.target),
+        ValueKind::PushPath => format!("{}.push(PathBuf::from({args}?))", row.target),
+    }
+}
+
+fn helper(name: &str) -> String {
+    format!(
+        "/// The value of a flag that takes one argument: the next token, with the\n\
+         /// flag's own error, and the two-step index advance. One template, one row\n\
+         /// per flag (the arm inversion).\n\
+         fn {name}(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {{\n\
+         \x20   let value = args\n\
+         \x20       .get(*index + 1)\n\
+         \x20       .ok_or_else(|| format!(\"`{{flag}}` requires {{what}}\"))?\n\
+         \x20       .clone();\n\
+         \x20   *index += 2;\n\
+         \x20   Ok(value)\n\
+         }}\n\n"
+    )
+}
+
+fn error_flag(pattern: &str) -> String {
+    pattern
+        .split('|')
+        .next()
+        .unwrap_or(pattern)
+        .trim()
+        .trim_matches('"')
+        .to_string()
+}
+
+/// The block arms of the first `match` in `source[from..to]`.
+fn arms(source: &str, from: usize, to: usize) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let Some(rel) = source[from..to].find("match ") else {
+        return out;
+    };
+    let at = from + rel;
+    let Some(open_rel) = source[at..to].find('{') else {
+        return out;
+    };
+    let open = at + open_rel;
+    let Some(close) = matching_brace(source, open) else {
+        return out;
+    };
+    let mut pos = open + 1;
+    while pos < close {
+        while pos < close
+            && (source.as_bytes()[pos].is_ascii_whitespace() || source.as_bytes()[pos] == b',')
+        {
+            pos += 1;
+        }
+        if pos >= close {
+            break;
+        }
+        let Some(arrow_rel) = source[pos..close].find("=>") else {
+            break;
+        };
+        let arrow = pos + arrow_rel;
+        let pattern = source[pos..arrow].trim().to_string();
+        let mut body = arrow + 2;
+        while body < close && source.as_bytes()[body].is_ascii_whitespace() {
+            body += 1;
+        }
+        if source.as_bytes()[body] == b'{' {
+            let Some(body_close) = matching_brace(source, body) else {
+                break;
+            };
+            out.push((pos, body_close + 1, pattern));
+            pos = body_close + 1;
+        } else {
+            let mut p = arrow + 2;
+            let mut depth = 0i32;
+            while p < close {
+                match source.as_bytes()[p] {
+                    b'{' | b'(' | b'[' => depth += 1,
+                    b'}' | b')' | b']' => depth -= 1,
+                    b',' if depth == 0 => break,
+                    _ => {}
+                }
+                p += 1;
+            }
+            pos = p + 1;
+        }
+    }
+    out
+}
+
+/// Read one arm: its kind, the collection and cursor, and its row.
+fn read_arm(pattern: &str, body: &str) -> Option<(ValueKind, String, String, ArmRow)> {
+    let squeezed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = squeezed
+        .split_once("=>")
+        .map(|(_, rest)| rest)
+        .unwrap_or(&squeezed);
+    let text = body
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim()
+        .to_string();
+    let get = text.find(".get(")?;
+    let before = text[..get].trim_end();
+    let coll = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()?
+        .to_string();
+    let inside = &text[get + 5..];
+    let plus = inside.find("+ 1)")?;
+    let index = inside[..plus].trim().trim_start_matches('*').to_string();
+
+    let ok = text.find("ok_or_else")?;
+    let first = text[ok..].find('"')? + ok;
+    let second = text[first + 1..].find('"')? + first + 1;
+    let message = &text[first + 1..second];
+    let (_, what) = message.split_once(" requires ")?;
+
+    let target = match text.split_once(".push(") {
+        Some((head, _)) => head.trim().to_string(),
+        None => text.split('=').next()?.trim().to_string(),
+    };
+
+    let kind = if text.contains("PathBuf::from") {
+        if text.starts_with(&format!("{target}.push(")) {
+            ValueKind::PushPath
+        } else {
+            ValueKind::SetPath
+        }
+    } else if text.contains(".clone()") {
+        if text.starts_with(&format!("{target}.push(")) {
+            ValueKind::Push
+        } else {
+            ValueKind::Set
+        }
+    } else {
+        return None;
+    };
+
+    // A set arm must be a `Some(...)`; a push arm must be a `.push(...)`.
+    match kind {
+        ValueKind::Set | ValueKind::SetPath if !text.contains("= Some(") => return None,
+        ValueKind::Push | ValueKind::PushPath if !text.starts_with(&format!("{target}.push(")) => {
+            return None;
+        }
+        _ => {}
+    }
+
+    let flag = pattern.trim().to_string();
+    Some((
+        kind,
+        coll,
+        index,
+        ArmRow {
+            flag,
+            target,
+            what: what.to_string(),
+        },
+    ))
+}

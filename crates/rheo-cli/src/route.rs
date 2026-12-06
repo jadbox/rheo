@@ -96,6 +96,18 @@ pub(crate) struct Common {
     pub rest: Vec<String>,
 }
 
+/// The value of a flag that takes one argument: the next token, with the
+/// flag's own error, and the two-step index advance. One template, one row
+/// per flag (the arm inversion).
+fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
+    let value = args
+        .get(*index + 1)
+        .ok_or_else(|| format!("`{flag}` requires {what}"))?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
+
 /// Parse the flags shared by `ask` repair and `-p`/`ask` prompts. Unknown flags
 /// return `None`, so the caller can defer them to its own surface.
 pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
@@ -128,54 +140,12 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                     })?));
                 index += 2;
             }
-            "--repro" => {
-                repro = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--repro` requires a command".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--session" => {
-                session = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--session` requires an id".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--symptom" => {
-                symptom = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--symptom` requires text".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--lsp" => {
-                lsp = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--lsp` requires a mode".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--trace" => {
-                trace = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--trace` requires a file".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--sarif" => {
-                sarif = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--sarif` requires a file or -".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--repro" => repro = Some(value(args, &mut index, "--repro", "a command")?),
+            "--session" => session = Some(value(args, &mut index, "--session", "an id")?),
+            "--symptom" => symptom = Some(value(args, &mut index, "--symptom", "text")?),
+            "--lsp" => lsp = Some(value(args, &mut index, "--lsp", "a mode")?),
+            "--trace" => trace = Some(value(args, &mut index, "--trace", "a file")?),
+            "--sarif" => sarif = Some(value(args, &mut index, "--sarif", "a file or -")?),
             "-p" | "--question" => {
                 prompts.push(
                     args.get(index + 1)
@@ -769,6 +739,46 @@ mod tests {
         let ask = super::parse_common(&ask).expect("parse").expect("common");
         assert_eq!(ask.prompt, "What is a crate?");
         assert_eq!(ask.rest, vec!["--profile".to_string(), "x".to_string()]);
+    }
+
+    #[test]
+    fn every_folded_value_flag_binds_its_argument() {
+        let args: Vec<String> = [
+            "--repro",
+            "cargo test",
+            "--session",
+            "s1",
+            "--symptom",
+            "the pump is off",
+            "--lsp",
+            "none",
+            "--trace",
+            "trace.json",
+            "--sarif",
+            "out.sarif",
+            "Fix it",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let common = super::parse_common(&args).expect("parse").expect("common");
+        assert_eq!(common.repro.as_deref(), Some("cargo test"));
+        assert_eq!(common.session.as_deref(), Some("s1"));
+        assert_eq!(common.symptom.as_deref(), Some("the pump is off"));
+        assert_eq!(common.lsp.as_deref(), Some("none"));
+        assert_eq!(common.trace.as_deref(), Some("trace.json"));
+        assert_eq!(common.sarif.as_deref(), Some("out.sarif"));
+        assert_eq!(common.prompt, "Fix it");
+    }
+
+    #[test]
+    fn a_missing_value_names_its_flag() {
+        let args: Vec<String> = ["--repro"].into_iter().map(str::to_string).collect();
+        let error = match super::parse_common(&args) {
+            Ok(_) => panic!("expected a refusal"),
+            Err(error) => error,
+        };
+        assert_eq!(error, "`--repro` requires a command");
     }
 
     #[test]
