@@ -1158,10 +1158,17 @@ fn maybe_lookup_plan(args: &[String]) -> Result<Option<ExitCode>, String> {
         return Ok(None);
     };
     let catalog = rheo_tool::harness::catalog().map_err(|reason| format!("tools: {reason}"))?;
-    println!(
-        "{}",
-        rheo_tool::plan::envelope(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
-    );
+    if common.json {
+        println!(
+            "{}",
+            rheo_tool::plan::envelope(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
+        );
+    } else {
+        println!(
+            "{}",
+            rheo_tool::plan::describe(&catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
+        );
+    }
     Ok(Some(ExitCode::SUCCESS))
 }
 
@@ -4613,6 +4620,12 @@ hard-codes none of them.
 A code inventory is a question: `rheo ask "audit <path>"` (also
 `"review <path>"` or `"code review <path>"`) lists every function in a Rust,
 TypeScript, or Python file or directory with the explainer's verdict.
+
+Tool calls, plans, and prose edits (JSON in the question):
+      {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob
+      {{"tool":"webfetch","arguments":{{"url":"..."}}}}     ask the agent to call a web tool
+      {{"lookup":{{"url":"...","query":"..."}}}}            print a read-only lookup plan
+      replace "old" with "new" in a.md [and overwrite]  preview a prose span edit
 
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)

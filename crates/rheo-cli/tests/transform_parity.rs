@@ -220,7 +220,7 @@ fn the_cli_and_the_service_emit_the_same_plan_envelope() {
     let prompt = r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#;
     let service = chat(&bind, prompt, rheo_tool::harness::tools());
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["ask", prompt])
+        .args(["ask", "--json", prompt])
         .output()
         .expect("cli");
     let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -268,7 +268,7 @@ fn the_cli_and_the_service_select_the_same_tool_call() {
     let prompt = r#"{"tool":"websearch","arguments":{"query":"rust"}}"#;
     let service = chat_raw(&bind, prompt, rheo_tool::harness::tools());
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["ask", prompt])
+        .args(["ask", "--json", prompt])
         .output()
         .expect("cli");
     let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))

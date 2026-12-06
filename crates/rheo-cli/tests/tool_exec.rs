@@ -67,6 +67,22 @@ fn read_grep_and_glob_execute_through_the_catalog() {
 }
 
 #[test]
+fn a_lookup_plan_is_readable_in_text_mode() {
+    let dir = scratch("plan-text");
+    let (code, stdout) = run(
+        &dir,
+        r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#,
+        false,
+    );
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("1. webfetch"), "{stdout}");
+    assert!(stdout.contains("primary"), "{stdout}");
+    assert!(stdout.contains("2. websearch"), "{stdout}");
+    assert!(stdout.contains("secondary"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_undeclared_tool_refuses_and_a_web_tool_is_a_call() {
     let dir = scratch("call");
     let (code, stdout) = run(&dir, r#"{"tool":"ghost","arguments":{}}"#, true);
@@ -78,11 +94,20 @@ fn an_undeclared_tool_refuses_and_a_web_tool_is_a_call() {
     let (code, stdout) = run(
         &dir,
         r#"{"tool":"websearch","arguments":{"query":"rust"}}"#,
-        false,
+        true,
     );
     assert_eq!(code, 0, "{stdout}");
     let call: Value = serde_json::from_str(&stdout).expect("call");
     assert_eq!(call["tool"], "websearch");
     assert_eq!(call["arguments"]["query"], "rust");
+
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"websearch","arguments":{"query":"rust"}}"#,
+        false,
+    );
+    assert_eq!(code, 0);
+    assert!(stdout.contains("call: websearch"), "{stdout}");
+    assert!(stdout.contains("the agent executes this tool"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }

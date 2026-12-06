@@ -208,6 +208,54 @@ pub fn request_slots(text: &str) -> Option<Slots> {
     })
 }
 
+/// The human projection of the same selection: one numbered step per lookup,
+/// with its arguments, importance, capability, and executor. It drops no step
+/// the envelope carries.
+pub fn describe(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
+    match plan(catalog, slots, max_steps) {
+        Ok(selection) => {
+            let mut out = format!(
+                "plan ({} lookup{}):",
+                selection.steps.len(),
+                if selection.steps.len() == 1 { "" } else { "s" }
+            );
+            for (index, step) in selection.steps.iter().enumerate() {
+                let (capability, executor) = match catalog.get(&step.tool) {
+                    Ok(spec) => (
+                        spec.capability.label().to_string(),
+                        if spec.external() { "agent" } else { "local" }.to_string(),
+                    ),
+                    Err(_) => ("other".to_string(), "unknown".to_string()),
+                };
+                out.push_str(&format!(
+                    "\n  {}. {} {}  [{}, {}, {}]",
+                    index + 1,
+                    step.tool,
+                    arguments_text(&step.arguments),
+                    step.importance.label(),
+                    capability,
+                    executor
+                ));
+            }
+            if !selection.deferred.is_empty() {
+                let names = selection
+                    .deferred
+                    .iter()
+                    .map(|step| step.tool.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                out.push_str(&format!("\n  deferred: {names}"));
+            }
+            out
+        }
+        Err(refusal) => format!("refused: {refusal}"),
+    }
+}
+
+fn arguments_text(arguments: &serde_json::Value) -> String {
+    serde_json::to_string(arguments).unwrap_or_default()
+}
+
 /// The read-only plan envelope: steps, deferred, the bound, and the tiers.
 /// A refusal is the same envelope, refused with its `next`.
 pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {

@@ -40,7 +40,14 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
         Capability::Grep => grep(&common, &root, &arguments),
         Capability::Glob => glob(&common, &root, &arguments),
         Capability::WebFetch | Capability::WebSearch => {
-            println!("{}", json!({"tool": name, "arguments": arguments}));
+            if common.json {
+                println!("{}", json!({"tool": name, "arguments": arguments}));
+            } else {
+                println!(
+                    "call: {name} {}\n  the agent executes this tool",
+                    serde_json::to_string(&arguments).unwrap_or_default()
+                );
+            }
             ExitCode::SUCCESS
         }
         Capability::FileWrite => refuse(
