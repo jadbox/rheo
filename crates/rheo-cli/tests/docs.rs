@@ -97,3 +97,51 @@ fn logical_in_general_scans_the_library() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_missing_at_path_refuses_by_name() {
+    let dir = fixture("missing-at");
+    fs::write(dir.join("a.md"), "# Plan\nThe pump is off.\n").unwrap();
+    let out = ask(&dir, "how does @a.md differ from @missing.md?");
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("`@missing.md` does not name a file or directory"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_two_document_question_loads_one_scope() {
+    let dir = fixture("scope");
+    fs::write(dir.join("a.md"), "# Plan\nThe pump is off.\n").unwrap();
+    fs::write(dir.join("b.md"), "# Plan\nThe valve is open.\n").unwrap();
+    let reader = dir.join("fake-reader.sh");
+    fs::write(
+        &reader,
+        "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done\nprintf 'comparison: fake\\n'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&reader).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&reader, perms).unwrap();
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg("how does @a.md differ from @b.md?")
+        .current_dir(&dir)
+        .env("RHEO_READ_BIN", &reader)
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("comparison: fake"), "{stdout}");
+    // The reader sees each document as its own scope member and the comparison
+    // cue, not a single-document prompt.
+    assert_eq!(stdout.matches("--scope-text").count(), 2, "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

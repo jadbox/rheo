@@ -11,6 +11,7 @@ use super::reply_with_text;
 use crate::graph::GraphReport;
 use crate::index::IndexReport;
 use crate::wordnet::WordNet;
+use std::collections::BTreeMap;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +124,13 @@ pub enum ScopeVerdict {
     Forall {
         counterexamples: Vec<ScopeWitness>,
     },
+    /// A document comparison: claims every member shares, and each member's
+    /// exclusive claims (a witness cites the document and page it came from).
+    Compared {
+        shared: usize,
+        only: Vec<ScopeWitness>,
+        differs: bool,
+    },
     Unknown {
         reason: String,
     },
@@ -169,6 +177,7 @@ impl ScopeReply {
                 "unknown"
             }
             ScopeVerdict::Exists { .. } | ScopeVerdict::Forall { .. } => "answer",
+            ScopeVerdict::Compared { .. } => "answer",
             ScopeVerdict::Unknown { .. } => "unknown",
         }
     }
@@ -188,6 +197,7 @@ impl ScopeReply {
         match &self.verdict {
             ScopeVerdict::Exists { witnesses } => witnesses,
             ScopeVerdict::Forall { counterexamples } => counterexamples,
+            ScopeVerdict::Compared { only, .. } => only,
             ScopeVerdict::Unknown { .. } => &[],
         }
     }
@@ -237,6 +247,16 @@ impl ScopeReply {
             ScopeVerdict::Forall { counterexamples } => serde_json::json!({
                 "kind": "forall",
                 "counterexamples": counterexamples.len(),
+            }),
+            ScopeVerdict::Compared {
+                shared,
+                only,
+                differs,
+            } => serde_json::json!({
+                "kind": "compared",
+                "shared": shared,
+                "only": only.len(),
+                "differs": differs,
             }),
             ScopeVerdict::Unknown { reason } => serde_json::json!({
                 "kind": "unknown",
@@ -289,6 +309,16 @@ impl ScopeReply {
             ScopeVerdict::Forall { counterexamples } => serde_json::json!({
                 "kind": "forall",
                 "counterexamples": counterexamples.len(),
+            }),
+            ScopeVerdict::Compared {
+                shared,
+                only,
+                differs,
+            } => serde_json::json!({
+                "kind": "compared",
+                "shared": shared,
+                "only": only.len(),
+                "differs": differs,
             }),
             ScopeVerdict::Unknown { reason } => serde_json::json!({
                 "kind": "unknown",
@@ -651,11 +681,205 @@ impl fmt::Display for ScopeReply {
                 }
                 Ok(())
             }
+            ScopeVerdict::Compared {
+                shared,
+                differs,
+                ..
+            } => {
+                let documents = self
+                    .members
+                    .iter()
+                    .map(|member| member.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" vs ");
+                writeln!(
+                    formatter,
+                    "comparison: {documents} (coverage {indexed}/{total})"
+                )?;
+                writeln!(formatter, "shared: {shared}")?;
+                for member in &self.members {
+                    if member.witnesses.is_empty() {
+                        continue;
+                    }
+                    writeln!(
+                        formatter,
+                        "only in {}: {}",
+                        member.id,
+                        member.witnesses.len()
+                    )?;
+                    for witness in member.witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
+                        writeln!(
+                            formatter,
+                            "  - {} p{} — {}",
+                            witness.document,
+                            witness.page,
+                            plugin_api::compact_quote(&witness.sentence)
+                        )?;
+                    }
+                    if member.witnesses.len() > MAX_DISPLAY_WITNESSES {
+                        writeln!(
+                            formatter,
+                            "  ... {} more",
+                            member.witnesses.len() - MAX_DISPLAY_WITNESSES
+                        )?;
+                    }
+                }
+                write!(
+                    formatter,
+                    "verdict: {}",
+                    if *differs { "differs" } else { "same" }
+                )
+            }
             ScopeVerdict::Unknown { reason } => {
                 write!(formatter, "unknown: {reason} (coverage {indexed}/{total})")
             }
         }
     }
+}
+
+/// A comparison cue names two documents' difference, not a term question.
+pub fn is_document_comparison(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    ["differ", "compare", "comparison", "contradict", "versus", " vs "]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
+/// Compare two or more documents by their admitted claims. A claim's identity
+/// is `(subject, verb, object)`; `shared` is the count present in every
+/// document, and each member's witnesses are its exclusive claims, citing the
+/// document and page they came from. An unindexed member refuses by name.
+pub fn compare_documents(
+    question: &str,
+    documents: &[ScopedDocument<'_>],
+    scope: &str,
+) -> ScopeReply {
+    if documents.len() < 2 {
+        return ScopeReply {
+            question: question.to_string(),
+            quantifier: Quantifier::Any,
+            scope: scope.to_string(),
+            members: Vec::new(),
+            verdict: ScopeVerdict::Unknown {
+                reason: "a comparison needs at least two documents".to_string(),
+            },
+            answer_kind: None,
+            answer_term: None,
+            assumption: None,
+        };
+    }
+    if let Some(missing) = documents.iter().find(|document| !document.indexed) {
+        return ScopeReply {
+            question: question.to_string(),
+            quantifier: Quantifier::Any,
+            scope: scope.to_string(),
+            members: documents
+                .iter()
+                .map(|document| ScopeMember {
+                    id: document.id.clone(),
+                    status: if document.indexed {
+                        MemberStatus::NoWitness
+                    } else {
+                        MemberStatus::Unindexed
+                    },
+                    pages: document.index.pages,
+                    witnesses: Vec::new(),
+                    reason: (!document.indexed).then(|| "not indexed".to_string()),
+                })
+                .collect(),
+            verdict: ScopeVerdict::Unknown {
+                reason: format!("`{}` is not indexed", missing.id),
+            },
+            answer_kind: None,
+            answer_term: None,
+            assumption: None,
+        };
+    }
+    // Per document, the first page that states each claim.
+    let claims: Vec<BTreeMap<String, &crate::graph::ClaimRow>> = documents
+        .iter()
+        .map(|document| {
+            let mut map = BTreeMap::new();
+            for claim in &document.graph.claims {
+                if claim.status != "admitted" {
+                    continue;
+                }
+                let key = claim_key(claim);
+                map.entry(key).or_insert(claim);
+            }
+            map
+        })
+        .collect();
+    let shared = claims
+        .first()
+        .map(|first| {
+            first
+                .keys()
+                .filter(|key| claims.iter().all(|map| map.contains_key(*key)))
+                .count()
+        })
+        .unwrap_or(0);
+    let mut only = Vec::new();
+    let mut members = Vec::new();
+    for (index, document) in documents.iter().enumerate() {
+        let witnesses: Vec<ScopeWitness> = claims[index]
+            .iter()
+            .filter(|(key, _)| {
+                claims
+                    .iter()
+                    .enumerate()
+                    .any(|(other, map)| other != index && !map.contains_key(*key))
+            })
+            .map(|(_, claim)| ScopeWitness {
+                document: document.id.clone(),
+                page: claim.page,
+                range_end: claim.page,
+                sentence: claim.clause.clone(),
+                proof: None,
+                tier: Tier::Observed,
+                kind: "claim",
+            })
+            .collect();
+        let exists = !witnesses.is_empty();
+        only.extend(witnesses.iter().cloned());
+        members.push(ScopeMember {
+            id: document.id.clone(),
+            status: if exists {
+                MemberStatus::Witness
+            } else {
+                MemberStatus::NoWitness
+            },
+            pages: document.index.pages,
+            witnesses,
+            reason: None,
+        });
+    }
+    let differs = !only.is_empty();
+    ScopeReply {
+        question: question.to_string(),
+        quantifier: Quantifier::Any,
+        scope: scope.to_string(),
+        members,
+        verdict: ScopeVerdict::Compared {
+            shared,
+            only,
+            differs,
+        },
+        answer_kind: Some("comparison"),
+        answer_term: None,
+        assumption: None,
+    }
+}
+
+/// A claim's identity across documents: its subject, verb, and object,
+/// lowercased with whitespace collapsed. The page and sentence are provenance,
+/// not identity.
+fn claim_key(claim: &crate::graph::ClaimRow) -> String {
+    [&claim.subject, &claim.verb, &claim.object]
+        .iter()
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 /// Fold one question over the scope. The caller resolves the members; this
@@ -680,6 +904,9 @@ pub fn ask_scope(
             answer_term: None,
             assumption: None,
         };
+    }
+    if documents.len() >= 2 && is_document_comparison(question) {
+        return compare_documents(question, documents, scope);
     }
 
     let mut members = Vec::new();

@@ -72,9 +72,15 @@ fn paths_in(text: &str) -> Vec<PathBuf> {
     out
 }
 
-fn compare(left: &Path, right: &Path) -> Result<ExitCode, String> {
+/// Compare the numeric bounds of two documents. A pair with no numeric bounds
+/// on either side is not this law's question: return `None` so the reader's
+/// claim comparison owns it (8.4).
+fn compare(left: &Path, right: &Path) -> Result<Option<ExitCode>, String> {
     let left_doc = load(left)?;
     let right_doc = load(right)?;
+    if left_doc.bounds.is_empty() && right_doc.bounds.is_empty() {
+        return Ok(None);
+    }
     println!("compare {} vs {}", left.display(), right.display());
     let mut contradictions = 0usize;
     let mut shared = 0usize;
@@ -131,7 +137,7 @@ fn compare(left: &Path, right: &Path) -> Result<ExitCode, String> {
         only_right.len()
     );
     println!("scope: numeric bounds only; non-numeric claims are not compared");
-    Ok(ExitCode::from(exit))
+    Ok(Some(ExitCode::from(exit)))
 }
 
 /// Library text docs, bounded so a question does not scan a whole shelf.
@@ -266,7 +272,10 @@ pub(crate) fn questions(args: &[String]) -> Result<Option<ExitCode>, String> {
         || lower.contains("differ")
         || lower.contains("contradict");
     if paths.len() >= 2 && compares {
-        return Ok(Some(compare(&paths[0], &paths[1])?));
+        if let Some(code) = compare(&paths[0], &paths[1])? {
+            return Ok(Some(code));
+        }
+        return Ok(None);
     }
     if paths.len() == 1
         && (lower.contains("logical")

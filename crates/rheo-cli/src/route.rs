@@ -424,6 +424,35 @@ pub(crate) fn strip_at_paths(args: &[String]) -> Vec<String> {
     strip_at_paths_with(args, |path| path.is_file() || path.is_dir())
 }
 
+/// A path-like `@token` (`@docs/a.md`, `@a.md`) that does not exist. A prose
+/// `@word` or a `@user.name` mention is not a document and stays prose; only a
+/// separator or a document extension makes the token a target.
+pub(crate) fn missing_at_path(args: &[String]) -> Option<String> {
+    const DOCUMENT: &[&str] = &["pdf", "txt", "md", "markdown", "rhl"];
+    for arg in args {
+        for token in arg.split_whitespace() {
+            let Some(rest) = token.strip_prefix('@') else {
+                continue;
+            };
+            let rest = rest.trim_end_matches([',', '.', ';', ':', ')', '?', '!']);
+            if rest.is_empty() || rest.contains('@') {
+                continue;
+            }
+            let document = Path::new(rest)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| DOCUMENT.contains(&extension.to_ascii_lowercase().as_str()));
+            if !(rest.contains('/') || document) {
+                continue;
+            }
+            if !Path::new(rest).exists() {
+                return Some(format!("@{rest}"));
+            }
+        }
+    }
+    None
+}
+
 fn strip_at_paths_with(args: &[String], exists: impl Fn(&Path) -> bool) -> Vec<String> {
     args.iter()
         .map(|arg| {

@@ -4,7 +4,7 @@ use rheo_read::graph::{self, GraphReport};
 use rheo_read::index::{self, IndexReport, Roster};
 use rheo_read::query::multidoc::{
     MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, Quantifier, ScopedDocument, ask_scope, ask_scope_branch,
-    check_scope_bounds, verify_certificate,
+    check_scope_bounds, compare_documents, verify_certificate,
 };
 use rheo_read::wordnet::WordNet;
 use std::fs;
@@ -16,9 +16,24 @@ const KILL: &str = "=== page 1 ===\nStilgar had killed Agarves.\n";
 const POSSESS: &str = "=== page 1 ===\nAlia was possessed by Baron Harkonnen.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
-    path.is_dir().then_some(path)
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
+        starts.push(PathBuf::from(dir));
+    }
+    starts.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    for start in starts {
+        let mut current = Some(start.as_path());
+        while let Some(dir) = current {
+            for root in [dir.to_path_buf(), dir.join("training/lexicons")] {
+                let candidate = root.join("wordnet-3.1/dict");
+                if candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+            current = dir.parent();
+        }
+    }
+    None
 }
 
 fn roster() -> Roster {
@@ -346,4 +361,52 @@ fn scope_bounds_refuse_rather_than_truncate() {
     assert!(check_scope_bounds(MAX_SCOPE_MEMBERS + 1, 0).is_err());
     assert!(check_scope_bounds(0, MAX_SCOPE_BYTES).is_ok());
     assert!(check_scope_bounds(0, MAX_SCOPE_BYTES + 1).is_err());
+}
+
+#[test]
+fn a_comparison_cites_each_document_and_refuses_an_unindexed_member() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let left = "=== page 1 ===\nThe pump is off.\nThe tank is full.\n";
+    let right = "=== page 1 ===\nThe pump is off.\nThe valve is open.\n";
+    let built = [
+        build("a.md", left, &roster, &wordnet),
+        build("b.md", right, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = compare_documents("How do the documents differ?", &docs, "explicit list");
+    assert_eq!(reply.status(), "answer", "{reply}");
+    let text = reply.to_string();
+    assert!(text.contains("shared: 1"), "{text}");
+    assert!(text.contains("a.md p1"), "the left span is not cited: {text}");
+    assert!(text.contains("b.md p1"), "the right span is not cited: {text}");
+    assert!(text.contains("verdict: differs"), "{text}");
+
+    let unindexed: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: id == "a.md",
+        })
+        .collect();
+    let refused = compare_documents("How do the documents differ?", &unindexed, "explicit list");
+    assert_eq!(refused.status(), "unknown", "{refused}");
+    assert!(refused.to_string().contains("`b.md` is not indexed"), "{refused}");
 }

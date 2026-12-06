@@ -39,6 +39,9 @@ enum Query {
 #[derive(Clone, Default)]
 struct Options {
     document: String,
+    /// Two or more named documents compared in one scope (8.4). Empty for a
+    /// single-document question.
+    compare: Vec<String>,
     /// The library entry the resolver picked, when the document came from the
     /// global library (not an explicit path).
     library_entry: Option<String>,
@@ -1557,6 +1560,12 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     {
         return Ok(refuse(options, &rheo_build::refusal(&prompt)));
     }
+    // 8.4: two or more named documents are one scope. The reader folds the
+    // question, or compares the admitted claims when the cue asks how they
+    // differ.
+    if options.compare.len() >= 2 {
+        return ask_compare(options);
+    }
     // A pre-ledger answer is exact and self-contained. The first question
     // already passed `pre_resolve`; later questions in a multi-question
     // invocation need the same capability so a session seed can reach a roll.
@@ -2529,6 +2538,27 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             *question = cleaned;
         }
     }
+    // 8.4: the parse already took the first named document as the profile
+    // document. A second named document in the same question is a comparison:
+    // collect both into one scope and hand the question to the reader's fold.
+    let mut compare: Vec<String> = Vec::new();
+    for question in &mut questions {
+        let (paths, cleaned) = documents_in_question(question);
+        if paths.is_empty() {
+            continue;
+        }
+        if let Some(first) = &prompt_document {
+            compare.push(first.display().to_string());
+        }
+        for path in paths {
+            compare.push(path.display().to_string());
+        }
+        *question = cleaned;
+    }
+    compare.dedup();
+    if compare.len() < 2 {
+        compare.clear();
+    }
     let document = if let Some(tag) = &scope_tag {
         tag.clone()
     } else {
@@ -2619,6 +2649,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     }
     Ok(Options {
         document,
+        compare,
         library_entry,
         questions,
         profile,
@@ -2708,6 +2739,75 @@ fn strip_scope_phrase<'a>(rest: &'a str, scope: Option<&str>) -> Option<&'a str>
         }
     }
     None
+}
+
+/// `@a.md` vs `@b.md`: load every named document into one reader scope. The
+/// reader compares admitted claims when the question asks how they differ and
+/// folds the question otherwise; either way every member is cited.
+fn ask_compare(options: &Options) -> Result<u8, String> {
+    if options.test.is_some() {
+        return Err(
+            "`--test` applies to profile-ledger answers; a document comparison does not carry it yet"
+                .to_string(),
+        );
+    }
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let mut command = Command::new(reader);
+    rheo_effect::reader_contract(&mut command);
+    // The parse removed the named paths; a comparison question would read as a
+    // broken frame ("How does differ from ?"). Name the frame instead.
+    let asked = if rheo_read::query::multidoc::is_document_comparison(options.question()) {
+        "How do these documents differ?".to_string()
+    } else {
+        options.question().to_string()
+    };
+    command.arg("--ask").arg("--question").arg(asked);
+    for path in &options.compare {
+        command.arg("--scope-text").arg(path);
+    }
+    command.arg(if options.all { "--all" } else { "--any" });
+    if let Some(roster) = &options.roster {
+        command.arg("--roster").arg(roster);
+    }
+    if let Some(states) = &options.states {
+        command.arg("--states").arg(states);
+    }
+    if options.json {
+        command.arg("--json");
+    }
+    if options.explain {
+        command.arg("--explain");
+    }
+    if options.why {
+        command.arg("--why");
+    }
+    if let Some(cache) = &options.cache_dir {
+        command.arg("--cache").arg(cache);
+    }
+    match find_lexicons() {
+        Some((wordnet, verbnet)) => {
+            command.arg("--wordnet").arg(wordnet);
+            if let Some(verbnet) = verbnet {
+                command.arg("--verbnet").arg(verbnet);
+            }
+        }
+        None => return Err("no WordNet found; set RHEO_LEXICONS".to_string()),
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
+        return Err(problem);
+    }
+    std::io::stdout()
+        .write_all(&output.stdout)
+        .map_err(|error| format!("stdout: {error}"))?;
+    std::io::stderr()
+        .write_all(&output.stderr)
+        .map_err(|error| format!("stderr: {error}"))?;
+    Ok(output.status.code().unwrap_or(1) as u8)
 }
 
 fn ask_scope_tag(options: &Options) -> Result<u8, String> {
@@ -4546,6 +4646,25 @@ const DOCUMENT_MARKERS: &[&str] = &[
 /// question, so the answer is about the question, not the path.
 pub(crate) fn document_in_question(question: &str) -> Option<(PathBuf, String)> {
     marked_document(question).or_else(|| bare_document(question))
+}
+
+/// Every document named in the prompt, and the question with all of them
+/// removed. A comparison names two or more (`How does @a.md differ from
+/// @b.md?`); the first is the profile document, the rest are the scope.
+pub(crate) fn documents_in_question(question: &str) -> (Vec<PathBuf>, String) {
+    let mut paths = Vec::new();
+    let mut rest = question.to_string();
+    while paths.len() < 16 {
+        let Some((path, cleaned)) = document_in_question(&rest) else {
+            break;
+        };
+        paths.push(path);
+        if cleaned == rest {
+            break;
+        }
+        rest = cleaned;
+    }
+    (paths, rest)
 }
 
 fn marked_document(question: &str) -> Option<(PathBuf, String)> {
