@@ -9,7 +9,8 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    Atom, Body, CoreIR, CoreNode, JoinBody, JoinGuards, JoinShape, Reduction, Transform,
+    Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardOp, JoinBody, JoinGuards,
+    JoinShape, MathShape, Reduction, Transform,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -494,6 +495,98 @@ pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
     out.push_str(&rendered);
     out.push_str(&source[span.end..]);
     Ok(out)
+}
+
+/// Rewrite `name`'s redundant guard: `A op n && A op m` where one bound
+/// implies the other becomes the single stronger guard. Returns the source and
+/// the removed text. The exact rationals are the proof (`cegis::math_site`).
+pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), String> {
+    fn side(text: &str) -> Option<(String, GuardOp, String)> {
+        let text = text.trim();
+        for (token, op) in [
+            (">=", GuardOp::Ge),
+            ("<=", GuardOp::Le),
+            (">", GuardOp::Gt),
+            ("<", GuardOp::Lt),
+        ] {
+            let Some(at) = text.find(token) else {
+                continue;
+            };
+            let subject = text[..at].trim();
+            let bound = text[at + token.len()..].trim();
+            if subject.is_empty() || bound.is_empty() {
+                continue;
+            }
+            if !subject
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+            {
+                continue;
+            }
+            return Some((subject.to_string(), op, bound.to_string()));
+        }
+        None
+    }
+    let slice = rheo_reason::code_source::function_slice(source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let at = source
+        .find(slice)
+        .ok_or_else(|| format!("`{name}` is not located"))?;
+    let mut cursor = at;
+    for raw in slice.split_inclusive('\n') {
+        let line = raw.trim_end_matches('\n');
+        let line_start = cursor;
+        cursor += raw.len();
+        let trimmed = line.trim();
+        let mut body = trimmed;
+        if let Some(rest) = body.strip_prefix("if ") {
+            body = rest;
+        }
+        if let Some(rest) = body.strip_suffix('{') {
+            body = rest.trim_end();
+        }
+        let Some(and_at) = body.find(" && ") else {
+            continue;
+        };
+        let Some((subject, first_op, first_bound)) = side(&body[..and_at]) else {
+            continue;
+        };
+        let Some((other, second_op, second_bound)) = side(&body[and_at + 4..]) else {
+            continue;
+        };
+        if subject != other {
+            continue;
+        }
+        let shape = MathShape {
+            subject: subject.clone(),
+            first: Guard {
+                op: first_op,
+                bound: first_bound,
+            },
+            second: Guard {
+                op: second_op,
+                bound: second_bound,
+            },
+        };
+        let synthesis = rheo_reason::adapter::math_site(&shape);
+        if !synthesis.live() {
+            continue;
+        }
+        let Some(CegisCertificate::Math(witness)) = &synthesis.certificate else {
+            continue;
+        };
+        let Some(guard_at) = line.find(body) else {
+            continue;
+        };
+        let guard_start = line_start + guard_at;
+        let guard_end = guard_start + body.len();
+        let mut out = String::with_capacity(source.len());
+        out.push_str(&source[..guard_start]);
+        out.push_str(&format!("{subject} {}", witness.kept));
+        out.push_str(&source[guard_end..]);
+        return Ok((out, witness.removed.clone()));
+    }
+    Err("no redundant guard site".to_string())
 }
 
 /// The cascade value: a tail `if`, or the first `let name = if ...`. A
@@ -1078,6 +1171,15 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
                 .map(|candidate| candidate.output.clone());
             assert_eq!(Some(class.output.clone()), expected, "{:?}", class.values);
         }
+    }
+
+    #[test]
+    fn a_redundant_guard_is_removed() {
+        let source = "pub fn accepts(energy: f64) -> bool {\n    if energy >= 1.75 && energy >= 1.8 {\n        true\n    } else {\n        false\n    }\n}\n";
+        let (applied, removed) = apply_math_guard(source, "accepts").expect("applied");
+        assert_eq!(removed, ">= 1.75");
+        assert!(applied.contains("energy >= 1.8"), "{applied}");
+        assert!(!applied.contains("1.75"), "{applied}");
     }
 
     #[test]

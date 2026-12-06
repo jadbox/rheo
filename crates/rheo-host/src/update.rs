@@ -1857,6 +1857,58 @@ fn cascade_arms(
     }
 }
 
+/// The S4.4 math pass: a redundant guard (`A >= n && A >= m`) is removed by the
+/// exact-rational implication. A write needs a covering test; a preview shows
+/// the diff.
+struct MathArms {
+    source: String,
+    edits: Vec<OptimizeEdit>,
+    rewritten: Vec<String>,
+    uncovered: Vec<String>,
+}
+
+fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateContext) -> MathArms {
+    let mut source = source.to_string();
+    let mut edits = Vec::new();
+    let mut rewritten = Vec::new();
+    let mut uncovered = Vec::new();
+    for name in rheo_reason::code_source::library_function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        let Ok((applied, removed)) = rheo_rust::core_ast::apply_math_guard(&source, &name) else {
+            continue;
+        };
+        if applied == source {
+            continue;
+        }
+        if !context.covers(&name) && !preview {
+            uncovered.push(name);
+            continue;
+        }
+        let before = rheo_reason::code_source::function_slice(&source, &name)
+            .unwrap_or_default()
+            .to_string();
+        let after = rheo_reason::code_source::function_slice(&applied, &name)
+            .unwrap_or_default()
+            .to_string();
+        edits.push(OptimizeEdit {
+            name: format!("{name} (dead guard {removed})"),
+            before,
+            after,
+            applies: true,
+        });
+        source = applied;
+        rewritten.push(name);
+    }
+    MathArms {
+        source,
+        edits,
+        rewritten,
+        uncovered,
+    }
+}
+
 fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateContext) -> ArmFold {
     let mut source = source.to_string();
     let mut edits = Vec::new();
@@ -2460,6 +2512,9 @@ fn optimize_file_with(
     let cascade = cascade_arms(&source, only, preview, context);
     let source = cascade.source;
     report.no_test.extend(cascade.uncovered.clone());
+    let math = math_arms(&source, only, preview, context);
+    let source = math.source;
+    report.no_test.extend(math.uncovered.clone());
     let arm = fold_arms(&source, only, preview, context);
     let source = arm.source;
     report.no_test.extend(arm.uncovered);
@@ -2654,6 +2709,7 @@ fn optimize_file_with(
         && join_edits.is_empty()
         && arm.edits.is_empty()
         && cascade.edits.is_empty()
+        && math.edits.is_empty()
     {
         return Ok(report);
     }
@@ -2679,6 +2735,7 @@ fn optimize_file_with(
         report.edits.extend(removed_edits.clone());
         report.edits.extend(join_edits.iter().cloned());
         report.edits.extend(cascade.edits.clone());
+        report.edits.extend(math.edits.clone());
         report.edits.extend(
             candidates
                 .iter()
@@ -2706,6 +2763,7 @@ fn optimize_file_with(
         .chain(candidates.iter().map(|(_, _, name, _, _)| name))
         .chain(removed_wrappers.iter())
         .chain(cascade.rewritten.iter())
+        .chain(math.rewritten.iter())
         .cloned()
         .collect();
     let mut scopes: Vec<TestScope> = written
@@ -2730,6 +2788,7 @@ fn optimize_file_with(
                 .extend(candidates.iter().map(|(_, _, name, _, _)| name.clone()));
             report.rewritten.extend(removed_wrappers.iter().cloned());
             report.rewritten.extend(cascade.rewritten.iter().cloned());
+            report.rewritten.extend(math.rewritten.iter().cloned());
             report.backup = Some(backup);
             Ok(report)
         }
