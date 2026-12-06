@@ -216,6 +216,13 @@ cargo build --release
   --mcp 'docs=npx -y @modelcontextprotocol/server-filesystem /srv/docs'
 ```
 
+The simplest form is a question, like any assistant CLI:
+
+```bash
+./rheo "what does notes.txt say about the treaty?" --root .
+./rheo -p "what does notes.txt say about the treaty?"
+```
+
 The tools also have a plain CLI, with no JSON prompt:
 
 ```bash

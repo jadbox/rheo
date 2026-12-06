@@ -141,6 +141,9 @@ fn run() -> Result<ExitCode, String> {
     }
     // `--root` applies to action prompts on the default path. Lift it before
     // routing so a question carrying `--root` is not rejected by the reader.
+    // A document named relative to `--root` is resolved before any handler;
+    // absolutize while `--root` is still in the argv.
+    let raw = ask::absolutize_documents(&raw);
     let (args, root) = lift_root(raw)?;
 
     // A document argument (or a document named inside a prompt) is a reading
@@ -151,6 +154,12 @@ fn run() -> Result<ExitCode, String> {
     // `agent` plugin then detects action prompts and plans shell steps.
     if let Some(code) = ask::pre_resolve(&args)? {
         return Ok(code);
+    }
+    // A bare prompt is the simple ask form: words, not a source path.
+    if args.first().is_some_and(|arg| {
+        !arg.starts_with('-') && arg.split_whitespace().count() > 1 && !std::path::Path::new(arg).exists()
+    }) {
+        return ask::ask_command(&args);
     }
     if let Some(code) = docs::questions(&args)? {
         return Ok(code);
@@ -973,6 +982,8 @@ fn print_help() {
     print!(
         r#"
 Usage:
+  rheo "<question>" [--root DIR]          the simple question form
+  rheo tool <verb> ...                    read/grep/glob/plan/replace/download/fetch/search
   rheo ask <source> "<question>" [-p "<question>" ...] [options]
   rheo -p "<question>" [<source>] [options]
   rheo <file.rhl> -p "<query>" [--json] [--proof]
