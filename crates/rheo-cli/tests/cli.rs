@@ -237,6 +237,32 @@ fn global_library_add_ls_ask_and_rm() {
     assert_eq!(explain.status.code(), Some(0), "{explain_err}");
     assert!(explain_err.contains(" 1. "), "{explain_err}");
 
+    // 3d. A library-resolved JSON envelope names the entry: the CLI sets
+    // RHEO_LIBRARY_ENTRY for the reader.
+    let reader = dir.join("fake-reader.sh");
+    fs::write(
+        &reader,
+        "#!/bin/sh\nprintf '{\"source\":{\"kind\":\"%s\",\"entry\":\"%s\"}}\\n' \"${RHEO_LIBRARY_ENTRY:+library}\" \"${RHEO_LIBRARY_ENTRY:-none}\"\n",
+    )
+    .expect("fake reader");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&reader).expect("meta").permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&reader, perms).expect("chmod");
+    }
+    let basis = Command::new(binary())
+        .args(["-p", "What is ownership in Rust?", "--json"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", &reader)
+        .output()
+        .expect("ask library basis");
+    let basis_out = String::from_utf8_lossy(&basis.stdout);
+    assert_eq!(basis.status.code(), Some(0), "{basis_out}");
+    assert!(basis_out.contains("\"kind\":\"library\""), "{basis_out}");
+    assert!(basis_out.contains("rust.txt"), "{basis_out}");
+
     // 4. `rm` removes by stem.
     let rm = Command::new(binary())
         .args(["rm", "bash"])

@@ -39,6 +39,9 @@ enum Query {
 #[derive(Clone, Default)]
 struct Options {
     document: String,
+    /// The library entry the resolver picked, when the document came from the
+    /// global library (not an explicit path).
+    library_entry: Option<String>,
     questions: Vec<String>,
     profile: Option<String>,
     limit: Option<usize>,
@@ -2266,6 +2269,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut what_if: Option<String> = None;
     let mut suggest = false;
     let mut quiet = false;
+    let mut library_entry: Option<String> = None;
     let mut any = false;
     let mut all = false;
     let mut roster: Option<String> = None;
@@ -2532,13 +2536,15 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             Some(doc) => doc,
             None if crate::library::has_books() => {
                 let hint_q = questions.first().map(String::as_str).unwrap_or("");
-                crate::library::resolve_for_question(
+                let (path, entry) = crate::library::resolve_for_question(
                     hint_q,
                     top.unwrap_or(5),
                     cache_dir.as_deref(),
                     explain || why,
                     quiet,
-                )?
+                )?;
+                library_entry = Some(entry);
+                path
             }
             None => {
                 return Err("no source named. Point at one:\n  \
@@ -2578,14 +2584,16 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     // A scope query keeps the whole folder; the reader folds every member.
     let document = if !any && !all && is_dir && scope_tag.is_none() {
         let hint_q = questions.first().map(String::as_str).unwrap_or("");
-        crate::library::resolve_folder(
+        let (path, entry) = crate::library::resolve_folder(
             Path::new(&document),
             hint_q,
             top.unwrap_or(5),
             cache_dir.as_deref(),
             refresh,
             quiet,
-        )?
+        )?;
+        library_entry = Some(entry);
+        path
     } else {
         document
     };
@@ -2611,6 +2619,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     }
     Ok(Options {
         document,
+        library_entry,
         questions,
         profile,
         limit,
@@ -3574,6 +3583,9 @@ fn discovery_args(options: &Options) -> Vec<String> {
         options.document.clone(),
         question.to_string(),
     ];
+    if let Some(entry) = &options.library_entry {
+        args.push(format!("--library-entry={entry}"));
+    }
     if let Some(dir) = &options.cache_dir {
         args.push("--cache-dir".to_string());
         args.push(dir.clone());
@@ -3916,16 +3928,29 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let quiet = args.iter().any(|arg| arg == "--quiet");
     let (positionals, mut rest) = split_discover(args);
+    // A library-resolved document names its entry for the envelope basis; the
+    // marker is consumed here and passed to the reader as an env channel.
+    let mut library_entry = match rest
+        .iter()
+        .position(|arg| arg.starts_with("--library-entry="))
+    {
+        Some(at) => {
+            let entry = rest[at]["--library-entry=".len()..].to_string();
+            rest.remove(at);
+            Some(entry)
+        }
+        None => None,
+    };
     if (support_test || answer_cert.is_some()) && !rest.iter().any(|arg| arg == "--json") {
         rest.push("--json".to_string());
         eprintln!("note: discovery certificate/support gate forces JSON");
     }
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
-        (
-            crate::library::resolve_for_question("", 5, cache.as_deref(), false, quiet)?,
-            None,
-        )
+        let (path, entry) =
+            crate::library::resolve_for_question("", 5, cache.as_deref(), false, quiet)?;
+        library_entry = Some(entry);
+        (path, None)
     } else {
         let wanted = if overview || suggest { 1 } else { 2 };
         if positionals.len() < wanted {
@@ -3979,6 +4004,9 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let scope_mode = rest.iter().any(|arg| arg == "--any" || arg == "--all");
     let mut command = Command::new(reader);
     rheo_effect::reader_contract(&mut command);
+    if let Some(entry) = &library_entry {
+        command.env("RHEO_LIBRARY_ENTRY", entry);
+    }
     command.arg(if branch_mode { "--branch" } else { "--ask" });
     if scope_mode {
         command.arg("--scope").arg(&document);

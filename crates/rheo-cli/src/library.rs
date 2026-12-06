@@ -582,11 +582,14 @@ pub(crate) fn resolve_for_question(
     cache_dir: Option<&str>,
     verbose: bool,
     quiet: bool,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     convert_missing_folder_pdfs(cache_dir);
     let outcome = lib::resolve_question(question, top)?;
     print_candidates(&outcome, verbose, quiet);
-    Ok(outcome.winner_path.display().to_string())
+    Ok((
+        outcome.winner_path.display().to_string(),
+        outcome.winner_relpath,
+    ))
 }
 
 /// Rank the documents directly inside an explicit folder (`ask <folder> "q"`).
@@ -597,7 +600,7 @@ pub(crate) fn resolve_folder(
     cache_dir: Option<&str>,
     refresh: bool,
     quiet: bool,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     let name = folder
         .file_name()
         .and_then(|name| name.to_str())
@@ -611,7 +614,10 @@ pub(crate) fn resolve_folder(
     }
     let outcome = lib::resolve_in_folder(folder, question, top)?;
     print_candidates(&outcome, true, quiet);
-    Ok(outcome.winner_path.display().to_string())
+    Ok((
+        outcome.winner_path.display().to_string(),
+        outcome.winner_relpath,
+    ))
 }
 
 /// Convert new or stale PDFs in every linked folder before a library query.

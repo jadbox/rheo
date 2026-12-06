@@ -26,6 +26,43 @@ use std::process::ExitCode;
 /// will serve output from the previous code otherwise.
 const READER_VERSION: u32 = 27;
 
+/// The basis an answer carries: a library-resolved document names its entry;
+/// an explicit target names its path. `RHEO_LIBRARY_ENTRY` is set by the `rheo`
+/// CLI when the resolver picked a library book.
+fn basis_for(
+    target: Option<&str>,
+    document_hash: u64,
+    entry: Option<&str>,
+) -> rheo_effect::Basis {
+    if let Some(entry) = entry {
+        return rheo_effect::Basis::Library {
+            entry: entry.to_string(),
+        };
+    }
+    rheo_effect::Basis::Explicit {
+        target: target
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("document:{document_hash:016x}")),
+    }
+}
+
+#[cfg(test)]
+mod basis_tests {
+    use super::*;
+
+    #[test]
+    fn a_library_entry_names_the_basis() {
+        assert!(matches!(
+            basis_for(Some("a.txt"), 0, Some("books/a.pdf")),
+            rheo_effect::Basis::Library { .. }
+        ));
+        assert!(matches!(
+            basis_for(Some("a.txt"), 0, None),
+            rheo_effect::Basis::Explicit { .. }
+        ));
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -1257,11 +1294,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 ("label".to_string(), plugin_api::Json::string("answer")),
                 ("detail".to_string(), plugin_api::Json::string(&text)),
             ]);
-            let source = rheo_effect::Basis::Explicit {
-                target: target
-                    .clone()
-                    .unwrap_or_else(|| format!("document:{document_hash:016x}")),
-            };
+            let source = basis_for(
+                target.as_deref(),
+                document_hash,
+                std::env::var("RHEO_LIBRARY_ENTRY").ok().as_deref(),
+            );
             let mut envelope = rheo_effect::Envelope::rows(target, source, vec![row]);
             envelope.reason_code = "overview".to_string();
             println!("{}", envelope.render());
@@ -1323,9 +1360,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             let target = target
                 .clone()
                 .unwrap_or_else(|| format!("document:{document_hash:016x}"));
-            let source = rheo_effect::Basis::Explicit {
-                target: target.clone(),
-            };
+            let source = basis_for(
+                Some(target.as_str()),
+                document_hash,
+                std::env::var("RHEO_LIBRARY_ENTRY").ok().as_deref(),
+            );
             let mut envelope = rheo_effect::Envelope::rows(Some(target), source, rows);
             envelope.reason_code = "suggested".to_string();
             println!("{}", envelope.render());
@@ -1633,9 +1672,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         let mut rows = vec![plugin_api::Json::Object(answer_row)];
         rows.extend(witnesses);
         let target = target.unwrap_or_else(|| format!("document:{document_hash:016x}"));
-        let source = rheo_effect::Basis::Explicit {
-            target: target.clone(),
-        };
+        let source = basis_for(
+            Some(target.as_str()),
+            document_hash,
+            std::env::var("RHEO_LIBRARY_ENTRY").ok().as_deref(),
+        );
         let status = match reply.outcome() {
             query::Outcome::Answered => rheo_effect::Status::Ok,
             query::Outcome::Unknown => rheo_effect::Status::Unknown,
@@ -2362,9 +2403,11 @@ fn print_scope_envelope(reply: &query::multidoc::ScopeReply, label: &str) {
     if status == rheo_effect::Status::Refused {
         rows.clear();
     }
-    let source = rheo_effect::Basis::Explicit {
-        target: label.to_string(),
-    };
+    let source = basis_for(
+        Some(label),
+        0,
+        std::env::var("RHEO_LIBRARY_ENTRY").ok().as_deref(),
+    );
     let mut envelope = rheo_effect::Envelope::rows(Some(label.to_string()), source, rows);
     envelope.status = status;
     envelope.reason_code = value
