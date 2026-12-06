@@ -472,6 +472,287 @@ pub fn unquote(text: &str) -> String {
         .to_string()
 }
 
+/// Phase 10's spec/root request: a prose specification and the project it
+/// judges. The spec is an explicit document, a shallow name search, or the
+/// prompt itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpecSource {
+    Document(PathBuf),
+    Prompt(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpecAction {
+    Suggest,
+    Match,
+    Delete,
+    Generate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecRequest {
+    pub spec: SpecSource,
+    pub root: PathBuf,
+    pub action: SpecAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpecResolution {
+    Resolved(SpecRequest),
+    Clarify { candidates: Vec<PathBuf>, why: String },
+    Refused { code: &'static str, why: String, next: String },
+}
+
+/// Resolve a Phase 10 prompt against `root`.
+///
+/// Explicit: `Using docs/whitepaper.md, ...`.
+/// Named: `Does the code match whitepaper?` — a shallow, case-insensitive
+/// search of the root and its immediate directories.
+/// Root: `./`, `.`, `the code`, `the project`, `this repo`, or a path after
+/// `to`/`in`.
+/// Prompt-only: no document name (`Make a python script ...`).
+pub fn resolve_spec(prompt: &str, root: &Path) -> SpecResolution {
+    let text = prompt.trim();
+    let lower = text.to_ascii_lowercase();
+    let action = if lower.contains("delete") {
+        SpecAction::Delete
+    } else if lower.contains("match") {
+        SpecAction::Match
+    } else if lower.contains("generate")
+        || lower.contains("make ")
+        || lower.contains("write ")
+        || lower.contains("create ")
+    {
+        SpecAction::Generate
+    } else {
+        SpecAction::Suggest
+    };
+
+    let root = match root_cue(text, &lower, root) {
+        Ok(root) => root,
+        Err((code, why, next)) => {
+            return SpecResolution::Refused { code, why, next };
+        }
+    };
+
+    if let Some(path) = explicit_spec(text, &lower) {
+        let full = under(&root, &path);
+        if !full.exists() {
+            return SpecResolution::Refused {
+                code: "spec_not_found",
+                why: format!("`{}` does not exist", full.display()),
+                next: "name an existing document or pass an explicit path".to_string(),
+            };
+        }
+        if !full.is_file() {
+            return SpecResolution::Refused {
+                code: "spec_document",
+                why: format!("`{}` is not one document", full.display()),
+                next: "name one prose document".to_string(),
+            };
+        }
+        return SpecResolution::Resolved(SpecRequest {
+            spec: SpecSource::Document(full),
+            root,
+            action,
+        });
+    }
+
+    if let Some(name) = spec_name(text, &lower) {
+        if name.is_empty() {
+            return SpecResolution::Refused {
+                code: "spec_name",
+                why: "the request names no document".to_string(),
+                next: "name a document, or give the specification in the prompt".to_string(),
+            };
+        }
+        if name.contains('/') || name.contains('.') {
+            let full = under(&root, Path::new(&name));
+            if !full.exists() {
+                return SpecResolution::Refused {
+                    code: "spec_not_found",
+                    why: format!("`{}` does not exist", full.display()),
+                    next: "name an existing document or pass an explicit path".to_string(),
+                };
+            }
+            if !full.is_file() {
+                return SpecResolution::Refused {
+                    code: "spec_document",
+                    why: format!("`{}` is not one document", full.display()),
+                    next: "name one prose document".to_string(),
+                };
+            }
+            return SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(full),
+                root,
+                action,
+            });
+        }
+        let candidates = search(&root, &name);
+        return match candidates.len() {
+            0 => SpecResolution::Refused {
+                code: "spec_not_found",
+                why: format!("no document named `{name}` in {}", root.display()),
+                next: "name an existing document or pass an explicit path".to_string(),
+            },
+            1 => SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(candidates[0].clone()),
+                root,
+                action,
+            }),
+            _ => SpecResolution::Clarify {
+                candidates,
+                why: format!("more than one document is named `{name}`"),
+            },
+        };
+    }
+
+    SpecResolution::Resolved(SpecRequest {
+        spec: SpecSource::Prompt(text.to_string()),
+        root,
+        action,
+    })
+}
+
+/// An explicit `Using <path>, ...` spec.
+fn explicit_spec(text: &str, lower: &str) -> Option<PathBuf> {
+    let cue = "using ";
+    let start = lower.find(cue)?;
+    let rest = &text[start + cue.len()..];
+    let (path, _) = rest.split_once(',')?;
+    let path = path.trim().trim_start_matches('@');
+    if path.is_empty() || (!path.contains('/') && !path.contains('.')) {
+        return None;
+    }
+    Some(PathBuf::from(path))
+}
+
+/// The document name after `match`, `follow the`, `for`, or `using`.
+fn spec_name(text: &str, lower: &str) -> Option<String> {
+    for cue in ["match ", "follow the ", "follow ", "for ", "using "] {
+        let Some(start) = lower.find(cue) else {
+            continue;
+        };
+        let rest = &text[start + cue.len()..];
+        let token = rest
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '?' | '.' | ';' | ':'))
+            .next()
+            .unwrap_or("")
+            .trim_matches('`');
+        return Some(token.to_string());
+    }
+    None
+}
+
+/// The root after `to`/`in`: `./`, `.`, `the code`, `the project`, `this repo`,
+/// or a path-like token. A bare word is a root only when it is a directory, so
+/// `to analyze an image` is not read as a root.
+fn root_cue(
+    text: &str,
+    lower: &str,
+    root: &Path,
+) -> Result<PathBuf, (&'static str, String, String)> {
+    for cue in ["to ", "in "] {
+        let Some(start) = lower.find(cue) else {
+            continue;
+        };
+        let rest = &text[start + cue.len()..];
+        let token = rest
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '?' | ';' | ':'))
+            .next()
+            .unwrap_or("")
+            .trim_matches('`');
+        let token = token.trim_end_matches('.').trim();
+        if token.is_empty() {
+            continue;
+        }
+        let lowered = token.to_ascii_lowercase();
+        if matches!(lowered.as_str(), "." | "./" | "the code" | "the project" | "this repo") {
+            return Ok(root.to_path_buf());
+        }
+        if lowered.starts_with('.') || lowered.starts_with('/') || lowered.starts_with('~') {
+            let path = if lowered.starts_with('~') {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default()
+                    .join(token.trim_start_matches('~').trim_start_matches('/'))
+            } else {
+                under(root, Path::new(token))
+            };
+            if path.is_dir() {
+                return Ok(path);
+            }
+            return Err((
+                "spec_root",
+                format!("`{}` is not a directory", path.display()),
+                "name an existing project directory".to_string(),
+            ));
+        }
+        let path = root.join(token);
+        if path.is_dir() {
+            return Ok(path);
+        }
+    }
+    Ok(root.to_path_buf())
+}
+
+fn under(root: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    }
+}
+
+/// A shallow, case-insensitive search: the root and its immediate directories.
+fn search(root: &Path, name: &str) -> Vec<PathBuf> {
+    let target = name
+        .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '-')
+        .to_ascii_lowercase();
+    if target.is_empty() {
+        return Vec::new();
+    }
+    let mut dirs = vec![root.to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && !ignored(&path) {
+                dirs.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if stem == target {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn ignored(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|name| name.to_str()),
+        Some(".git" | "target" | "node_modules" | "vendor" | "build" | "dist")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,5 +852,124 @@ mod tests {
         assert!(request.flags.quiet);
         assert_eq!(request.flags.profile.as_deref(), Some("profiles/test"));
         assert_eq!(request.question, "what is x?");
+    }
+}
+
+#[cfg(test)]
+mod spec_tests {
+    use super::*;
+    use std::fs;
+
+    fn root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rheo-spec-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("docs")).expect("docs");
+        fs::write(dir.join("docs/whitepaper.md"), "# Spec\n").expect("spec");
+        dir
+    }
+
+    fn document(root: &Path) -> PathBuf {
+        root.join("docs/whitepaper.md")
+    }
+
+    #[test]
+    fn the_decision_examples_resolve() {
+        let root = root("examples");
+        let resolved = |prompt: &str| resolve_spec(prompt, &root);
+        assert_eq!(
+            resolved("Using docs/whitepaper.md, suggest improvements to ./"),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::Suggest,
+            })
+        );
+        assert_eq!(
+            resolved("Does the code match whitepaper?"),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::Match,
+            })
+        );
+        assert_eq!(
+            resolved("What can I delete in the code that doesn't follow the whitepaper?"),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::Delete,
+            })
+        );
+        assert_eq!(
+            resolved("Generate code for whitepaper"),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::Generate,
+            })
+        );
+        assert_eq!(
+            resolved(
+                "Make a python script that calls llama.cpp Qwen3VL model to analyze an image contents."
+            ),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Prompt(
+                    "Make a python script that calls llama.cpp Qwen3VL model to analyze an image contents."
+                        .to_string()
+                ),
+                root: root.clone(),
+                action: SpecAction::Generate,
+            })
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_name_search_is_case_insensitive_and_absent_refuses() {
+        let root = root("search");
+        assert_eq!(
+            resolve_spec("Does the code match Whitepaper?", &root),
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Document(document(&root)),
+                root: root.clone(),
+                action: SpecAction::Match,
+            })
+        );
+        assert!(matches!(
+            resolve_spec("Does the code match missingdoc?", &root),
+            SpecResolution::Refused { code: "spec_not_found", .. }
+        ));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn two_matching_documents_clarify() {
+        let root = root("ambiguous");
+        fs::write(root.join("whitepaper.md"), "# Shadow\n").expect("shadow");
+        match resolve_spec("Does the code match whitepaper?", &root) {
+            SpecResolution::Clarify { candidates, .. } => {
+                assert_eq!(candidates.len(), 2, "{candidates:?}");
+                assert!(candidates.contains(&document(&root)), "{candidates:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_absent_root_or_explicit_document_refuses() {
+        let root = root("refuse");
+        assert!(matches!(
+            resolve_spec(
+                "Using docs/whitepaper.md, suggest improvements to ./missing",
+                &root
+            ),
+            SpecResolution::Refused { code: "spec_root", .. }
+        ));
+        assert!(matches!(
+            resolve_spec("Using docs/nope.md, suggest improvements to ./", &root),
+            SpecResolution::Refused { code: "spec_not_found", .. }
+        ));
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -391,3 +391,34 @@ fn the_same_prompt_parses_to_the_same_request_on_the_cli_and_the_service() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Phase 10.2: the CLI and the service resolve the same spec, root, and action
+/// for every decision-0202 example; an absent name refuses on both.
+#[test]
+fn the_cli_and_the_service_resolve_the_same_spec() {
+    let dir = std::env::temp_dir().join(format!("rheo-spec-parity-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("docs")).expect("docs");
+    fs::write(dir.join("docs/whitepaper.md"), "# Spec\n").expect("spec");
+    for prompt in [
+        "Using docs/whitepaper.md, suggest improvements to ./",
+        "Does the code match whitepaper?",
+        "What can I delete in the code that doesn't follow the whitepaper?",
+        "Generate code for whitepaper",
+        "Make a python script that calls llama.cpp Qwen3VL model to analyze an image contents.",
+    ] {
+        assert_eq!(
+            rheo_effect::request::resolve_spec(prompt, &dir),
+            rheo_serve::shared_spec(prompt, &dir),
+            "{prompt}"
+        );
+    }
+    assert!(matches!(
+        rheo_serve::shared_spec("Does the code match missingdoc?", &dir),
+        rheo_effect::request::SpecResolution::Refused {
+            code: "spec_not_found",
+            ..
+        }
+    ));
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -84,6 +84,15 @@ pub fn shared_shape(prompt: &str) -> Option<rheo_tool::plan::Shape> {
     rheo_tool::plan::shape(prompt)
 }
 
+/// The service's projection of a Phase 10 prompt onto the shared spec/root
+/// resolution. The CLI calls the same `rheo_effect::request::resolve_spec`.
+pub fn shared_spec(
+    prompt: &str,
+    root: &std::path::Path,
+) -> rheo_effect::request::SpecResolution {
+    rheo_effect::request::resolve_spec(prompt, root)
+}
+
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
     dispatch(args, &[])
 }
