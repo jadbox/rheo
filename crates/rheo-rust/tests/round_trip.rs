@@ -494,6 +494,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let only = std::env::var("RHEO_ONLY_FILE").ok();
     let all_files: Vec<_> = files()
         .into_iter()
+        // A test helper is not a production body (the census rule): the
+        // workspace round trip measures shipped bodies, never `tests/`.
+        .filter(|file| {
+            !file
+                .components()
+                .any(|part| part.as_os_str() == "tests")
+        })
         .filter(|file| {
             only.as_ref()
                 .is_none_or(|needle| file.to_string_lossy().contains(needle))
