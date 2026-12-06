@@ -611,20 +611,51 @@ pub(crate) fn speculative(sentence: &str, wordnet: &WordNet) -> bool {
 fn example_sentences(text: &str) -> BTreeSet<(usize, String)> {
     let mut out = BTreeSet::new();
     for page in crate::reader::pages(text) {
+        // A heading owns the example block. `Here is an example:` and
+        // `Recall this one:` mark the following premise/label paragraphs;
+        // `Ten Examples of ...` marks the rest of the page (a list of
+        // examples), because the list items are not labelled individually.
+        let mut in_example = false;
+        let mut list_examples = false;
         for paragraph in page.text.split("\n\n") {
             let sentences = crate::reader::sentences(paragraph);
             let Some(first) = sentences.first() else {
                 continue;
             };
             let first = first.trim().to_lowercase();
-            // Only a paragraph-initial heading opens an example; a mid-paragraph
-            // `for example` is a comment, not a context.
+            // A cue can close a paragraph (`... Recall this one:`) and own the
+            // next label block; the first sentence alone is not enough.
+            let tail = sentences
+                .last()
+                .map(|sentence| sentence.trim().to_lowercase())
+                .unwrap_or_default();
+            let list = first.contains("examples") && !first.ends_with('.');
             let heading = first.starts_with("example")
                 || first.starts_with("invalid example")
                 || first.starts_with("valid example")
                 || first.starts_with("examples for practice")
-                || (first.starts_with("for example") && first.ends_with(':'));
-            if heading {
+                || (first.starts_with("for example") && first.ends_with(':'))
+                || first.starts_with("here is an example")
+                || first.starts_with("recall")
+                || first.ends_with("example:")
+                || tail.ends_with("example:")
+                || tail.ends_with("recall this one:");
+            let labeled = first.starts_with("premise")
+                || first.starts_with("conclusion")
+                || first.starts_with("therefore")
+                || first.starts_with("thus")
+                || first.starts_with("hence")
+                || first.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+            if list {
+                in_example = true;
+                list_examples = true;
+            } else if heading {
+                in_example = true;
+                list_examples = false;
+            } else if !list_examples && !(in_example && labeled) {
+                in_example = false;
+            }
+            if in_example {
                 for sentence in &sentences {
                     out.insert((page.number, sentence.clone()));
                 }
@@ -782,5 +813,44 @@ mod tests {
             graph.summary(),
             "graph: events=0 admitted=0 candidates=0 claims=0"
         );
+    }
+    #[test]
+    fn an_example_heading_owns_the_following_label_block() {
+        let text = "=== page 1 ===\nHere is an example:\n\nPremise 1: All dogs are snakes.\n\nPremise 2: All snakes are birds.\n\nConclusion: All dogs are birds.\n\nThis is valid.\n";
+        let examples = example_sentences(text);
+        assert!(
+            examples
+                .iter()
+                .any(|(_, sentence)| sentence.contains("All dogs are snakes")),
+            "{examples:?}"
+        );
+        assert!(
+            examples
+                .iter()
+                .any(|(_, sentence)| sentence.contains("All dogs are birds")),
+            "{examples:?}"
+        );
+        assert!(
+            !examples
+                .iter()
+                .any(|(_, sentence)| sentence.contains("This is valid")),
+            "{examples:?}"
+        );
+    }
+    #[test]
+    fn a_tail_cue_and_a_list_heading_own_their_example_blocks() {
+        let text = "=== page 1 ===\nSome examples are categorical syllogisms. Recall this one:\n\nPremise 1:\u{a0}All cats are mammals.\n\nPremise 2: All mammals are animals.\n\nConclusion:\u{a0}All cats are animals.\n\nTen Examples of Barbara Syllogisms\n\n1. All dogs are pets.\n";
+        let examples = example_sentences(text);
+        for sentence in [
+            "All cats are mammals",
+            "All mammals are animals",
+            "All cats are animals",
+            "All dogs are pets",
+        ] {
+            assert!(
+                examples.iter().any(|(_, marked)| marked.contains(sentence)),
+                "missing {sentence}: {examples:?}"
+            );
+        }
     }
 }
