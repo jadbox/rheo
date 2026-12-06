@@ -8,7 +8,7 @@
 S5.1’s “real whole-repo ≥30% reduction” conflated two independent facts: whether
 the law can find and safely apply a rewrite where the shape exists, and how much
 of a given repo happens to be that shape. The measured set shows the split:
-authored dense fixture 68.6%, controlled Denominator-B 44.9%, self-stack 0.18%,
+authored dense fixture 68.6%, controlled Denominator-B 58.2%, self-stack 0.18%,
 Clifford 0.25%, `dzog3d` 0 arm folds (already a shared tuple parser), canonical
 crates 0%. A canonical repo’s correct answer is ~0% and a refusal; a 30% ratio
 there is evidence of bloat, not of capability. The ratio was also gamed by
@@ -48,13 +48,18 @@ every real repo.
 | `route.rs` (self) | 6 arms | 1 fold | −42 (24.7%) | fold file −30 | off-by-one dies |
 | `agent.rs` (self) | 3 arms | 1 fold | −23 (16.7%) | file +30 (tests are the oracle) | killed |
 | `receipt.rs` (self) | 3 arms | 1 fold | −12 | fold-only −5 | killed |
-| `tmpagent/denominator-b` | 12×10 | 12 folds | −641 | production −44.9% | frozen external, 24 tests |
+| `tmpagent/denominator-b` | 12×10 | 12 folds | −830 (12×84→14) | production −58.2%, repo −54.9% | frozen digest unchanged, 24 tests, `+=1` mutant 24/24 dead |
 | self-stack `ask @crates simplify` | 184 proposed | — | −243 | 0.18% | — |
 | Clifford | 0 arm arms | 0 | −161 | −0.25% | — |
 | `dzog3d` | 0 arm folds | 0 | — | 0 | — |
 
 Negative controls are part of the evidence: the law fires 0 where the shape is
 absent.
+
+The controlled row was re-measured from the pre-fold backup in an isolated copy
+(`log.md` C7.403): the write applied all 12 folds, the frozen suite is unchanged,
+and the seeded cursor mutant dies 24/24. It supersedes the earlier −44.9% figure,
+which did not fold every block.
 
 ## Falsifiers
 
