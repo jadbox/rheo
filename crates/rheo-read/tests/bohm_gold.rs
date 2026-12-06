@@ -79,14 +79,20 @@ fn flat(text: &str) -> String {
 /// The quoted spans in a reply. The display uses `"..."`; an odd split is a
 /// quote. Every quote must occur in the source text or it is a false citation.
 fn citations(reply: &str) -> Vec<String> {
+    // One rendered row is `... — "sentence"`. A sentence may itself contain a
+    // `"` (an OCR quote), so a global odd/even split reads the row prefix as a
+    // citation; take the first-to-last quote on each line instead.
     let mut out = Vec::new();
-    let mut parts = reply.split('"');
-    let mut quote = false;
-    for part in parts.by_ref() {
-        if quote && !part.trim().is_empty() {
-            out.push(flat(part));
+    for line in reply.lines() {
+        if let Some(start) = line.find('"')
+            && let Some(end) = line.rfind('"')
+            && end > start + 1
+        {
+            let quote = &line[start + 1..end];
+            if !quote.trim().is_empty() {
+                out.push(flat(quote));
+            }
         }
-        quote = !quote;
     }
     out
 }
