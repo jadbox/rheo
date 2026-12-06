@@ -1,5 +1,5 @@
 use rheo_read::query::prose::read_document;
-use rheo_reason::spec::{derivations, derivations_in};
+use rheo_reason::spec::{modus_tollens, modus_tollens_in};
 
 fn is_verb(word: &str) -> bool {
     matches!(
@@ -17,7 +17,7 @@ fn a_natural_logic_page_argument_derives_by_modus_tollens() {
                 The dog did not bark.\n\
                 Therefore, no intruder was detected by the dog.\n";
     let doc = read_document("doc", text, &is_verb);
-    let derived = derivations(&doc.specs);
+    let derived = modus_tollens(&doc.specs);
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].rule, "modus tollens", "{derived:?}");
     assert_eq!(
@@ -39,7 +39,7 @@ fn a_stated_conclusion_matches_its_own_negation() {
                 The ground is not wet.\n\
                 Therefore, it is not raining.\n";
     let doc = read_document("doc", text, &is_verb);
-    let derived = derivations(&doc.specs);
+    let derived = modus_tollens(&doc.specs);
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].rule, "modus tollens", "{derived:?}");
     assert_eq!(derived[0].consequent, "it is not raining");
@@ -55,9 +55,9 @@ fn denying_the_antecedent_derives_nothing() {
                 Therefore, the ground is not wet.\n";
     let doc = read_document("doc", text, &is_verb);
     assert!(
-        derivations(&doc.specs).is_empty(),
+        modus_tollens(&doc.specs).is_empty(),
         "{:?}",
-        derivations(&doc.specs)
+        modus_tollens(&doc.specs)
     );
 }
 
@@ -68,9 +68,9 @@ fn a_conclusion_is_not_a_negative_premise() {
                 \u{2234} The ground is not wet.\n";
     let doc = read_document("doc", text, &is_verb);
     assert!(
-        derivations(&doc.specs).is_empty(),
+        modus_tollens(&doc.specs).is_empty(),
         "{:?}",
-        derivations(&doc.specs)
+        modus_tollens(&doc.specs)
     );
 }
 
@@ -78,8 +78,8 @@ fn a_conclusion_is_not_a_negative_premise() {
 fn a_premise_from_another_paragraph_is_not_used() {
     let text = "If it is raining, then the ground is wet.\n\nThe ground is not wet.\n";
     let doc = read_document("doc", text, &is_verb);
-    assert_eq!(derivations(&doc.specs).len(), 1);
-    let scoped = derivations_in(&doc.specs, |a, b| doc.same_block(a, b));
+    assert_eq!(modus_tollens(&doc.specs).len(), 1);
+    let scoped = modus_tollens_in(&doc.specs, |a, b| doc.same_block(a, b));
     assert!(scoped.is_empty(), "{scoped:?}");
 }
 
@@ -89,7 +89,7 @@ fn a_repeated_negative_rule_is_one_derivation() {
                 If the dog detects an intruder, the dog will bark.\n\
                 The dog did not bark.\n";
     let doc = read_document("doc", text, &is_verb);
-    let derived = derivations(&doc.specs);
+    let derived = modus_tollens(&doc.specs);
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].rule, "modus tollens");
 }
@@ -102,7 +102,7 @@ fn the_two_forms_are_counted_separately() {
                 If it is raining, the ground is wet.\n\
                 It is raining.\n";
     let doc = read_document("doc", text, &is_verb);
-    let derived = derivations(&doc.specs);
+    let derived = modus_tollens(&doc.specs);
     assert_eq!(derived.len(), 2, "{derived:?}");
     assert_eq!(
         derived.iter().filter(|d| d.rule == "modus tollens").count(),
@@ -146,7 +146,7 @@ fn the_undivided_b29_argument_derives_by_modus_tollens() {
         )
     };
     let doc = read_document("doc", text, &is_verb);
-    let derived = derivations(&doc.specs);
+    let derived = modus_tollens(&doc.specs);
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].rule, "modus tollens", "{derived:?}");
     assert_eq!(derived[0].condition, "be consistent", "{derived:?}");
