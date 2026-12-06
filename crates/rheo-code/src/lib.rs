@@ -7,4 +7,5 @@
 
 pub mod assemble;
 pub mod code_reader;
+pub mod proposal;
 pub mod transform;
