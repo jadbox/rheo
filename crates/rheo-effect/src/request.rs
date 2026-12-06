@@ -85,6 +85,8 @@ pub enum Intent {
     /// A code request outside the construction grammar: the adapter may still
     /// answer it, else it refuses.
     Unsupported,
+    Profile,
+    Courtesy,
     Refuse,
     Other,
 }

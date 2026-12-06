@@ -106,7 +106,7 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
     }
     let registry = CliRegistry::load();
     match route::classify(&request.prompt).intent() {
-        Intent::Question | Intent::Repair => return Ok(None),
+        Intent::Question | Intent::Repair | Intent::Profile | Intent::Courtesy => return Ok(None),
         Intent::Unsupported => {
             // A certified construct: the request projects to a spec, the
             // emitted body re-projects to that spec, and the function is

@@ -11,8 +11,10 @@
 pub use plugin_api::Json;
 
 pub mod request;
+pub mod response;
 
 pub use request::{Flags, Intent, MissingTarget, Request, Target};
+pub use response::{Act, Response, ResponseTier, Stance};
 
 /// One part of a page: literal text, a runtime effect, or a resolved fragment.
 /// The two non-text roles are distinct: an effect is a slot the renderer fills
