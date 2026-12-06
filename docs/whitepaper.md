@@ -174,6 +174,13 @@ This boundary forbids, by construction:
 - PGA meet/join for syntactic unification — a separate stratum;
 - a Clifford type on the default path.
 
+**A dispatch table is one law and a row table.** A dispatch whose arms repeat
+one operation is one parametric law plus a finite table of the values that
+differ. The adapter owns the spelling; the engine proves the shared operation,
+refuses a duplicated key or a net-negative distinction, and refuses an item
+that grows under the formatter. A write is gated by a covering test; a preview
+is read-only. The fold is a distinction reduction, not a line win.
+
 ## 4. The fragment
 
 v0.1 is function-free Datalog with spans and intervals:
