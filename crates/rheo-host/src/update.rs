@@ -2337,7 +2337,7 @@ const TS_LOCALS: &[&str] = &["let", "const", "var"];
 fn rust_source_laws(
     slice: &str,
     classes: &rheo_reason::effect::Declared,
-) -> (String, usize, Option<rheo_reason::egraph::Certificate>) {
+) -> (String, usize, Option<rheo_reason::adapter::CegisCertificate>) {
     install_oracles();
     // The algorithm laws run first: the rescan, sum run, argmin, and sort are
     // removed before the line laws see the index/first reads.
@@ -4305,7 +4305,16 @@ mod tests {
         assert!(changed > 0, "{text}");
         assert!(text.contains("min_by_key"), "{text}");
         let certificate = certificate.expect("the sort law carries a certificate");
-        assert!(certificate.receipt().contains("proof="), "{certificate:?}");
+        assert!(
+            certificate.receipt().starts_with("egraph "),
+            "{}",
+            certificate.receipt()
+        );
+        assert!(
+            certificate.receipt().contains("proof "),
+            "{}",
+            certificate.receipt()
+        );
     }
 
     /// The engine's own `choose_action`: the source reads back, and after the

@@ -11,6 +11,7 @@
 //! (`prose_plan::simplify`) with one consumer here and one there.
 
 use crate::block::mentions_word;
+use crate::cegis::{Certificate as CegisCertificate, EGraphWitness, Obligation};
 use crate::egraph;
 
 /// A rewrite's proof obligation: it must not erase a binding that names a
@@ -2357,7 +2358,7 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
 }
 
 /// The same law returning the site's proof certificate.
-pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<egraph::Certificate>) {
+pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<CegisCertificate>) {
     sort_then_first_with(text, egraph::sort_then_first_site)
 }
 
@@ -2366,7 +2367,7 @@ pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<egraph::C
 pub fn sort_then_first_with(
     text: &str,
     mut prove: impl FnMut(&str, &str, egraph::Guards) -> Option<egraph::Certificate>,
-) -> (String, usize, Option<egraph::Certificate>) {
+) -> (String, usize, Option<CegisCertificate>) {
     let mut certificate_at = None;
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
@@ -2489,7 +2490,26 @@ pub fn sort_then_first_with(
         let replaced = next.replace(&format!("{coll}.first()"), &text);
         out.push(replaced);
         rewritten += 1;
-        certificate_at = Some(certificate);
+        certificate_at = Some(CegisCertificate::EGraph(EGraphWitness {
+            site: format!("{coll} sort_by {key}"),
+            proof_steps: certificate.proof_steps,
+            checked: certificate.checked,
+            realization: certificate.realization,
+            obligations: vec![
+                Obligation {
+                    name: "stable_sort",
+                    proved: guards.stable_sort,
+                },
+                Obligation {
+                    name: "pure_key",
+                    proved: guards.pure_key,
+                },
+                Obligation {
+                    name: "order_unobserved",
+                    proved: guards.order_unobserved,
+                },
+            ],
+        }));
         at += 2;
     }
     (out.join("\n"), rewritten, certificate_at)
@@ -6901,9 +6921,12 @@ mod fold_tests {
         let (_, count, certificate) = super::sort_then_first_certified(source);
         assert_eq!(count, 1);
         let certificate = certificate.expect("a site certificate");
+        let super::CegisCertificate::EGraph(witness) = certificate else {
+            panic!("the sort law carries an e-graph certificate");
+        };
         assert!(
-            certificate.realization.contains("argmin"),
-            "{certificate:?}"
+            witness.realization.contains("argmin"),
+            "{witness:?}"
         );
     }
 

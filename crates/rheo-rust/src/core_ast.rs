@@ -10,7 +10,7 @@
 
 use rheo_reason::adapter::{
     Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardOp, JoinBody, JoinGuards,
-    JoinShape, MathShape, Reduction, Transform,
+    JoinShape, MathShape, Reduction, Transform, synthesize_table,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -480,16 +480,25 @@ pub fn render_cascade(core: &CoreIR) -> Result<String, String> {
 }
 
 /// Rewrite `name`'s cascade to its minimum decision. A cascade with no saving
-/// refuses by name; the caller re-reads the result (the read-back gate).
+/// refuses by name; the caller re-reads the result (the read-back gate). The
+/// rewrite is driven by the CEGIS table theory: no `Synthesis`, no edit.
 pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
     let core = branch_cascade(source, name)?;
-    let certificate = rheo_reason::adapter::synthesize_cascade(&core, Default::default())
-        .map_err(|error| error.to_string())?;
-    if !certificate.saves_checks() {
+    let synthesis = synthesize_table(&core, Default::default());
+    if !synthesis.live() {
+        return Err(format!(
+            "the cascade is not certified: {}",
+            synthesis.receipt()
+        ));
+    }
+    let Some(CegisCertificate::Table(witness)) = synthesis.certificate.as_ref() else {
+        return Err("the cascade certificate is not the table theory".to_string());
+    };
+    if witness.checks_after >= witness.checks_before {
         return Err("the cascade is already minimal".to_string());
     }
     let span = cascade_span(source, name)?;
-    let rendered = render_cascade(&certificate.core)?;
+    let rendered = render_cascade(&synthesis.proposal.candidate)?;
     let mut out = String::with_capacity(source.len() + rendered.len());
     out.push_str(&source[..span.start]);
     out.push_str(&rendered);
@@ -1192,5 +1201,36 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
     fn a_compound_guard_refuses() {
         let source = r#"fn label(a: bool, b: bool) -> &'static str { if a && b { "A" } else { "B" } }"#;
         assert!(branch_cascade(source, "label").is_err());
+    }
+}
+
+#[cfg(test)]
+mod cascade_certificate_tests {
+    use super::apply_cascade;
+
+    #[test]
+    fn a_cascade_rewrite_is_certified_by_the_table_theory() {
+        let source = r#"
+const IRON: &str = "iron";
+const SKIN: &str = "skin";
+fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
+    let glove_mat = if heavy_armor { IRON } else if clothed { SKIN } else { SKIN };
+    glove_mat
+}
+"#;
+        let applied = apply_cascade(source, "glove").expect("certified");
+        assert!(applied.contains("if heavy_armor"), "{applied}");
+    }
+
+    #[test]
+    fn a_cascade_with_no_certificate_does_not_rewrite() {
+        // One condition is the minimum: the table has no saving, so the
+        // driver is not `Live` and the applier refuses.
+        let source = "fn raw(x: bool) -> &'static str { if x { \"a\" } else { \"b\" } }";
+        let error = apply_cascade(source, "raw").expect_err("no saving");
+        assert!(
+            error.contains("not certified") || error.contains("already minimal"),
+            "{error}"
+        );
     }
 }
