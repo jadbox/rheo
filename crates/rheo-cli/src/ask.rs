@@ -1269,6 +1269,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = maybe_transform(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::spec::maybe_spec(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);
     }

@@ -29,6 +29,7 @@ mod receipt;
 mod repair;
 mod repair_ledger;
 mod route;
+mod spec;
 mod tool;
 mod tool_exec;
 

@@ -435,3 +435,80 @@ fn the_cli_and_the_service_write_the_same_download() {
     );
     let _ = fs::remove_dir_all(Path::new(&dir));
 }
+
+/// Phase 10.5: the CLI and the service emit the same spec changelog for a
+/// fixed document/project fixture, and `and save` refuses an unproven
+/// generation with no file write.
+#[test]
+fn the_cli_and_the_service_emit_the_same_spec_changelog() {
+    let dir = scratch("spec-parity");
+    fs::create_dir_all(dir.join("docs")).expect("docs");
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"spec-parity\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("manifest");
+    fs::write(
+        dir.join("docs/whitepaper.md"),
+        "# Spec\n\nEvery public function must have a test.\n",
+    )
+    .expect("spec");
+    fs::write(dir.join("src/lib.rs"), "pub fn f() {}\n").expect("lib");
+
+    let port = free_port();
+    let bind = format!("127.0.0.1:{port}");
+    let state = dir.join("state");
+    let started = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LIBRARY_DIR", dir.join("library"))
+        .env("RHEO_BIN", env!("CARGO_BIN_EXE_rheo"))
+        .args(["serve", "start", "--bind", &bind, "--root"])
+        .arg(&dir)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--log")
+        .arg(dir.join("serve.log"))
+        .args(["--no-library"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("serve start");
+    assert!(
+        started.status.success(),
+        "start failed: {}{}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&started.stderr)
+    );
+    wait_for_health(&bind);
+
+    let prompt = "Does the code match whitepaper?";
+    let service = chat(&bind, prompt, rheo_tool::harness::tools());
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--root"])
+        .arg(&dir)
+        .args(["--json", prompt])
+        .output()
+        .expect("cli");
+    let save_prompt = "Does the code match whitepaper? and save";
+    let service_save = chat(&bind, save_prompt, rheo_tool::harness::tools());
+    let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["serve", "stop", "--bind", &bind, "--state-dir"])
+        .arg(&state)
+        .status();
+
+    assert!(
+        output.status.success(),
+        "cli failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).expect("cli json");
+    assert_eq!(cli, service);
+    assert_eq!(service["status"], "preview");
+    assert_eq!(service["proposals"]["generate"], 1);
+    assert_eq!(service_save["status"], "refused");
+    assert_eq!(service_save["refusal"]["code"], "oracle");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("lib"),
+        "pub fn f() {}\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

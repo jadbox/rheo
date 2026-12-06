@@ -30,8 +30,7 @@ impl ProposalReport {
 }
 
 /// The real changelog over a project root. The report passes its own data;
-/// this convenience is the test oracle.
-#[cfg(test)]
+/// the `ask` spec route uses this convenience.
 pub(crate) fn changelog(root: &Path) -> ProposalReport {
     let facts = crate::crawl::census(root);
     let contracts = rheo_read::contracts::report(root);

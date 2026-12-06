@@ -1592,6 +1592,9 @@ impl Server {
                 )));
             }
         }
+        if let Some(intent) = self.spec_answer(&user) {
+            return Ok(intent);
+        }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
         let request = match shared_request(&user) {
@@ -2841,6 +2844,37 @@ impl Server {
     /// The CLI owns the dossier profile reader. The service runs the same
     /// command and passes the envelope through; it does not rebuild the
     /// profile/answer projection.
+    /// Phase 10.5: a document spec prompt runs the one CLI changelog and
+    /// passes its envelope through. The CLI owns the laws; the service is the
+    /// second surface, not a second implementation.
+    fn spec_answer(&self, user: &str) -> Option<Intent> {
+        let root = self.host.root();
+        let rheo_effect::request::SpecResolution::Resolved(request) =
+            rheo_effect::request::resolve_spec(user, root)
+        else {
+            return None;
+        };
+        let rheo_effect::request::SpecSource::Document(_) = request.spec else {
+            return None;
+        };
+        let binary = rheo_binary()?;
+        let output = std::process::Command::new(binary)
+            .arg("ask")
+            .arg("--root")
+            .arg(root)
+            .arg("--json")
+            .arg(user)
+            .output()
+            .ok()?;
+        if let Ok(value) = serde_json::from_slice::<Value>(&output.stdout) {
+            return Some(Intent::Direct(value));
+        }
+        Some(Intent::Refuse(format!(
+            "proposal: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )))
+    }
+
     fn profile_answer(
         &self,
         question: &str,

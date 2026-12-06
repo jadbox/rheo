@@ -1,0 +1,297 @@
+//! Phase 10.5: the `ask` spec route — the shared changelog and accept grammar.
+
+use crate::proposal::changelog;
+use crate::route;
+use rheo_code::proposal::{Accept, Change, ChangeSet, Kind, Oracle};
+use rheo_effect::request::{SpecAction, SpecRequest, SpecResolution, SpecSource};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let yes = args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
+    let filtered: Vec<String> = args
+        .iter()
+        .filter(|arg| !matches!(arg.as_str(), "--yes" | "-y" | "--write"))
+        .cloned()
+        .collect();
+    let Some(common) = route::parse_common(&filtered)? else {
+        return Ok(None);
+    };
+    let root = common.root.clone().unwrap_or_else(|| PathBuf::from("."));
+    let request = match rheo_effect::request::resolve_spec(&common.prompt, &root) {
+        SpecResolution::Resolved(request) => request,
+        SpecResolution::Clarify { candidates, why } => {
+            print_clarify(&common.json, &root, &candidates, &why)?;
+            return Ok(Some(ExitCode::from(2)));
+        }
+        SpecResolution::Refused { code, why, next } => {
+            print_refused(&common.json, &root, code, &why, &next)?;
+            return Ok(Some(ExitCode::from(2)));
+        }
+    };
+    let SpecSource::Document(_) = &request.spec else {
+        // A prompt-only specification is the existing construction path.
+        return Ok(None);
+    };
+    let report = changelog(&root);
+    let rows: Vec<Change> = report
+        .changes
+        .changes
+        .into_iter()
+        .filter(|change| match request.action {
+            SpecAction::Delete => change.kind == Kind::Delete,
+            SpecAction::Generate => change.kind == Kind::Generate,
+            SpecAction::Suggest | SpecAction::Match => true,
+        })
+        .collect();
+    let set = ChangeSet::new(rows);
+    let (delete, update, generate) = counts(&set);
+    let accept = if yes {
+        Accept::All
+    } else {
+        Accept::parse(&common.prompt, args)
+    };
+    let frozen = frozen_paths(&root, &common.frozen);
+    let outcome = if matches!(accept, Accept::Preview) {
+        None
+    } else {
+        Some(set.apply(&root, &accept, &frozen, |change| run_oracle(&root, change)))
+    };
+    print_report(&common.json, &request, &root, &set, &report.refused, (delete, update, generate), &outcome)?;
+    Ok(Some(ExitCode::SUCCESS))
+}
+
+fn counts(set: &ChangeSet) -> (usize, usize, usize) {
+    let mut delete = 0;
+    let mut update = 0;
+    let mut generate = 0;
+    for change in &set.changes {
+        match change.kind {
+            Kind::Delete => delete += 1,
+            Kind::Update => update += 1,
+            Kind::Generate => generate += 1,
+        }
+    }
+    (delete, update, generate)
+}
+
+fn frozen_paths(root: &Path, cli: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let mut frozen: BTreeSet<PathBuf> = cli.iter().cloned().collect();
+    if let Ok(Some(policy)) = crate::policy::Policy::load(root) {
+        frozen.extend(policy.frozen.iter().map(PathBuf::from));
+    }
+    frozen
+}
+
+/// The declared checker: a shell command in the project root, or a named
+/// refusal for a postcondition with no runner. The applier reverts on error.
+fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
+    match &change.oracle {
+        Oracle::Command(command) => {
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(command)
+                .current_dir(root)
+                .status()
+                .map_err(|error| format!("`{command}`: {error}"))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("`{command}` failed"))
+            }
+        }
+        Oracle::Postcondition { old, new } => Err(format!(
+            "postcondition old={old} new={new} has no runner"
+        )),
+        Oracle::Refused(reason) => Err(reason.clone()),
+    }
+}
+
+fn print_report(
+    json: &bool,
+    request: &SpecRequest,
+    root: &Path,
+    set: &ChangeSet,
+    refused: &[String],
+    counts: (usize, usize, usize),
+    outcome: &Option<Result<rheo_code::proposal::Applied, rheo_code::transform::Refusal>>,
+) -> Result<(), String> {
+    let status = match outcome {
+        None => "preview",
+        Some(Ok(_)) => "applied",
+        Some(Err(_)) => "refused",
+    };
+    if *json {
+        let rows: Vec<serde_json::Value> = set
+            .changes
+            .iter()
+            .map(|change| {
+                serde_json::json!({
+                    "id": change.id,
+                    "kind": change.kind.label(),
+                    "spec": citation_json(&change.spec),
+                    "code": citation_json(&change.code),
+                    "oracle": change.oracle.label(),
+                })
+            })
+            .collect();
+        let mut object = serde_json::json!({
+            "status": status,
+            "spec": spec_json(&request.spec),
+            "root": root.display().to_string(),
+            "action": action_label(request.action),
+            "proposals": {
+                "delete": counts.0,
+                "update": counts.1,
+                "generate": counts.2,
+                "refused": refused,
+                "rows": rows,
+            },
+        });
+        match outcome {
+            Some(Ok(applied)) => {
+                object["applied"] = serde_json::json!({
+                    "changes": applied.changes,
+                    "files": applied.files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
+                });
+            }
+            Some(Err(error)) => {
+                object["refusal"] = serde_json::json!({
+                    "code": error.code,
+                    "detail": error.detail,
+                });
+            }
+            None => {}
+        }
+        println!("{}", serde_json::to_string_pretty(&object).map_err(|error| error.to_string())?);
+        return Ok(());
+    }
+    println!("spec: {}", spec_text(&request.spec));
+    println!("root: {}", root.display());
+    println!("action: {}", action_label(request.action));
+    println!(
+        "proposals: {} delete, {} update, {} generate",
+        counts.0, counts.1, counts.2
+    );
+    for change in set.changes.iter().take(5) {
+        println!(
+            "  {}: {} `{}` -> `{}` ({})",
+            change.kind.label(),
+            change.spec.file.display(),
+            change.spec.sentence,
+            change.code.file.display(),
+            change.oracle.label()
+        );
+    }
+    if set.changes.len() > 5 {
+        println!("  (+{} more)", set.changes.len() - 5);
+    }
+    for refusal in refused.iter().take(5) {
+        println!("  refused: {refusal}");
+    }
+    match outcome {
+        None => println!(
+            "preview: say `accept 3`, `accept all`, `and save`, or use `--yes`"
+        ),
+        Some(Ok(applied)) => {
+            println!("applied: {} change(s)", applied.changes.len());
+            for file in &applied.files {
+                println!("  wrote: {}", file.display());
+            }
+        }
+        Some(Err(error)) => println!("refused: {}: {}", error.code, error.detail),
+    }
+    Ok(())
+}
+
+fn print_clarify(
+    json: &bool,
+    root: &Path,
+    candidates: &[PathBuf],
+    why: &str,
+) -> Result<(), String> {
+    if *json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "clarify",
+                "root": root.display().to_string(),
+                "why": why,
+                "candidates": candidates.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
+            }))
+            .map_err(|error| error.to_string())?
+        );
+    } else {
+        println!("clarify: {why}");
+        for path in candidates {
+            println!("  {}", path.display());
+        }
+    }
+    Ok(())
+}
+
+fn print_refused(
+    json: &bool,
+    root: &Path,
+    code: &str,
+    why: &str,
+    next: &str,
+) -> Result<(), String> {
+    if *json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "refused",
+                "root": root.display().to_string(),
+                "reason_code": code,
+                "reason": why,
+                "next": next,
+            }))
+            .map_err(|error| error.to_string())?
+        );
+    } else {
+        println!("refused: {code}: {why}");
+        println!("next: {next}");
+    }
+    Ok(())
+}
+
+fn spec_text(spec: &SpecSource) -> String {
+    match spec {
+        SpecSource::Document(path) => path.display().to_string(),
+        SpecSource::Prompt(text) => format!("prompt: {text}"),
+    }
+}
+
+fn spec_json(spec: &SpecSource) -> serde_json::Value {
+    match spec {
+        SpecSource::Document(path) => serde_json::json!({
+            "kind": "document",
+            "path": path.display().to_string(),
+        }),
+        SpecSource::Prompt(text) => serde_json::json!({
+            "kind": "prompt",
+            "text": text,
+        }),
+    }
+}
+
+fn action_label(action: SpecAction) -> &'static str {
+    match action {
+        SpecAction::Suggest => "suggest",
+        SpecAction::Match => "match",
+        SpecAction::Delete => "delete",
+        SpecAction::Generate => "generate",
+    }
+}
+
+fn citation_json(citation: &rheo_code::proposal::Citation) -> serde_json::Value {
+    serde_json::json!({
+        "file": citation.file.display().to_string(),
+        "line": citation.line,
+        "sentence": citation.sentence,
+    })
+}
