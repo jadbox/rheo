@@ -12,7 +12,7 @@
 
 ## Status (2026-12-06)
 
-Milestone 9 is closed (9.0–9.6). The 25–50% essential-operation cut is blocked on a user-named product; three library/session items remain open. Phase 10’s plan is executed; 10.1–10.5 are the implementation ladder, and 10.0a’s Neon reply is pending. Phase 11 (Smart Personality) is planned. The closed phases and the 2026-12-04 status snapshot are archived at [`2026-12-06`](./docs/archive/tasks-2026-12-06.md).
+Milestone 9 is closed (9.0–9.6). The 25–50% essential-operation cut is blocked on a user-named product; three library/session items remain open. Phase 10’s plan and Neon review are complete; 10.1–10.5 are the implementation ladder. Phase 11 (Smart Personality) is planned. The closed phases and the 2026-12-04 status snapshot are archived at [`2026-12-06`](./docs/archive/tasks-2026-12-06.md).
 
 ## The dream (acceptance)
 
