@@ -348,3 +348,77 @@ fn a_type_of_definition_chains() {
     let closure = class_closure(&report.claims, &wordnet);
     assert!(closure.derived >= 1, "{closure:?}");
 }
+
+#[test]
+fn an_adjective_syllogism_instantiates_the_property() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    let run = |text: &str| {
+        compact_prose(
+            text,
+            &wordnet,
+            None,
+            CompactOptions {
+                chapter: None,
+                pages: None,
+                condense: false,
+                core: false,
+                span_cut: false,
+            },
+        )
+        .expect("compact")
+    };
+    let report = run(
+        "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Socrates is mortal.\n",
+    );
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "property-instantiation")
+        .unwrap_or_else(|| panic!("no property-instantiation edge: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("men are mortal") && edge.witness.contains("Socrates is a man"),
+        "{edge:?}"
+    );
+
+    // A different subject or predicate is not the middle's property.
+    for text in [
+        "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Plato is mortal.\n",
+        "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Socrates is a carrot.\n",
+    ] {
+        let report = run(text);
+        assert!(
+            report
+                .entailments
+                .iter()
+                .all(|edge| edge.rule_id != "property-instantiation"),
+            "{:?}",
+            report.entailments
+        );
+    }
+
+    // A stated collective is reported but never cut: the conclusion is the
+    // text's own claim, and the distributive/collective boundary is a named
+    // gap rather than a lexical table.
+    let collective = run(
+        "All men are numerous.\n\nSocrates is a man.\n\nTherefore, Socrates is numerous.\n",
+    );
+    assert!(
+        collective
+            .entailments
+            .iter()
+            .any(|edge| edge.rule_id == "property-instantiation"),
+        "{:?}",
+        collective.entailments
+    );
+    assert!(
+        collective
+            .compacted_text
+            .as_deref()
+            .is_some_and(|text| text.contains("Socrates is numerous")),
+        "{:?}",
+        collective.compacted_text
+    );
+}

@@ -3036,6 +3036,54 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                 }
             }
         }
+        // Property instantiation: `x is C` and `All C are P` give `x is P`.
+        // The property is an adjective (`mortal`), not a class; the conclusion
+        // must be stated, so the law marks an attested claim and never invents
+        // one. A collective statement (`All men are numerous`) is a named gap:
+        // the edge is reported, but the compact never cuts the conclusion.
+        if premise.pattern == "definition"
+            && let Some(bridges) = positive_by_subject.get(&middle)
+        {
+            for bridge in bridges {
+                if bridge.id == premise.id
+                    || bridge.pattern != "property"
+                    || concluded.contains(&bridge.id)
+                {
+                    continue;
+                }
+                let target = (lemma(&premise.subject), lemma(&bridge.object));
+                let Some(conclusions) = by_subject_object.get(&target) else {
+                    continue;
+                };
+                for conclusion in conclusions {
+                    if conclusion.pattern != "property"
+                        || conclusion.id == premise.id
+                        || conclusion.id == bridge.id
+                        || concluded.contains(&conclusion.id)
+                        || !chain_precedes(premise, bridge, conclusion)
+                    {
+                        continue;
+                    }
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "property-instantiation".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!(
+                            "p{}-p{}-p{}",
+                            premise.page, bridge.page, conclusion.page
+                        ),
+                        witness: format!(
+                            "`{}` (p{}) and `{}` (p{})",
+                            premise.clause, premise.page, bridge.clause, bridge.page
+                        ),
+                    });
+                    concluded.insert(conclusion.id.clone());
+                    break;
+                }
+            }
+        }
+
         // Rule inheritance: `All C must V P` and `x is a C` give `x must V P`.
         // A universal deontic instantiates over its class; the conclusion must
         // be stated, so the law marks an attested claim, never invents one.

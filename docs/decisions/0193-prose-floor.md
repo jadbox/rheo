@@ -107,6 +107,39 @@ against `the world will not end today`) and the elliptical disjunctions. The
 FOLIO 0/100 result is unchanged. Test:
 `a_pronoun_conclusion_is_stated` asserts both Jane and Hilary.
 
+### Adjective property instantiation (C7.527)
+
+The Syllogism page states `All men are mortal.`, `Socrates is a man.`, and
+`Therefore, Socrates is mortal.`. The adjective conclusion was the exact
+0 → 1 miss: all three claims were admitted, the excerpt had 0 unparsed, and no
+law joined a definition with a property. `entailments_with` now fires
+`property-instantiation`: a stated `x is C` and a stated `All C are P` (P a
+property) give the stated `x is P`. The edge is a proof/review edge; it is not
+in the compact cut class, so the conclusion is retained.
+
+Measured:
+
+- Adjective excerpt (3 sentences): **0 → 1** `property-instantiation` edge;
+  `essential` 3; no cut.
+- Full Syllogism page (429 sentences): `entails.pairs` **6 → 8** (two
+  `property-instantiation` edges); `entails.count` (the cut count) stays **2**;
+  `core.entailed` stays **2**; `derivations` 15, `stated` 0; `essential` 119;
+  sound.
+- Falsifiers: a different subject (`Plato is mortal`) and a different predicate
+  (`Socrates is a carrot`) fire 0. The noun form (`Socrates is a mortal`) was
+  already covered by `definitional-chain`.
+- The collective `All men are numerous` + `Socrates is a man` +
+  `Socrates is numerous` reports the edge but never cuts the conclusion. The
+  distributive/collective boundary is the named gap; a lexical refusal list is
+  not added, because the scout’s pair is a stated text claim and the law does
+  not invent one.
+
+`READER_VERSION` is bumped from 27 to 28: the entailment set changes, so the
+ledger and knowledge cache keys invalidate. Tests: `kind_of_chain` **9**,
+reader lib **196**, `compact_render` **47**, `signed_claims` **5**,
+`prose_docs` **1**, `consistency_gold` **1**, `logic_corpus` **4**, reader bin
+**4**, serve **37**.
+
 The 25–50 percent code-operation cut remains blocked on a user-named product
 with a redundant feature and a green suite; C7.519 is the refusal record.
 
