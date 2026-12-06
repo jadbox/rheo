@@ -50,7 +50,7 @@ pub use crate::cegis::{
     CostDelta, Guard, GuardOp, JoinBody, JoinGuards, JoinShape, MathShape, Obligation, Synthesis,
     Theory, egraph_site, join_site, math_site,
 };
-pub use crate::core_ir::{CoreIR, Node as CoreNode};
+pub use crate::core_ir::{Atom, CoreIR, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};
 pub use crate::optimize::{fold_pair_site, fusion_site, site_term};
 pub use crate::synth_body::{

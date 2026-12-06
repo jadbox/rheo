@@ -8,7 +8,9 @@
 //! The adapter owns the syntax (tree-sitter-rust); the engine owns the
 //! mechanism. A body of any other shape refuses by name.
 
-use rheo_reason::adapter::{Body, CoreIR, JoinBody, JoinGuards, JoinShape, Reduction, Transform};
+use rheo_reason::adapter::{
+    Atom, Body, CoreIR, CoreNode, JoinBody, JoinGuards, JoinShape, Reduction, Transform,
+};
 
 /// The neutral `Body` the tree states, before lowering.
 pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
@@ -419,6 +421,80 @@ pub fn branch_cascade(source: &str, name: &str) -> Result<CoreIR, String> {
     }
 }
 
+/// The source range of `name`'s cascade value (the `if` expression a
+/// `let`-bound or tail cascade lives in).
+pub fn cascade_span(source: &str, name: &str) -> Result<std::ops::Range<usize>, String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let (_, node) = cascade_value(source, body)?;
+    Ok(node.byte_range())
+}
+
+/// The optimized decision `CoreIR` as Rust source: one `if`/`else if` chain.
+pub fn render_cascade(core: &CoreIR) -> Result<String, String> {
+    fn leaf(term: &CoreIR) -> Result<String, String> {
+        match &term.node {
+            CoreNode::Atom(Atom::Lit(text)) | CoreNode::Atom(Atom::Var(text)) => Ok(text.clone()),
+            _ => Err(format!("a cascade leaf is not a literal: `{}`", term.key())),
+        }
+    }
+    fn guard(term: &CoreIR) -> Result<String, String> {
+        match &term.node {
+            CoreNode::Atom(Atom::Var(name)) => Ok(name.clone()),
+            _ => Err(format!("a cascade guard is not a name: `{}`", term.key())),
+        }
+    }
+    if !matches!(&core.node, CoreNode::Branch { .. }) {
+        return leaf(core);
+    }
+    let mut text = String::new();
+    let mut current = core;
+    let mut first = true;
+    loop {
+        match &current.node {
+            CoreNode::Branch {
+                guard: g,
+                then,
+                other,
+            } => {
+                let name = guard(g)?;
+                if first {
+                    text.push_str(&format!("if {name} {{ {} }}", leaf(then)?));
+                    first = false;
+                } else {
+                    text.push_str(&format!(" else if {name} {{ {} }}", leaf(then)?));
+                }
+                current = other.as_ref();
+            }
+            _ => {
+                text.push_str(&format!(" else {{ {} }}", leaf(current)?));
+                return Ok(text);
+            }
+        }
+    }
+}
+
+/// Rewrite `name`'s cascade to its minimum decision. A cascade with no saving
+/// refuses by name; the caller re-reads the result (the read-back gate).
+pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
+    let core = branch_cascade(source, name)?;
+    let certificate = rheo_reason::adapter::synthesize_cascade(&core, Default::default())
+        .map_err(|error| error.to_string())?;
+    if !certificate.saves_checks() {
+        return Err("the cascade is already minimal".to_string());
+    }
+    let span = cascade_span(source, name)?;
+    let rendered = render_cascade(&certificate.core)?;
+    let mut out = String::with_capacity(source.len() + rendered.len());
+    out.push_str(&source[..span.start]);
+    out.push_str(&rendered);
+    out.push_str(&source[span.end..]);
+    Ok(out)
+}
 
 /// The cascade value: a tail `if`, or the first `let name = if ...`. A
 /// `let`-bound cascade is the dominant real shape; the name is returned for a
@@ -964,6 +1040,44 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
             )
             .key()
         );
+    }
+
+    #[test]
+    fn a_cascade_applies_and_re_reads_to_the_same_table() {
+        let source = r#"
+const IRON: &str = "iron";
+const SKIN: &str = "skin";
+fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
+    let glove_mat = if heavy_armor { IRON } else if clothed { SKIN } else { SKIN };
+    glove_mat
+}
+"#;
+        let read = |text: &str| {
+            synthesize_cascade(
+                &branch_cascade(text, "glove").expect("cascade"),
+                CascadeOptions::default(),
+            )
+            .expect("synthesize")
+        };
+        let original = read(source);
+        let applied = apply_cascade(source, "glove").expect("apply");
+        assert!(applied.contains("if heavy_armor"), "{applied}");
+        // The optimized decision may drop an irrelevant condition; compare its
+        // output on every original assignment, projected onto its own names.
+        let reduced = read(&applied);
+        for class in &original.classes {
+            let key: std::collections::BTreeMap<String, bool> = reduced
+                .conditions
+                .iter()
+                .map(|condition| (condition.clone(), class.values[condition]))
+                .collect();
+            let expected = reduced
+                .classes
+                .iter()
+                .find(|candidate| candidate.values == key)
+                .map(|candidate| candidate.output.clone());
+            assert_eq!(Some(class.output.clone()), expected, "{:?}", class.values);
+        }
     }
 
     #[test]
