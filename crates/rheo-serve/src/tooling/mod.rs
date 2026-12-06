@@ -1,10 +1,16 @@
-//! The tool catalog, schema validator, and external policy shared by the
-//! OpenAI chat surface and the MCP surface.
+//! The server's view of the neutral tool contract.
 //!
-//! A declared tool is selected by its exact name. The legacy server prefix
-//! (`rheo_query` declared as `rheo_rheo_query`) is the one alias: a foreign
-//! name is never suffix-matched to a native tool.
+//! The catalog, schema validator, and policy are [`rheo_tool`]'s; this module
+//! supplies the engine's native names so the service and the CLI run one law
+//! over different tool sets.
 
-pub mod catalog;
-pub mod policy;
-pub mod schema;
+pub use rheo_tool::{catalog, policy, schema};
+
+use crate::{
+    TOOL_BUILD, TOOL_CHECK, TOOL_HELP, TOOL_JOIN, TOOL_LIST, TOOL_PLAN, TOOL_QUERY, TOOL_READ,
+};
+
+/// The engine's own tool names, in the catalog's declaration order.
+pub const NATIVE: [&str; 8] = [
+    TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_LIST, TOOL_PLAN, TOOL_HELP, TOOL_BUILD, TOOL_JOIN,
+];

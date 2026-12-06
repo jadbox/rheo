@@ -1087,7 +1087,7 @@ impl Server {
         }
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
-        let catalog = match tooling::catalog::Catalog::parse(body.get("tools")) {
+        let catalog = match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
             Ok(catalog) => catalog,
             Err(reason) => return json_error(400, &reason),
         };

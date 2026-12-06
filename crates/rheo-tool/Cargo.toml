@@ -1,0 +1,10 @@
+[package]
+name = "rheo-tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The neutral tool contract: exact-name catalog, schema subset, and call policy."
+
+[dependencies]
+serde_json = "1"

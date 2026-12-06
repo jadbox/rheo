@@ -1,13 +1,10 @@
 //! The declared-tool catalog. One exact name selects one spec; the origin says
 //! who declared it and the capability says which policy its calls must pass.
 //!
-//! The catalog is the `tools[]` view of the request, not a second registry:
-//! `tools/list` keeps its native definitions and this catalog only answers
-//! `tools/call`.
+//! The caller supplies its own native names, so the service and the CLI share
+//! this law over different tool sets. A foreign name is never suffix-matched to
+//! a native tool.
 
-use crate::{
-    TOOL_BUILD, TOOL_CHECK, TOOL_HELP, TOOL_JOIN, TOOL_LIST, TOOL_PLAN, TOOL_QUERY, TOOL_READ,
-};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -15,18 +12,18 @@ use std::collections::BTreeMap;
 /// `tools/call`.
 pub const RESOURCES_LIST: &str = "resources/list";
 
-const NATIVE: [&str; 8] = [
-    TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_LIST, TOOL_PLAN, TOOL_HELP, TOOL_BUILD, TOOL_JOIN,
-];
+/// The known capability of a declared name. A name outside this table is
+/// [`Capability::Other`]; the table is data, not a per-tool branch.
+const CAPABILITIES: &[(&str, Capability)] = &[("webfetch", Capability::WebFetch)];
 
 /// Who declared the tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     /// A client `tools[]` row.
     Client,
-    /// A future MCP server registration (9.2).
+    /// An operator-configured MCP server.
     Mcp,
-    /// One of the engine's own names.
+    /// One of the caller's own names.
     Native,
 }
 
@@ -65,9 +62,9 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Parse `tools[].function.{name, parameters|inputSchema}`. A duplicate name
-    /// or a resource method refuses by name.
-    pub fn parse(tools: Option<&Value>) -> Result<Self, String> {
+    /// Parse `tools[].function.{name, parameters|inputSchema}` against the
+    /// caller's native names. A duplicate name or a resource method refuses.
+    pub fn parse(tools: Option<&Value>, native: &[&str]) -> Result<Self, String> {
         let mut catalog = Self::default();
         let Some(array) = tools.and_then(Value::as_array) else {
             return Ok(catalog);
@@ -91,14 +88,13 @@ impl Catalog {
                 .or_else(|| function.get("inputSchema"))
                 .cloned()
                 .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-            let origin = origin_of(name);
-            let capability = capability_of(name, origin);
+            let origin = origin_of(name, native);
             let spec = ToolSpec {
                 name: name.to_string(),
                 description,
                 schema,
                 origin,
-                capability,
+                capability: capability_of(name, origin),
             };
             if catalog.entries.insert(name.to_string(), spec).is_some() {
                 return Err(format!("tool_duplicate: `{name}` is declared twice"));
@@ -128,15 +124,16 @@ impl Catalog {
     pub fn native_alias(&self, base: &str) -> Option<&str> {
         self.entries
             .values()
-            .find(|spec| {
-                spec.origin == Origin::Native
-                    && (spec.name == base
-                        || spec
-                            .name
-                            .strip_suffix(&format!("_{base}"))
-                            .is_some_and(|prefix| prefix == "rheo"))
-            })
+            .find(|spec| spec.origin == Origin::Native && matches_native(&spec.name, base))
             .map(|spec| spec.name.as_str())
+    }
+
+    /// The declared tools with a capability, for deterministic selection.
+    pub fn implementers(&self, capability: Capability) -> Vec<&ToolSpec> {
+        self.entries
+            .values()
+            .filter(|spec| spec.capability == capability)
+            .collect()
     }
 }
 
@@ -144,26 +141,22 @@ fn is_resource_method(name: &str) -> bool {
     name == RESOURCES_LIST || name.starts_with("resources/")
 }
 
-fn native_name(name: &str) -> bool {
-    NATIVE.contains(&name)
-}
-
-fn origin_of(name: &str) -> Origin {
-    if native_name(name)
-        || NATIVE.iter().any(|base| {
-            name.strip_suffix(&format!("_{base}"))
-                .is_some_and(|prefix| prefix == "rheo")
-        })
-    {
+fn origin_of(name: &str, native: &[&str]) -> Origin {
+    if native.iter().any(|base| matches_native(name, base)) {
         Origin::Native
     } else {
         Origin::Client
     }
 }
 
+/// A native name, or the legacy `rheo_` prefix the server once added.
+fn matches_native(name: &str, base: &str) -> bool {
+    name == base || name.strip_prefix("rheo_") == Some(base)
+}
+
 fn capability_of(name: &str, origin: Origin) -> Capability {
-    if name == "webfetch" {
-        Capability::WebFetch
+    if let Some((_, capability)) = CAPABILITIES.iter().find(|(known, _)| *known == name) {
+        *capability
     } else if origin == Origin::Native {
         Capability::Native
     } else {
@@ -175,8 +168,19 @@ fn capability_of(name: &str, origin: Origin) -> Capability {
 mod tests {
     use super::*;
 
+    const NATIVE: [&str; 8] = [
+        "rheo_query",
+        "rheo_check",
+        "rheo_read_resource",
+        "rheo_list_resources",
+        "rheo_plan",
+        "rheo_help",
+        "rheo_build",
+        "rheo_join",
+    ];
+
     fn parse(rows: Value) -> Result<Catalog, String> {
-        Catalog::parse(Some(&rows))
+        Catalog::parse(Some(&rows), &NATIVE)
     }
 
     #[test]
@@ -195,6 +199,7 @@ mod tests {
         assert_eq!(spec.capability, Capability::WebFetch);
         assert!(spec.external());
         assert!(catalog.get("web_fetch").is_err());
+        assert_eq!(catalog.implementers(Capability::WebFetch).len(), 1);
     }
 
     #[test]
@@ -225,11 +230,27 @@ mod tests {
             {"type":"function","function":{"name":"webfetch","parameters":{}}}
         ]))
         .expect("catalog");
-        assert!(catalog.native_alias(TOOL_QUERY).is_none());
+        assert!(catalog.native_alias("rheo_query").is_none());
         let legacy = parse(json!([
             {"type":"function","function":{"name":"rheo_rheo_query","parameters":{}}}
         ]))
         .expect("legacy catalog");
-        assert_eq!(legacy.native_alias(TOOL_QUERY), Some("rheo_rheo_query"));
+        assert_eq!(legacy.native_alias("rheo_query"), Some("rheo_rheo_query"));
+    }
+
+    #[test]
+    fn the_same_law_parses_a_different_native_set() {
+        // The 9.5 CLI seam: another surface declares another native set.
+        let cli = Catalog::parse(
+            Some(&json!([
+                {"type":"function","function":{"name":"read","parameters":{}}},
+                {"type":"function","function":{"name":"bash","parameters":{}}}
+            ])),
+            &["read", "bash"],
+        )
+        .expect("cli catalog");
+        assert_eq!(cli.get("read").expect("read").origin, Origin::Native);
+        assert_eq!(cli.get("bash").expect("bash").capability, Capability::Native);
+        assert!(cli.native_alias("query").is_none());
     }
 }
