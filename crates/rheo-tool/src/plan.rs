@@ -181,6 +181,111 @@ fn names(specs: &[&ToolSpec]) -> String {
         .join(", ")
 }
 
+/// An explicit `{"lookup": {"url": ..., "query": ...}}` request.
+pub fn request_slots(text: &str) -> Option<Slots> {
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    let lookup = value.get("lookup")?.as_object()?;
+    Some(Slots {
+        url: lookup
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        query: lookup
+            .get("query")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// The read-only plan envelope: steps, deferred, the bound, and the tiers.
+/// A refusal is the same envelope, refused with its `next`.
+pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
+    match plan(catalog, slots, max_steps) {
+        Ok(selection) => {
+            let steps: Vec<rheo_effect::Json> = selection
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(index, step)| step_json(catalog, index, step))
+                .collect();
+            let deferred: Vec<rheo_effect::Json> = selection
+                .deferred
+                .iter()
+                .enumerate()
+                .map(|(index, step)| step_json(catalog, steps.len() + index, step))
+                .collect();
+            let external = selection
+                .steps
+                .iter()
+                .filter(|step| {
+                    catalog
+                        .get(&step.tool)
+                        .is_ok_and(|spec| spec.external())
+                })
+                .count();
+            let declared = steps.len() - external;
+            let bound = max_steps.min(MAX_LOOKUPS_PER_REQUEST);
+            rheo_effect::Envelope::plan(
+                None,
+                rheo_effect::Basis::None,
+                steps,
+                deferred,
+                bound,
+                vec![("declared", declared), ("external", external), ("observed", 0)],
+            )
+            .render()
+        }
+        Err(refusal) => {
+            let mut envelope =
+                rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
+            envelope.refuse(
+                &refusal.code,
+                &refusal.next,
+                rheo_effect::Next::command(&refusal.next),
+            );
+            envelope.render()
+        }
+    }
+}
+
+fn step_json(
+    catalog: &Catalog,
+    index: usize,
+    step: &Step,
+) -> rheo_effect::Json {
+    let (origin, capability) = match catalog.get(&step.tool) {
+        Ok(spec) => (spec.origin.label(), spec.capability.label()),
+        Err(_) => ("unknown", "other"),
+    };
+    rheo_effect::Json::object(vec![
+        ("index", rheo_effect::Json::number(index)),
+        ("tool", rheo_effect::Json::string(&step.tool)),
+        ("origin", rheo_effect::Json::string(origin)),
+        ("capability", rheo_effect::Json::string(capability)),
+        ("importance", rheo_effect::Json::string(step.importance.label())),
+        ("arguments", effect_json(&step.arguments)),
+    ])
+}
+
+fn effect_json(value: &serde_json::Value) -> rheo_effect::Json {
+    use serde_json::Value;
+    match value {
+        Value::Null => rheo_effect::Json::Null,
+        Value::Bool(value) => rheo_effect::Json::bool(*value),
+        Value::Number(value) => rheo_effect::Json::number(value),
+        Value::String(value) => rheo_effect::Json::string(value),
+        Value::Array(values) => {
+            rheo_effect::Json::array(values.iter().map(effect_json).collect())
+        }
+        Value::Object(pairs) => rheo_effect::Json::object(
+            pairs
+                .iter()
+                .map(|(key, value)| (key.as_str(), effect_json(value)))
+                .collect(),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,6 +416,22 @@ mod tests {
         assert_eq!(selection.steps[1].arguments["url"], "https://b/");
         assert_eq!(selection.deferred.len(), 1);
         assert_eq!(selection.deferred[0].arguments["url"], "https://c/");
+    }
+
+    #[test]
+    fn the_envelope_is_the_same_on_every_surface() {
+        let catalog = crate::harness::catalog().expect("harness");
+        let slots = Slots {
+            url: Some("https://example.com/".into()),
+            query: Some("changes".into()),
+        };
+        let text = envelope(&catalog, &slots, MAX_LOOKUPS_PER_REQUEST);
+        let value: serde_json::Value = serde_json::from_str(&text).expect("envelope");
+        assert_eq!(value["reason_code"], "planned");
+        assert_eq!(value["plan"]["steps"][0]["tool"], "webfetch");
+        assert_eq!(value["plan"]["tiers"]["external"], 2);
+        let again = envelope(&catalog, &slots, MAX_LOOKUPS_PER_REQUEST);
+        assert_eq!(text, again);
     }
 
     #[test]

@@ -224,6 +224,10 @@ with `--write` (or say `and overwrite`).
 ./rheo ask --root . 'replace "dogs" with "cats" in notes.md'            # preview
 ./rheo ask --root . --write 'replace "dogs" with "cats" in notes.md'    # apply
 ./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'     # envelope
+
+# A read-only lookup plan over the harness tools (the service returns the
+# same envelope from the same tools[]).
+./rheo ask '{"lookup":{"url":"https://example.com/","query":"changes"}}'
 ```
 
 Point any OpenAI client at it:

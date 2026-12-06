@@ -7,6 +7,7 @@
 //! `Basis::External` in the envelope, never `Observed`.
 
 pub mod catalog;
+pub mod harness;
 pub mod mcp;
 pub mod plan;
 pub mod policy;

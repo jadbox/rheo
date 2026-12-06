@@ -49,10 +49,11 @@ fn wait_for_health(bind: &str) {
     panic!("service did not become healthy at {bind}");
 }
 
-fn chat(bind: &str, prompt: &str) -> Value {
+fn chat(bind: &str, prompt: &str, tools: Value) -> Value {
     let body = json!({
         "model": "rheo-llm",
         "messages": [{"role": "user", "content": prompt}],
+        "tools": tools,
     })
     .to_string();
     let mut stream = TcpStream::connect(bind).expect("connect");
@@ -120,7 +121,7 @@ fn the_cli_and_the_service_emit_the_same_transform_envelope() {
     wait_for_health(&bind);
 
     // Preview: both surfaces propose and neither writes.
-    let service_preview = chat(&bind, PROMPT);
+    let service_preview = chat(&bind, PROMPT, json!([]));
     assert_eq!(service_preview["reason_code"], "proposed", "{service_preview}");
     assert_eq!(
         fs::read_to_string(dir.join("notes.md")).expect("service preview file"),
@@ -134,7 +135,7 @@ fn the_cli_and_the_service_emit_the_same_transform_envelope() {
     );
 
     // Write: both surfaces apply the same spans and cite the same certificate.
-    let service_write = chat(&bind, WRITE);
+    let service_write = chat(&bind, WRITE, json!([]));
     assert_eq!(service_write["reason_code"], "rendered", "{service_write}");
     assert_eq!(
         fs::read_to_string(dir.join("notes.md")).expect("service write file"),
@@ -184,4 +185,52 @@ fn the_cli_refuses_binary_and_code_inputs() {
         "{refusal}"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_cli_and_the_service_emit_the_same_plan_envelope() {
+    let dir = scratch("plan-parity");
+    let port = free_port();
+    let bind = format!("127.0.0.1:{port}");
+    let state = dir.join("state");
+    let started = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LIBRARY_DIR", dir.join("library"))
+        .args(["serve", "start", "--bind", &bind, "--root"])
+        .arg(&dir)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--log")
+        .arg(dir.join("serve.log"))
+        .args(["--no-library"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("serve start");
+    assert!(
+        started.status.success(),
+        "start failed: {}{}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&started.stderr)
+    );
+    wait_for_health(&bind);
+
+    let prompt = r#"{"lookup":{"url":"https://example.com/","query":"changes"}}"#;
+    let service = chat(&bind, prompt, rheo_tool::harness::tools());
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", prompt])
+        .output()
+        .expect("cli");
+    let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["serve", "stop", "--bind", &bind, "--state-dir"])
+        .arg(&state)
+        .status();
+    assert!(
+        output.status.success(),
+        "cli failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).expect("cli json");
+    assert_eq!(cli, service);
+    assert_eq!(service["plan"]["steps"][0]["tool"], "webfetch");
+    assert_eq!(service["plan"]["steps"][1]["tool"], "websearch");
+    let _ = fs::remove_dir_all(Path::new(&dir));
 }

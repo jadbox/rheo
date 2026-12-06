@@ -1279,7 +1279,7 @@ impl Server {
             }
             return Ok(Intent::Observed(content));
         }
-        if let Some(slots) = explicit_lookup_plan(&prompt) {
+        if let Some(slots) = rheo_tool::plan::request_slots(&prompt) {
             return Ok(self.plan_intent(catalog, &slots));
         }
         // A prose span transform: the certificate is the oracle, the file is
@@ -1845,54 +1845,9 @@ impl Server {
     /// The read-only plan envelope: steps, deferred, the bound, and the tier
     /// each step would produce.
     fn plan_intent(&self, catalog: &tooling::catalog::Catalog, slots: &rheo_tool::plan::Slots) -> Intent {
-        match rheo_tool::plan::plan(catalog, slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST) {
-            Ok(selection) => {
-                let steps: Vec<rheo_effect::Json> = selection
-                    .steps
-                    .iter()
-                    .enumerate()
-                    .map(|(index, step)| plan_step_json(catalog, index, step))
-                    .collect();
-                let deferred: Vec<rheo_effect::Json> = selection
-                    .deferred
-                    .iter()
-                    .enumerate()
-                    .map(|(index, step)| plan_step_json(catalog, index + steps.len(), step))
-                    .collect();
-                let external = selection
-                    .steps
-                    .iter()
-                    .filter(|step| {
-                        catalog
-                            .get(&step.tool)
-                            .is_ok_and(|spec| spec.external())
-                    })
-                    .count();
-                let declared = steps.len() - external;
-                let envelope = rheo_effect::Envelope::plan(
-                    None,
-                    rheo_effect::Basis::None,
-                    steps,
-                    deferred,
-                    rheo_tool::MAX_LOOKUPS_PER_REQUEST,
-                    vec![("declared", declared), ("external", external), ("observed", 0)],
-                );
-                Intent::Direct(serde_json::from_str(&envelope.render()).unwrap_or(Value::Null))
-            }
-            Err(refusal) => {
-                let mut envelope = rheo_effect::Envelope::rows(
-                    None,
-                    rheo_effect::Basis::None,
-                    Vec::new(),
-                );
-                envelope.refuse(
-                    &refusal.code,
-                    &refusal.next,
-                    rheo_effect::Next::command(&refusal.next),
-                );
-                Intent::Direct(serde_json::from_str(&envelope.render()).unwrap_or(Value::Null))
-            }
-        }
+        let rendered =
+            rheo_tool::plan::envelope(catalog, slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST);
+        Intent::Direct(serde_json::from_str(&rendered).unwrap_or(Value::Null))
     }
 
     /// The next planned lookup after `last`, or `None` at the end of the chain.
@@ -3606,57 +3561,6 @@ fn web_fetch_count(catalog: &tooling::catalog::Catalog, messages: &[Value]) -> u
                 })
         })
         .count()
-}
-
-/// An explicit `{"lookup": {"url": ..., "query": ...}}` request returns the
-/// read-only plan envelope.
-fn explicit_lookup_plan(prompt: &str) -> Option<rheo_tool::plan::Slots> {
-    let value: Value = serde_json::from_str(prompt.trim()).ok()?;
-    let lookup = value.get("lookup")?.as_object()?;
-    Some(rheo_tool::plan::Slots {
-        url: lookup.get("url").and_then(Value::as_str).map(str::to_string),
-        query: lookup
-            .get("query")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    })
-}
-
-fn plan_step_json(
-    catalog: &tooling::catalog::Catalog,
-    index: usize,
-    step: &rheo_tool::plan::Step,
-) -> rheo_effect::Json {
-    let (origin, capability) = match catalog.get(&step.tool) {
-        Ok(spec) => (spec.origin.label(), spec.capability.label()),
-        Err(_) => ("unknown", "other"),
-    };
-    rheo_effect::Json::object(vec![
-        ("index", rheo_effect::Json::number(index)),
-        ("tool", rheo_effect::Json::string(&step.tool)),
-        ("origin", rheo_effect::Json::string(origin)),
-        ("capability", rheo_effect::Json::string(capability)),
-        ("importance", rheo_effect::Json::string(step.importance.label())),
-        ("arguments", effect_json(&step.arguments)),
-    ])
-}
-
-fn effect_json(value: &Value) -> rheo_effect::Json {
-    match value {
-        Value::Null => rheo_effect::Json::Null,
-        Value::Bool(value) => rheo_effect::Json::bool(*value),
-        Value::Number(value) => rheo_effect::Json::number(value),
-        Value::String(value) => rheo_effect::Json::string(value),
-        Value::Array(values) => {
-            rheo_effect::Json::array(values.iter().map(effect_json).collect())
-        }
-        Value::Object(pairs) => rheo_effect::Json::object(
-            pairs
-                .iter()
-                .map(|(key, value)| (key.as_str(), effect_json(value)))
-                .collect(),
-        ),
-    }
 }
 
 /// An explicit `{"tool": name, "arguments": {...}}` turn.
