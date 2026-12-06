@@ -203,7 +203,7 @@ pub fn plan_text(
         .iter()
         .map(|span| TextEdit {
             span: *span,
-            before: matcher.needle().to_string(),
+            before: normalized(text, *span),
             after: replacement.to_string(),
         })
         .collect();
@@ -251,14 +251,21 @@ pub fn apply(plan: &Plan, current: &str) -> Result<Certificate, Refusal> {
             format!("`{}` still occurs after the edit", plan.spec.matcher.needle()),
         ));
     }
-    let replacement = Matcher::exact_word(plan.replacement.clone());
-    let expected = count(&plan.before_text, &replacement) + plan.spec.edits.len();
-    let actual = count(&rendered, &replacement);
-    if actual != expected {
-        return Err(Refusal::new(
-            "postcondition",
-            format!("expected {expected} `{}` after the edit, found {actual}", plan.replacement),
-        ));
+    // The replacement-count guard is an exact-word law. A regex match may
+    // replace inside a word, so its postcondition is the no-match check above.
+    if let Matcher::ExactWord { .. } = plan.spec.matcher {
+        let replacement = Matcher::exact_word(plan.replacement.clone());
+        let expected = count(&plan.before_text, &replacement) + plan.spec.edits.len();
+        let actual = count(&rendered, &replacement);
+        if actual != expected {
+            return Err(Refusal::new(
+                "postcondition",
+                format!(
+                    "expected {expected} `{}` after the edit, found {actual}",
+                    plan.replacement
+                ),
+            ));
+        }
     }
     Ok(Certificate {
         before_hash: plan.before_hash,
@@ -378,6 +385,85 @@ mod tests {
         let error = apply_to_path(&plan).unwrap_err();
         assert_eq!(error.code, "stale");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "dogs and");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_regex_transform_is_span_exact_and_refuses_a_bad_pattern() {
+        let text = "dog dig dug";
+        let plan = plan_text(
+            Path::new("notes.md"),
+            text,
+            Matcher::regex("d.g"),
+            "pet",
+            10,
+        )
+        .expect("plan");
+        assert_eq!(plan.spec.matches.len(), 3);
+        assert_eq!(plan.spec.edits[0].before, "dog");
+        let certificate = apply(&plan, text).expect("apply");
+        assert_eq!(certificate.rendered, "pet pet pet");
+        assert_eq!(
+            certificate.spec.postcondition,
+            Postcondition { old: 0, new: 3 }
+        );
+        assert_eq!(
+            plan_text(
+                Path::new("notes.md"),
+                "cat",
+                Matcher::regex("d.g"),
+                "pet",
+                10
+            )
+            .unwrap_err()
+            .code,
+            "no_match"
+        );
+        assert_eq!(
+            plan_text(
+                Path::new("notes.md"),
+                "dog",
+                Matcher::regex("["),
+                "pet",
+                10
+            )
+            .unwrap_err()
+            .code,
+            "bad_pattern"
+        );
+        assert_eq!(
+            plan_text(
+                Path::new("notes.md"),
+                "dog dig",
+                Matcher::regex("d.g"),
+                "pet",
+                1
+            )
+            .unwrap_err()
+            .code,
+            "truncated"
+        );
+    }
+
+    #[test]
+    fn a_regex_stale_or_binary_file_refuses() {
+        let plan = plan_text(
+            Path::new("notes.md"),
+            "dog dig",
+            Matcher::regex("d.g"),
+            "pet",
+            10,
+        )
+        .expect("plan");
+        assert_eq!(apply(&plan, "dog dig!").unwrap_err().code, "stale");
+
+        let path = std::env::temp_dir().join(format!(
+            "rheo-transform-regex-binary-{}",
+            std::process::id()
+        ));
+        std::fs::write(&path, [0xff, 0x00, 0x01]).expect("write");
+        let error = plan_path(&path, Matcher::regex("d.g"), "pet", 10).unwrap_err();
+        assert_eq!(error.code, "binary");
         let _ = std::fs::remove_file(&path);
     }
 

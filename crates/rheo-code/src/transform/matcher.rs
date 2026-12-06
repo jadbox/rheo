@@ -7,6 +7,9 @@ use super::{Refusal, TextSpan};
 pub enum Matcher {
     /// `dogs` matches `dogs` and `dogs.`, never `dog`, `Dogs`, or `hotdogs`.
     ExactWord { needle: String },
+    /// A regular expression over the text. The match is the span; the
+    /// replacement is literal, never a capture template.
+    Regex { pattern: String },
 }
 
 impl Matcher {
@@ -16,9 +19,16 @@ impl Matcher {
         }
     }
 
+    pub fn regex(pattern: impl Into<String>) -> Self {
+        Self::Regex {
+            pattern: pattern.into(),
+        }
+    }
+
     pub fn needle(&self) -> &str {
         match self {
             Self::ExactWord { needle } => needle,
+            Self::Regex { pattern } => pattern,
         }
     }
 }
@@ -26,25 +36,47 @@ impl Matcher {
 /// Every exact-word occurrence, up to `limit`. A further occurrence refuses
 /// `truncated` rather than silently editing an unseen one.
 pub fn find_all(text: &str, matcher: &Matcher, limit: usize) -> Result<Vec<TextSpan>, Refusal> {
-    let Matcher::ExactWord { needle } = matcher;
-    if needle.is_empty() {
-        return Err(Refusal::new("no_match", "the matcher has an empty needle"));
-    }
     let mut spans = Vec::new();
-    let mut from = 0;
-    while let Some(relative) = text[from..].find(needle.as_str()) {
-        let start = from + relative;
-        let end = start + needle.len();
-        if word_start(text, start) && word_end(text, end) {
-            if spans.len() == limit {
-                return Err(Refusal::new(
-                    "truncated",
-                    format!("more than {limit} matches; raise the limit or narrow the file"),
-                ));
+    match matcher {
+        Matcher::ExactWord { needle } => {
+            if needle.is_empty() {
+                return Err(Refusal::new("no_match", "the matcher has an empty needle"));
             }
-            spans.push(span_of(text, start, end));
+            let mut from = 0;
+            while let Some(relative) = text[from..].find(needle.as_str()) {
+                let start = from + relative;
+                let end = start + needle.len();
+                if word_start(text, start) && word_end(text, end) {
+                    if spans.len() == limit {
+                        return Err(Refusal::new(
+                            "truncated",
+                            format!("more than {limit} matches; raise the limit or narrow the file"),
+                        ));
+                    }
+                    spans.push(span_of(text, start, end));
+                }
+                from = end;
+            }
         }
-        from = end;
+        Matcher::Regex { pattern } => {
+            let regex = regex::Regex::new(pattern)
+                .map_err(|error| Refusal::new("bad_pattern", error.to_string()))?;
+            for found in regex.find_iter(text) {
+                if found.start() == found.end() {
+                    return Err(Refusal::new(
+                        "empty_match",
+                        format!("`{pattern}` matches an empty span"),
+                    ));
+                }
+                if spans.len() == limit {
+                    return Err(Refusal::new(
+                        "truncated",
+                        format!("more than {limit} matches; raise the limit or narrow the file"),
+                    ));
+                }
+                spans.push(span_of(text, found.start(), found.end()));
+            }
+        }
     }
     Ok(spans)
 }
@@ -112,6 +144,31 @@ mod tests {
         let error = find_all("dogs dogs", &Matcher::exact_word("dogs"), 1).unwrap_err();
         assert_eq!(error.code, "truncated");
         assert!(find_all("dogs", &Matcher::exact_word("dogs"), 1).is_ok());
+    }
+
+    #[test]
+    fn a_regex_matches_its_exact_spans_and_refuses_bad_or_empty_patterns() {
+        let text = "dog dig dug";
+        let spans = find_all(text, &Matcher::regex("d.g"), 10).expect("spans");
+        assert_eq!(spans.len(), 3);
+        assert_eq!(&text[spans[0].start..spans[0].end], "dog");
+        assert_eq!(count(text, &Matcher::regex("d.g")), 3);
+        assert_eq!(
+            find_all("cat", &Matcher::regex("d.g"), 10).expect("none").len(),
+            0
+        );
+        assert_eq!(
+            find_all("x", &Matcher::regex("["), 10).unwrap_err().code,
+            "bad_pattern"
+        );
+        assert_eq!(
+            find_all("bbb", &Matcher::regex("a*"), 10).unwrap_err().code,
+            "empty_match"
+        );
+        assert_eq!(
+            find_all("dog dig", &Matcher::regex("d.g"), 1).unwrap_err().code,
+            "truncated"
+        );
     }
 
     #[test]

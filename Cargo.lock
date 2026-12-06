@@ -626,6 +626,7 @@ dependencies = [
 name = "rheo-code"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "rheo-effect",
  "rheo-py",
  "rheo-reason",
