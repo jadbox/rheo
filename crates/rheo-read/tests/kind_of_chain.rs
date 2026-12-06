@@ -11,6 +11,41 @@ fn wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_parenthetical_does_not_break_the_property_chain() {
+    let Some(wordnet) = wordnet() else {
+        eprintln!("wordnet absent; skipping");
+        return;
+    };
+    // A parenthetical is an aside: the premise's object is `four right angles`,
+    // so it joins the conclusion and the property-inheritance law fires.
+    let text = "Premise 1: All rectangles have four right angles (90 degrees).\n\
+                Premise 2: A square is a type of rectangle.\n\
+                Conclusion: Therefore, a square has four right angles.\n";
+    let report = compact_prose(
+        text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+            span_cut: false,
+        },
+    )
+    .expect("compact");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "property-inheritance")
+        .unwrap_or_else(|| panic!("no property chain: {:?}", report.entailments));
+    assert!(
+        edge.witness.contains("square") && edge.witness.contains("rectangles"),
+        "{edge:?}"
+    );
+}
+
+#[test]
 fn a_type_of_definition_chains() {
     let Some(wordnet) = wordnet() else {
         eprintln!("wordnet absent; skipping");

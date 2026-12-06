@@ -79,6 +79,28 @@ fn parse_sentence_with(
     parse_clause(sentence, sentence, page, verbs, nouns)
 }
 
+/// A trailing parenthetical is an aside (`four right angles (90 degrees)`), not
+/// part of the claim's object. Drop one balanced `(...)` at the end of the
+/// clause before it is tokenized; the sentence remains the provenance. A
+/// mid-sentence parenthetical keeps its prior classification.
+fn without_parenthetical(text: &str) -> String {
+    let trimmed_len = text
+        .trim_end_matches(|ch: char| ch.is_whitespace() || ".;,:!?".contains(ch))
+        .len();
+    let trimmed = &text[..trimmed_len];
+    if !trimmed.ends_with(')') {
+        return text.to_string();
+    }
+    let Some(open) = trimmed.rfind('(') else {
+        return text.to_string();
+    };
+    let inner = &trimmed[open + 1..trimmed.len() - 1];
+    if inner.contains('(') || inner.contains(')') {
+        return text.to_string();
+    }
+    format!("{}{}", &trimmed[..open], &text[trimmed_len..])
+}
+
 fn parse_clause(
     sentence: &str,
     clause: &str,
@@ -86,7 +108,7 @@ fn parse_clause(
     verbs: &BTreeSet<String>,
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
-    let tokens = tokenize(clause);
+    let tokens = tokenize(&without_parenthetical(clause));
     if tokens.is_empty() {
         return Vec::new();
     }
@@ -1927,6 +1949,31 @@ mod tests {
                 "{sentence}: {parsed:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_parenthetical_is_an_aside() {
+        // `(90 degrees)` is an aside, not part of the object; without the strip
+        // the object is `four right angles 90 degrees` and the property chain
+        // cannot join the conclusion's `four right angles`.
+        let parsed = parse_sentence(
+            "All rectangles have four right angles (90 degrees).",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|parse| parse.pattern == "has" && parse.object == "four right angles"),
+            "{parsed:?}"
+        );
+        assert!(
+            parsed.iter().all(|parse| !parse.object.contains("90")),
+            "{parsed:?}"
+        );
+        // A mid-sentence parenthetical is not stripped: it is not an aside.
+        let mid = without_parenthetical("The clause (which is long) is true.");
+        assert!(mid.contains("which is long"), "{mid:?}");
     }
 
     #[test]
