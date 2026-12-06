@@ -676,6 +676,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-persona"
+version = "0.1.0"
+dependencies = [
+ "rheo-effect",
+]
+
+[[package]]
 name = "rheo-probability"
 version = "0.1.0"
 dependencies = [
