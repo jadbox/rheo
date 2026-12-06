@@ -2244,6 +2244,8 @@ pub struct Derivation {
     pub consequent: String,
     pub rule_span: Span,
     pub premise_span: Span,
+    /// Additional premise spans for a three-premise rule (constructive dilemma).
+    pub extra_spans: Vec<Span>,
     /// The consequent is also stated as the argument's conclusion (`∴ S` or
     /// `Therefore, S`): the page asserts the premises and the conclusion, and
     /// the engine derives it.
@@ -2413,6 +2415,7 @@ pub fn modus_ponens_in(
                 rule_span: guard.span.clone(),
                 premise_span: premise_claim.span.clone(),
                 stated,
+                extra_spans: Vec::new(),
                 rule: "modus ponens",
             });
             break;
@@ -2525,6 +2528,7 @@ pub fn modus_tollens_in(
                 rule_span: guard.span.clone(),
                 premise_span: premise_claim.span.clone(),
                 stated,
+                extra_spans: Vec::new(),
                 rule: "modus tollens",
             });
             break;
@@ -2611,6 +2615,7 @@ pub fn demonstrative_implication_in(
             rule_span: claim.span.clone(),
             premise_span: antecedent.span.clone(),
             stated,
+            extra_spans: Vec::new(),
             rule: "demonstrative implication",
         });
     }
@@ -2697,6 +2702,7 @@ pub fn hypothetical_syllogism_in(
                 premise_span: first.span.clone(),
                 stated: stated
                     .contains(&(first.condition_key.clone(), second.consequent_key.clone())),
+                extra_spans: Vec::new(),
                 rule: "hypothetical syllogism",
             });
         }
@@ -2770,6 +2776,7 @@ pub fn contraposition_in(
             rule_span: claim.span.clone(),
             premise_span: guard.span.clone(),
             stated: stated.contains(&(condition_key(&condition), condition_key(&negative))),
+            extra_spans: Vec::new(),
             rule: "contraposition",
         });
     }
@@ -2848,6 +2855,7 @@ pub fn disjunctive_syllogism_in(
                 rule_span: disjunction.span.clone(),
                 premise_span: premise_claim.span.clone(),
                 stated,
+                extra_spans: Vec::new(),
                 rule: "disjunctive syllogism",
             });
             break;
