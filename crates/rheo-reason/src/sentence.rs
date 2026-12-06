@@ -4,7 +4,7 @@
 //! a `Block` back to the sentence the reader would have written, so the two can be
 //! compared. A difference is a token the sentence carried and the IR did not.
 
-use crate::block::{Block, Cond, Expr, Stmt, Tail};
+use crate::block::{Block, Expr, Stmt, Tail};
 
 fn fenced(text: &str) -> String {
     crate::prose::fence(text)
@@ -339,15 +339,6 @@ fn tail_value(block: &Block) -> Option<&Expr> {
     match &block.tail {
         Some(Tail::Value(value)) if block.stmts.is_empty() => Some(value),
         _ => None,
-    }
-}
-
-#[allow(dead_code)]
-fn negated(cond: &Cond) -> String {
-    if cond.negated {
-        format!("{} is false", fenced(&cond.text))
-    } else {
-        fenced(&cond.text)
     }
 }
 

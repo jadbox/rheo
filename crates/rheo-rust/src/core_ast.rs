@@ -891,7 +891,7 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(CertifiedEdit, Stri
         }
         None
     }
-    let slice = rheo_reason::code_source::function_slice(source, name)
+    let slice = rheo_reason::adapter::function_slice(source, name)
         .ok_or_else(|| format!("no function `{name}`"))?;
     let at = source
         .find(slice)

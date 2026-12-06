@@ -5,7 +5,7 @@
 //! other body refuses. A misread branch would be a wrong explanation, so the
 //! shape is narrow on purpose.
 
-use rheo_reason::adapter::{CoreIR, flatten as flat, project_prose};
+use rheo_reason::adapter::{CoreIR, flatten as flat, plain_ident as plain, project_prose};
 /// The `CoreIR` of a source body: explain, project, build, and lower it.
 /// The tests and the S2.2a synthesis use one projection, not three copies.
 pub fn core_of(source: &str) -> Result<CoreIR, String> {
@@ -1117,13 +1117,6 @@ fn guarded_state(name: &str, body: &str) -> Option<String> {
         _ => rheo_reason::adapter::fence(condition),
     };
     Some(format!("`{name}` {clause} when {condition}."))
-}
-
-fn plain(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
