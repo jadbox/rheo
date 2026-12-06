@@ -82,6 +82,34 @@ factual-closure corpus remains absent.
 Test: `a_pronoun_conclusion_is_stated`; `logic_corpus` **4**, reader lib
 **196**, `compact_render` **47**, `signed_claims` **5**.
 
+### Paragraph-scoped antecedent (C7.526)
+
+The first law used a single preceding sentence; the Hilary conclusion refers two
+sentences back, and its candidate set included the group noun `White House`
+alongside `Hilary`. The pronoun row is now **paragraph-scoped**: the index splits
+each page into paragraphs, and a pronoun sees the current sentence plus the two
+preceding sentences in the same paragraph on the same page. A person pronoun
+(`he`/`she`/`him`/`her`/`his`/`hers`) keeps only `person` or `unknown` entities;
+an `it` keeps the non-person entities. The row is still a bounded candidate
+list, not a whole-document antecedent; two or more candidates refuse.
+
+Measured on the forallx excerpt: **11 derivations, 2 stated** — Jane
+(`modus ponens`) and Hilary (`modus tollens`:
+
+```
+If Hilary has won the election, then she is in the White House.
+She is not in the White House.
+Therefore, she has not won the election.
+```
+
+The remaining boundaries are the tense/negation surface (`the world ends today`
+against `the world will not end today`) and the elliptical disjunctions. The
+FOLIO 0/100 result is unchanged. Test:
+`a_pronoun_conclusion_is_stated` asserts both Jane and Hilary.
+
+The 25–50 percent code-operation cut remains blocked on a user-named product
+with a redundant feature and a green suite; C7.519 is the refusal record.
+
 ## Losers
 
 - **Natural-book 40% lossless render:** dead (candidate 26.7% is kept by

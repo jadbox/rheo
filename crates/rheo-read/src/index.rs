@@ -170,8 +170,9 @@ fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>
     let mut entity_words = BTreeSet::new();
 
     for page in &pages {
-        for sentence in sentences(&page.text) {
-            sentence_list.push((page.number, sentence.clone()));
+        for (block, paragraph) in paragraphs(&page.text).into_iter().enumerate() {
+            for sentence in sentences(&paragraph) {
+            sentence_list.push((page.number, block, sentence.clone()));
             for token in tokenize(&sentence) {
                 if token.len() < 4
                     || !token.chars().all(|ch| ch.is_alphabetic())
@@ -228,6 +229,7 @@ fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>
                 }
             }
         }
+    }
     }
 
     let mut key_to_id = BTreeMap::new();
@@ -1235,42 +1237,66 @@ fn display_surface(surface: &str) -> String {
         .to_string()
 }
 
-fn pronouns(sentences: &[(usize, String)], entities: &[Entity]) -> Vec<PronounRow> {
-    let mut by_sentence: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
+fn paragraphs(text: &str) -> Vec<String> {
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn pronouns(sentences: &[(usize, usize, String)], entities: &[Entity]) -> Vec<PronounRow> {
+    let mut by_sentence: BTreeMap<(usize, String), Vec<(String, String)>> = BTreeMap::new();
     for entity in entities {
         for mention in &entity.mentions {
             by_sentence
                 .entry((mention.page, mention.sentence.clone()))
                 .or_default()
-                .push(entity.id.clone());
+                .push((entity.id.clone(), entity.kind.clone()));
         }
     }
     let mut out = Vec::new();
-    for (index, (page, sentence)) in sentences.iter().enumerate() {
-        let mut candidates: BTreeSet<String> = by_sentence
+    for (index, (page, block, sentence)) in sentences.iter().enumerate() {
+        let mut raw: BTreeSet<(String, String)> = by_sentence
             .get(&(*page, sentence.clone()))
-            .into_iter()
-            .flatten()
             .cloned()
+            .unwrap_or_default()
+            .into_iter()
             .collect();
-        if index > 0 {
-            let (previous_page, previous) = &sentences[index - 1];
-            if previous_page == page
-                && let Some(previous_entities) = by_sentence.get(&(*page, previous.clone()))
-            {
-                candidates.extend(previous_entities.iter().cloned());
+        // A pronoun may refer across the preceding sentences of its own
+        // paragraph (`Hilary has won. She is in the White House. Therefore,
+        // she has not won.`). The window is two preceding sentences in the
+        // same paragraph on the same page; the candidate kind filters a
+        // person pronoun from a group or place noun.
+        for (previous_page, previous_block, previous) in sentences[..index].iter().rev().take(2) {
+            if previous_page != page || previous_block != block {
+                break;
+            }
+            if let Some(previous_entities) = by_sentence.get(&(*page, previous.clone())) {
+                raw.extend(previous_entities.iter().cloned());
             }
         }
         for token in tokenize(sentence) {
             if !is_pronoun(&token) {
                 continue;
             }
+            let candidates: Vec<String> = raw
+                .iter()
+                .filter(|(_, kind)| match token.to_ascii_lowercase().as_str() {
+                    "he" | "she" | "him" | "her" | "his" | "hers" => {
+                        matches!(kind.as_str(), "person" | "unknown")
+                    }
+                    "it" => !matches!(kind.as_str(), "person" | "unknown"),
+                    _ => true,
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
             out.push(PronounRow {
                 page: *page,
                 sentence: sentence.clone(),
                 pronoun: token,
                 entity: None,
-                candidates: candidates.iter().cloned().collect(),
+                candidates,
             });
         }
     }

@@ -127,7 +127,7 @@ fn a_pronoun_conclusion_is_stated() {
         Some(&rheo_read::wordnet::shared_cache_dir()),
     )
     .expect("wordnet");
-    let text = "If Jane is smart then she is fast.\nJane is smart.\nTherefore, Jane is fast.\n";
+    let text = "If Jane is smart then she is fast.\nJane is smart.\nTherefore, Jane is fast.\nIf Hilary has won the election, then she is in the White House.\nShe is not in the White House.\nTherefore, she has not won the election.\n";
     let report = rheo_read::ops::compact_prose(
         text,
         &wordnet,
@@ -144,4 +144,16 @@ fn a_pronoun_conclusion_is_stated() {
         })
         .expect("the Jane modus ponens derivation");
     assert!(jane.stated, "{:?}", report.derivations);
+    let hilary = report
+        .derivations
+        .iter()
+        .find(|derivation| {
+            derivation.rule == "modus tollens"
+                && derivation
+                    .consequent
+                    .to_lowercase()
+                    .contains("not won the election")
+        })
+        .expect("the Hilary modus tollens derivation");
+    assert!(hilary.stated, "{:?}", report.derivations);
 }
