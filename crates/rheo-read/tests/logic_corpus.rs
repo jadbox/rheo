@@ -48,16 +48,19 @@ fn the_forallx_arguments_derive_the_valid_forms() {
     assert_eq!(mt, 2, "two modus tollens: {derived:?}");
     // The invalid forms must derive nothing: denying the antecedent and
     // affirming the consequent.
+    // Only asserting rules can commit the invalid forms. Absorption,
+    // contraposition, and exportation derive **conditionals**
+    // (`A -> (A and B)`, `not B -> not A`), so their `consequent` is not an
+    // asserted conclusion.
+    let asserting = |d: &Derivation| matches!(d.rule, "modus ponens" | "modus tollens");
     assert!(
-        !derived
-            .iter()
-            .any(|d| d.consequent.to_lowercase().contains("lincoln will not die")),
+        !derived.iter().any(|d| asserting(d)
+            && d.consequent.to_lowercase().contains("lincoln will not die")),
         "denying the antecedent derived: {derived:?}"
     );
     assert!(
-        !derived
-            .iter()
-            .any(|d| d.consequent.to_lowercase().contains("the driver did it")),
+        !derived.iter().any(|d| asserting(d)
+            && d.consequent.to_lowercase().contains("the driver did it")),
         "affirming the consequent derived: {derived:?}"
     );
     // The two forallx disjunctions are elliptical (`Either the butler or the

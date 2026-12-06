@@ -7022,6 +7022,16 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             guard.subject, predicate.subject, predicate.relation, predicate.object
         ));
     }
+    // A disjunction: `project_claim` normalises it to `Either A or B.`; the
+    // render is the exact inverse, so the half-doc round-trip is closed.
+    if let [disjunction] = spec.effects.as_slice()
+        && disjunction.kind == "disjunction"
+    {
+        return Ok(format!(
+            "Either {} or {}.",
+            disjunction.subject, disjunction.object
+        ));
+    }
     let words = |text: &str| text.replace('_', " ");
     if let Some(transform) = spec
         .effects

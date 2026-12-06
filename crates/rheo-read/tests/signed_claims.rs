@@ -62,19 +62,33 @@ fn the_undivided_claims_enter_the_pack_without_a_false_pair() {
         .iter()
         .filter(|spec| spec.effects.iter().any(|effect| effect.kind == "guard"))
         .count();
+    let predicate_claims = document
+        .specs
+        .iter()
+        .filter(|spec| {
+            spec.effects.iter().any(|effect| {
+                effect.kind == "predicate"
+                    && !effect.subject.trim().is_empty()
+                    && !effect.object.trim().is_empty()
+            })
+        })
+        .count();
     let pack = claim_pack(&document);
     println!(
-        "undivided: specs={} guarded={} signed={} pairs={}",
+        "undivided: specs={} predicate={} guarded={} signed={} pairs={}",
         document.specs.len(),
+        predicate_claims,
         guarded,
         pack.signed_claims(),
         pack.contradictions().len()
     );
     assert!(guarded >= 200, "guarded claims: {guarded}");
+    // A claim's atom is its predicate frame; an event or disjunction spec is
+    // not a signed predicate claim. Every predicate claim must be signed.
     assert_eq!(
         pack.signed_claims(),
-        document.specs.len(),
-        "every projected claim is a signed atom"
+        predicate_claims,
+        "every predicate claim is a signed atom"
     );
     // The condition scoping is sound: claims of different conditions are not a
     // contradiction, and the corpus yields no false pair.

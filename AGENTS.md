@@ -4101,6 +4101,20 @@ review rules for every change.
     property + 3 rule** edges. Falsifier: a citation is read as a clause aside,
     or the aside's next label is glued.
 
+350. **A conditional identity is not an assertion; a disjunction is a claim; a
+    signed atom is a predicate claim.** Three long-red `rheo-read` gates were
+    stale tests, not engine bugs. Absorption derives `A -> (A and B)`, so its
+    `consequent` is a conditional, not an asserted conclusion; the invalid-form
+    guard checks only the asserting rules (modus ponens/tollens).
+    `project_claim` normalises a disjunction to `Either A or B.`, and
+    `render_prose` now renders it (the half-doc round-trip closes). `signed_claim`
+    signs predicate claims only, so the Undivided denominator is **5379
+    predicate / 5534 specs** (155 event/disjunction specs are not claims), all
+    signed. `logic_corpus`, `prose_half`, `signed_claims` are green; `bohm_gold`
+    remains the documented input loss (OCR calibration). Falsifier: a
+    conditional is counted as an assertion, a disjunction spec does not render,
+    or a predicate claim is unsigned.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

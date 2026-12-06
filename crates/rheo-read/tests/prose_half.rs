@@ -119,7 +119,15 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
             );
             exact += 1;
             let effect = effect(spec);
-            assert_eq!(effect.kind, "predicate");
+            // A disjunction is a claim effect too; its surface is `Either A or
+            // B`, and its clause is the citation seam.
+            assert!(
+                matches!(effect.kind, "predicate" | "disjunction"),
+                "{}:{}: {} is not a claim effect",
+                path,
+                effect.span.line,
+                effect.kind
+            );
             assert_eq!(effect.span.source, *path);
             assert!(effect.span.line >= 1 && effect.span.line <= lines.len());
             // The citation is the seam: the subject's tail, the relation, and
