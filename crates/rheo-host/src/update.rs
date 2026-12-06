@@ -1842,12 +1842,14 @@ fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
             .map(|offset| start + offset + 1)
             .unwrap_or(start);
         let anchor = &source[start..anchor_end];
-        edits.push(OptimizeEdit {
-            name: format!("{name} (value-flag helper, line {lines:+}{raw})"),
-            before: anchor.to_string(),
-            after: format!("{helper_text}{anchor}"),
-            applies: covered,
-        });
+        if !helper_text.trim().is_empty() {
+            edits.push(OptimizeEdit {
+                name: format!("{name} (value-flag helper, line {lines:+}{raw})"),
+                before: anchor.to_string(),
+                after: format!("{helper_text}{anchor}"),
+                applies: covered,
+            });
+        }
         edits.push(OptimizeEdit {
             name: format!("{name} (value-flag arms, line {lines:+}{raw}, Δ{delta} bps)"),
             before: source[fn_at..fn_at + slice.len()].to_string(),

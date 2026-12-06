@@ -117,8 +117,8 @@ pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize
     let Some(fn_at) = source.find(function_slice) else {
         return (source.to_string(), 0);
     };
-    let text_name = choose_name(source, "value", "next_value");
-    let number_name = choose_name(source, "number", "next_number");
+    let text_name = choose_helper_name(source, "value", "next_value", text_helper);
+    let number_name = choose_helper_name(source, "number", "next_number", number_helper);
 
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for group in groups {
@@ -162,19 +162,36 @@ pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize
     let insert = doc_block_start(&out, fn_line);
     let mut helpers = String::new();
     if groups.iter().any(|group| group.kind != ValueKind::Number) {
-        helpers.push_str(&text_helper(&text_name));
+        let helper = text_helper(&text_name);
+        if !out.contains(&helper) {
+            helpers.push_str(&helper);
+        }
     }
     if groups.iter().any(|group| group.kind == ValueKind::Number) {
-        helpers.push_str(&number_helper(&number_name));
+        let helper = number_helper(&number_name);
+        if !out.contains(&helper) {
+            helpers.push_str(&helper);
+        }
     }
-    out.insert_str(insert, &helpers);
+    if !helpers.is_empty() {
+        out.insert_str(insert, &helpers);
+    }
     (out, insert)
 }
 
-fn choose_name(source: &str, base: &str, next: &str) -> String {
+/// A free helper name: reuse the **exact** helper when the file already carries
+/// it (one operation, one helper), otherwise take the base name, then the next
+/// spelling. A different `fn value` is not reused: the exact body is the test.
+fn choose_helper_name(source: &str, base: &str, next: &str, helper: fn(&str) -> String) -> String {
     let mut name = base.to_string();
     let mut suffix = 0;
-    while source.contains(&format!("fn {name}(")) {
+    loop {
+        if source.contains(&helper(&name)) {
+            return name;
+        }
+        if !source.contains(&format!("fn {name}(")) {
+            return name;
+        }
         suffix += 1;
         name = if suffix == 1 {
             next.to_string()
@@ -182,7 +199,6 @@ fn choose_name(source: &str, base: &str, next: &str) -> String {
             format!("{next}_{suffix}")
         };
     }
-    name
 }
 
 /// Walk back over a doc comment or attribute block so the helper is inserted
