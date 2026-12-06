@@ -12,6 +12,19 @@ use serde_json::json;
 
 use crate::ledger_io;
 
+/// The value of a flag that takes one argument: the next token, its
+/// message when absent, and the two-step index advance. One template,
+/// one row per flag (the arm inversion).
+fn value<A: AsRef<[String]>>(args: A, index: &mut usize, message: &str) -> Result<String, String> {
+    let value = args
+        .as_ref()
+        .get(*index + 1)
+        .ok_or_else(|| message.to_string())?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
+
 pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut ledger_path: Option<String> = None;
     let mut assess: Option<String> = None;
@@ -22,28 +35,16 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--ledger" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or("receipt: --ledger needs a path")?;
-                ledger_path = Some(value.clone());
-                index += 2;
+                ledger_path = Some(value(args, &mut index, "receipt: --ledger needs a path")?)
             }
             "--assess" => {
-                assess = Some(
-                    args.get(index + 1)
-                        .ok_or("receipt: --assess needs FILE[:FN]")?
-                        .clone(),
-                );
-                index += 2;
+                assess = Some(value(
+                    args,
+                    &mut index,
+                    "receipt: --assess needs FILE[:FN]",
+                )?)
             }
-            "--goal" => {
-                goal = Some(
-                    args.get(index + 1)
-                        .ok_or("receipt: --goal needs a claim")?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--goal" => goal = Some(value(args, &mut index, "receipt: --goal needs a claim")?),
             "--core" => {
                 core = true;
                 index += 1;
@@ -264,4 +265,39 @@ fn assess_receipt(
         println!("refusal: {refusal}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::receipt_command;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn every_value_flag_names_its_missing_argument() {
+        for (flag, message) in [
+            ("--ledger", "receipt: --ledger needs a path"),
+            ("--assess", "receipt: --assess needs FILE[:FN]"),
+            ("--goal", "receipt: --goal needs a claim"),
+        ] {
+            let error = match receipt_command(&args(&[flag])) {
+                Ok(_) => panic!("expected a refusal"),
+                Err(error) => error,
+            };
+            assert_eq!(error, message);
+        }
+    }
+
+    #[test]
+    fn a_value_flag_skips_its_argument() {
+        // `--goal` consumes `claim`; the next decision is the missing ledger,
+        // not an unknown argument named `claim`.
+        let error = match receipt_command(&args(&["--goal", "claim"])) {
+            Ok(_) => panic!("expected a refusal"),
+            Err(error) => error,
+        };
+        assert_eq!(error, "receipt: --ledger <path> is required");
+    }
 }

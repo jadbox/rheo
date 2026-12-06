@@ -167,3 +167,29 @@ is stated beside it. That whitepaper hunk is left unstaged because another
 agent has a large uncommitted whitepaper change.
 
 
+
+## Numeric, deferred, fifth dispatcher (2026-12-05)
+
+The helper now takes the **message** as data (`flag` is the match key), so a
+fold preserves the exact error text and the numeric template shares it.
+
+- **Numeric** (`ask.rs:parse_options`, 4 arms: `--limit`, `--through-page`,
+  `--as-of`, `--top`): one `number<A, T>` helper parses, refuses zero, and
+  advances two. `parse_options` **417 -> 397 (-20)**; fold-only file **7495 ->
+  7495 (0)** post-rustfmt; `ΔR_dist` **2500**. Two site tests; the `*index +=
+  1` mutant fails `every_folded_number_flag_binds_its_argument`.
+- **Deferred** (`receipt.rs:receipt_command`, 3 arms: `--ledger` is
+  `let value = ...; target = Some(value.clone())`, the other two are direct):
+  the deferred local is a spelling of `Set`, not a second operation.
+  `receipt_command` **172 -> 160 (-12)**; fold-only file **267 -> 268 (+1)**
+  post-rustfmt; `ΔR_dist` **3333**. Two site tests; the cursor mutant fails
+  `a_value_flag_skips_its_argument`.
+- The **operation count** drops (4 -> 1, 3 -> 1). The file is line-neutral, so
+  these are **distinction reductions at line parity**, recorded as such under
+  rule 227 — not line wins.
+- Named refusals: a direct assignment (`options.bind = args.get(...)?.clone()`)
+  and `PathBuf::from` without `Some` (`serve.rs`); the five-arm census count
+  there is not one homogeneous group.
+- `crates/rheo-rust/tests/arm_table.rs` **8** (text/number/deferred, two
+  compiled differentials, multi-line chain, break-even/net-negative); `rheo-host`
+  **80**, `rheo-reason` **600**, full `rheo-cli` green, clippy 0.

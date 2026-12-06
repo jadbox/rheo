@@ -17,29 +17,84 @@ use crate::anti_unify::{ArmCluster, cluster_arms};
 use crate::core_ir::CoreIR;
 use std::collections::BTreeSet;
 
+/// The operation an arm row spells. A text row binds the next token; a number
+/// row parses it, refuses zero, and binds the parsed value. The kinds are a
+/// closed table: a spell outside it is a named refusal, never a guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ArmKind {
+    Text,
+    Number,
+}
+
 /// What changes between sibling arms: the match pattern, the place the value
-/// binds, and the error's object. The collection and the cursor are structural
-/// and shared by the whole cluster.
+/// binds, and the error message. A number row also carries the parse/zero
+/// message. The collection and the cursor are structural and shared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArmRow {
+    pub kind: ArmKind,
     pub flag: String,
     pub target: String,
-    pub what: String,
+    pub message: String,
+    pub positive: Option<String>,
 }
 
 impl ArmRow {
-    /// The arm as one operation: `value_flag(coll, index, flag, target, what)`.
+    pub fn text(
+        flag: impl Into<String>,
+        target: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: ArmKind::Text,
+            flag: flag.into(),
+            target: target.into(),
+            message: message.into(),
+            positive: None,
+        }
+    }
+
+    pub fn number(
+        flag: impl Into<String>,
+        target: impl Into<String>,
+        message: impl Into<String>,
+        positive: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: ArmKind::Number,
+            flag: flag.into(),
+            target: target.into(),
+            message: message.into(),
+            positive: Some(positive.into()),
+        }
+    }
+
+    /// The operation parameters the fold adds: the error message for a text
+    /// row; the missing and positive messages for a number row. The flag is
+    /// the match key and the target is the binding site, not parameters.
+    pub fn params(&self) -> i64 {
+        match self.kind {
+            ArmKind::Text => 1,
+            ArmKind::Number => 2,
+        }
+    }
+
+    /// The arm as one operation term.
     pub fn term(&self, coll: &str, index: &str) -> CoreIR {
-        CoreIR::app(
-            "value_flag",
-            vec![
-                CoreIR::lit(coll),
-                CoreIR::lit(index),
-                CoreIR::lit(self.flag.clone()),
-                CoreIR::lit(self.target.clone()),
-                CoreIR::lit(self.what.clone()),
-            ],
-        )
+        let mut args = vec![
+            CoreIR::lit(coll),
+            CoreIR::lit(index),
+            CoreIR::lit(self.flag.clone()),
+            CoreIR::lit(self.target.clone()),
+            CoreIR::lit(self.message.clone()),
+        ];
+        if let Some(positive) = &self.positive {
+            args.push(CoreIR::lit(positive.clone()));
+        }
+        let op = match self.kind {
+            ArmKind::Text => "value_flag",
+            ArmKind::Number => "number_flag",
+        };
+        CoreIR::app(op, args)
     }
 }
 
@@ -65,9 +120,14 @@ pub fn enfold(coll: &str, index: &str, rows: Vec<ArmRow>) -> Option<ArmTable> {
             return None;
         }
     }
+    let kind = rows.first()?.kind;
+    if rows.iter().any(|row| row.kind != kind) {
+        return None;
+    }
     let terms: Vec<CoreIR> = rows.iter().map(|row| row.term(coll, index)).collect();
     let cluster = cluster_arms(&terms)?;
-    let delta = ((rows.len() as i64 - 1) - 2) * 10_000 / rows.len() as i64;
+    let params = rows[0].params();
+    let delta = ((rows.len() as i64 - 1) - params) * 10_000 / rows.len() as i64;
     if delta < 0 {
         return None;
     }
@@ -89,7 +149,7 @@ impl ArmTable {
     /// cursor, and the target place are structural.
     pub fn delta_r_dist_bps(&self) -> i64 {
         let arms = self.arms() as i64;
-        let params = 2i64;
+        let params = self.rows.first().map(ArmRow::params).unwrap_or(2);
         ((arms - 1) - params) * 10_000 / arms
     }
 }
@@ -99,11 +159,11 @@ mod tests {
     use super::*;
 
     fn row(flag: &str, target: &str, what: &str) -> ArmRow {
-        ArmRow {
-            flag: flag.to_string(),
-            target: target.to_string(),
-            what: what.to_string(),
-        }
+        ArmRow::text(flag, target, what)
+    }
+
+    fn number(flag: &str, target: &str, what: &str, positive: &str) -> ArmRow {
+        ArmRow::number(flag, target, what, positive)
     }
 
     #[test]
@@ -120,7 +180,7 @@ mod tests {
         )
         .expect("one template");
         assert_eq!(table.arms(), 4);
-        assert_eq!(table.delta_r_dist_bps(), 2500);
+        assert_eq!(table.delta_r_dist_bps(), 5000);
         for (row, subst) in table.rows.iter().zip(&table.cluster.rows) {
             let term = row.term("args", "index");
             let specialized = crate::anti_unify::apply(&table.cluster.template, subst);
@@ -137,5 +197,43 @@ mod tests {
     #[test]
     fn a_single_arm_is_not_a_fold() {
         assert!(enfold("args", "index", vec![row("--x", "a", "a path")]).is_none());
+    }
+
+    #[test]
+    fn a_number_cluster_is_a_break_even_table_of_four() {
+        let table = enfold(
+            "args",
+            "index",
+            vec![
+                number("--limit", "limit", "a number", "a positive number"),
+                number("--through-page", "through_page", "a page number", "a positive number"),
+                number("--as-of", "as_of", "a page number", "a positive number"),
+                number("--top", "top", "a number", "a positive number"),
+            ],
+        )
+        .expect("one template");
+        assert_eq!(table.arms(), 4);
+        assert_eq!(table.delta_r_dist_bps(), 2500);
+        let mixed = enfold(
+            "args",
+            "index",
+            vec![
+                row("--a", "a", "a path"),
+                row("--b", "b", "a path"),
+                number("--c", "c", "a number", "a positive number"),
+            ],
+        );
+        assert!(mixed.is_none(), "a text and a number row are two operations");
+    }
+
+    #[test]
+    fn a_three_arm_number_cluster_is_break_even() {
+        let rows = vec![
+            number("--a", "a", "a number", "a positive number"),
+            number("--b", "b", "a number", "a positive number"),
+            number("--c", "c", "a number", "a positive number"),
+        ];
+        let table = enfold("args", "index", rows).expect("break-even is admitted");
+        assert_eq!(table.delta_r_dist_bps(), 0);
     }
 }

@@ -4514,9 +4514,9 @@ edition = "2021"
             "{report:?}"
         );
         let proposal = report.proposal.expect("proposal");
-        assert!(proposal.contains("fn value(args: &[String]"));
-        assert!(proposal.contains("value(&args, &mut index"));
-        assert!(proposal.contains("\"--path\", \"a file\""));
+        assert!(proposal.contains("fn value<A: AsRef<[String]>>("));
+        assert!(proposal.contains("value(args, &mut index"));
+        assert!(proposal.contains("`--path` requires a file"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

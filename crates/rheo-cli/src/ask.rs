@@ -2222,6 +2222,26 @@ fn next_value(
     Ok(value)
 }
 
+/// The number of a flag that takes one argument: parse the next token,
+/// refuse an absent or zero value with its message, and advance the
+/// index by two. One template, one row per flag (the arm inversion).
+fn number<A, T>(args: A, index: &mut usize, message: &str, positive: &str) -> Result<T, String>
+where
+    A: AsRef<[String]>,
+    T: std::str::FromStr + Default + PartialEq,
+{
+    let value = args
+        .as_ref()
+        .get(*index + 1)
+        .ok_or_else(|| message.to_string())?;
+    let parsed: T = value.parse().map_err(|_| positive.to_string())?;
+    if parsed == T::default() {
+        return Err(positive.to_string());
+    }
+    *index += 2;
+    Ok(parsed)
+}
+
 fn parse_options(args: &[String]) -> Result<Options, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Err("`ask` requires a document; see --help".to_string());
@@ -2268,17 +2288,12 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 profile = Some(next_value(rest, &mut index, "--profile", "a directory")?)
             }
             "--limit" => {
-                let value = rest
-                    .get(index + 1)
-                    .ok_or_else(|| "`--limit` requires a number".to_string())?;
-                let parsed: usize = value
-                    .parse()
-                    .map_err(|_| "`--limit` requires a positive number".to_string())?;
-                if parsed == 0 {
-                    return Err("`--limit` requires a positive number".to_string());
-                }
-                limit = Some(parsed);
-                index += 2;
+                limit = Some(number(
+                    rest,
+                    &mut index,
+                    "`--limit` requires a number",
+                    "`--limit` requires a positive number",
+                )?)
             }
             "--cache-dir" => {
                 cache_dir = Some(next_value(rest, &mut index, "--cache-dir", "a path")?)
@@ -2301,30 +2316,20 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--lexicon" => lexicon = Some(next_value(rest, &mut index, "--lexicon", "a path")?),
             "--through-page" => {
-                let value = rest
-                    .get(index + 1)
-                    .ok_or_else(|| "`--through-page` requires a page number".to_string())?;
-                let parsed: usize = value
-                    .parse()
-                    .map_err(|_| "`--through-page` requires a positive number".to_string())?;
-                if parsed == 0 {
-                    return Err("`--through-page` requires a positive number".to_string());
-                }
-                through_page = Some(parsed);
-                index += 2;
+                through_page = Some(number(
+                    rest,
+                    &mut index,
+                    "`--through-page` requires a page number",
+                    "`--through-page` requires a positive number",
+                )?)
             }
             "--as-of" => {
-                let value = rest
-                    .get(index + 1)
-                    .ok_or_else(|| "`--as-of` requires a page number".to_string())?;
-                let parsed: usize = value
-                    .parse()
-                    .map_err(|_| "`--as-of` requires a positive number".to_string())?;
-                if parsed == 0 {
-                    return Err("`--as-of` requires a positive number".to_string());
-                }
-                as_of = Some(parsed);
-                index += 2;
+                as_of = Some(number(
+                    rest,
+                    &mut index,
+                    "`--as-of` requires a page number",
+                    "`--as-of` requires a positive number",
+                )?)
             }
             "--chapter" => {
                 let value = rest
@@ -2376,17 +2381,12 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 )?)
             }
             "--top" => {
-                let value = rest
-                    .get(index + 1)
-                    .ok_or_else(|| "`--top` requires a number".to_string())?;
-                let parsed: usize = value
-                    .parse()
-                    .map_err(|_| "`--top` requires a positive number".to_string())?;
-                if parsed == 0 {
-                    return Err("`--top` requires a positive number".to_string());
-                }
-                top = Some(parsed);
-                index += 2;
+                top = Some(number(
+                    rest,
+                    &mut index,
+                    "`--top` requires a number",
+                    "`--top` requires a positive number",
+                )?)
             }
             "--json" => {
                 json = true;
@@ -7491,5 +7491,55 @@ mod tests {
         ])
         .expect("parsed");
         assert_eq!(parsed.pages.as_deref(), Some("1-2"));
+    }
+
+    #[test]
+    fn every_folded_number_flag_binds_its_argument() {
+        let book = temp_document("number");
+        let args: Vec<String> = [
+            book.as_str(),
+            "-p",
+            "who died?",
+            "--limit",
+            "5",
+            "--through-page",
+            "3",
+            "--as-of",
+            "2",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let parsed = parse_options(&args).expect("parsed");
+        assert_eq!(parsed.limit, Some(5));
+        assert_eq!(parsed.through_page, Some(3));
+        assert_eq!(parsed.as_of, Some(2));
+        assert_eq!(parsed.questions, vec!["who died?"]);
+        let _ = fs::remove_file(&book);
+    }
+
+    #[test]
+    fn a_number_flag_value_cannot_be_another_flag() {
+        let args: Vec<String> = ["book.txt", "--limit", "--through-page", "3"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert!(
+            parse_options(&args).is_err(),
+            "`--limit` must consume the next token as its value"
+        );
+    }
+
+    #[test]
+    fn a_zero_number_is_refused() {
+        let args: Vec<String> = ["book.txt", "--limit", "0"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let error = match parse_options(&args) {
+            Ok(_) => panic!("expected a refusal"),
+            Err(error) => error,
+        };
+        assert_eq!(error, "`--limit` requires a positive number");
     }
 }

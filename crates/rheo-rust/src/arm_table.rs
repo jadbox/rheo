@@ -18,6 +18,20 @@ pub enum ValueKind {
     Push,
     SetPath,
     PushPath,
+    /// A deferred set: `let value = fetch?; target = Some(value.clone());`.
+    /// The emitted operation is the same `Set`; the `let` is a spelling.
+    SetDeferred,
+    /// Parse the next token, refuse zero, and bind the parsed value.
+    Number,
+}
+
+/// The operation a spelling emits. A deferred set and a direct set are one
+/// operation; the group is keyed by the operation, not the spelling.
+fn canonical(kind: ValueKind) -> ValueKind {
+    match kind {
+        ValueKind::SetDeferred => ValueKind::Set,
+        other => other,
+    }
 }
 
 /// One arm's byte range in the source, with its match pattern.
@@ -63,7 +77,7 @@ pub fn find(source: &str, function: &str) -> Vec<Group> {
         };
         if let Some(group) = groups
             .iter_mut()
-            .find(|g| g.kind == kind && g.coll == coll && g.index == index)
+            .find(|g| g.kind == canonical(kind) && g.coll == coll && g.index == index)
         {
             group.rows.push(row);
             group.spans.push(ArmSpan {
@@ -73,7 +87,7 @@ pub fn find(source: &str, function: &str) -> Vec<Group> {
             });
         } else {
             groups.push(Group {
-                kind,
+                kind: canonical(kind),
                 coll,
                 index,
                 rows: vec![row],
@@ -103,19 +117,8 @@ pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize
     let Some(fn_at) = source.find(function_slice) else {
         return (source.to_string(), 0);
     };
-    let helper_name = {
-        let mut name = "value".to_string();
-        let mut suffix = 0;
-        while source.contains(&format!("fn {name}(")) {
-            suffix += 1;
-            name = if suffix == 1 {
-                "next_value".to_string()
-            } else {
-                format!("next_value_{suffix}")
-            };
-        }
-        name
-    };
+    let text_name = choose_name(source, "value", "next_value");
+    let number_name = choose_name(source, "number", "next_number");
 
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for group in groups {
@@ -128,7 +131,12 @@ pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize
                 .chars()
                 .take_while(|c| c.is_whitespace())
                 .collect();
-            let call = call(group, row, &helper_name);
+            let helper = if group.kind == ValueKind::Number {
+                &number_name
+            } else {
+                &text_name
+            };
+            let call = call(group, row, helper);
             edits.push((
                 line_start,
                 span.end,
@@ -152,9 +160,29 @@ pub fn emit_at(source: &str, function: &str, groups: &[Group]) -> (String, usize
 
     let fn_line = out[..fn_at].rfind('\n').map(|at| at + 1).unwrap_or(0);
     let insert = doc_block_start(&out, fn_line);
-    let helper = helper(&helper_name);
-    out.insert_str(insert, &helper);
+    let mut helpers = String::new();
+    if groups.iter().any(|group| group.kind != ValueKind::Number) {
+        helpers.push_str(&text_helper(&text_name));
+    }
+    if groups.iter().any(|group| group.kind == ValueKind::Number) {
+        helpers.push_str(&number_helper(&number_name));
+    }
+    out.insert_str(insert, &helpers);
     (out, insert)
+}
+
+fn choose_name(source: &str, base: &str, next: &str) -> String {
+    let mut name = base.to_string();
+    let mut suffix = 0;
+    while source.contains(&format!("fn {name}(")) {
+        suffix += 1;
+        name = if suffix == 1 {
+            next.to_string()
+        } else {
+            format!("{next}_{suffix}")
+        };
+    }
+    name
 }
 
 /// Walk back over a doc comment or attribute block so the helper is inserted
@@ -176,28 +204,52 @@ fn doc_block_start(source: &str, fn_line: usize) -> usize {
 }
 
 fn call(group: &Group, row: &ArmRow, helper: &str) -> String {
-    let flag = error_flag(&row.flag);
-    let args = format!(
-        "{helper}(&{}, &mut {}, \"{flag}\", \"{}\")",
-        group.coll, group.index, row.what
-    );
+    let place = if group.coll.contains('.') {
+        format!("&{}", group.coll)
+    } else {
+        group.coll.clone()
+    };
     match group.kind {
-        ValueKind::Set => format!("{} = Some({args}?)", row.target),
-        ValueKind::Push => format!("{}.push({args}?)", row.target),
-        ValueKind::SetPath => format!("{} = Some(PathBuf::from({args}?))", row.target),
-        ValueKind::PushPath => format!("{}.push(PathBuf::from({args}?))", row.target),
+        ValueKind::Set | ValueKind::SetDeferred => format!(
+            "{} = Some({helper}({place}, &mut {}, \"{}\")?)",
+            row.target, group.index, row.message
+        ),
+        ValueKind::Push => format!(
+            "{}.push({helper}({place}, &mut {}, \"{}\")?)",
+            row.target, group.index, row.message
+        ),
+        ValueKind::SetPath => format!(
+            "{} = Some(PathBuf::from({helper}({place}, &mut {}, \"{}\")?))",
+            row.target, group.index, row.message
+        ),
+        ValueKind::PushPath => format!(
+            "{}.push(PathBuf::from({helper}({place}, &mut {}, \"{}\")?))",
+            row.target, group.index, row.message
+        ),
+        ValueKind::Number => format!(
+            "{} = Some({helper}({place}, &mut {}, \"{}\", \"{}\")?)",
+            row.target,
+            group.index,
+            row.message,
+            row.positive.as_deref().unwrap_or("")
+        ),
     }
 }
 
-fn helper(name: &str) -> String {
+fn text_helper(name: &str) -> String {
     format!(
-        "/// The value of a flag that takes one argument: the next token, with the\n\
-         /// flag's own error, and the two-step index advance. One template, one row\n\
-         /// per flag (the arm inversion).\n\
-         fn {name}(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {{\n\
+        "/// The value of a flag that takes one argument: the next token, its\n\
+         /// message when absent, and the two-step index advance. One template,\n\
+         /// one row per flag (the arm inversion).\n\
+         fn {name}<A: AsRef<[String]>>(\n\
+         \x20   args: A,\n\
+         \x20   index: &mut usize,\n\
+         \x20   message: &str,\n\
+         ) -> Result<String, String> {{\n\
          \x20   let value = args\n\
+         \x20       .as_ref()\n\
          \x20       .get(*index + 1)\n\
-         \x20       .ok_or_else(|| format!(\"`{{flag}}` requires {{what}}\"))?\n\
+         \x20       .ok_or_else(|| message.to_string())?\n\
          \x20       .clone();\n\
          \x20   *index += 2;\n\
          \x20   Ok(value)\n\
@@ -205,14 +257,35 @@ fn helper(name: &str) -> String {
     )
 }
 
-fn error_flag(pattern: &str) -> String {
-    pattern
-        .split('|')
-        .next()
-        .unwrap_or(pattern)
-        .trim()
-        .trim_matches('"')
-        .to_string()
+fn number_helper(name: &str) -> String {
+    format!(
+        "/// The number of a flag that takes one argument: parse the next token,\n\
+         /// refuse an absent or zero value with its message, and advance the\n\
+         /// index by two. One template, one row per flag (the arm inversion).\n\
+         fn {name}<A, T>(\n\
+         \x20   args: A,\n\
+         \x20   index: &mut usize,\n\
+         \x20   message: &str,\n\
+         \x20   positive: &str,\n\
+         ) -> Result<T, String>\n\
+         where\n\
+         \x20   A: AsRef<[String]>,\n\
+         \x20   T: std::str::FromStr + Default + PartialEq,\n\
+         {{\n\
+         \x20   let value = args\n\
+         \x20       .as_ref()\n\
+         \x20       .get(*index + 1)\n\
+         \x20       .ok_or_else(|| message.to_string())?;\n\
+         \x20   let parsed: T = value\n\
+         \x20       .parse()\n\
+         \x20       .map_err(|_| positive.to_string())?;\n\
+         \x20   if parsed == T::default() {{\n\
+         \x20       return Err(positive.to_string());\n\
+         \x20   }}\n\
+         \x20   *index += 2;\n\
+         \x20   Ok(parsed)\n\
+         }}\n\n"
+    )
 }
 
 /// The block arms of the first `match` in `source[from..to]`.
@@ -307,11 +380,47 @@ fn read_arm(pattern: &str, body: &str) -> Option<(ValueKind, String, String, Arm
     let plus = inside.find("+ 1)")?;
     let index = inside[..plus].trim().trim_start_matches('*').to_string();
 
-    let ok = text.find("ok_or_else")?;
-    let first = text[ok..].find('"')? + ok;
-    let second = text[first + 1..].find('"')? + first + 1;
-    let message = &text[first + 1..second];
-    let (_, what) = message.split_once(" requires ")?;
+    let ok = text.find("ok_or")?;
+    let message = quoted(&text, ok)?;
+
+    let flag = pattern.trim().to_string();
+    if text.contains("let parsed:") && text.contains("parse()") {
+        let map = text.find("map_err")?;
+        let positive = quoted(&text, map)?;
+        if !text.contains("if parsed == 0") || !text.contains("index += 2") {
+            return None;
+        }
+        let target = text
+            .split("= Some(parsed)")
+            .next()?
+            .split_whitespace()
+            .last()?
+            .to_string();
+        return Some((
+            ValueKind::Number,
+            coll,
+            index,
+            ArmRow::number(flag, target, message, positive),
+        ));
+    }
+
+    // A deferred set binds a local first, then wraps it: the target is the
+    // second assignment, not `let value`. The emitted call drops the local,
+    // so the guard requires the local to be read exactly once.
+    if text.starts_with("let value =")
+        && text.contains("= Some(value.clone())")
+        && text.matches("value").count() == 2
+    {
+        let prefix = text.split("= Some(value.clone())").next()?;
+        let target = prefix.rsplit(';').next()?.trim().to_string();
+        let flag = pattern.trim().to_string();
+        return Some((
+            ValueKind::SetDeferred,
+            coll,
+            index,
+            ArmRow::text(flag, target, message),
+        ));
+    }
 
     let target = match text.split_once(".push(") {
         Some((head, _)) => head.trim().to_string(),
@@ -336,22 +445,26 @@ fn read_arm(pattern: &str, body: &str) -> Option<(ValueKind, String, String, Arm
 
     // A set arm must be a `Some(...)`; a push arm must be a `.push(...)`.
     match kind {
-        ValueKind::Set | ValueKind::SetPath if !text.contains("= Some(") => return None,
-        ValueKind::Push | ValueKind::PushPath if !text.starts_with(&format!("{target}.push(")) => {
-            return None;
+        ValueKind::Set | ValueKind::SetPath => {
+            if !text.contains("= Some(") {
+                return None;
+            }
         }
-        _ => {}
+        ValueKind::Push | ValueKind::PushPath => {
+            if !text.starts_with(&format!("{target}.push(")) {
+                return None;
+            }
+        }
+        ValueKind::Number => {}
+        ValueKind::SetDeferred => {}
     }
 
-    let flag = pattern.trim().to_string();
-    Some((
-        kind,
-        coll,
-        index,
-        ArmRow {
-            flag,
-            target,
-            what: what.to_string(),
-        },
-    ))
+    Some((kind, coll, index, ArmRow::text(flag, target, message)))
+}
+
+/// The first double-quoted string that starts at or after `at`.
+fn quoted(text: &str, at: usize) -> Option<&str> {
+    let first = text[at..].find('"')? + at;
+    let second = text[first + 1..].find('"')? + first + 1;
+    Some(&text[first + 1..second])
 }
