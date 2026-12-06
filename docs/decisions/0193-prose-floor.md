@@ -140,6 +140,30 @@ reader lib **196**, `compact_render` **47**, `signed_claims` **5**,
 `prose_docs` **1**, `consistency_gold` **1**, `logic_corpus` **4**, reader bin
 **4**, serve **37**.
 
+### The distributive cut and the collective guard (C7.528)
+
+A **closed collective-adjective class** (`numerous`, `many`, `few`, `several`,
+`various`, `countless`, `myriad`, `manifold`, `numberless`, `innumerable`) is
+refused by name: a collective does not distribute over its class. The law
+therefore never fires on `All men are numerous` + `Socrates is a man`. A
+collective outside the class is a named gap, not a silent over-derivation.
+`property-instantiation` is now in the compact cut class.
+
+Measured cut receipt:
+
+| Corpus | Before | After the guard/cut |
+|---|---|---|
+| Adjective excerpt | 0 edge, 3 essential | **1 edge, 1 cut, 2 essential**, sound |
+| Full Syllogism page | 8 pair edges, 2 cuts, 119 essential | **8 pair edges, 4 cuts, 117 essential**, sound |
+| Cut sentences | — | `Therefore, Socrates is mortal.`; `Conclusion/Consequent: All Greeks are mortal.` |
+| Collective excerpt | edge fired, retained | **0 edge, 0 cut**, conclusion retained |
+
+The different-subject and different-predicate falsifiers remain 0. The cut is
+the stated conclusion only; the premises remain; `invariance` is sound and
+`UDR` is 0. `READER_VERSION` is **29**. Tests: `kind_of_chain` **9**, reader
+lib **196**, `compact_render` **47**, `signed_claims` **5**, `prose_docs` **1**,
+`consistency` **27+1**, `logic_corpus` **4**, reader bin **4**, serve **37**.
+
 The 25–50 percent code-operation cut remains blocked on a user-named product
 with a redundant feature and a green suite; C7.519 is the refusal record.
 

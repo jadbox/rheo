@@ -382,8 +382,25 @@ fn an_adjective_syllogism_instantiates_the_property() {
         edge.witness.contains("men are mortal") && edge.witness.contains("Socrates is a man"),
         "{edge:?}"
     );
+    // The distributive conclusion is cut: the premises stay, the conclusion is
+    // removed, and the ledger is unchanged.
+    assert_eq!(report.entailed_count, 1, "{:?}", report.entailments);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let compacted = report.compacted_text.as_deref().expect("a sound render");
+    assert!(!compacted.contains("Socrates is mortal"), "{compacted}");
+    assert!(compacted.contains("All men are mortal"), "{compacted}");
+    assert!(compacted.contains("Socrates is a man"), "{compacted}");
+    assert!(
+        report
+            .cuts
+            .iter()
+            .any(|cut| cut.sentence.contains("Socrates is mortal")),
+        "{:?}",
+        report.cuts
+    );
 
-    // A different subject or predicate is not the middle's property.
+    // A different subject or predicate is not the middle's property, and it is
+    // never cut.
     for text in [
         "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Plato is mortal.\n",
         "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Socrates is a carrot.\n",
@@ -397,11 +414,11 @@ fn an_adjective_syllogism_instantiates_the_property() {
             "{:?}",
             report.entailments
         );
+        assert!(report.entailed_count == 0, "{:?}", report.cuts);
     }
 
-    // A stated collective is reported but never cut: the conclusion is the
-    // text's own claim, and the distributive/collective boundary is a named
-    // gap rather than a lexical table.
+    // A stated collective is refused by the distributivity guard by name: no
+    // edge, no cut, and the conclusion stays in the render.
     let collective = run(
         "All men are numerous.\n\nSocrates is a man.\n\nTherefore, Socrates is numerous.\n",
     );
@@ -409,10 +426,11 @@ fn an_adjective_syllogism_instantiates_the_property() {
         collective
             .entailments
             .iter()
-            .any(|edge| edge.rule_id == "property-instantiation"),
+            .all(|edge| edge.rule_id != "property-instantiation"),
         "{:?}",
         collective.entailments
     );
+    assert_eq!(collective.entailed_count, 0, "{:?}", collective.cuts);
     assert!(
         collective
             .compacted_text
@@ -421,4 +439,5 @@ fn an_adjective_syllogism_instantiates_the_property() {
         "{:?}",
         collective.compacted_text
     );
+
 }

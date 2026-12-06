@@ -1513,6 +1513,23 @@ fn claim_not_admitted_cause(
 
 /// The closed connective classes for the prose-law coverage table. A rule id
 /// that does not map here is a new class and must be added, not hidden.
+/// A closed class of collective adjectives. A member is not distributed over
+/// its class (`All men are numerous` does not make one man numerous), so the
+/// property-instantiation law refuses it by name. A collective outside this
+/// list is a named gap, not a silent over-derivation.
+const COLLECTIVE_PROPERTIES: &[&str] = &[
+    "numerous",
+    "many",
+    "few",
+    "several",
+    "various",
+    "countless",
+    "myriad",
+    "manifold",
+    "numberless",
+    "innumerable",
+];
+
 pub const PROSE_LAW_CLASSES: &[&str] = &[
     "identity",
     "conjunction",
@@ -3049,6 +3066,14 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
                     || bridge.pattern != "property"
                     || concluded.contains(&bridge.id)
                 {
+                    continue;
+                }
+                // A collective adjective does not distribute: `All men are
+                // numerous` does not give `one man is numerous`. Refuse the
+                // closed class by name.
+                let property = lemma(&bridge.object);
+                let head = property.split_whitespace().last().unwrap_or(&property);
+                if COLLECTIVE_PROPERTIES.contains(&head) {
                     continue;
                 }
                 let target = (lemma(&premise.subject), lemma(&bridge.object));
@@ -4732,6 +4757,7 @@ fn compact_prose_inner(
             "and-elimination"
                 | "definitional-chain"
                 | "property-inheritance"
+                | "property-instantiation"
                 | "negative-inheritance"
                 | "cesare"
                 | "darii"
