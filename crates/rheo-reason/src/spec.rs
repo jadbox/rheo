@@ -2655,6 +2655,9 @@ pub fn hypothetical_syllogism_in(
                 return None;
             }
             let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            if !plausible_conditional(&condition) || !plausible_conditional(&consequent) {
+                return None;
+            }
             Some(Rule {
                 condition_key: condition_key(&condition),
                 condition,
@@ -2697,6 +2700,78 @@ pub fn hypothetical_syllogism_in(
                 rule: "hypothetical syllogism",
             });
         }
+    }
+    out
+}
+
+/// A conditional premise is a clause, not a page fragment: a side longer than
+/// this many words is an extraction/layout artifact and is refused by name.
+fn plausible_conditional(text: &str) -> bool {
+    !text.is_empty() && text.split_whitespace().count() <= 40
+}
+
+/// Contraposition: a stated conditional `A -> B` gives the derived
+/// conditional `not B -> not A`. The receipt cites the antecedent guard and the
+/// consequent claim of the same sentence; a conditional whose antecedent or
+/// consequent is already negative is a named refusal in this slice.
+pub fn contraposition(specs: &[Spec]) -> Vec<Derivation> {
+    contraposition_in(specs, |_, _| true)
+}
+
+pub fn contraposition_in(
+    specs: &[Spec],
+    _same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let stated: std::collections::BTreeSet<(String, String)> = specs
+        .iter()
+        .filter_map(|spec| {
+            let guard = spec.effects.iter().find(|effect| effect.kind == "guard")?;
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form != "conclusion" {
+                return None;
+            }
+            let condition = guard_condition(&guard.subject);
+            let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            Some((condition_key(&condition), condition_key(&consequent)))
+        })
+        .collect();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
+            continue;
+        };
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" || claim.form == "conclusion" {
+            continue;
+        }
+        let antecedent = guard_condition(&guard.subject);
+        if antecedent.is_empty() || has_negation(&antecedent) {
+            continue;
+        }
+        let consequent = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+        if has_negation(&consequent)
+            || !plausible_conditional(&antecedent)
+            || !plausible_conditional(&consequent)
+        {
+            continue;
+        }
+        let condition = format!("not {consequent}");
+        let negative = format!("not {antecedent}");
+        if !seen.insert((condition.clone(), negative.clone())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition: condition.clone(),
+            premise: consequent,
+            consequent: negative.clone(),
+            rule_span: claim.span.clone(),
+            premise_span: guard.span.clone(),
+            stated: stated.contains(&(condition_key(&condition), condition_key(&negative))),
+            rule: "contraposition",
+        });
     }
     out
 }
@@ -2803,7 +2878,7 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
-/// disjunctive syllogism. One entry per rule
+/// contraposition, then a disjunctive syllogism. One entry per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -2817,6 +2892,7 @@ pub fn derivations_in(
     out.extend(modus_tollens_in(specs, &same_block));
     out.extend(demonstrative_implication_in(specs, &same_block));
     out.extend(hypothetical_syllogism_in(specs, &same_block));
+    out.extend(contraposition_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }
