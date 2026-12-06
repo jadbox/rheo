@@ -3243,7 +3243,7 @@ impl Server {
                 "instructions": "Exact Datalog reasoner. Call rheo_query with a program and query; use resources/read for workspace files.",
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tool_definitions()})),
+            "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
             "tools/call" => self.call_tool(&params),
             "resources/list" => self.list_resources(),
             "resources/read" => self.read_resource(&params),
@@ -3255,6 +3255,68 @@ impl Server {
             Ok(result) => Reply::Json(200, json!({"jsonrpc":"2.0","id":id,"result":result})),
             Err((code, message)) => jsonrpc_error(id, code, &message),
         }
+    }
+
+    /// The `/mcp` tools/list: the native engine tools plus every discovered
+    /// `server__tool` row. A resource method is never a tool.
+    fn mcp_tool_definitions(&self) -> Value {
+        let mut tools = tool_definitions();
+        let Ok(registry) = self.mcp.lock() else {
+            return tools;
+        };
+        let Some(array) = tools.as_array_mut() else {
+            return tools;
+        };
+        for spec in registry.catalog().specs() {
+            if spec.origin != rheo_tool::Origin::Mcp
+                || spec.name == rheo_tool::RESOURCES_LIST
+                || spec.name.starts_with("resources/")
+            {
+                continue;
+            }
+            array.push(json!({
+                "name": spec.name,
+                "description": spec.description,
+                "inputSchema": spec.schema.clone(),
+            }));
+        }
+        tools
+    }
+
+    /// The server and tool a namespaced MCP name resolves to, if it is one.
+    fn mcp_lookup(&self, name: &str) -> Option<(String, String)> {
+        let registry = self.mcp.lock().ok()?;
+        let spec = registry.catalog().get(name).ok()?;
+        if spec.origin != rheo_tool::Origin::Mcp {
+            return None;
+        }
+        let (server, tool) = name.split_once("__")?;
+        Some((server.to_string(), tool.to_string()))
+    }
+
+    /// One reserved MCP call. The server's result is already the MCP
+    /// `content` shape, so it is returned as-is, never double-wrapped.
+    fn call_mcp_tool(
+        &self,
+        name: &str,
+        server: &str,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let mut registry = self
+            .mcp
+            .lock()
+            .map_err(|_| (-32603, "mcp: registry lock poisoned".to_string()))?;
+        let budget = registry
+            .reserve(vec![rheo_tool::mcp::Lookup {
+                server: server.to_string(),
+                tool: tool.to_string(),
+                importance: rheo_tool::mcp::Importance::Primary,
+            }])
+            .map_err(|error| (-32602, error))?;
+        registry
+            .call(&budget, name, arguments)
+            .map_err(|error| (-32603, error))
     }
 
     fn call_tool(&self, params: &Value) -> Result<Value, (i32, String)> {
@@ -3271,6 +3333,9 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        if let Some((server, tool)) = self.mcp_lookup(name) {
+            return self.call_mcp_tool(name, &server, &tool, &args);
+        }
         let result = match tool_base(name) {
             TOOL_QUERY => {
                 let program = args

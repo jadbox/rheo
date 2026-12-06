@@ -1462,6 +1462,65 @@ fn an_explicit_mcp_call_is_external() {
     service.stop();
 }
 
+/// 9.2: `/mcp` aggregates two discovered servers; `resources/list` stays a
+/// resource method and never appears in `tools/list`.
+#[test]
+fn mcp_aggregates_two_servers_and_keeps_resources_out_of_tools() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-mcp-aggregate-{}.sh", std::process::id()));
+    fs::write(&script, FAKE_MCP).expect("fake server");
+    let alpha = format!("alpha=sh {}", script.display());
+    let beta = format!("beta=sh {}", script.display());
+    let service = Service::start_args("mcp-aggregate", &["--mcp", &alpha, "--mcp", &beta]);
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let tools = answer["result"]["tools"].as_array().expect("tools");
+    let names: Vec<&str> = tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(names.contains(&"alpha__webfetch"), "{names:?}");
+    assert!(names.contains(&"beta__webfetch"), "{names:?}");
+    assert!(!names.contains(&"resources/list"), "{names:?}");
+    assert!(
+        !names.iter().any(|name| name.starts_with("resources/")),
+        "{names:?}"
+    );
+
+    let (status, call) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"alpha__webfetch","arguments":{"url":"https://example.com/"}}
+        })),
+    );
+    assert_eq!(status, 200, "{call}");
+    assert_eq!(
+        call["result"]["content"][0]["text"], "fetched bytes",
+        "{call}"
+    );
+
+    let (status, resources) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":3,"method":"resources/list"})),
+    );
+    assert_eq!(status, 200, "{resources}");
+    assert!(
+        resources["result"]["resources"].is_array(),
+        "{resources}"
+    );
+    service.stop();
+}
+
 #[test]
 fn a_url_lookup_plans_a_webfetch_tool_call() {
     let service = Service::start("planner-fetch");
