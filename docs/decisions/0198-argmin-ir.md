@@ -77,3 +77,19 @@ false-green this project has refused before (rules 66/67/140).
 
 `egraph.rs`, `optimize.rs:2537`, `synth_body.rs:887`, `core_ir.rs:588`,
 `core_ast.rs`; `crates/rheo-rust/tests/core_emit_gap.rs`; rules 66/67/140.
+
+## Addendum (2026-12-06): the sort_then_first site is an expression
+
+The law parses `coll.sort_by_key(k); let Some(x) = coll.first() …` and emits
+`{coll}.iter().min_by_key({k})` **inside the `let`** (`optimize.rs:2477`). The
+emitted node is an expression, not a body tail; `body_from_ast` reads a tail
+argmin, so wiring the law to `synth_rust_body` (a whole function) would need a
+`Sequence`/`Let` lens, not the argmin arm. The engine also hardcodes the Rust
+spelling in `optimize.rs`, while the writer is an adapter (rules 13/19).
+
+Next slice: `sort_then_first_term(text)` returns the site's `CoreIR` argmin and
+its span; the host (`rheo_host::update`) writes the expression via
+`rheo_rust::core_emit`, applies the function, and `check` re-reads it. The
+engine's text law stays for its own tests until the adapter migration. Falsifier:
+the host's emitted function body does not read back to the same key, or the
+covering test fails.
