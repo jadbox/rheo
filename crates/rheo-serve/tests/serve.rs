@@ -1147,7 +1147,8 @@ fn a_soft_assertion_answers_a_novel_yes_no() {
     let content = answer["choices"][0]["message"]["content"]
         .as_str()
         .expect("content");
-    assert!(content.contains("user asserted"), "{content}");
+    assert!(content.contains("declared by you"), "{content}");
+    assert!(content.contains("Germany is a fun place"), "{content}");
 }
 
 /// A cached attachment belongs only to a turn that names it. The exact report:

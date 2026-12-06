@@ -567,6 +567,7 @@ impl ComplexProgram {
     /// Add a claim the user declared in the session. It is a separate tier:
     /// the `declared` relation and the `declared-contradiction` rule pair it
     /// with an observed `signed` claim; it is never inserted into `signed`.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_declared_claim(
         &mut self,
         claim: &str,
@@ -609,10 +610,11 @@ impl ComplexProgram {
         let Ok(knowledge) = self.evaluate() else {
             return Vec::new();
         };
-        let mut groups: std::collections::BTreeMap<
-            (&str, &str, &str),
-            (Vec<&SignedClaim>, Vec<&DeclaredClaim>),
-        > = std::collections::BTreeMap::new();
+        type ContradictionGroups<'a> = std::collections::BTreeMap<
+            (&'a str, &'a str, &'a str),
+            (Vec<&'a SignedClaim>, Vec<&'a DeclaredClaim>),
+        >;
+        let mut groups: ContradictionGroups<'_> = std::collections::BTreeMap::new();
         for claim in &self.signed {
             groups
                 .entry((&claim.subject, &claim.predicate, &claim.condition))

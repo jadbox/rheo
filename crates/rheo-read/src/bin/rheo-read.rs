@@ -1955,6 +1955,7 @@ fn run_pack(
     Ok(ExitCode::SUCCESS)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_compact(
     text_path: String,
     chapter: Option<usize>,

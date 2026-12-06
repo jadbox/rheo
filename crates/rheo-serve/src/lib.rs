@@ -2924,6 +2924,7 @@ impl Server {
 
     /// The one `rheo-read --ask` command. Both the answer path and the test
     /// use it, so the persistent cache flag cannot drift out of one of them.
+    #[allow(clippy::too_many_arguments)]
     fn reader_command(
         &self,
         reader: &Path,
@@ -4536,6 +4537,7 @@ struct LibraryScope {
 
 /// One reader pack response: the first receipt and the two counts that prove
 /// a shared content key entered once.
+#[allow(dead_code)] // `signed`/`scopes` are the proof counts the pack test reads.
 struct PackReport {
     receipt: Option<String>,
     signed: usize,
