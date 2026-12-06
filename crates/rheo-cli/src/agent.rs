@@ -245,15 +245,6 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
 /// The value of a flag that takes one argument: the next token, with the
 /// flag's own error, and the two-step index advance. One template, one row
 /// per flag (the arm inversion).
-fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
-    let value = args
-        .get(*index + 1)
-        .ok_or_else(|| format!("`{flag}` requires {what}"))?
-        .clone();
-    *index += 2;
-    Ok(value)
-}
-
 fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Ok(None);
@@ -283,10 +274,10 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 index += 1;
             }
             "--document" => {
-                document = Some(value(&common.rest, &mut index, "--document", "a file")?)
+                document = Some(route::value(&common.rest, &mut index, "--document", "a file")?)
             }
             "--cache-dir" => {
-                cache_dir = Some(value(&common.rest, &mut index, "--cache-dir", "a path")?)
+                cache_dir = Some(route::value(&common.rest, &mut index, "--cache-dir", "a path")?)
             }
             "--top" => {
                 let value = common
@@ -301,7 +292,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 }
                 index += 2;
             }
-            "--test" => test = Some(value(&common.rest, &mut index, "--test", "a command")?),
+            "--test" => test = Some(route::value(&common.rest, &mut index, "--test", "a command")?),
             "--agent" => {
                 return Err("`--agent` was removed; action prompts are detected \
                      automatically (see `rheo ask --help`)"

@@ -98,7 +98,7 @@ pub(crate) struct Common {
 /// The value of a flag that takes one argument: the next token, with the
 /// flag's own error, and the two-step index advance. One template, one row
 /// per flag (the arm inversion).
-fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
+pub(crate) fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
     let value = args
         .get(*index + 1)
         .ok_or_else(|| format!("`{flag}` requires {what}"))?
