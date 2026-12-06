@@ -302,6 +302,25 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // The same built body on two or more different owners: the typed key
+    // includes the owner, so it reports these as size-1 groups and hides a
+    // real "one operation, many names". A trait impl is required scaffolding
+    // and is already excluded.
+    let cross = rheo_rust::census::cross_owner_groups(&facts);
+    if cross.is_empty() {
+        println!("cross-owner duplicates: none");
+    } else {
+        println!("cross-owner duplicates: {} groups", cross.len());
+        for group in cross.iter().take(20) {
+            println!(
+                "  {} ret={} owners={}: {}",
+                group.artifact,
+                group.ret,
+                group.owners.join(","),
+                group.members.join(", ")
+            );
+        }
+    }
     let arch = crate::arch::findings(dir);
     if arch.is_empty() {
         println!("architecture: none");
@@ -1227,6 +1246,7 @@ mod tests {
             key: None,
             ret: None,
             owner: None,
+            trait_impl: false,
             chars: 0,
             kinds: Vec::new(),
             core: None,

@@ -43,6 +43,9 @@ pub struct BodyFact {
     /// so two constructors of different types never merge.
     pub ret: Option<String>,
     pub owner: Option<String>,
+    /// The body is a trait impl (`impl Trait for T`) or a trait default method:
+    /// required scaffolding, never a hoistable free-standing operation.
+    pub trait_impl: bool,
     /// The function slice's characters, for the surface measure.
     pub chars: usize,
     /// The `Spec` effect-kind sketch: spans, subjects, and literals dropped.
@@ -245,10 +248,10 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             };
             // The owner types every built body, not only an operation: two
             // `new` constructors of different types must not merge.
-            let owner = if core.is_some() {
-                rheo_reason::adapter::enclosing_owner_at(&text, at)
+            let (owner, trait_impl) = if core.is_some() {
+                rheo_reason::adapter::enclosing_owner_and_trait_at(&text, at)
             } else {
-                None
+                (None, false)
             };
             let (site, guards) = match site_term(slice) {
                 Some((term, guards)) => (Some(term), guards),
@@ -265,6 +268,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 key,
                 ret,
                 owner,
+                trait_impl,
                 chars,
                 kinds,
                 core,
@@ -377,6 +381,75 @@ pub fn duplicate_groups(facts: &[BodyFact]) -> Vec<DuplicateGroup> {
                 owner,
                 members,
             }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.members
+            .len()
+            .cmp(&a.members.len())
+            .then(a.artifact.cmp(&b.artifact))
+    });
+    out
+}
+
+/// A cross-owner duplicate: the same built body (same key and return) on two
+/// or more **different** owners. The typed quotient keys on the owner, so it
+/// reports these as separate size-1 groups; a true "one operation, many
+/// names" body (three identical pure helpers on three types) is invisible
+/// there. A trait impl is required scaffolding, not a hoist, so it is skipped.
+#[derive(Clone, Debug)]
+pub struct CrossOwnerGroup {
+    pub artifact: String,
+    pub key: String,
+    pub ret: String,
+    pub owners: Vec<String>,
+    pub members: Vec<String>,
+}
+
+/// The same built body on two or more different owners, within one artifact.
+pub fn cross_owner_groups(facts: &[BodyFact]) -> Vec<CrossOwnerGroup> {
+    let mut groups: BTreeMap<(String, String, String), Vec<&BodyFact>> = BTreeMap::new();
+    for fact in facts {
+        let Some(core) = &fact.core else {
+            continue;
+        };
+        if fact.trait_impl {
+            continue;
+        }
+        groups
+            .entry((
+                artifact_of(&fact.file),
+                core.key(),
+                fact.ret.clone().unwrap_or_default(),
+            ))
+            .or_default()
+            .push(fact);
+    }
+    let mut out: Vec<CrossOwnerGroup> = groups
+        .into_iter()
+        .filter_map(|((artifact, key, ret), members)| {
+            let mut owners: Vec<String> = members
+                .iter()
+                .filter_map(|fact| fact.owner.clone())
+                .filter(|owner| !owner.is_empty())
+                .collect();
+            owners.sort();
+            owners.dedup();
+            // Two bodies of the *same* owner are the typed quotient's job.
+            (owners.len() >= 2).then(|| {
+                let mut names: Vec<String> = members
+                    .iter()
+                    .map(|fact| format!("{}:{}", fact.file.display(), fact.name))
+                    .collect();
+                names.sort();
+                CrossOwnerGroup {
+                    artifact,
+                    key,
+                    ret,
+                    owners,
+                    members: names,
+                }
+            })
         })
         .collect();
     out.sort_by(|a, b| {

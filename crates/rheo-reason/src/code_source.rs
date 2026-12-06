@@ -74,13 +74,30 @@ struct OwnerBlock {
     name: String,
     open: usize,
     close: usize,
+    /// An `impl Trait for T` or a `trait` block: required scaffolding, not a
+    /// free-standing operation a caller could hoist.
+    trait_impl: bool,
 }
 
 /// The innermost `impl`/`trait` owner containing `at`: the type a method
 /// belongs to, so two constructors of different types never share a key.
 pub fn enclosing_owner_at(source: &str, at: usize) -> Option<String> {
+    enclosing_owner_and_trait_at(source, at).0
+}
+
+/// The innermost owner and whether it is a trait impl (or a trait block), in
+/// one parse: the owner types a body, the flag says whether the body is the
+/// required scaffolding of a trait rather than a hoistable operation.
+pub fn enclosing_owner_and_trait_at(source: &str, at: usize) -> (Option<String>, bool) {
     let blocks = owner_blocks(source);
-    enclosing_owner(&blocks, at).map(str::to_string)
+    match blocks
+        .iter()
+        .filter(|block| block.open < at && at < block.close)
+        .max_by_key(|block| block.open)
+    {
+        Some(block) => (Some(block.name.clone()), block.trait_impl),
+        None => (None, false),
+    }
 }
 
 /// The innermost `impl`/`trait` block containing `at`.
@@ -115,7 +132,13 @@ fn owner_blocks(source: &str) -> Vec<OwnerBlock> {
         let Some(close) = masked_brace(source, &mask, open) else {
             break;
         };
-        out.push(OwnerBlock { name, open, close });
+        let trait_impl = keyword == "trait" || header.contains(" for ");
+        out.push(OwnerBlock {
+            name,
+            open,
+            close,
+            trait_impl,
+        });
         from = open + 1;
     }
     out
@@ -874,6 +897,20 @@ mod tests {
         assert!(function_slice(source, "Item.label").is_some_and(|slice| slice.contains("\"i\"")));
         assert!(
             function_slice(source, "Service.label").is_some_and(|slice| slice.contains("\"s\""))
+        );
+    }
+
+    #[test]
+    fn a_trait_impl_is_flagged_but_an_inherent_impl_is_not() {
+        let source = "impl<T> Serialize for Bulk<T> {\n    fn serialize(&self) {}\n}\n\
+                      impl<T> Point<T> {\n    fn geometric_norm(&self) {}\n}\n";
+        let trait_at = source.find("fn serialize").expect("trait method");
+        let inherent_at = source.find("fn geometric_norm").expect("inherent method");
+        assert!(enclosing_owner_and_trait_at(source, trait_at).1);
+        assert!(!enclosing_owner_and_trait_at(source, inherent_at).1);
+        assert_eq!(
+            enclosing_owner_at(source, inherent_at).as_deref(),
+            Some("Point")
         );
     }
 
