@@ -3985,18 +3985,20 @@ review rules for every change.
     `type of` as the object, a particular/pronoun subject is admitted as a
     class premise, or a `member`/`part` sentence is read as a class.
 
-342. **A trailing parenthetical is an aside.** `four right angles (90 degrees)`
-    states the property `four right angles`; the aside is dropped before the
-    clause is tokenized, and a mid-sentence parenthetical keeps its prior
-    classification. The stored claim is cleaner, not smaller (`next step
-    decision 0065` -> `next step`; `... done 2026 11 21` -> `... done`).
-    Measured: the natural square/rectangle property chain fires (`A square is a
-    type of rectangle` + `All rectangles have four right angles` -> `A square
-    has four right angles`), intellspot **1 -> 2** entailments; doc-036 span cut
-    **9.18% -> 8.51%** with the render sound (the main clause is now admitted,
-    so less layout is cut — the correct trade). `rheo-read` lib 177,
-    `compact_render` 44. Falsifier: a mid-sentence parenthetical is dropped, or
-    an aside stays in the object so the chain fails.
+342. **A property clause's trailing parenthetical is an aside.** `four right
+    angles (90 degrees)` states the property `four right angles`; the aside is
+    dropped before tokenization **only in a `has`/`have`/`had` clause** (a
+    unit/measure qualifier), so the rest of the ledger keeps its text. A
+    mid-sentence parenthetical stays. Measured: the natural square/rectangle
+    property chain fires (`A square is a type of rectangle` + `All rectangles
+    have four right angles` -> `A square has four right angles`), intellspot
+    **1 -> 2** entailments; Undivided essential **2844 -> 2842**, claims
+    **4058 -> 4054** (cleaned property objects, not lost), whitepaper unchanged,
+    doc-036 span cut **9.18%** unchanged, render sound; `rheo-read` lib 177,
+    `compact_render` 44. A broad strip (every clause) was a measured loser:
+    Undivided essential **2844 -> 2810**, claims **4058 -> 4010**; reverted.
+    Falsifier: the strip drops a clause that carries a verb or object, or a
+    mid-sentence parenthetical is dropped.
 
 ## Working method
 

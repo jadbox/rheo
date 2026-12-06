@@ -108,7 +108,18 @@ fn parse_clause(
     verbs: &BTreeSet<String>,
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
-    let tokens = tokenize(&without_parenthetical(clause));
+    // A property clause's trailing parenthetical is a unit/measure aside
+    // (`four right angles (90 degrees)`); other clauses keep their text so the
+    // ledger does not lose an aside that carries a verb or object.
+    let source = if clause
+        .split_whitespace()
+        .any(|word| matches!(word.to_ascii_lowercase().as_str(), "has" | "have" | "had"))
+    {
+        without_parenthetical(clause)
+    } else {
+        clause.to_string()
+    };
+    let tokens = tokenize(&source);
     if tokens.is_empty() {
         return Vec::new();
     }
