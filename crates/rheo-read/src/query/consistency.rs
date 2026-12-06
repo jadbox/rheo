@@ -117,6 +117,8 @@ pub fn check(
     let verbs = verb_set(wordnet);
     let scope = document_scope(document, scope);
 
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let read_start = std::time::Instant::now();
     let topic = document_topic(document, &scope, &verbs, wordnet);
     let mut reading = Reading::new();
     let mut bound_measurements = Vec::new();
@@ -171,8 +173,16 @@ pub fn check(
         )
         .at(scope.clone()));
     }
+    if profile {
+        eprintln!("    consistency read: {} ms", read_start.elapsed().as_millis());
+    }
+    let discover_start = std::time::Instant::now();
     let groups = crate::exclusive::discover(document);
     let functional = crate::functions::discover(document);
+    if profile {
+        eprintln!("    consistency discover: {} ms", discover_start.elapsed().as_millis());
+    }
+    let analyze_start = std::time::Instant::now();
     let (pairs, temporal, contrasts) = analyze(
         &reading.facts,
         &reading.events,
@@ -181,6 +191,10 @@ pub fn check(
         &groups,
         &functional,
     );
+    if profile {
+        eprintln!("    consistency analyze: {} ms", analyze_start.elapsed().as_millis());
+    }
+    let numeric_start = std::time::Instant::now();
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
@@ -188,6 +202,9 @@ pub fn check(
     let mut numeric = numeric_conflicts(document, &scope, &bound_measurements, &aliases);
     numeric.extend(event_date_conflicts(document, &scope, &aliases));
     let numeric_count = numeric.len();
+    if profile {
+        eprintln!("    consistency numeric: {} ms", numeric_start.elapsed().as_millis());
+    }
     let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
         question,
@@ -341,6 +358,21 @@ fn appositive_aliases(document: &str, scope: &Scope) -> BTreeMap<String, String>
 /// other, both have at least two tokens, and they start with the same token:
 /// `Sky Mexico` / `Sky Sports Mexico`. This is token containment, not string
 /// similarity, and it never unifies two different heads.
+fn first_token(text: &str) -> &str {
+    let start = text
+        .char_indices()
+        .find(|(_, ch)| ch.is_alphanumeric())
+        .map(|(at, _)| at)
+        .unwrap_or(text.len());
+    let rest = &text[start..];
+    let end = rest
+        .char_indices()
+        .find(|(_, ch)| !ch.is_alphanumeric())
+        .map(|(at, _)| at)
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
 fn same_entity(left: &str, right: &str) -> bool {
     if left == right {
         return true;
@@ -2580,9 +2612,22 @@ fn analyze(
     groups: &[crate::exclusive::ExclusiveGroup],
     functional: &std::collections::BTreeSet<String>,
 ) -> (Vec<Inconsistency>, Vec<TemporalConflict>, Vec<Contrast>) {
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let lap = std::time::Instant::now();
     let pairs = polarity_pairs(facts, wordnet, groups, functional);
+    if profile {
+        eprintln!("      analyze polarity: {} ms", lap.elapsed().as_millis());
+    }
+    let lap = std::time::Instant::now();
     let temporal = requirement_conflicts(facts, events, wordnet);
+    if profile {
+        eprintln!("      analyze temporal: {} ms", lap.elapsed().as_millis());
+    }
+    let lap = std::time::Instant::now();
     let contrasts = narrative_contrasts(relations);
+    if profile {
+        eprintln!("      analyze contrasts: {} ms", lap.elapsed().as_millis());
+    }
     (pairs, temporal, contrasts)
 }
 
@@ -3065,6 +3110,8 @@ fn polarity_pairs(
             entry.1.push(index);
         }
     }
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let lap = std::time::Instant::now();
     let mut pairs = Vec::new();
     for (positives, negatives) in by_subject.values() {
         let found = positives.iter().find_map(|&left| {
@@ -3110,15 +3157,40 @@ fn polarity_pairs(
             revision,
         });
     }
+    if profile {
+        eprintln!("      polarity subject: {} ms", lap.elapsed().as_millis());
+    }
+    let lap = std::time::Instant::now();
     // A contradiction needs two claims. One sentence that yields both a
     // positive and a negative fact (a `no` subject and an affirmative clause)
     // is not evidence against itself; the report would quote one span twice.
 
     // Two affirmative states of one subject that are complementary antonyms
-    // conflict over the same interval; contrary antonyms do not.
+    // conflict over the same interval; contrary antonyms do not. `same_entity`
+    // requires the same first token and at least two tokens, so group the
+    // affirmative facts by that token: a pair across groups cannot match.
+    let mut by_first: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, fact) in facts.iter().enumerate() {
+        if !fact.polarity {
+            continue;
+        }
+        let first = first_token(&fact.subject).to_ascii_lowercase();
+        if first.is_empty() {
+            continue;
+        }
+        by_first.entry(first).or_default().push(index);
+    }
+    let mut candidates: Vec<(usize, usize)> = Vec::new();
+    for group in by_first.values() {
+        for left in 0..group.len() {
+            for right in left + 1..group.len() {
+                candidates.push((group[left], group[right]));
+            }
+        }
+    }
+    candidates.sort_unstable();
     let mut emitted: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
-    for left in 0..facts.len() {
-        for right in left + 1..facts.len() {
+    for &(left, right) in &candidates {
             let (affirmed, denied) = (&facts[left], &facts[right]);
             if !affirmed.polarity
                 || !denied.polarity
@@ -3157,8 +3229,11 @@ fn polarity_pairs(
                     revision: false,
                 });
             }
-        }
     }
+    if profile {
+        eprintln!("      polarity complementary: {} ms", lap.elapsed().as_millis());
+    }
+    let lap = std::time::Instant::now();
     // A definite functional relation has one value: `the capital of
     // Australia` cannot be both Sydney and Canberra. Complementary/group
     // states were already emitted above; measurements have their own law.
@@ -3211,6 +3286,10 @@ fn polarity_pairs(
         }
     }
 
+    if profile {
+        eprintln!("      polarity functional: {} ms", lap.elapsed().as_millis());
+    }
+    let lap = std::time::Instant::now();
     // Two positive measurements of one subject, in the same unit and of the
     // same property, cannot hold different values.
     let mut measured: BTreeSet<(String, String, String, String, String)> = BTreeSet::new();
@@ -3248,6 +3327,9 @@ fn polarity_pairs(
                 });
             }
         }
+    }
+    if profile {
+        eprintln!("      polarity measurements: {} ms", lap.elapsed().as_millis());
     }
     pairs
 }
