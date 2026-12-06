@@ -869,6 +869,14 @@ refuses if it states a different sentence than the one it was given. A
 directory that reads no file with an adapter refuses rather than reporting
 zero, because a silent omission is a false answer.
 
+**A statement's terminator is form, not mechanism.** The IR carries a
+`Terminator { Terminated, Open }` on a statement and a `tail_terminator` on a
+sequence; the key and `CoreIR` ignore both. A reader records the source's own
+terminator, a writer emits it, and a semicolon-free JavaScript block stays
+semicolon-free. A fold or reduce is a declared translation, not a terminator
+loss; a writer that cannot state the terminator refuses rather than guessing a
+`;`.
+
 **A document sentence is a predicate effect.** A declarative sentence projects
 to one `predicate` `Effect`: the surface subject, relation, and object, and a
 line `Span`; `render` is its own sentence. The reader is line-aware — a
@@ -1478,6 +1486,13 @@ run on real Rust; the join theory also has one TypeScript applier (the
 first-match lookup). TS table/e-graph/math appliers, real TS sites, and a nested
 count/push production join are named stop-losses, and the current measurements
 are in `tasks.md`.
+
+**One request input.** `rheo_effect::request` owns the `@path` normalizer
+(`strip_targets`, `missing_target`): an existing file or directory is a target,
+an email or an unresolved mention stays prose, and a path-like target that does
+not exist is a named refusal. The CLI and the service share that grammar before
+any parser; the typed `Request`/`Target` seam is the next step, while the
+profile reader stays CLI-owned (the service passes its envelope through).
 
 **The project is the same fold at the directory altitude.** A directory prompt
 is not a new verb: `ask -p "condense ./"` reads the project's own guide
