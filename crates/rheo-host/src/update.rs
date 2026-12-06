@@ -1800,6 +1800,63 @@ struct ArmFold {
     refused: Vec<(String, String)>,
 }
 
+/// The S4.2 cascade pass: a function that reads as a finite boolean cascade is
+/// rewritten to the table driver's minimum decision. A write needs a covering
+/// test; a preview is shown regardless (the table is the oracle).
+struct CascadeArms {
+    source: String,
+    edits: Vec<OptimizeEdit>,
+    rewritten: Vec<String>,
+    uncovered: Vec<String>,
+}
+
+fn cascade_arms(
+    source: &str,
+    only: Option<&str>,
+    preview: bool,
+    context: &CrateContext,
+) -> CascadeArms {
+    let mut source = source.to_string();
+    let mut edits = Vec::new();
+    let mut rewritten = Vec::new();
+    let mut uncovered = Vec::new();
+    for name in rheo_reason::code_source::library_function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        let Ok(applied) = rheo_rust::core_ast::apply_cascade(&source, &name) else {
+            continue;
+        };
+        if applied == source {
+            continue;
+        }
+        if !context.covers(&name) && !preview {
+            uncovered.push(name);
+            continue;
+        }
+        let before = rheo_reason::code_source::function_slice(&source, &name)
+            .unwrap_or_default()
+            .to_string();
+        let after = rheo_reason::code_source::function_slice(&applied, &name)
+            .unwrap_or_default()
+            .to_string();
+        edits.push(OptimizeEdit {
+            name: format!("{name} (cascade)"),
+            before,
+            after,
+            applies: true,
+        });
+        source = applied;
+        rewritten.push(name);
+    }
+    CascadeArms {
+        source,
+        edits,
+        rewritten,
+        uncovered,
+    }
+}
+
 fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateContext) -> ArmFold {
     let mut source = source.to_string();
     let mut edits = Vec::new();
@@ -2399,6 +2456,10 @@ fn optimize_file_with(
     let crate_dir = context.dir().to_path_buf();
     let mut report = empty_report();
     report.certificates.extend(join_receipts);
+    // The S4.2 cascade pass runs before the line laws on the optimized source.
+    let cascade = cascade_arms(&source, only, preview, context);
+    let source = cascade.source;
+    report.no_test.extend(cascade.uncovered.clone());
     let arm = fold_arms(&source, only, preview, context);
     let source = arm.source;
     report.no_test.extend(arm.uncovered);
@@ -2592,6 +2653,7 @@ fn optimize_file_with(
         && removed_wrappers.is_empty()
         && join_edits.is_empty()
         && arm.edits.is_empty()
+        && cascade.edits.is_empty()
     {
         return Ok(report);
     }
@@ -2616,6 +2678,7 @@ fn optimize_file_with(
         report.edits = arm.edits;
         report.edits.extend(removed_edits.clone());
         report.edits.extend(join_edits.iter().cloned());
+        report.edits.extend(cascade.edits.clone());
         report.edits.extend(
             candidates
                 .iter()
@@ -2642,6 +2705,7 @@ fn optimize_file_with(
         .chain(joined.iter())
         .chain(candidates.iter().map(|(_, _, name, _, _)| name))
         .chain(removed_wrappers.iter())
+        .chain(cascade.rewritten.iter())
         .cloned()
         .collect();
     let mut scopes: Vec<TestScope> = written
@@ -2665,6 +2729,7 @@ fn optimize_file_with(
                 .rewritten
                 .extend(candidates.iter().map(|(_, _, name, _, _)| name.clone()));
             report.rewritten.extend(removed_wrappers.iter().cloned());
+            report.rewritten.extend(cascade.rewritten.iter().cloned());
             report.backup = Some(backup);
             Ok(report)
         }
