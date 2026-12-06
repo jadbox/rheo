@@ -46,6 +46,42 @@ is **0%**. The authored closed corpus `claim-combined.md` is **111 / 265 =
    memoization is a measured loser** (rule 324). The generator and LGG remain
    deferred with their triggers.
 
+### Natural argument audit (C7.525)
+
+The forallx Calgary argument excerpt is a **natural argument corpus with
+explicit conclusions**, not an expository book. Measured on the 34-sentence
+excerpt: **11 derivations** (modus ponens, modus tollens, contraposition,
+absorption) and **1 entailment** (a definitional chain and a synonym). Before
+the law, **0 of 11** conclusions were marked `stated`: every derivation’s
+consequent or the conclusion carried a pronoun (`she is fast` against
+`Jane is fast`).
+
+`mark_pronoun_stated` is the reader-side law: a conclusion may use a pronoun
+whose antecedent is the condition’s subject. The witness is the reader’s
+`PronounRow`: exactly one candidate, and the row’s sentence contains the
+clause. The law only marks `stated`; it never rewrites a claim or a cut. The
+Jane argument is now `stated` (`modus ponens`, `Jane is smart => she is fast`),
+and the excerpt is **11 derivations, 1 stated**.
+
+Named boundaries:
+
+- a **cross-sentence** antecedent (Hilary’s conclusion `she has not won …`
+  refers two sentences back; the row has no single candidate) remains
+  `stated=false`;
+- a tense/negation surface mismatch (`the world ends today` against
+  `the world will not end today`) remains `stated=false`;
+- the elliptical disjunctions remain a named refusal (C7.338);
+- the FOLIO 0/100 result is a different corpus (quantified/disjunctive story
+  premises); it is not refuted by this argument corpus.
+
+The blanket phrase “natural-prose derivation is 0 percent” is therefore
+narrowed: **natural-book closure is 0**; a natural argument corpus with stated
+conclusions derives its forms and now cites one stated conclusion. The
+factual-closure corpus remains absent.
+
+Test: `a_pronoun_conclusion_is_stated`; `logic_corpus` **4**, reader lib
+**196**, `compact_render` **47**, `signed_claims` **5**.
+
 ## Losers
 
 - **Natural-book 40% lossless render:** dead (candidate 26.7% is kept by

@@ -4755,8 +4755,9 @@ fn compact_prose_inner(
         .iter()
         .map(|spec| sentence_key(&spec.claim))
         .collect();
-    let derivations =
+    let mut derivations =
         rheo_reason::spec::derivations_in(&reading.specs, |a, b| reading.same_block(a, b));
+    mark_pronoun_stated(&mut derivations, &reading.specs, &slice_index.pronouns);
     let candidate_sentences: BTreeSet<String> = slice_graph
         .claims
         .iter()
@@ -6128,6 +6129,63 @@ fn compact_prose_inner(
         compacted_text,
         annotated_text,
     })
+}
+
+/// A stated conclusion may use a pronoun whose antecedent is the condition's
+/// subject (`Jane is smart -> she is fast`; the conclusion is `Jane is fast`).
+/// The reader's pronoun row is the witness: a single candidate and a sentence
+/// that contains the clause. The law only marks the derivation's `stated`
+/// flag; it never rewrites a claim or a cut. A row with zero or several
+/// candidates refuses.
+fn mark_pronoun_stated(
+    derivations: &mut [rheo_reason::spec::Derivation],
+    specs: &[rheo_reason::spec::Spec],
+    pronouns: &[crate::index::PronounRow],
+) {
+    let conclusions: Vec<(String, String)> = specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = rheo_reason::spec::claim_effect(spec)?;
+            if claim.kind != "predicate" || claim.form != "conclusion" {
+                return None;
+            }
+            let raw = format!("{} {} {}", claim.subject, claim.relation, claim.object);
+            Some((raw.clone(), rheo_reason::spec::condition_key(&raw)))
+        })
+        .collect();
+    let resolve = |text: &str| -> Option<String> {
+        let first = text.split_whitespace().next()?;
+        let pronoun = first
+            .trim_matches(|ch: char| !ch.is_alphabetic())
+            .to_ascii_lowercase();
+        if !matches!(pronoun.as_str(), "he" | "she" | "it" | "they") {
+            return None;
+        }
+        let row = pronouns.iter().find(|row| {
+            row.pronoun.eq_ignore_ascii_case(&pronoun)
+                && row.sentence.contains(text.trim())
+                && row.candidates.len() == 1
+        })?;
+        let entity = row.candidates.first()?;
+        let rest = text[first.len()..].trim_start();
+        Some(format!("{entity} {rest}"))
+    };
+    for derivation in derivations.iter_mut().filter(|d| !d.stated) {
+        let base = rheo_reason::spec::condition_key(&derivation.consequent);
+        let resolved = resolve(&derivation.consequent)
+            .map(|text| rheo_reason::spec::condition_key(&text));
+        let stated = conclusions.iter().any(|(raw, key)| {
+            *key == base
+                || resolved.as_deref() == Some(key.as_str())
+                || resolve(raw)
+                    .map(|text| rheo_reason::spec::condition_key(&text))
+                    .as_deref()
+                    == Some(base.as_str())
+        });
+        if stated {
+            derivation.stated = true;
+        }
+    }
 }
 
 #[cfg(test)]

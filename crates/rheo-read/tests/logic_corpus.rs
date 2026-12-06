@@ -113,3 +113,35 @@ fn a_disjunctive_syllogism_derives_the_other_disjunct() {
         "{derived:?}"
     );
 }
+
+#[test]
+fn a_pronoun_conclusion_is_stated() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    if !dir.is_dir() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let wordnet = rheo_read::wordnet::WordNet::load_cached(
+        &dir,
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
+    let text = "If Jane is smart then she is fast.\nJane is smart.\nTherefore, Jane is fast.\n";
+    let report = rheo_read::ops::compact_prose(
+        text,
+        &wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .expect("compact");
+    let jane = report
+        .derivations
+        .iter()
+        .find(|derivation| {
+            derivation.rule == "modus ponens"
+                && derivation.consequent.to_lowercase().contains("she is fast")
+        })
+        .expect("the Jane modus ponens derivation");
+    assert!(jane.stated, "{:?}", report.derivations);
+}
