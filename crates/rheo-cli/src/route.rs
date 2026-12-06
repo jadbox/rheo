@@ -7,7 +7,12 @@
 
 use crate::plugin_host::{authors_code, code_intent};
 use plugin_api::SandboxPolicy;
+pub(crate) use rheo_effect::request::unquote;
 use std::path::{Path, PathBuf};
+
+pub(crate) use rheo_effect::request::{
+    missing_target as missing_at_path, strip_targets as strip_at_paths,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Intent {
@@ -251,14 +256,6 @@ pub(crate) enum Target {
     Function { file: PathBuf, name: String },
 }
 
-pub(crate) fn unquote(text: &str) -> String {
-    text.trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .trim()
-        .to_string()
-}
-
 /// A name as an adapter prints it: an identifier, optionally qualified by the
 /// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
 /// these names, so the selector must accept them; one separator style, never
@@ -414,89 +411,6 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
         return Ok(Target::Dir(path));
     }
     Err(format!("{} is not a file or a directory", text))
-}
-
-/// Strip a leading `@` from every token that names an existing file or
-/// directory. `@docs/a.md` and `@crates/foo` are targets; `a@b.com` and an
-/// unresolved `@word` stay prose. One normalizer runs before every parser, so
-/// the code, document, and scope routes all see the same bare path.
-pub(crate) fn strip_at_paths(args: &[String]) -> Vec<String> {
-    strip_at_paths_with(args, |path| path.is_file() || path.is_dir())
-}
-
-/// A path-like `@token` (`@docs/a.md`, `@a.md`) that does not exist. A prose
-/// `@word` or a `@user.name` mention is not a document and stays prose; only a
-/// separator or a document extension makes the token a target.
-pub(crate) fn missing_at_path(args: &[String]) -> Option<String> {
-    const DOCUMENT: &[&str] = &["pdf", "txt", "md", "markdown", "rhl"];
-    for arg in args {
-        for token in arg.split_whitespace() {
-            let Some(rest) = token.strip_prefix('@') else {
-                continue;
-            };
-            let rest = rest.trim_end_matches([',', '.', ';', ':', ')', '?', '!']);
-            if rest.is_empty() || rest.contains('@') {
-                continue;
-            }
-            let document = Path::new(rest)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    DOCUMENT.contains(&extension.to_ascii_lowercase().as_str())
-                });
-            if !(rest.contains('/') || document) {
-                continue;
-            }
-            if !Path::new(rest).exists() {
-                return Some(format!("@{rest}"));
-            }
-        }
-    }
-    None
-}
-
-fn strip_at_paths_with(args: &[String], exists: impl Fn(&Path) -> bool) -> Vec<String> {
-    args.iter()
-        .map(|arg| {
-            if !arg.contains('@') {
-                return arg.clone();
-            }
-            let mut changed = false;
-            let tokens: Vec<String> = arg
-                .split_whitespace()
-                .map(|token| match strip_at_token(token, &exists) {
-                    Some(stripped) => {
-                        changed = true;
-                        stripped
-                    }
-                    None => token.to_string(),
-                })
-                .collect();
-            if changed {
-                tokens.join(" ")
-            } else {
-                arg.clone()
-            }
-        })
-        .collect()
-}
-
-/// `@<path>` -> `<path>`, keeping trailing sentence punctuation. The longest
-/// prefix that names a real path wins, so `@a.md.` is `a.md` plus `.`.
-fn strip_at_token(token: &str, exists: &impl Fn(&Path) -> bool) -> Option<String> {
-    let rest = token.strip_prefix('@')?;
-    let mut end = rest.len();
-    loop {
-        let candidate = unquote(&rest[..end]);
-        if !candidate.is_empty() && exists(Path::new(&candidate)) {
-            return Some(format!("{candidate}{}", &rest[end..]));
-        }
-        let trimmed = rest[..end].trim_end_matches(|ch: char| ",.;:?!\"'".contains(ch));
-        if trimmed.len() == end {
-            return None;
-        }
-        end = trimmed.len();
-    }
 }
 
 /// The target-first projection of a prompt (A2/A5/A6): an explicit `@path`,
@@ -862,25 +776,25 @@ mod tests {
         // The canonical form: the target is inside the quoted prompt.
         let prompt = vec!["@docs/a.md what is x?".to_string()];
         assert_eq!(
-            super::strip_at_paths_with(&prompt, exists),
+            rheo_effect::request::strip_targets_with(&prompt, exists),
             vec!["docs/a.md what is x?".to_string()]
         );
         // A whole prompt is rewritten token by token; an email is not a path.
         let prompt = vec!["@src what is inside? mail a@b.com".to_string()];
         assert_eq!(
-            super::strip_at_paths_with(&prompt, exists),
+            rheo_effect::request::strip_targets_with(&prompt, exists),
             vec!["src what is inside? mail a@b.com".to_string()]
         );
         // A trailing sentence period is kept, not eaten by the path.
         let dotted = vec!["@docs/a.md.".to_string()];
         assert_eq!(
-            super::strip_at_paths_with(&dotted, exists),
+            rheo_effect::request::strip_targets_with(&dotted, exists),
             vec!["docs/a.md.".to_string()]
         );
         // An unresolved mention is prose, not a target.
         let prose = vec!["@nobody what?".to_string()];
         assert_eq!(
-            super::strip_at_paths_with(&prose, exists),
+            rheo_effect::request::strip_targets_with(&prose, exists),
             vec!["@nobody what?".to_string()]
         );
     }
