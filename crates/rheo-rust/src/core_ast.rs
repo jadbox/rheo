@@ -798,10 +798,19 @@ pub fn render_cascade(core: &CoreIR) -> Result<String, String> {
     }
 }
 
+/// A certified rewrite: the source after the applier's splice and the engine's
+/// synthesis that gated it. The host validates the synthesis again before it
+/// writes; an applier never returns an uncertified edit.
+#[derive(Debug, Clone)]
+pub struct CertifiedEdit {
+    pub source: String,
+    pub synthesis: rheo_reason::adapter::Synthesis,
+}
+
 /// Rewrite `name`'s cascade to its minimum decision. A cascade with no saving
 /// refuses by name; the caller re-reads the result (the read-back gate). The
 /// rewrite is driven by the CEGIS table theory: no `Synthesis`, no edit.
-pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
+pub fn apply_cascade(source: &str, name: &str) -> Result<CertifiedEdit, String> {
     let candidates = cascade_candidates(source, name)?;
     let mut minimal = false;
     let mut reason = String::new();
@@ -828,7 +837,10 @@ pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
         out.push_str(&source[..span.start]);
         out.push_str(&rendered);
         out.push_str(&source[span.end..]);
-        return Ok(out);
+        return Ok(CertifiedEdit {
+            source: out,
+            synthesis,
+        });
     }
     Err(if minimal {
         "the cascade is already minimal".to_string()
@@ -841,7 +853,7 @@ pub fn apply_cascade(source: &str, name: &str) -> Result<String, String> {
 /// Rewrite `name`'s redundant guard: `A op n && A op m` where one bound
 /// implies the other becomes the single stronger guard. Returns the source and
 /// the removed text. The exact rationals are the proof (`cegis::math_site`).
-pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), String> {
+pub fn apply_math_guard(source: &str, name: &str) -> Result<(CertifiedEdit, String), String> {
     fn side(text: &str) -> Option<(String, GuardOp, String)> {
         let text = text.trim();
         for (token, op) in [
@@ -931,7 +943,14 @@ pub fn apply_math_guard(source: &str, name: &str) -> Result<(String, String), St
         out.push_str(&source[..guard_start]);
         out.push_str(&format!("{subject} {}", witness.kept_source));
         out.push_str(&source[guard_end..]);
-        return Ok((out, witness.removed.clone()));
+        let removed = witness.removed.clone();
+        return Ok((
+            CertifiedEdit {
+                source: out,
+                synthesis,
+            },
+            removed,
+        ));
     }
     Err("no redundant guard site".to_string())
 }
@@ -1460,7 +1479,7 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
             .expect("synthesize")
         };
         let original = read(source);
-        let applied = apply_cascade(source, "glove").expect("apply");
+        let applied = apply_cascade(source, "glove").expect("apply").source;
         assert!(applied.contains("if heavy_armor"), "{applied}");
         // The optimized decision may drop an irrelevant condition; compare its
         // output on every original assignment, projected onto its own names.
@@ -1483,7 +1502,8 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
     #[test]
     fn a_redundant_guard_is_removed() {
         let source = "pub fn accepts(energy: f64) -> bool {\n    if energy >= 1.75 && energy >= 1.8 {\n        true\n    } else {\n        false\n    }\n}\n";
-        let (applied, removed) = apply_math_guard(source, "accepts").expect("applied");
+        let (edit, removed) = apply_math_guard(source, "accepts").expect("applied");
+        let applied = edit.source;
         assert_eq!(removed, ">= 1.75");
         assert!(applied.contains("energy >= 1.8"), "{applied}");
         assert!(!applied.contains("1.75"), "{applied}");
@@ -1495,7 +1515,8 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
         // the first, so the disjunction is `distance <= 1`. The dual of the
         // `&&` law; the exponent is parsed exactly.
         let source = "pub fn near(distance: f64) -> bool {\n    if distance <= 1.0 || distance < 1.0e-6 {\n        true\n    } else {\n        false\n    }\n}\n";
-        let (applied, removed) = apply_math_guard(source, "near").expect("applied");
+        let (edit, removed) = apply_math_guard(source, "near").expect("applied");
+        let applied = edit.source;
         assert_eq!(removed, "< 0.000001");
         // The canonical proof is `<= 1`; the writer keeps the source `1.0`.
         assert!(applied.contains("distance <= 1.0"), "{applied}");
@@ -1530,7 +1551,7 @@ fn glove(heavy_armor: bool, clothed: bool) -> &'static str {
     glove_mat
 }
 "#;
-        let applied = apply_cascade(source, "glove").expect("certified");
+        let applied = apply_cascade(source, "glove").expect("certified").source;
         assert!(applied.contains("if heavy_armor"), "{applied}");
     }
 
@@ -1548,7 +1569,9 @@ fn pick(heavy_armor: bool, clothed: bool) -> &'static str {
     glove
 }
 "#;
-        let applied = apply_cascade(source, "pick").expect("the second cascade");
+        let applied = apply_cascade(source, "pick")
+            .expect("the second cascade")
+            .source;
         assert!(
             applied.contains("let glove = if heavy_armor { IRON } else { SKIN };"),
             "{applied}"

@@ -1818,6 +1818,16 @@ struct CascadeArms {
     uncovered: Vec<String>,
 }
 
+/// The host's one gate: the applier returns its `CertifiedEdit`; a non-live
+/// or mismatched certificate refuses before the source is used. The applier
+/// already gated its candidate; this is the host's independent check.
+fn apply_synthesis(
+    edit: &rheo_rust::core_ast::CertifiedEdit,
+    theory: rheo_reason::adapter::Theory,
+) -> Result<(), String> {
+    rheo_reason::adapter::apply_synthesis(&edit.synthesis, theory).map(|_| ())
+}
+
 fn cascade_arms(
     source: &str,
     only: Option<&str>,
@@ -1835,7 +1845,10 @@ fn cascade_arms(
         let Ok(applied) = rheo_rust::core_ast::apply_cascade(&source, &name) else {
             continue;
         };
-        if applied == source {
+        if apply_synthesis(&applied, rheo_reason::adapter::Theory::Table).is_err() {
+            continue;
+        }
+        if applied.source == source {
             continue;
         }
         if !context.covers(&name) && !preview {
@@ -1845,7 +1858,7 @@ fn cascade_arms(
         let before = rheo_reason::code_source::function_slice(&source, &name)
             .unwrap_or_default()
             .to_string();
-        let after = rheo_reason::code_source::function_slice(&applied, &name)
+        let after = rheo_reason::code_source::function_slice(&applied.source, &name)
             .unwrap_or_default()
             .to_string();
         edits.push(OptimizeEdit {
@@ -1854,7 +1867,7 @@ fn cascade_arms(
             after,
             applies: true,
         });
-        source = applied;
+        source = applied.source;
         rewritten.push(name);
     }
     CascadeArms {
@@ -1887,7 +1900,10 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
         let Ok((applied, removed)) = rheo_rust::core_ast::apply_math_guard(&source, &name) else {
             continue;
         };
-        if applied == source {
+        if apply_synthesis(&applied, rheo_reason::adapter::Theory::Math).is_err() {
+            continue;
+        }
+        if applied.source == source {
             continue;
         }
         if !context.covers(&name) && !preview {
@@ -1897,7 +1913,7 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
         let before = rheo_reason::code_source::function_slice(&source, &name)
             .unwrap_or_default()
             .to_string();
-        let after = rheo_reason::code_source::function_slice(&applied, &name)
+        let after = rheo_reason::code_source::function_slice(&applied.source, &name)
             .unwrap_or_default()
             .to_string();
         edits.push(OptimizeEdit {
@@ -1906,7 +1922,7 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
             after,
             applies: true,
         });
-        source = applied;
+        source = applied.source;
         rewritten.push(name);
     }
     MathArms {
@@ -4311,6 +4327,30 @@ mod tests {
             "{}",
             certificate.receipt()
         );
+    }
+
+    #[test]
+    fn the_host_gate_refuses_a_mismatched_certificate() {
+        let synthesis = rheo_reason::adapter::synthesize(&rheo_reason::adapter::Shape::Math(
+            rheo_reason::adapter::MathShape {
+                subject: "distance".to_string(),
+                first: rheo_reason::adapter::Guard {
+                    op: rheo_reason::adapter::GuardOp::Le,
+                    bound: "1.0".to_string(),
+                },
+                second: rheo_reason::adapter::Guard {
+                    op: rheo_reason::adapter::GuardOp::Lt,
+                    bound: "1.0e-6".to_string(),
+                },
+                join: rheo_reason::adapter::GuardJoin::Or,
+            },
+        ));
+        let edit = rheo_rust::core_ast::CertifiedEdit {
+            source: String::new(),
+            synthesis,
+        };
+        assert!(super::apply_synthesis(&edit, rheo_reason::adapter::Theory::Math).is_ok());
+        assert!(super::apply_synthesis(&edit, rheo_reason::adapter::Theory::Table).is_err());
     }
 
     /// The engine's own `choose_action`: the source reads back, and after the
