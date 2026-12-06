@@ -1311,21 +1311,25 @@ impl Server {
             }
         };
         if !fact_only
-            && let Some(fact) = rheo_host::soft::match_assertion(&user, &assertions)
+            && let Some(matched) = rheo_host::soft::match_question(&user, &assertions)
         {
             // A soft fact is conversation memory: `Declared`, with the turn
             // that carries the assertion. It is never `Observed`.
+            let fact = matched.assertion;
             let turn = fact.turn;
             let observed = documents.iter().find_map(|document| {
                 rheo_host::soft::conflict(&document.text, fact).map(|conflict| (document, conflict))
             });
             if let Some((document, conflict)) = observed {
-                if conflict.negated {
+                // A source denial contradicts a positive declaration; a source
+                // statement contradicts a negative one. Equal polarity is a
+                // known fact, not a contradiction.
+                if conflict.negated != (fact.polarity == "negative") {
                     // The reader's pack proves the contradiction; the local
                     // sentence pair is the named fallback when no reader is
                     // available. The receipt keeps both citations.
                     let receipt = self
-                        .reader_pack(document, fact)
+                        .reader_pack(&documents, fact)
                         .map(|receipt| format!("{receipt}\n(document {})", document.name))
                         .unwrap_or_else(|| {
                             format!(
@@ -1354,9 +1358,11 @@ impl Server {
                 }
                 // A positive match is the document's own answer; fall through.
             } else {
+                let verdict = if matched.agrees { "yes" } else { "no" };
                 intent = if json_answer {
                     Intent::Direct(json!({
                         "status": "answer",
+                        "answer": matched.agrees,
                         "tier": "Declared",
                         "turn": turn,
                         "soft_fact": fact.sentence,
@@ -1365,7 +1371,7 @@ impl Server {
                     }))
                 } else {
                     Intent::Final(format!(
-                        "answer: yes — declared by you (session turn {turn}; soft fact: {})",
+                        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
                         fact.sentence
                     ))
                 };
@@ -4821,7 +4827,7 @@ impl Server {
     /// the reader for the pack receipt and returns it.
     fn reader_pack(
         &self,
-        document: &Document,
+        documents: &[Document],
         fact: &rheo_host::soft::SoftAssertion,
     ) -> Option<String> {
         let (subject, predicate) = fact.normalized_terms();
@@ -4829,24 +4835,36 @@ impl Server {
             return None;
         }
         let reader = reader_binary()?;
-        let path = self
-            .upload_paths(std::slice::from_ref(document))
-            .ok()?
-            .pop()?;
+        let mut paths = self.upload_paths(documents).ok()?;
+        // The configured reader source is the library scope; the attachment
+        // paths are the session scope. One pack deduplicates a shared content
+        // key across both scopes.
+        if let Some(source) = self.reader.as_deref()
+            && let Ok(mut library) = self.reader_paths(source)
+        {
+            paths.append(&mut library);
+        }
+        if paths.is_empty() {
+            return None;
+        }
         let (wordnet, _) = find_lexicons()?;
-        let declare = format!("{subject}|{predicate}|positive|is|{}", fact.turn);
+        let declare = format!(
+            "{subject}|{predicate}|{}|is|{}",
+            fact.polarity, fact.turn
+        );
         let _guard = self.reader_lock.lock().ok()?;
-        let output = Command::new(reader)
+        let mut command = Command::new(reader);
+        command
             .arg("--pack")
-            .arg("--text")
-            .arg(&path)
             .arg("--declare")
             .arg(&declare)
             .arg("--wordnet")
             .arg(&wordnet)
-            .arg("--json")
-            .output()
-            .ok()?;
+            .arg("--json");
+        for path in &paths {
+            command.arg("--scope-text").arg(path);
+        }
+        let output = command.output().ok()?;
         let parsed: Value = serde_json::from_slice(&output.stdout).ok()?;
         parsed
             .get("contradictions")?
@@ -5663,6 +5681,49 @@ mod tests {
     }
 
     #[test]
+    fn a_negative_declaration_answers_no_to_the_positive_question() {
+        let dir = std::env::temp_dir().join(format!("rheo-negative-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([
+            {"role": "user", "content": "The door is not red."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "Is the door red?"}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            content.contains("answer: no — declared by you (session turn 1; soft fact: The door is not red)"),
+            "{content}"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn the_service_reader_pack_is_live() {
         let dir = std::env::temp_dir().join(format!("rheo-pack-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -5691,10 +5752,11 @@ mod tests {
         let fact = rheo_host::soft::SoftAssertion {
             subject: "door".to_string(),
             predicate: "red".to_string(),
+            polarity: "positive".to_string(),
             sentence: "The door is red.".to_string(),
             turn: 1,
         };
-        let receipt = service.reader_pack(&document, &fact);
+        let receipt = service.reader_pack(std::slice::from_ref(&document), &fact);
         eprintln!("PACK RECEIPT {receipt:?}");
         assert!(
             receipt

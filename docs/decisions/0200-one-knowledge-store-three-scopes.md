@@ -116,9 +116,29 @@ returns the reader's receipt; the chat test asserts
 receipt bug — the observed slot printed the declared claim identifier — is
 fixed and pinned by the engine test.
 
-**Named boundaries.** The `SoftAssertion` polarity is positive; a user
-“not red” is still stored as the predicate `not red`, so a negative declared
-claim is open. The pack is per-document; the global-library scope and the
+**Scope union and declared polarity (C7.521).** `prose::ScopeEntry` and
+`prose::claim_pack_scope` build one `ComplexProgram` over a manifest; entries
+with the same content key enter once, and the first label is the retained
+citation. Test `a_shared_content_key_enters_one_scope_pack_once` (two scopes,
+one signed claim; a different key yields two). The CLI accepts
+`--pack [--text] [--scope-text …] --declare …`; the service passes the session
+documents and the configured library source as `--scope-text` to that same
+pack. Test `the_service_reader_pack_is_live`.
+
+`SoftAssertion` now carries `polarity`; `parse_assertion` strips a leading
+`not ` into the negative polarity. `match_question` returns `SoftMatch { agrees
+}`, so a positive question against a negative declaration answers `no`; the
+conflict test is `source_negated != (assertion.polarity == "negative")`.
+Measured: `rheo-read --pack --scope-text door-positive.txt --declare
+door|red|negative|is|2` prints
+`declared `door is not red` at session turn 2 contradicts observed
+`…/door-positive.txt:1:0``. Tests:
+`a_negative_assertion_keeps_its_polarity_and_answers_the_opposite_question`,
+`a_negative_declaration_answers_no_to_the_positive_question`.
+
+**Named boundaries.** The service uses the **configured** library source
+(`--reader`); the automatic global-library selection without that flag remains
+the CLI path. The pack is per-document; the global-library scope and the
 session scope are both content-addressed but the union is the service's current
 document set, not yet a pack-level manifest merge. The session knowledge key assumes no roster; a `--roster` token changes
 the reader's key, so the manifest label is advisory for that case. The global

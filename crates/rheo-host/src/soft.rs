@@ -17,10 +17,20 @@ pub struct SoftFact {
 pub struct SoftAssertion {
     pub subject: String,
     pub predicate: String,
+    /// `positive` or `negative`; the predicate is always the positive term.
+    pub polarity: String,
     pub sentence: String,
     /// The conversation turn that carries the assertion. The service sets it
     /// from the message index; a `Declared` citation is this turn.
     pub turn: usize,
+}
+
+/// A question matched against a declared assertion. `agrees` is false when the
+/// question asks the opposite polarity; the declaration then answers "no".
+#[derive(Debug, Clone, Copy)]
+pub struct SoftMatch<'a> {
+    pub assertion: &'a SoftAssertion,
+    pub agrees: bool,
 }
 
 /// The source sentence that states or denies a soft assertion. `negated`
@@ -59,7 +69,11 @@ impl SoftAssertion {
 
 impl fmt::Display for SoftAssertion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} is {}", self.subject, self.predicate)
+        if self.polarity == "negative" {
+            write!(formatter, "{} is not {}", self.subject, self.predicate)
+        } else {
+            write!(formatter, "{} is {}", self.subject, self.predicate)
+        }
     }
 }
 
@@ -208,10 +222,10 @@ fn clean_seed_remnant(text: &str) -> String {
 
 /// Match a yes/no question against a soft assertion. This is a surface match,
 /// not inference: `Is Germany a fun place?` matches `Germany is a fun place`.
-pub fn match_assertion<'a>(
+pub fn match_question<'a>(
     question: &str,
     assertions: &'a [SoftAssertion],
-) -> Option<&'a SoftAssertion> {
+) -> Option<SoftMatch<'a>> {
     let question = normalize_question(question);
     for assertion in assertions {
         let subject = normalize_fact(&assertion.subject);
@@ -226,12 +240,28 @@ pub fn match_assertion<'a>(
             let Some(rest) = strip_subject(rest, &subject) else {
                 continue;
             };
+            let (question_negative, rest) = match rest.strip_prefix("not ") {
+                Some(rest) => (true, rest),
+                None => (false, rest),
+            };
             if same_phrase(rest, &predicate) || related_phrase(rest, &predicate) {
-                return Some(assertion);
+                return Some(SoftMatch {
+                    assertion,
+                    agrees: question_negative == (assertion.polarity == "negative"),
+                });
             }
         }
     }
     None
+}
+
+/// The assertion a yes/no question names, regardless of polarity. The caller
+/// that needs the answer polarity uses `match_question`.
+pub fn match_assertion<'a>(
+    question: &str,
+    assertions: &'a [SoftAssertion],
+) -> Option<&'a SoftAssertion> {
+    match_question(question, assertions).map(|matched| matched.assertion)
 }
 
 /// The source sentence that states or denies the assertion. A `negated`
@@ -399,9 +429,17 @@ fn parse_assertion(sentence: &str) -> Option<SoftAssertion> {
             {
                 continue;
             }
+            let (predicate, polarity) = match predicate.strip_prefix("not ") {
+                Some(rest) => (rest.trim().to_string(), "negative"),
+                None => (predicate.to_string(), "positive"),
+            };
+            if predicate.is_empty() {
+                continue;
+            }
             return Some(SoftAssertion {
                 subject: subject.to_string(),
-                predicate: predicate.to_string(),
+                predicate,
+                polarity: polarity.to_string(),
                 sentence: clean.to_string(),
                 turn: 0,
             });
@@ -646,6 +684,7 @@ mod tests {
         let assertion = SoftAssertion {
             subject: "door".to_string(),
             predicate: "red".to_string(),
+            polarity: "positive".to_string(),
             sentence: "The door is red.".to_string(),
             turn: 1,
         };
@@ -655,6 +694,20 @@ mod tests {
         let stated = conflict("The door is red.", &assertion).expect("stated");
         assert!(!stated.negated);
         assert!(conflict("The door is blue.", &assertion).is_none());
+    }
+
+    #[test]
+    fn a_negative_assertion_keeps_its_polarity_and_answers_the_opposite_question() {
+        let (_, _, assertions) = extract_all("The door is not red.");
+        assert_eq!(assertions.len(), 1);
+        assert_eq!(assertions[0].predicate, "red");
+        assert_eq!(assertions[0].polarity, "negative");
+        let opposite = match_question("Is the door red?", &assertions).expect("matched");
+        assert!(!opposite.agrees);
+        let same = match_question("Is the door not red?", &assertions).expect("matched");
+        assert!(same.agrees);
+        let stated = conflict("The door is red.", &assertions[0]).expect("source");
+        assert!(!stated.negated);
     }
 
 }

@@ -2,7 +2,7 @@
 //! each scoped by its guard.
 
 use rheo_read::query::prose::{
-    DeclaredInput, claim_pack, claim_pack_with_declared, read_document,
+    DeclaredInput, ScopeEntry, claim_pack, claim_pack_scope, claim_pack_with_declared, read_document,
 };
 
 fn is(word: &str) -> bool {
@@ -136,4 +136,53 @@ fn a_declared_turn_contradicts_the_document_in_one_pack() {
             .declared_contradictions()
             .is_empty()
     );
+}
+
+#[test]
+fn a_shared_content_key_enters_one_scope_pack_once() {
+    let text = "The door is open.\n";
+    let entries = vec![
+        ScopeEntry {
+            key: "content-1".to_string(),
+            label: "library:book".to_string(),
+            text: text.to_string(),
+        },
+        ScopeEntry {
+            key: "content-1".to_string(),
+            label: "session:3:door".to_string(),
+            text: text.to_string(),
+        },
+    ];
+    let pack = claim_pack_scope(&entries, &is, &[]);
+    assert_eq!(pack.signed_claims(), 1, "the shared content key enters once");
+
+    let declared = vec![DeclaredInput {
+        subject: "door".to_string(),
+        predicate: "open".to_string(),
+        polarity: "negative".to_string(),
+        modality: "is".to_string(),
+        condition: None,
+        turn: 4,
+    }];
+    let pack = claim_pack_scope(&entries, &is, &declared);
+    let pairs = pack.declared_contradictions();
+    assert_eq!(pairs.len(), 1, "{pairs:?}");
+    let receipt = pairs[0].receipt();
+    assert!(receipt.contains("library:book:1:0"), "{receipt}");
+    assert!(receipt.contains("session turn 4"), "{receipt}");
+
+    // A different content key is a different observation.
+    let separate = vec![
+        ScopeEntry {
+            key: "content-1".to_string(),
+            label: "library:book".to_string(),
+            text: text.to_string(),
+        },
+        ScopeEntry {
+            key: "content-2".to_string(),
+            label: "session:3:door".to_string(),
+            text: text.to_string(),
+        },
+    ];
+    assert_eq!(claim_pack_scope(&separate, &is, &[]).signed_claims(), 2);
 }

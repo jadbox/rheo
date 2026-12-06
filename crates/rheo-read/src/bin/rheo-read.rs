@@ -471,7 +471,8 @@ enum Command {
         json: bool,
     },
     Pack {
-        text: String,
+        text: Option<String>,
+        scope_texts: Vec<String>,
         wordnet: Option<String>,
         declares: Vec<String>,
         json: bool,
@@ -631,7 +632,8 @@ impl Raw {
         }
         if self.options.pack_mode {
             return Ok(Command::Pack {
-                text: require(self.text.take(), "`--pack` requires `--text`")?,
+                text: self.text.take(),
+                scope_texts: std::mem::take(&mut self.scope_texts),
                 wordnet: self.wordnet.take(),
                 declares: std::mem::take(&mut self.declares),
                 json: self.options.json_mode,
@@ -1852,13 +1854,34 @@ fn run_prose_rename(
 
 #[allow(clippy::too_many_arguments)]
 fn run_pack(
-    text_path: String,
+    text_path: Option<String>,
+    scope_texts: Vec<String>,
     wordnet: Option<String>,
     declares: Vec<String>,
     json: bool,
 ) -> Result<ExitCode, String> {
-    let text =
-        std::fs::read_to_string(&text_path).map_err(|error| format!("{text_path}: {error}"))?;
+    let mut entries = Vec::new();
+    if let Some(text_path) = text_path.as_deref() {
+        let text =
+            std::fs::read_to_string(text_path).map_err(|error| format!("{text_path}: {error}"))?;
+        entries.push(rheo_read::query::prose::ScopeEntry {
+            key: format!("{:016x}", rheo_effect::document_hash(&text)),
+            label: text_path.to_string(),
+            text,
+        });
+    }
+    for scope_text in &scope_texts {
+        let text = std::fs::read_to_string(scope_text)
+            .map_err(|error| format!("{scope_text}: {error}"))?;
+        entries.push(rheo_read::query::prose::ScopeEntry {
+            key: format!("{:016x}", rheo_effect::document_hash(&text)),
+            label: scope_text.clone(),
+            text,
+        });
+    }
+    if entries.is_empty() {
+        return Err("`--pack` requires `--text` or `--scope-text`".to_string());
+    }
     let mut declared = Vec::new();
     for raw in declares {
         let parts: Vec<&str> = raw.split('|').collect();
@@ -1900,8 +1923,7 @@ fn run_pack(
         }
         None => Box::new(|word| matches!(word, "is" | "are" | "was" | "were")),
     };
-    let document = rheo_read::query::prose::read_document(&text_path, &text, is_verb.as_ref());
-    let pack = rheo_read::query::prose::claim_pack_with_declared(&document, &declared);
+    let pack = rheo_read::query::prose::claim_pack_scope(&entries, is_verb.as_ref(), &declared);
     let pairs = pack.declared_contradictions();
     if json {
         let rows: Vec<serde_json::Value> = pairs
@@ -1918,6 +1940,7 @@ fn run_pack(
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
+                "scopes": entries.len(),
                 "signed": pack.signed_claims(),
                 "declared": declared.len(),
                 "contradictions": rows,
@@ -2253,10 +2276,11 @@ fn run() -> Result<ExitCode, String> {
         } => run_prose_rename(text, substitutions, wordnet, roster, json),
         Command::Pack {
             text,
+            scope_texts,
             wordnet,
             declares,
             json,
-        } => run_pack(text, wordnet, declares, json),
+        } => run_pack(text, scope_texts, wordnet, declares, json),
         Command::Compact {
             text,
             chapter,
@@ -2959,7 +2983,7 @@ fn print_help() {
          or:    rheo-read --core --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
          [--json] [--wordnet <dir>] [--roster <characters.tsv>] [--cache <dir>]\n\
-         or:    rheo-read --pack --text <file.txt> --declare <subject|predicate|polarity|modality|turn> [--wordnet <dir>] [--json]\n\
+         or:    rheo-read --pack [--text <file.txt>] [--scope-text <file.txt> ...] --declare <subject|predicate|polarity|modality|turn> [--wordnet <dir>] [--json]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }

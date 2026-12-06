@@ -434,6 +434,47 @@ pub fn claim_pack_with_declared(
     declared: &[DeclaredInput],
 ) -> rheo_reason::project_complex::ComplexProgram {
     let mut program = claim_pack(document);
+    add_declared_inputs(&mut program, declared);
+    program
+}
+
+/// One scope entry in the manifest: the content key, the citation label, and
+/// the document text. The same content may appear in the library and the
+/// session; the key is the deduplication identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeEntry {
+    pub key: String,
+    pub label: String,
+    pub text: String,
+}
+
+/// One `ComplexProgram` over a library/session manifest. Entries with the same
+/// content key enter once; the first entry is the retained citation. A
+/// declared claim is added once, after the observed claims.
+pub fn claim_pack_scope(
+    entries: &[ScopeEntry],
+    is_verb: &dyn Fn(&str) -> bool,
+    declared: &[DeclaredInput],
+) -> rheo_reason::project_complex::ComplexProgram {
+    let mut program = rheo_reason::project_complex::ComplexProgram::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in entries {
+        if !seen.insert(entry.key.clone()) {
+            continue;
+        }
+        let document = read_document(&entry.label, &entry.text, is_verb);
+        for spec in &document.specs {
+            program.add_signed_spec(spec);
+        }
+    }
+    add_declared_inputs(&mut program, declared);
+    program
+}
+
+fn add_declared_inputs(
+    program: &mut rheo_reason::project_complex::ComplexProgram,
+    declared: &[DeclaredInput],
+) {
     for (index, input) in declared.iter().enumerate() {
         let condition = input
             .condition
@@ -450,7 +491,6 @@ pub fn claim_pack_with_declared(
             input.turn,
         );
     }
-    program
 }
 
 /// A repeated definition in a document: the defined value and the observed
