@@ -216,6 +216,17 @@ pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool)
             .iter()
             .any(|token| is_verb(&token.to_lowercase()))
     };
+    // A copular clause is a clause even when the copula is not in the verb
+    // lexicon; the syllogism split must not refuse `A dog is a mammal`.
+    let has_clause = |text: &str| {
+        has_verb(text)
+            || tokenize(text).iter().any(|token| {
+                matches!(
+                    token.to_lowercase().as_str(),
+                    "is" | "are" | "was" | "were" | "be" | "been" | "am"
+                )
+            })
+    };
     let mut parts = Vec::new();
     for segment in sentence.split(';') {
         let trimmed = segment.trim();
@@ -236,6 +247,10 @@ pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool)
                 ", and ",
                 " just as ",
                 ": ",
+                ", therefore ",
+                ", thus ",
+                ", hence ",
+                ", consequently ",
                 " and are therefore ",
                 " and is therefore ",
             ]
@@ -249,6 +264,9 @@ pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool)
                             has_verb(left) && right.split_whitespace().count() >= 2
                         }
                         ", and " | " just as " => has_verb(left) && has_verb(right),
+                        ", therefore " | ", thus " | ", hence " | ", consequently " => {
+                            has_clause(left) && has_clause(right)
+                        }
                         // A colon introduces a claim only after a
                         // cataphoric lead-in (`the following syllogism:`),
                         // never a dialogue or thought frame (`He thought:`).
@@ -281,6 +299,31 @@ pub(crate) fn split_clauses_with(sentence: &str, is_verb: &dyn Fn(&str) -> bool)
             };
             if left_ok && right.split_whitespace().count() >= 3 {
                 let separator = &rest[idx..idx + sep_len];
+                if matches!(
+                    separator,
+                    ", therefore " | ", thus " | ", hence " | ", consequently "
+                ) {
+                    // A stated syllogism in one sentence: `A is B, B is C,
+                    // therefore A is C`. Split the premise list on `, ` when
+                    // each side is an independent clause; the marked clause
+                    // is a conclusion (rule 200), not a premise.
+                    let mut premises = 0usize;
+                    for premise in left.split(',').map(str::trim) {
+                        if premise.split_whitespace().count() >= 2 && has_clause(premise) {
+                            parts.push(premise.to_string());
+                            premises += 1;
+                        } else {
+                            parts.push(left.to_string());
+                            premises = 0;
+                            break;
+                        }
+                    }
+                    if premises == 0 {
+                        parts.push(left.to_string());
+                    }
+                    parts.push(format!("Therefore, {right}"));
+                    break;
+                }
                 if separator == " and are therefore " || separator == " and is therefore " {
                     // A coordinated predicate with an elided subject: the
                     // sentence states its own conclusion. The subject is the
@@ -2313,6 +2356,22 @@ mod tests {
         assert!(
             discourse.iter().all(|p| p.pattern != "rule"),
             "{discourse:?}"
+        );
+    }
+    #[test]
+    fn a_stated_syllogism_splits_into_premises_and_a_conclusion() {
+        let clauses = split_clauses_with(
+            "A dog is a mammal, a mammal is an animal, therefore a dog is an animal.",
+            &|word| matches!(word, "possess" | "kill" | "strike"),
+        );
+        assert_eq!(
+            clauses,
+            vec![
+                "A dog is a mammal",
+                "a mammal is an animal",
+                "Therefore, a dog is an animal.",
+            ],
+            "{clauses:?}"
         );
     }
 }

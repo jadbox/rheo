@@ -1838,6 +1838,31 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
     assert_eq!(cut.retained.len(), 0);
 }
 
+/// A stated syllogism in one sentence (`A is B, B is C, therefore A is C`)
+/// splits into two premises and a conclusion, and the conclusion is entailed.
+#[test]
+fn a_stated_syllogism_is_three_claims_and_one_entailment() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "A dog is a mammal, a mammal is an animal, therefore a dog is an animal.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("compact the syllogism");
+    assert_eq!(
+        report.claims.len(),
+        3,
+        "{:?}",
+        report
+            .claims
+            .iter()
+            .map(|claim| (&claim.subject, &claim.verb, &claim.object))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(report.entailments.len(), 1, "{:?}", report.entailments);
+    assert_eq!(report.entailments[0].rule_id, "sentence-conclusion");
+    assert!(report.invariance.sound);
+}
+
 /// The 40-doc gold corpus: every span cut is sound (0 claim/event/number
 /// diffs) and the mean is at the measured 8.79% ceiling, not a class whitelist.
 #[test]
