@@ -3451,6 +3451,25 @@ fn strip_discourse(body: &str) -> &str {
 /// `It is clear that S` asserts `S`: the evidential frame is meta-discourse,
 /// not the claim. The cue set is closed and factive; `it is possible that S`
 /// is not one, so it stays a statement about possibility.
+/// A negative factive frame: `It is false that S` / `not the case that S` /
+/// `not true that S` is the negation of `S`.
+fn negative_factive(body: &str) -> Option<&str> {
+    let lower = body.to_ascii_lowercase();
+    for cue in [
+        "it is false that ",
+        "it's false that ",
+        "it is not the case that ",
+        "it's not the case that ",
+        "it is not true that ",
+        "it's not true that ",
+    ] {
+        if lower.starts_with(cue) {
+            return Some(body[cue.len()..].trim());
+        }
+    }
+    None
+}
+
 fn split_factive(body: &str) -> Option<&str> {
     let lower = body.to_ascii_lowercase();
     for cue in [
@@ -3596,6 +3615,25 @@ pub fn project_claim(
     let (body, conclusion) = conclusion_body(body);
     let body = strip_discourse(body);
     // A factive frame asserts its inner sentence; the claim is the inner one.
+    if let Some(inner) = negative_factive(body) {
+        let mut spec = project_claim(label, &format!("{inner}."), line, is_verb)?;
+        let effect = spec
+            .effects
+            .iter_mut()
+            .find(|effect| effect.kind != "guard")?;
+        let subject = effect.subject.clone();
+        let relation = effect.relation.clone();
+        let object = effect.object.trim();
+        let object = if let Some(rest) = object.strip_prefix("not ") {
+            rest.to_string()
+        } else {
+            format!("not {object}")
+        };
+        effect.object = object.clone();
+        effect.kind = "predicate";
+        spec.claim = format!("{subject} {relation} {object}.");
+        return Some(spec);
+    }
     if let Some(inner) = split_factive(body) {
         return project_claim(label, &format!("{inner}."), line, is_verb);
     }
