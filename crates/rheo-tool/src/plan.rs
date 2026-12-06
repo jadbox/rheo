@@ -181,6 +181,17 @@ fn names(specs: &[&ToolSpec]) -> String {
         .join(", ")
 }
 
+/// An explicit `{"tool": name, "arguments": {...}}` call.
+pub fn explicit_call(text: &str) -> Option<(String, serde_json::Value)> {
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    let name = value.get("tool")?.as_str()?;
+    let arguments = value
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    Some((name.to_string(), arguments))
+}
+
 /// An explicit `{"lookup": {"url": ..., "query": ...}}` request.
 pub fn request_slots(text: &str) -> Option<Slots> {
     let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;

@@ -225,6 +225,11 @@ with `--write` (or say `and overwrite`).
 ./rheo ask --root . --write 'replace "dogs" with "cats" in notes.md'    # apply
 ./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'     # envelope
 
+# The harness's local read tools execute under --root and return envelopes.
+./rheo ask --root . --json '{"tool":"read","arguments":{"filePath":"notes.md"}}'
+./rheo ask --root . '{"tool":"grep","arguments":{"pattern":"dogs"}}'
+./rheo ask --root . '{"tool":"glob","arguments":{"pattern":"**/*.md"}}'
+
 # A read-only lookup plan over the harness tools (the service returns the
 # same envelope from the same tools[]).
 ./rheo ask '{"lookup":{"url":"https://example.com/","query":"changes"}}'

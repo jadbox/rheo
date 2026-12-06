@@ -28,6 +28,7 @@ mod receipt;
 mod repair;
 mod repair_ledger;
 mod route;
+mod tool_exec;
 
 mod sarif;
 mod undo;

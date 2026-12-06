@@ -17,6 +17,12 @@ pub const RESOURCES_LIST: &str = "resources/list";
 const CAPABILITIES: &[(&str, Capability)] = &[
     ("webfetch", Capability::WebFetch),
     ("websearch", Capability::WebSearch),
+    ("read", Capability::FileRead),
+    ("write", Capability::FileWrite),
+    ("edit", Capability::FileWrite),
+    ("glob", Capability::Glob),
+    ("grep", Capability::Grep),
+    ("bash", Capability::Shell),
 ];
 
 /// Who declared the tool.
@@ -47,6 +53,16 @@ pub enum Capability {
     WebFetch,
     /// A network search; the query is the only slot.
     WebSearch,
+    /// A local file read.
+    FileRead,
+    /// A local file write; the certificate path owns prose, the adapter owns code.
+    FileWrite,
+    /// A path glob under the root.
+    Glob,
+    /// A content search under the root.
+    Grep,
+    /// A shell command; the harness owns execution.
+    Shell,
     /// A native engine tool.
     Native,
     /// A declared tool with no first-slice policy.
@@ -58,6 +74,11 @@ impl Capability {
         match self {
             Self::WebFetch => "web_fetch",
             Self::WebSearch => "web_search",
+            Self::FileRead => "file_read",
+            Self::FileWrite => "file_write",
+            Self::Glob => "glob",
+            Self::Grep => "grep",
+            Self::Shell => "shell",
             Self::Native => "native",
             Self::Other => "other",
         }
@@ -319,7 +340,9 @@ mod tests {
         )
         .expect("cli catalog");
         assert_eq!(cli.get("read").expect("read").origin, Origin::Native);
-        assert_eq!(cli.get("bash").expect("bash").capability, Capability::Native);
+        // The capability table names the policy, whatever the origin.
+        assert_eq!(cli.get("read").expect("read").capability, Capability::FileRead);
+        assert_eq!(cli.get("bash").expect("bash").capability, Capability::Shell);
         assert!(cli.native_alias("query").is_none());
     }
 }

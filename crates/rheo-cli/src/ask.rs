@@ -1277,6 +1277,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
+    if let Some(code) = crate::tool_exec::maybe_tool(args)? {
+        return Ok(code);
+    }
     if let Some(code) = maybe_lookup_plan(args)? {
         return Ok(code);
     }
