@@ -137,6 +137,7 @@ fn print_report(
                     "kind": change.kind.label(),
                     "spec": citation_json(&change.spec),
                     "code": citation_json(&change.code),
+                    "diff": change.diff,
                     "oracle": change.oracle.label(),
                 })
             })
@@ -190,6 +191,11 @@ fn print_report(
             change.code.sentence,
             change.oracle.label()
         );
+        if !change.diff.is_empty() {
+            for line in change.diff.lines() {
+                println!("     {line}");
+            }
+        }
     }
     if set.changes.len() > 5 {
         println!("  (+{} more)", set.changes.len() - 5);
