@@ -1708,3 +1708,82 @@ fn a_replace_prompt_refuses_binary_and_code_inputs() {
     );
     service.stop();
 }
+
+/// 9.6 falsifier gate: every claim in `docs/plantools.md` §12 is an assertion.
+/// A single test because the service is one fixture; each message names the
+/// falsifier so a failure is attributable.
+#[test]
+fn the_plantools_falsifiers_hold() {
+    // text-as-PNG (policy, no service): text content is never an image.
+    let error = rheo_tool::policy::guard_content(Path::new("a.png"), b"hello").unwrap_err();
+    assert!(error.starts_with("content_mismatch"), "text-as-PNG: {error}");
+
+    let service = Service::start("falsifiers");
+    wait_for_health(&service);
+
+    // out-of-grammar prompt calls no tool.
+    let prose = chat_with_tools(&service, webfetch_tools(), "write a poem about rain");
+    assert!(
+        prose["choices"][0]["message"].get("tool_calls").is_none(),
+        "out-of-grammar: {prose}"
+    );
+
+    // undeclared tool refuses.
+    let undeclared = chat_with_tools(&service, json!([]), r#"{"tool":"ghost","arguments":{}}"#);
+    assert!(
+        chat_text(&undeclared).contains("tool_undeclared"),
+        "undeclared: {undeclared}"
+    );
+
+    // private URL refuses before any fetch.
+    let private = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        r#"{"tool":"webfetch","arguments":{"url":"http://127.0.0.1/"}}"#,
+    );
+    assert!(
+        chat_text(&private).contains("private_url"),
+        "private-url: {private}"
+    );
+
+    // a path cannot escape the root.
+    let escape = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content": r#"replace "dogs" with "cats" in ../secret.md"#}]),
+    );
+    assert!(
+        chat_text(&escape).contains("path_escape"),
+        "path-escape: {escape}"
+    );
+
+    // a resource method is never callable as a tool.
+    let resource = chat_with_tools(
+        &service,
+        json!([{"type":"function","function":{"name":"rheo_query","parameters":{}}}]),
+        r#"{"tool":"resources/list","arguments":{}}"#,
+    );
+    assert!(
+        chat_text(&resource).contains("resource_not_callable"),
+        "resource-not-callable: {resource}"
+    );
+
+    // selection is deterministic: the same request yields the same plan, with
+    // no model in the path.
+    let prompt = json!([{"role":"user","content":
+        r#"{"lookup":{"url":"https://example.com/","query":"rust"}}"#}]);
+    let first = chat_messages(&service, harness_tools(), prompt.clone());
+    let second = chat_messages(&service, harness_tools(), prompt);
+    assert_eq!(
+        chat_text(&first),
+        chat_text(&second),
+        "no-model: the plan changed between identical requests"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(chat_text(&first)).expect("plan")["reason_code"],
+        "planned",
+        "no-model: a lookup did not plan"
+    );
+
+    service.stop();
+}
