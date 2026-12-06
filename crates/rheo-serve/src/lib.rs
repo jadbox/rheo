@@ -1582,9 +1582,15 @@ impl Server {
             .iter()
             .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"))
             && let Some(previous) = prior_construction(&messages[..index])
-            && let Some(rewritten) = rheo_build::apply_followup(&previous, &user)
         {
-            user = rewritten;
+            if let Some(rewritten) = rheo_build::apply_followup(&previous, &user) {
+                user = rewritten;
+            } else if revise_verb(&user) && !rheo_build::recognizes(&user) {
+                return Ok(Intent::Refuse(format!(
+                    "construction: `{}` revises the previous artifact but no declared feature rule applies; name the file/function (`update function ...`) or use the code adapter",
+                    user.trim()
+                )));
+            }
         }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
@@ -4438,6 +4444,18 @@ fn split_help(text: &str) -> (String, String) {
     (command, modifier)
 }
 
+/// A revision verb opens an imperative on the previous artifact. A prose
+/// question in the same session is not a revision and still reaches the
+/// reader.
+fn revise_verb(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    [
+        "make", "change", "update", "set", "edit", "have", "add", "remove", "replace",
+    ]
+    .iter()
+    .any(|verb| lower.starts_with(&format!("{verb} ")))
+}
+
 fn looks_like_question(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
     if lower.ends_with('?') {
@@ -5485,6 +5503,49 @@ mod tests {
             .expect("content");
         assert!(content.contains("static VIEWS"), "{content}");
         assert!(content.contains("Page rendered"), "{content}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_code_revision_outside_the_grammar_refuses() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-revision-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([
+            {"role": "user", "content": "Code me a Rust server that root api call returns html with the text hello world"},
+            {"role": "assistant", "content": "```rust\n...\n```"},
+            {"role": "user", "content": "Now add a view counter."},
+            {"role": "assistant", "content": "```rust\n...\n```"},
+            {"role": "user", "content": "Make the views only increment by 1 and multiplied by 1.5."}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("revises the previous artifact"), "{content}");
+        assert!(!content.contains("no attested event kind"), "{content}");
         let _ = fs::remove_dir_all(dir);
     }
 

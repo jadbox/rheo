@@ -1264,6 +1264,7 @@ fn render_effect_server_with(
     };
     let dice = if seed { DICE } else { "" };
     let seed_fn = if seed { SEED_FN } else { "" };
+    let feature_tests = if seed { DICE_TESTS } else { "" };
     let now_fn = if env.contains(rheo_effect::Env::NOW) {
         NOW_FN
     } else {
@@ -1284,6 +1285,7 @@ fn render_effect_server_with(
         .replace("__PROLOGUE__", &prologue)
         .replace("__CALL_ARGS__", &call.join(", "))
         .replace("__SEED_FN__", seed_fn)
+        .replace("__FEATURE_TESTS__", feature_tests)
         .replace("__NOW_FN__", now_fn)
         .replace("__PAGE_BODY__", &body))
 }
@@ -1394,20 +1396,7 @@ mod tests {
     use std::net::SocketAddr;
     use std::thread;
 
-    #[test]
-    fn a_seed_rolls_the_declared_dice() {
-        let mut rng = Rng(42);
-        let (faces, total) = roll(&mut rng, 2, 6);
-        assert_eq!(faces.len(), 2);
-        assert!(faces.iter().all(|face| (1..=6).contains(face)));
-        assert_eq!(total, faces.iter().sum());
-    }
-
-    #[test]
-    fn the_page_is_deterministic_for_a_seed() {
-        assert_eq!(page(42), page(42));
-        assert!(page(42).contains("seed 42"));
-    }
+__FEATURE_TESTS__
 
     #[test]
     fn the_route_serves_and_other_paths_do_not() {
@@ -1453,6 +1442,23 @@ fn page_title(page: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+const DICE_TESTS: &str = r#"    #[test]
+    fn a_seed_rolls_the_declared_dice() {
+        let mut rng = Rng(42);
+        let (faces, total) = roll(&mut rng, 2, 6);
+        assert_eq!(faces.len(), 2);
+        assert!(faces.iter().all(|face| (1..=6).contains(face)));
+        assert_eq!(total, faces.iter().sum());
+    }
+
+    #[test]
+    fn the_page_is_deterministic_for_a_seed() {
+        assert_eq!(page(42), page(42));
+        assert!(page(42).contains("seed 42"));
+    }
+
+"#;
 
 const SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -2840,6 +2846,40 @@ mod tests {
             source.contains("VIEWS.fetch_add(MULTIPLIER, Ordering::SeqCst) + MULTIPLIER"),
             "{source}"
         );
+    }
+
+    #[test]
+    fn a_counter_page_has_no_dice_tests() {
+        let prompt = "Code a rust web server that returns a page with \"hello cats! You are visitor [[total page views]]\" with a form submit button that when pressed increments the view counter.";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(
+            source.contains("the_route_serves_and_other_paths_do_not"),
+            "{source}"
+        );
+        assert!(
+            !source.contains("a_seed_rolls_the_declared_dice"),
+            "a counter page has no dice test: {source}"
+        );
+        assert!(!source.contains("Rng(42)"), "{source}");
+    }
+
+    #[test]
+    fn a_dice_page_keeps_its_dice_tests() {
+        let prompt = "Code a rust web server that returns a page with \"hello [Roll 2d6] and visitor [[views]]\" with a form submit button that when pressed increments the view counter.";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(
+            source.contains("a_seed_rolls_the_declared_dice"),
+            "a dice page keeps its dice test: {source}"
+        );
+        assert!(source.contains("Rng(42)"), "{source}");
     }
 
     #[test]
