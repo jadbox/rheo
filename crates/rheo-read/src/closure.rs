@@ -21,6 +21,13 @@ pub fn is_auxiliary(token: &str) -> bool {
     AUXILIARIES.contains(&token)
 }
 
+/// A personal or demonstrative pronoun that can head a subject. A pronoun is a
+/// subject (`It is raining`), but not a definiendum: a definition needs a term,
+/// so the copula reader admits a pronoun for a state/property/value only.
+pub fn is_pronoun(token: &str) -> bool {
+    PRONOUNS.contains(&token)
+}
+
 /// Everything the grammar may skip when it looks for a verb or a kind.
 pub fn is_function_word(token: &str) -> bool {
     is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)
@@ -35,6 +42,13 @@ const INTERROGATIVES: &[&str] = &[
 const DETERMINERS: &[&str] = &[
     "the", "a", "an", "this", "that", "these", "those", "his", "her", "their", "its", "our", "my",
     "your",
+];
+
+/// Personal and demonstrative pronouns that can stand as a subject. `that` and
+/// `which` are excluded: they also open a relative or complement clause, and
+/// the relative-subject law already owns that shape.
+const PRONOUNS: &[&str] = &[
+    "i", "you", "he", "she", "it", "we", "they", "this", "these", "those",
 ];
 
 const PREPOSITIONS: &[&str] = &[

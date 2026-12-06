@@ -2,7 +2,7 @@
 //! relations, and explicit negation. Each parse carries a page and sentence
 //! span. Multiple parses are kept; the gate decides.
 
-use crate::closure::{is_auxiliary, is_determiner};
+use crate::closure::{is_auxiliary, is_determiner, is_pronoun};
 use crate::reader::{pages, sentences, stopword, tokenize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -792,8 +792,10 @@ fn definitions(
         let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
         let words: Vec<&str> = subject.split_whitespace().collect();
-        // A conjunction, pronoun, or repeated heading is a clause, not a
-        // definiendum; a passive `is moved` has no definiens.
+        // A pronoun is a subject, not a clause lead: `It is raining` is a
+        // state. A subordinator, relative pronoun, or existential `there` heads
+        // a clause, not a definiendum; a passive `is moved` has no definiens.
+        let pronoun_subject = words.first().is_some_and(|word| is_pronoun(word));
         let clause = words.first().is_some_and(|word| {
             matches!(
                 *word,
@@ -807,18 +809,10 @@ fn definitions(
                     | "as"
                     | "that"
                     | "which"
-                    | "this"
-                    | "it"
                     | "there"
                     | "unlike"
                     | "like"
                     | "despite"
-                    | "they"
-                    | "he"
-                    | "she"
-                    | "we"
-                    | "you"
-                    | "i"
             )
         });
         let repeated = words.len() >= 2 && words[words.len() - 1] == words[words.len() - 2];
@@ -863,6 +857,7 @@ fn definitions(
         if words.len() <= 4
             && !particular
             && !clause
+            && !pronoun_subject
             && !repeated
             && !verb_in_subject
             && !passive
@@ -895,15 +890,21 @@ fn definitions(
             })
             && let Some(kind) = predicate_kind(sentence, &tokens[index + 1..], verbs, nouns)
         {
-            push_definition(
-                &mut out,
-                sentence,
-                page,
-                kind,
-                subject,
-                tokens[index].clone(),
-                object,
-            );
+            // A pronoun subject carries a state/property/value claim; a
+            // definition needs a term, so `It is a cat` is not a definition of
+            // `it`. The article branch above already refuses it; this refuses
+            // the bare-noun fallback too.
+            if !(pronoun_subject && kind == "definition") {
+                push_definition(
+                    &mut out,
+                    sentence,
+                    page,
+                    kind,
+                    subject,
+                    tokens[index].clone(),
+                    object,
+                );
+            }
         }
     }
     if let Some(index) = tokens
@@ -1597,6 +1598,15 @@ fn phrase(tokens: &[String], subject: bool) -> String {
             break;
         }
     }
+    // A bare pronoun is the head of its own noun phrase: `It is raining`. The
+    // stopword/determiner strip removes it, so restore it when nothing is left.
+    if subject
+        && start == end
+        && let Some(first) = tokens.first()
+        && is_pronoun(first)
+    {
+        return first.clone();
+    }
     tokens[start..end].join(" ")
 }
 
@@ -1789,10 +1799,39 @@ mod tests {
             "being",
             "define",
             "defined",
+            "rain",
+            "rains",
+            "raining",
         ]
         .into_iter()
         .map(str::to_string)
         .collect()
+    }
+
+    #[test]
+    fn a_pronoun_is_a_subject_but_not_a_definiendum() {
+        for (sentence, kind) in [
+            ("It is raining.", "state"),
+            ("It is green.", "property"),
+            ("They are complete.", "property"),
+            ("This is 20.", "value"),
+        ] {
+            let parsed = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parsed
+                    .iter()
+                    .any(|parse| parse.pattern == kind && is_pronoun(&parse.subject)),
+                "{sentence}: expected {kind}: {parsed:?}"
+            );
+        }
+        // A pronoun subject is not a term, so it never defines one.
+        for sentence in ["It is a cat.", "They are mammals."] {
+            let parsed = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parsed.iter().all(|parse| parse.pattern != "definition"),
+                "{sentence}: a pronoun must not define a term: {parsed:?}"
+            );
+        }
     }
 
     #[test]
