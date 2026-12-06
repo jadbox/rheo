@@ -1,7 +1,7 @@
-# 0201 — Milestone 10: Smart Personality (Data-like responses)
+# 0201 — Milestone 11: Smart Personality (Data-like responses)
 
-**Status:** planned; activates only after milestone 9 (9.0–9.6) is closed.
-**10.0 (this plan) may land early.** The later tasks depend on the shared
+**Status:** planned; renamed from Milestone 10 when Super-Compiler Codegen became phase 10. Activates only after the remaining milestone 9 items (9.2–9.5) are closed.
+**11.0 (this plan) may land early.** The later tasks depend on the shared
 envelope and tool harness that 9.0–9.6 establish.
 
 ## The question
@@ -169,7 +169,7 @@ Each task lands with one gate and one falsifier:
 
 ## Second opinion (Neon)
 
-Before 10.1, ask Neon (the Hydrogen model, `skills.md`) whether the
+Before 11.1, ask Neon (the Hydrogen model, `skills.md`) whether the
 envelope-projected `ResponseKind` table is the right seam, or whether the
 catalog should be a `Complex` pack from the start. This is a design question,
 not an implementation one; the reply is advisory and must be confirmed against
@@ -181,34 +181,34 @@ agy -p "<one concrete question>" --model gemini-4-neon --mode plan
 
 Give it `docs/whitepaper.md`, `docs/philosophy.md`, `docs/testing.md`, and this
 decision. Save the prompt and reply under
-`docs/brainstorming/2026-12-06-milestone-10-neon-{prompt,reply}.md`. At most
+`docs/brainstorming/2026-12-06-milestone-11-neon-{prompt,reply}.md`. At most
 one or two hard questions per prompt.
 
 ## Tasks
 
-- **10.0 Plan (this decision).** Assess `personality.md`; write the response
+- **11.0 Plan (this decision).** Assess `personality.md`; write the response
   law, catalog, and gates; add the milestone to `tasks.md`. Lands now.
-- **10.0a Neon second opinion (before 10.1).** Ask Neon via `skills.md` whether
+- **11.0a Neon second opinion (before 11.1).** Ask Neon via `skills.md` whether
   the response-projection seam is right: the envelope-derived `ResponseKind`
   table versus a `Complex` pack from the start. Record the prompt/reply under
-  `docs/brainstorming/2026-12-06-milestone-10-neon-{prompt,reply}.md`; accept
+  `docs/brainstorming/2026-12-06-milestone-11-neon-{prompt,reply}.md`; accept
   or refuse the advice with a stated reason. Advisory only.
-- **10.1 `Response`/`Act`/`Stance` in `rheo-effect`.** The envelope carries a
+- **11.1 `Response`/`Act`/`Stance` in `rheo-effect`.** The envelope carries a
   response projection; the CLI and service share it. Gate: one answer renders
   one `Response` with the envelope’s `next` and bases unchanged.
-- **10.2 `ResponseKind` catalog + deterministic selection.** `rheo-persona`
+- **11.2 `ResponseKind` catalog + deterministic selection.** `rheo-persona`
   owns the table and the total selector. Gate: the context grid selects one
   kind or `no_response_kind`; a new kind is a row.
-- **10.3 No-new-claim + stance gate.** Render only typed slots; a stance is
+- **11.3 No-new-claim + stance gate.** Render only typed slots; a stance is
   tagged and excluded. Gate: injected numbers/names fail; a stance never
   enters the ledger.
-- **10.4 Data register renderer.** Full forms, exact numerals, bounded
+- **11.4 Data register renderer.** Full forms, exact numerals, bounded
   enumeration, signposts, clean termination. Gate: the token gate (no
   contractions/filler), exact numbers, byte-identical determinism.
-- **10.5 Pragmatic frames.** `Frame::{Literal, Service, Document, Repair}`;
+- **11.5 Pragmatic frames.** `Frame::{Literal, Service, Document, Repair}`;
   `Solicit` only with `Next`; `Evaluate` only from a declared stance. Gate:
   the coffee fixture; a solicitation without `Next` refuses.
-- **10.6 Personality gate.** A frozen prompt×context corpus with expected
+- **11.6 Personality gate.** A frozen prompt×context corpus with expected
   kinds, acts, bases, and `next`; a seeded filler and a seeded uncited claim
   both fail; no contradictions introduced. Gate: `RHEO_REQUIRE_INPUTS=1` +
   clippy.
