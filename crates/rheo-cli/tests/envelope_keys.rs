@@ -15,6 +15,46 @@ use std::time::{Duration, Instant};
 
 const ENVELOPE: &str = include_str!("../../rheo-effect/tests/fixtures/parity-envelope.json");
 
+const PROFILE_TEXT: &str = "=== page 1 ===\nTest Book\nAlia was possessed by Paul.\n";
+const PROFILE_CHARACTERS: &str = "alia\tAlia\tAlia\npaul\tPaul\tPaul\n";
+const PROFILE_EVENTS: &str =
+    "e_alia_possession\tpossession\t1\tAlia was possessed by Paul\n";
+const PROFILE_ROLES: &str =
+    "e_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
+const PROFILE_SCENES: &str = "a\t1\t1\t1\n";
+const PROFILE_CUES: &str = "possession\ttaken over\tseed\n";
+const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\n\
+entities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\n\
+scopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\n\
+intersection_label\tin both\nentity_query\tmain character|central character|protagonist\n\
+negation\tnot|never|no|nor|without|n't|cannot\n\
+reported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\n\
+modal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\n\
+pronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\n\
+clause\tas|while|because|though|although|but|if|unless|when|after|before\n\
+passive\twas|were|is|are|been|being|be|by\nfuture\twill|shall|tomorrow|next|going\n\
+conditional\tif|unless|suppose|supposing|would|could|might|may|should\n\
+relation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\tagent=possessed|possess|possesses\n";
+const PROFILE_NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\nsort role.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred event_role(event, role, entity).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"1\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:p1\") event(e_alia_possession).\nfact @src(\"test:p1\") event_kind(e_alia_possession, possession).\nfact @src(\"test:p1\") event_page(e_alia_possession, \"1\").\nfact @src(\"test:p1\") event_scene(e_alia_possession, a).\nfact @src(\"test:p1\") event_order(e_alia_possession, \"1\").\nfact @src(\"test:p1\") event_quote(e_alia_possession, \"Alia was possessed by Paul\").\nfact @src(\"test:p1\") event_role(e_alia_possession, patient, alia).\nfact @src(\"test:p1\") event_role(e_alia_possession, agent, paul).\nfact @src(\"test:profile\") coverage(entity, \"2\").\nfact @src(\"test:profile\") coverage(scene, \"1\").\nfact @src(\"test:profile\") coverage(event, \"1\").\n";
+
+/// The profile fixture is the CLI's own dossier: the service must return the
+/// same answer row, not a second profile projection.
+fn profile_setup(dir: &Path) -> (PathBuf, PathBuf) {
+    let profile = dir.join("profile");
+    fs::create_dir_all(&profile).expect("profile dir");
+    let document = dir.join("book.txt");
+    fs::write(&document, PROFILE_TEXT).expect("book");
+    fs::write(profile.join("characters.tsv"), PROFILE_CHARACTERS).expect("characters");
+    fs::write(profile.join("events.tsv"), PROFILE_EVENTS).expect("events");
+    fs::write(profile.join("roles.tsv"), PROFILE_ROLES).expect("roles");
+    fs::write(profile.join("scenes.tsv"), PROFILE_SCENES).expect("scenes");
+    fs::write(profile.join("cues.tsv"), PROFILE_CUES).expect("cues");
+    fs::write(profile.join("profile.tsv"), PROFILE).expect("profile");
+    fs::write(profile.join("narrative.rhl"), PROFILE_NARRATIVE).expect("narrative");
+    (document, profile)
+}
+
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -180,6 +220,112 @@ fn the_cli_and_the_service_return_the_same_envelope() {
         "service: {service}\ncli: {cli}"
     );
     assert_eq!(cli["rows"][0]["detail"], "three deaths", "{cli}");
+}
+
+#[test]
+fn the_cli_and_the_profile_service_return_the_same_envelope() {
+    // 8-A4: a `--profile` request is the CLI's answer. The service runs the
+    // same command and passes the envelope through, so the keys and the first
+    // answer row are the CLI's, not a second projection.
+    let dir = scratch("profile-pair");
+    let (document, profile) = profile_setup(&dir);
+    let library = dir.join("library");
+    fs::create_dir_all(&library).expect("library");
+    let state = dir.join("state");
+
+    let probe = TcpListener::bind("127.0.0.1:0").expect("free port");
+    let bind = probe.local_addr().expect("addr").to_string();
+    drop(probe);
+
+    let started = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_BIN", env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LEXICONS", root().join("training/lexicons"))
+        .args(["serve", "start", "--bind", &bind, "--root"])
+        .arg(&dir)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--log")
+        .arg(dir.join("serve.log"))
+        .args(["--reader", "book.txt", "--profile"])
+        .arg(&profile)
+        .stdin(Stdio::null())
+        .output()
+        .expect("serve start");
+    assert!(
+        started.status.success(),
+        "start failed: {}{}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&started.stderr)
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut healthy = false;
+    while Instant::now() < deadline {
+        if TcpStream::connect(&bind).is_ok() {
+            healthy = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let (status, answer) = if healthy {
+        post_json(
+            &bind,
+            "/v1/chat/completions",
+            json!({
+                "model": "rheo-llm",
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": "who was possessed?"}]
+            }),
+        )
+    } else {
+        (0, Value::Null)
+    };
+
+    let stopped = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["serve", "stop", "--bind", &bind, "--state-dir"])
+        .arg(&state)
+        .status();
+    let _ = stopped;
+
+    let cli = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .env("RHEO_LEXICONS", root().join("training/lexicons"))
+        .arg("ask")
+        .arg(&document)
+        .arg("who was possessed?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--json")
+        .output()
+        .expect("profile ask");
+    let cli_stdout = String::from_utf8_lossy(&cli.stdout);
+    let cli: Value = serde_json::from_str(cli_stdout.trim())
+        .unwrap_or_else(|_| panic!("not one profile envelope: {cli_stdout}"));
+    let _ = fs::remove_dir_all(&dir);
+
+    assert!(healthy, "the service did not start");
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no content: {answer}"));
+    let service: Value =
+        serde_json::from_str(content).unwrap_or_else(|_| panic!("not one envelope: {content}"));
+
+    assert_eq!(keys(&cli), expected_keys(), "{cli}");
+    assert_eq!(keys(&service), keys(&cli), "service: {service}\ncli: {cli}");
+    assert_eq!(
+        service["rows"][0]["detail"], cli["rows"][0]["detail"],
+        "service: {service}\ncli: {cli}"
+    );
+    assert_eq!(cli["status"], "ok", "{cli}");
+    assert!(
+        cli["rows"][0]["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.starts_with("answer: Alia")),
+        "{cli}"
+    );
 }
 
 fn post_json(bind: &str, path: &str, body: Value) -> (u16, Value) {

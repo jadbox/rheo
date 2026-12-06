@@ -109,6 +109,7 @@ Options:
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
   --reader NAME     answer prose questions from a library entry or text file
+  --profile DIR     answer through the CLI's document profile (`rheo ask --profile`)
   --plain           disable self-reflective wording of text answers
   -h, --help        show this help
 
@@ -133,6 +134,7 @@ struct Options {
     library: bool,
     pdf_script: PathBuf,
     reader: Option<String>,
+    profile: Option<String>,
     plain: bool,
 }
 
@@ -145,6 +147,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         library: true,
         pdf_script: default_pdf_script(),
         reader: None,
+        profile: None,
         plain: false,
     };
     let mut index = 0usize;
@@ -203,6 +206,14 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--profile" => {
+                options.profile = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--profile` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--plain" => {
                 options.plain = true;
                 index += 1;
@@ -256,6 +267,25 @@ fn reader_binary() -> Option<PathBuf> {
     let mut dir = exe.parent();
     while let Some(parent) = dir {
         let candidate = parent.join("rheo-read");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir = parent.parent();
+    }
+    None
+}
+
+/// The profile binary: `RHEO_BIN`, or a `rheo` sibling found by walking up
+/// from this executable. The CLI is the one profile writer.
+fn rheo_binary() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("RHEO_BIN") {
+        let path = PathBuf::from(path);
+        return path.is_file().then_some(path);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent();
+    while let Some(parent) = dir {
+        let candidate = parent.join("rheo");
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -376,6 +406,9 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
         .arg(&options.pdf_script);
     if let Some(reader) = &options.reader {
         command.arg("--reader").arg(reader);
+    }
+    if let Some(profile) = &options.profile {
+        command.arg("--profile").arg(profile);
     }
     if options.plain {
         command.arg("--plain");
@@ -737,6 +770,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     if let Some(reader) = &options.reader {
         eprintln!("  reader: {reader}");
     }
+    if let Some(profile) = &options.profile {
+        eprintln!("  profile: {profile}");
+    }
     if !addr.ip().is_loopback() {
         eprintln!("warning: the service is bound to a non-loopback address");
     }
@@ -750,6 +786,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let server = Arc::new(Server {
         host,
         reader: options.reader.clone(),
+        profile: options.profile.clone(),
         plain: options.plain,
         reader_lock: Mutex::new(()),
         last_documents: Mutex::new(last_documents),
@@ -846,6 +883,9 @@ fn document_bounds(documents: &[Document]) -> Result<(), String> {
 struct Server {
     host: Host,
     reader: Option<String>,
+    /// A document-profile directory. The CLI owns the profile reader, so the
+    /// service runs `rheo ask --profile` and passes its envelope through.
+    profile: Option<String>,
     plain: bool,
     reader_lock: Mutex<()>,
     /// The last explicit attachments. A client that drops the file part on a
@@ -1414,6 +1454,17 @@ impl Server {
                 user.trim(),
                 rheo_build::GOAL_BOUNDARY
             )));
+        }
+        if self.profile.is_some() {
+            return Ok(match self.profile_answer(&user, documents, json) {
+                Ok(answer) => Intent::Observed(answer),
+                Err((reason, next)) => {
+                    let target = self.reader.clone().or_else(|| {
+                        documents.first().map(|document| document.name.clone())
+                    });
+                    self.profile_refusal(target, &reason, &next, json)
+                }
+            });
         }
         if let Some(reader) = self.reader.as_deref() {
             return Ok(match self.reader_answer(reader, &user, documents, json) {
@@ -2115,6 +2166,126 @@ impl Server {
                 format!(" for {}", request.subject.join(" "))
             }
         ))
+    }
+
+    /// The CLI owns the dossier profile reader. The service runs the same
+    /// command and passes the envelope through; it does not rebuild the
+    /// profile/answer projection.
+    fn profile_answer(
+        &self,
+        question: &str,
+        documents: &[Document],
+        json: bool,
+    ) -> Result<String, (String, String)> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Err(("empty question".to_string(), "ask a question".to_string()));
+        }
+        let dir = self
+            .profile_dir()
+            .map_err(|reason| (reason, "pass `--profile <dir>` with a profile.tsv".to_string()))?;
+        let paths = match (documents.is_empty(), self.reader.as_deref()) {
+            (false, _) => self.upload_paths(documents),
+            (true, Some(reader)) => self.reader_paths(reader),
+            (true, None) => {
+                return Err((
+                    "no document named; pass `--reader NAME` or attach a file".to_string(),
+                    "start `rheo-serve --reader NAME --profile DIR`".to_string(),
+                ));
+            }
+        }
+        .map_err(|reason| (reason, "name a readable document".to_string()))?;
+        if paths.len() != 1 {
+            return Err((
+                format!("a profile answers one document; {} are in scope", paths.len()),
+                "attach one document or ask one document at a time".to_string(),
+            ));
+        }
+        let binary = rheo_binary().ok_or_else(|| {
+            (
+                "cannot find `rheo`; build the workspace or set RHEO_BIN".to_string(),
+                "cargo build -p rheo-cli, or set RHEO_BIN".to_string(),
+            )
+        })?;
+        let _guard = self
+            .reader_lock
+            .lock()
+            .map_err(|_| ("profile lock poisoned".to_string(), "restart the service".to_string()))?;
+        let mut command = Command::new(binary);
+        command.current_dir(self.host.root());
+        command
+            .arg("ask")
+            .arg(&paths[0])
+            .arg(question)
+            .arg("--profile")
+            .arg(&dir);
+        if json {
+            command.arg("--json");
+        }
+        let output = command.output().map_err(|error| {
+            (
+                format!("rheo ask: {error}"),
+                "cargo build -p rheo-cli, or set RHEO_BIN".to_string(),
+            )
+        })?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !stdout.is_empty() {
+            if json && serde_json::from_str::<Value>(&stdout).is_err() {
+                return Err((
+                    "the profile answer is not one JSON envelope".to_string(),
+                    "run the same question with `rheo ask --json`".to_string(),
+                ));
+            }
+            return Ok(stdout);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let reason = if stderr.is_empty() {
+            format!("rheo ask exited with {}", output.status)
+        } else {
+            stderr
+        };
+        Err((reason, "run the same question with `rheo ask`".to_string()))
+    }
+
+    fn profile_dir(&self) -> Result<PathBuf, String> {
+        let Some(dir) = self.profile.as_deref() else {
+            return Err("no `--profile` directory".to_string());
+        };
+        let path = Path::new(dir);
+        let path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.host.root().join(path)
+        };
+        if !path.join("profile.tsv").is_file() {
+            return Err(format!("{}: no profile.tsv", path.display()));
+        }
+        Ok(path)
+    }
+
+    /// A profile failure is an envelope with `next`, or a named text refusal.
+    fn profile_refusal(
+        &self,
+        target: Option<String>,
+        reason: &str,
+        next: &str,
+        json: bool,
+    ) -> Intent {
+        if json {
+            let source = rheo_effect::Basis::Explicit {
+                target: target.clone().unwrap_or_default(),
+            };
+            let envelope = rheo_effect::Envelope::refused(
+                target,
+                source,
+                "profile_failed",
+                reason,
+                rheo_effect::Next::command(next),
+            );
+            Intent::Observed(envelope.render())
+        } else {
+            Intent::Refuse(format!("profile: {reason}; next: {next}"))
+        }
     }
 
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
@@ -4087,6 +4258,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4124,6 +4296,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4190,6 +4363,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4248,6 +4422,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4292,6 +4467,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4340,6 +4516,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4398,6 +4575,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4452,6 +4630,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4723,6 +4902,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: false,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(vec![Document {
@@ -4787,6 +4967,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
@@ -4844,6 +5025,7 @@ mod tests {
                 library: false,
             }),
             reader: None,
+            profile: None,
             plain: true,
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),

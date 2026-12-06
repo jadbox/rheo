@@ -851,6 +851,123 @@ fn a_json_request_passes_the_reader_envelope_through() {
 }
 
 #[test]
+fn a_profile_request_passes_the_cli_envelope_through() {
+    // 8-A4: the CLI is the one profile writer. The service runs
+    // `rheo ask --profile --json` and passes the envelope through, exactly as
+    // the reader path does.
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-profile-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    let envelope = include_str!("../../rheo-effect/tests/fixtures/parity-envelope.json").trim_end();
+    fs::write(
+        &script,
+        format!("#!/bin/sh\nprintf '%s\\n' '{envelope}'\n"),
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let profile = root()
+        .join("tmpagent")
+        .join(format!("serve-profile-{}", std::process::id()));
+    fs::create_dir_all(&profile).expect("profile dir");
+    fs::write(
+        profile.join("profile.tsv"),
+        "title\tProfile fixture\nmatch\tfixture\nentities\tentities.tsv\n",
+    )
+    .expect("profile");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "profile-envelope",
+        &[
+            "--reader",
+            "notes.txt",
+            "--profile",
+            profile.to_str().expect("profile path"),
+        ],
+        &[
+            ("RHEO_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":"who was possessed?"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("one envelope");
+    let mut keys: Vec<String> = value
+        .as_object()
+        .expect("an envelope object")
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    let mut expected: Vec<String> = rheo_effect::ENVELOPE_KEYS
+        .iter()
+        .map(|key| key.to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(keys, expected, "outer keys differ: {content}");
+    assert_eq!(value["status"], "ok", "{content}");
+    assert_eq!(value["rows"][0]["label"], "answer", "{content}");
+    assert_eq!(value["rows"][0]["detail"], "three deaths", "{content}");
+
+    let _ = fs::remove_file(&script);
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_missing_profile_directory_is_a_named_refusal() {
+    let missing = root()
+        .join("tmpagent")
+        .join(format!("missing-profile-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&missing);
+    let service = Service::start_args(
+        "profile-missing",
+        &[
+            "--reader",
+            "notes.txt",
+            "--profile",
+            missing.to_str().expect("profile path"),
+        ],
+    );
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":"who was possessed?"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("one envelope");
+    assert_eq!(value["status"], "refused", "{content}");
+    assert_eq!(value["reason_code"], "profile_failed", "{content}");
+    assert!(
+        value["next"]
+            .as_array()
+            .is_some_and(|next| !next.is_empty()),
+        "{content}"
+    );
+    assert!(content.contains("profile.tsv"), "{content}");
+}
+
+#[test]
 fn attached_pdf_uses_a_layout_region() {
     let dir = root()
         .join("tmpagent")
