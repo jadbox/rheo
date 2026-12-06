@@ -8,6 +8,8 @@
 
 use rheo_effect::{Act, Intent, ResponseTier, Status};
 
+pub mod render;
+
 /// The pragmatic frame of a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Frame {
