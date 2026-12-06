@@ -216,6 +216,20 @@ cargo build --release
   --mcp 'docs=npx -y @modelcontextprotocol/server-filesystem /srv/docs'
 ```
 
+The tools also have a plain CLI, with no JSON prompt:
+
+```bash
+./rheo tool read notes.md
+./rheo tool grep dogs
+./rheo tool glob '**/*.md'
+./rheo tool plan https://example.com/ --query changes
+./rheo tool replace dogs cats --in notes.md          # preview
+./rheo tool replace dogs cats --in notes.md --write  # apply
+./rheo tool download https://example.com/a.html --to a.html < page.html
+./rheo tool fetch https://example.com/               # the agent's call
+./rheo tool search rust
+```
+
 A prose span edit is an exact-word transform with a certificate: only the
 matched spans change, and the diff is the receipt. It is preview-first; write
 with `--write` (or say `and overwrite`).

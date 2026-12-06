@@ -28,6 +28,7 @@ mod receipt;
 mod repair;
 mod repair_ledger;
 mod route;
+mod tool;
 mod tool_exec;
 
 mod sarif;
@@ -82,6 +83,7 @@ fn run() -> Result<ExitCode, String> {
             }
             return ask::ask_command(&raw[1..]);
         }
+        Some("tool") => return tool::command(&raw[1..]),
         Some("audit") => {
             return Err(
                 "`rheo audit` is a question now: `rheo ask \"audit <path>\"`                  (or `review <path>`)"

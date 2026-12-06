@@ -1494,7 +1494,9 @@ are in `tasks.md`.
 an email or an unresolved mention stays prose, and a path-like target that does
 not exist is a named refusal. The CLI and the service share that grammar before
 any parser; the typed `Request`/`Target` seam is the next step, while the
-profile reader stays CLI-owned (the service passes its envelope through).
+profile reader stays CLI-owned (the service passes its envelope through). A bare document name in a prompt resolves under `--root`; a transform keeps its request path as the citation, so the sandbox root never leaks into the answer.
+
+**The human form is a verb.** `rheo tool read/grep/glob/plan/replace/download/fetch/search` lowers each verb to the same catalog call the wire form uses. The JSON `{"tool": ...}` and `{"lookup": ...}` prompts are the machine contract, not the person's interface; the simple surface is a projection, not a second executor.
 
 **Every safety claim is a falsifier.** Out-of-grammar calls no tool; an undeclared tool, a private URL, a path that escapes the root, a resource method used as a tool, and text masquerading as an image each refuse by name; selection is deterministic, with no model in the path. The gate asserts them together against a real service.
 
