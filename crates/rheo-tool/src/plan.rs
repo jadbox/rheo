@@ -4,6 +4,10 @@
 
 use crate::catalog::{Capability, Catalog, Origin, ToolSpec};
 use crate::mcp::{Importance, MAX_LOOKUPS_PER_REQUEST};
+
+/// The most web fetches one evocation may make, independent of the two-lookup
+/// budget. A plan that names more refuses before any call.
+pub const MAX_WEB_FETCHES_PER_REQUEST: usize = 2;
 use serde_json::{Value, json};
 
 /// The slots a resource request supplies.
@@ -120,7 +124,33 @@ pub fn select(mut candidates: Vec<Step>, max_steps: usize) -> Result<Selection, 
 
 /// The whole plan: slots to candidates, candidates to the bounded selection.
 pub fn plan(catalog: &Catalog, slots: &Slots, max_steps: usize) -> Result<Selection, Refusal> {
-    select(lookups(catalog, slots)?, max_steps)
+    select_with(catalog, lookups(catalog, slots)?, max_steps)
+}
+
+/// Select with the web-fetch cap enforced over the whole candidate set. A
+/// third fetch is a refusal, not a deferred step.
+pub fn select_with(
+    catalog: &Catalog,
+    candidates: Vec<Step>,
+    max_steps: usize,
+) -> Result<Selection, Refusal> {
+    let fetches = candidates
+        .iter()
+        .filter(|step| {
+            catalog
+                .get(&step.tool)
+                .is_ok_and(|spec| spec.capability == Capability::WebFetch)
+        })
+        .count();
+    if fetches > MAX_WEB_FETCHES_PER_REQUEST {
+        return Err(Refusal::new(
+            "webfetch_limit",
+            format!(
+                "a request may fetch at most {MAX_WEB_FETCHES_PER_REQUEST} URLs, not {fetches}"
+            ),
+        ));
+    }
+    select(candidates, max_steps)
 }
 
 /// A tool that consumes only a search query. A native engine tool or a fetch
@@ -277,6 +307,43 @@ mod tests {
             .code,
             "plan_max_steps"
         );
+    }
+
+    #[test]
+    fn a_third_web_fetch_refuses_before_any_call() {
+        let catalog = catalog();
+        let third = vec![
+            Step {
+                tool: "webfetch".into(),
+                arguments: json!({"url": "https://a/"}),
+                importance: Importance::Primary,
+            },
+            Step {
+                tool: "webfetch".into(),
+                arguments: json!({"url": "https://b/"}),
+                importance: Importance::Secondary,
+            },
+            Step {
+                tool: "webfetch".into(),
+                arguments: json!({"url": "https://c/"}),
+                importance: Importance::Ancillary,
+            },
+        ];
+        let refusal = select_with(&catalog, third, 2).unwrap_err();
+        assert_eq!(refusal.code, "webfetch_limit");
+        let two = vec![
+            Step {
+                tool: "webfetch".into(),
+                arguments: json!({"url": "https://a/"}),
+                importance: Importance::Primary,
+            },
+            Step {
+                tool: "webfetch".into(),
+                arguments: json!({"url": "https://b/"}),
+                importance: Importance::Secondary,
+            },
+        ];
+        assert_eq!(select_with(&catalog, two, 2).expect("two").steps.len(), 2);
     }
 
     #[test]

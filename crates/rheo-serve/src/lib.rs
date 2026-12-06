@@ -1236,7 +1236,17 @@ impl Server {
         json: bool,
     ) -> Result<Intent, String> {
         let prompt = last_user_content(messages).unwrap_or_default();
-        if let Some(content) = last_tool_content(messages) {
+        // A tool result answers the turn that requested it. A newer user
+        // message is a new turn, so an old tool result is not its answer.
+        let last_tool = messages
+            .iter()
+            .rposition(|message| message.get("role").and_then(Value::as_str) == Some("tool"));
+        let last_user = messages
+            .iter()
+            .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"));
+        if last_tool.is_some_and(|tool| last_user.is_none_or(|user| tool > user))
+            && let Some(content) = last_tool_content(messages)
+        {
             // A bounded lookup chain: the prompt's plan names the next step, so
             // a fetch result is followed by a search call, and only then does
             // the terminal result become the answer.
@@ -1273,7 +1283,12 @@ impl Server {
             return Ok(self.plan_intent(catalog, &slots));
         }
         if let Some((name, arguments)) = explicit_tool_call(&prompt) {
-            match self.declared_tool_call(catalog, &name, arguments) {
+            match self.declared_tool_call(
+                catalog,
+                &name,
+                arguments,
+                web_fetch_count(catalog, messages),
+            ) {
                 Ok(Some(intent)) => return Ok(intent),
                 Ok(None) => {}
                 Err(error) => return Err(error),
@@ -1362,7 +1377,12 @@ impl Server {
                 rheo_tool::plan::plan(catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
             && let Some(step) = selection.steps.first()
             && let Some(intent) =
-                self.declared_tool_call(catalog, &step.tool, step.arguments.clone())?
+                self.declared_tool_call(
+                    catalog,
+                    &step.tool,
+                    step.arguments.clone(),
+                    web_fetch_count(catalog, messages),
+                )?
         {
             return Ok(intent);
         }
@@ -1906,7 +1926,12 @@ impl Server {
         let Some(next) = selection.steps.get(position + 1) else {
             return Ok(None);
         };
-        self.declared_tool_call(catalog, &next.tool, next.arguments.clone())
+        self.declared_tool_call(
+            catalog,
+            &next.tool,
+            next.arguments.clone(),
+            web_fetch_count(catalog, messages),
+        )
     }
 
     /// Execute one reserved MCP lookup and project its bytes as `External`.
@@ -1937,11 +1962,20 @@ impl Server {
         catalog: &tooling::catalog::Catalog,
         name: &str,
         arguments: Value,
+        web_fetches: usize,
     ) -> Result<Option<Intent>, String> {
         let spec = match catalog.get(name) {
             Ok(spec) => spec,
             Err(reason) => return Ok(Some(Intent::Refuse(reason))),
         };
+        if spec.capability == tooling::catalog::Capability::WebFetch
+            && web_fetches >= rheo_tool::plan::MAX_WEB_FETCHES_PER_REQUEST
+        {
+            return Ok(Some(Intent::Refuse(format!(
+                "webfetch_limit: a request may fetch at most {} URLs",
+                rheo_tool::plan::MAX_WEB_FETCHES_PER_REQUEST
+            ))));
+        }
         if spec.origin == tooling::catalog::Origin::Native {
             return Ok(None);
         }
@@ -3502,6 +3536,26 @@ fn first_url(prompt: &str) -> Option<String> {
         .unwrap_or(rest.len());
     let url = rest[..end].trim_end_matches(['.', ',', ';', ':']);
     (!url.is_empty()).then(|| url.to_string())
+}
+
+/// The web fetches already requested in this payload. A third is refused before
+/// the service asks the client to fetch it.
+fn web_fetch_count(catalog: &tooling::catalog::Catalog, messages: &[Value]) -> usize {
+    messages
+        .iter()
+        .filter_map(|message| message.get("tool_calls").and_then(Value::as_array))
+        .flatten()
+        .filter(|call| {
+            call.get("function")
+                .and_then(|function| function.get("name"))
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    catalog
+                        .get(name)
+                        .is_ok_and(|spec| spec.capability == tooling::catalog::Capability::WebFetch)
+                })
+        })
+        .count()
 }
 
 /// An explicit `{"lookup": {"url": ..., "query": ...}}` request returns the

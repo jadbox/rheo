@@ -1589,3 +1589,52 @@ fn a_lookup_chain_runs_fetch_then_search_then_answers() {
     assert_eq!(envelope["rows"][0]["detail"], "the page changed");
     service.stop();
 }
+
+fn fetch_call(id: &str, url: &str) -> Value {
+    json!({"role":"assistant","tool_calls":[{"id":id,"type":"function",
+        "function":{"name":"webfetch","arguments":json!({"url":url}).to_string()}}]})
+}
+
+fn fetch_result(id: &str) -> Value {
+    json!({"role":"tool","tool_call_id":id,"content":"bytes"})
+}
+
+#[test]
+fn a_third_webfetch_in_one_request_refuses() {
+    let service = Service::start("webfetch-cap");
+    wait_for_health(&service);
+    let request = r#"{"tool":"webfetch","arguments":{"url":"https://c.example/"}}"#;
+
+    let one_prior = json!([
+        {"role":"user","content":"fetch https://a.example/"},
+        fetch_call("call_1", "https://a.example/"),
+        fetch_result("call_1"),
+        {"role":"user","content":request}
+    ]);
+    let second = chat_messages(&service, webfetch_tools(), one_prior);
+    assert_eq!(
+        second["choices"][0]["finish_reason"], "tool_calls",
+        "{second}"
+    );
+    assert_eq!(
+        second["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "webfetch"
+    );
+
+    let two_prior = json!([
+        {"role":"user","content":"fetch https://a.example/"},
+        fetch_call("call_1", "https://a.example/"),
+        fetch_result("call_1"),
+        {"role":"user","content":"fetch https://b.example/"},
+        fetch_call("call_2", "https://b.example/"),
+        fetch_result("call_2"),
+        {"role":"user","content":request}
+    ]);
+    let third = chat_messages(&service, webfetch_tools(), two_prior);
+    assert_eq!(third["choices"][0]["finish_reason"], "stop", "{third}");
+    assert!(
+        chat_text(&third).contains("webfetch_limit"),
+        "{third}"
+    );
+    service.stop();
+}
