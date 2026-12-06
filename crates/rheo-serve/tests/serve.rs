@@ -1458,3 +1458,36 @@ fn an_explicit_mcp_call_is_external() {
     assert_eq!(envelope["rows"][0]["detail"], "fetched bytes", "{envelope}");
     service.stop();
 }
+
+#[test]
+fn a_url_lookup_plans_a_webfetch_tool_call() {
+    let service = Service::start("planner-fetch");
+    wait_for_health(&service);
+    let answer = chat_with_tools(
+        &service,
+        webfetch_tools(),
+        "fetch https://example.com/a and tell me what changed",
+    );
+    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls", "{answer}");
+    let call = &answer["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "webfetch", "{answer}");
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).expect("args");
+    assert_eq!(arguments["url"], "https://example.com/a");
+    service.stop();
+}
+
+#[test]
+fn mcp_is_opt_in_and_absent_by_default() {
+    let service = Service::start("mcp-off");
+    wait_for_health(&service);
+    let answer = chat_with_tools(
+        &service,
+        json!([]),
+        r#"{"tool":"alpha__webfetch","arguments":{"url":"https://example.com/"}}"#,
+    );
+    assert!(
+        chat_text(&answer).contains("tool_undeclared"),
+        "{answer}"
+    );
+    service.stop();
+}

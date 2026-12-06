@@ -1,0 +1,300 @@
+//! The deterministic planner. It reads the request's slots (`url`, `query`)
+//! against the exact catalog, proposes at most the two most important lookups,
+//! and defers the rest. It never guesses a tool and never calls one.
+
+use crate::catalog::{Capability, Catalog, Origin, ToolSpec};
+use crate::mcp::{Importance, MAX_LOOKUPS_PER_REQUEST};
+use serde_json::{Value, json};
+
+/// The slots a resource request supplies.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Slots {
+    pub url: Option<String>,
+    pub query: Option<String>,
+}
+
+/// One proposed call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub tool: String,
+    pub arguments: Value,
+    pub importance: Importance,
+}
+
+/// The chosen lookups and the deferred remainder.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selection {
+    pub steps: Vec<Step>,
+    pub deferred: Vec<Step>,
+}
+
+/// A named refusal; `next` is the remedy, never a dead end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: String,
+    pub next: String,
+}
+
+impl Refusal {
+    fn new(code: &str, next: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            next: next.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.next)
+    }
+}
+
+/// Build the candidate steps from the request slots. A capability with more
+/// than one implementer is ambiguous, not a guess; a capability with none is
+/// simply absent.
+pub fn lookups(catalog: &Catalog, slots: &Slots) -> Result<Vec<Step>, Refusal> {
+    let mut steps = Vec::new();
+    if let Some(url) = &slots.url {
+        match catalog.implementers(Capability::WebFetch).as_slice() {
+            [] => {}
+            [spec] => steps.push(Step {
+                tool: spec.name.clone(),
+                arguments: json!({ url_field(spec): url }),
+                importance: Importance::Primary,
+            }),
+            many => {
+                return Err(Refusal::new(
+                    "plan_ambiguous",
+                    format!(
+                        "more than one web_fetch tool is declared: {}",
+                        names(many)
+                    ),
+                ));
+            }
+        }
+    }
+    if let Some(query) = &slots.query {
+        let searchers = search_tools(catalog);
+        match searchers.as_slice() {
+            [] => {}
+            [spec] => steps.push(Step {
+                tool: spec.name.clone(),
+                arguments: json!({ query_field(spec): query }),
+                importance: Importance::Secondary,
+            }),
+            many => {
+                return Err(Refusal::new(
+                    "plan_ambiguous",
+                    format!("more than one web_search tool is declared: {}", names(many)),
+                ));
+            }
+        }
+    }
+    if steps.is_empty() {
+        return Err(Refusal::new(
+            "plan_no_lookup",
+            "declare a web_fetch or web_search tool, or name a tool explicitly",
+        ));
+    }
+    Ok(steps)
+}
+
+/// Rank the candidates and keep at most `max_steps` of the two most important.
+/// The bound is the request budget, never more than two lookups.
+pub fn select(mut candidates: Vec<Step>, max_steps: usize) -> Result<Selection, Refusal> {
+    if max_steps == 0 {
+        return Err(Refusal::new(
+            "plan_max_steps",
+            "raise `max_steps` above zero or send a single explicit tool call",
+        ));
+    }
+    candidates.sort_by_key(|step| step.importance);
+    let limit = max_steps.min(MAX_LOOKUPS_PER_REQUEST).min(candidates.len());
+    let deferred = candidates.split_off(limit);
+    Ok(Selection {
+        steps: candidates,
+        deferred,
+    })
+}
+
+/// The whole plan: slots to candidates, candidates to the bounded selection.
+pub fn plan(catalog: &Catalog, slots: &Slots, max_steps: usize) -> Result<Selection, Refusal> {
+    select(lookups(catalog, slots)?, max_steps)
+}
+
+/// A tool that consumes only a search query. A native engine tool or a fetch
+/// tool is not a search implementer.
+fn search_tools(catalog: &Catalog) -> Vec<&ToolSpec> {
+    catalog
+        .specs()
+        .filter(|spec| spec.origin != Origin::Native && spec.capability != Capability::WebFetch)
+        .filter(|spec| {
+            let Some(required) = spec.schema.get("required").and_then(Value::as_array) else {
+                return false;
+            };
+            let required: Vec<&str> = required.iter().filter_map(Value::as_str).collect();
+            !required.is_empty()
+                && required.contains(&"query")
+                && required.iter().all(|field| *field == "query")
+                && spec
+                    .schema
+                    .get("properties")
+                    .and_then(|properties| properties.get("query"))
+                    .and_then(|query| query.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("string")
+        })
+        .collect()
+}
+
+/// The declared field that carries the URL; the schema is the authority.
+fn url_field(spec: &ToolSpec) -> &'static str {
+    field(spec, &["url", "uri", "href"]).unwrap_or("url")
+}
+
+fn query_field(spec: &ToolSpec) -> &'static str {
+    field(spec, &["query", "pattern"]).unwrap_or("query")
+}
+
+fn field(spec: &ToolSpec, aliases: &[&'static str]) -> Option<&'static str> {
+    let properties = spec.schema.get("properties").and_then(Value::as_object);
+    aliases.iter().copied().find(|alias| {
+        properties.is_some_and(|properties| properties.contains_key(*alias))
+            || spec
+                .schema
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|required| required.iter().any(|field| field.as_str() == Some(*alias)))
+    })
+}
+
+fn names(specs: &[&ToolSpec]) -> String {
+    specs
+        .iter()
+        .map(|spec| spec.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn catalog() -> Catalog {
+        let tools = json!([
+            {"type":"function","function":{"name":"webfetch","parameters":{
+                "type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},
+            {"type":"function","function":{"name":"search","parameters":{
+                "type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}},
+            {"type":"function","function":{"name":"notes","parameters":{
+                "type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+        ]);
+        Catalog::parse(Some(&tools), &[]).expect("catalog")
+    }
+
+    #[test]
+    fn a_url_is_primary_and_a_query_is_secondary() {
+        let selection = plan(
+            &catalog(),
+            &Slots {
+                url: Some("https://example.com/".into()),
+                query: Some("what changed".into()),
+            },
+            2,
+        )
+        .expect("plan");
+        assert_eq!(selection.steps.len(), 2);
+        assert_eq!(selection.steps[0].tool, "webfetch");
+        assert_eq!(selection.steps[0].importance, Importance::Primary);
+        assert_eq!(selection.steps[0].arguments, json!({"url": "https://example.com/"}));
+        assert_eq!(selection.steps[1].tool, "search");
+        assert_eq!(selection.steps[1].importance, Importance::Secondary);
+    }
+
+    #[test]
+    fn the_bound_defers_the_rest_instead_of_failing() {
+        let selection = select(
+            vec![
+                Step {
+                    tool: "gamma".into(),
+                    arguments: json!({}),
+                    importance: Importance::Ancillary,
+                },
+                Step {
+                    tool: "alpha".into(),
+                    arguments: json!({}),
+                    importance: Importance::Primary,
+                },
+                Step {
+                    tool: "beta".into(),
+                    arguments: json!({}),
+                    importance: Importance::Secondary,
+                },
+            ],
+            1,
+        )
+        .expect("select");
+        assert_eq!(selection.steps.len(), 1);
+        assert_eq!(selection.steps[0].tool, "alpha");
+        assert_eq!(selection.deferred.len(), 2);
+    }
+
+    #[test]
+    fn the_budget_caps_at_two_even_when_max_steps_is_larger() {
+        let selection = select(
+            (0..4)
+                .map(|index| Step {
+                    tool: format!("tool{index}"),
+                    arguments: json!({}),
+                    importance: Importance::Primary,
+                })
+                .collect(),
+            10,
+        )
+        .expect("select");
+        assert_eq!(selection.steps.len(), MAX_LOOKUPS_PER_REQUEST);
+        assert_eq!(selection.deferred.len(), 2);
+    }
+
+    #[test]
+    fn no_capability_or_a_zero_bound_refuses_by_name() {
+        let empty = Catalog::parse(Some(&json!([])), &[]).expect("empty");
+        assert_eq!(
+            plan(&empty, &Slots { url: Some("https://x/".into()), query: None }, 2)
+                .unwrap_err()
+                .code,
+            "plan_no_lookup"
+        );
+        assert_eq!(
+            plan(
+                &catalog(),
+                &Slots { url: Some("https://x/".into()), query: None },
+                0
+            )
+            .unwrap_err()
+            .code,
+            "plan_max_steps"
+        );
+    }
+
+    #[test]
+    fn two_search_tools_are_ambiguous_not_a_guess() {
+        let tools = json!([
+            {"type":"function","function":{"name":"websearch","parameters":{
+                "type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}},
+            {"type":"function","function":{"name":"search","parameters":{
+                "type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}
+        ]);
+        let catalog = Catalog::parse(Some(&tools), &[]).expect("catalog");
+        let refusal = plan(
+            &catalog,
+            &Slots { url: None, query: Some("rust".into()) },
+            2,
+        )
+        .unwrap_err();
+        assert_eq!(refusal.code, "plan_ambiguous");
+        assert!(refusal.next.contains("websearch"), "{refusal}");
+    }
+}

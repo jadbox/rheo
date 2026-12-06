@@ -28,6 +28,16 @@ pub enum Importance {
     Ancillary,
 }
 
+impl Importance {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Ancillary => "ancillary",
+        }
+    }
+}
+
 /// One proposed MCP lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {

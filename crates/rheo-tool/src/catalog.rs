@@ -14,7 +14,10 @@ pub const RESOURCES_LIST: &str = "resources/list";
 
 /// The known capability of a declared name. A name outside this table is
 /// [`Capability::Other`]; the table is data, not a per-tool branch.
-const CAPABILITIES: &[(&str, Capability)] = &[("webfetch", Capability::WebFetch)];
+const CAPABILITIES: &[(&str, Capability)] = &[
+    ("webfetch", Capability::WebFetch),
+    ("websearch", Capability::WebSearch),
+];
 
 /// Who declared the tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,15 +30,38 @@ pub enum Origin {
     Native,
 }
 
+impl Origin {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Client => "client",
+            Self::Mcp => "mcp",
+            Self::Native => "native",
+        }
+    }
+}
+
 /// What the call must be allowed to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     /// A network fetch; the URL guard runs before the call.
     WebFetch,
+    /// A network search; the query is the only slot.
+    WebSearch,
     /// A native engine tool.
     Native,
     /// A declared tool with no first-slice policy.
     Other,
+}
+
+impl Capability {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::WebFetch => "web_fetch",
+            Self::WebSearch => "web_search",
+            Self::Native => "native",
+            Self::Other => "other",
+        }
+    }
 }
 
 /// One declared function.
@@ -140,6 +166,11 @@ impl Catalog {
 
     pub fn contains(&self, name: &str) -> bool {
         self.entries.contains_key(name)
+    }
+
+    /// Every declared spec, in name order.
+    pub fn specs(&self) -> impl Iterator<Item = &ToolSpec> {
+        self.entries.values()
     }
 
     /// The declared names, for the research heuristic. Exact-name selection

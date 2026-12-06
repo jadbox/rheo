@@ -8,10 +8,12 @@
 
 pub mod catalog;
 pub mod mcp;
+pub mod plan;
 pub mod policy;
 pub mod schema;
 
 pub use catalog::{Capability, Catalog, Origin, RESOURCES_LIST, ToolSpec};
 pub use mcp::{Budget, Importance, Lookup, MAX_LOOKUPS_PER_REQUEST, Registry};
+pub use plan::{Refusal, Selection, Slots, Step};
 pub use policy::{Content, classify, guard_content, guard_path, guard_url};
 pub use schema::validate;

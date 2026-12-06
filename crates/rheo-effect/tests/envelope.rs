@@ -79,6 +79,7 @@ fn rows_and_an_artifact_have_one_shape() {
     assert!(has_key(&artifact, "rendered"), "{artifact:?}");
     match Envelope::artifact(None, Basis::None, "x".into(), "y".into(), Vec::new()).body {
         Body::Artifact { .. } => {}
+        Body::Plan(_) => panic!("an artifact is not a plan"),
         Body::Rows(_) => panic!("an artifact is not a row"),
     }
 }

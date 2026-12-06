@@ -1342,6 +1342,19 @@ impl Server {
         }
         let system_program = system_program(messages);
         let allow_tools = !matches!(tool_choice.as_str(), Some("none"));
+        // A resource lookup over the harness's own tools: the planner picks
+        // the most important lookup (a declared `webfetch`, else `websearch`).
+        // It proposes one tool call at a time; a capability miss falls through.
+        if allow_tools
+            && let Some(slots) = lookup_slots(&prompt)
+            && let Ok(selection) =
+                rheo_tool::plan::plan(catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
+            && let Some(step) = selection.steps.first()
+            && let Some(intent) =
+                self.declared_tool_call(catalog, &step.tool, step.arguments.clone())?
+        {
+            return Ok(intent);
+        }
         if allow_tools
             && let Some(query) = research_text(&user)
             && let Some(name) = research_tool(tools)
@@ -3337,6 +3350,35 @@ fn last_tool_content(messages: &[Value]) -> Option<String> {
         .rev()
         .find(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
         .and_then(content_text)
+}
+
+/// A lookup request: a URL plus a fetch/search cue, or a bare URL. Without a
+/// cue the prompt is prose, not a tool plan.
+fn lookup_slots(prompt: &str) -> Option<rheo_tool::plan::Slots> {
+    let url = first_url(prompt)?;
+    let lower = prompt.to_ascii_lowercase();
+    let cue = ["fetch", "look up", "lookup", "search", "find"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    if !cue && prompt.trim() != url {
+        return None;
+    }
+    let rest = prompt.replace(&url, " ");
+    let rest = rest.trim();
+    Some(rheo_tool::plan::Slots {
+        url: Some(url),
+        query: (!rest.is_empty()).then(|| rest.to_string()),
+    })
+}
+
+fn first_url(prompt: &str) -> Option<String> {
+    let start = prompt.find("http://").or_else(|| prompt.find("https://"))?;
+    let rest = &prompt[start..];
+    let end = rest
+        .find(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"' | '\'' | ')' | ']'))
+        .unwrap_or(rest.len());
+    let url = rest[..end].trim_end_matches(['.', ',', ';', ':']);
+    (!url.is_empty()).then(|| url.to_string())
 }
 
 /// An explicit `{"tool": name, "arguments": {...}}` turn.

@@ -8,7 +8,7 @@
 //! A volatile effect is carried as its spec and rendered source, never frozen
 //! as a value (a clock artifact states `now()`, not a timestamp).
 
-use plugin_api::Json;
+pub use plugin_api::Json;
 
 pub mod request;
 
@@ -779,6 +779,17 @@ pub struct Artifact {
 pub enum Body {
     Rows(Vec<Json>),
     Artifact(Artifact),
+    Plan(PlanBody),
+}
+
+/// A read-only tool plan: the chosen steps, the deferred remainder, the bound,
+/// and the provenance tiers the steps would produce.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanBody {
+    pub steps: Vec<Json>,
+    pub deferred: Vec<Json>,
+    pub max_steps: usize,
+    pub tiers: Vec<(String, usize)>,
 }
 
 /// The reader's envelope contract. `rheo-read` accepts `--contract-version N`
@@ -916,6 +927,34 @@ impl Envelope {
         }
     }
 
+    /// A read-only plan. It proposes calls; it does not execute one.
+    pub fn plan(
+        target: Option<String>,
+        source: Basis,
+        steps: Vec<Json>,
+        deferred: Vec<Json>,
+        max_steps: usize,
+        tiers: Vec<(&str, usize)>,
+    ) -> Self {
+        Self {
+            status: Status::Ok,
+            target,
+            source,
+            reason_code: "planned".to_string(),
+            reason: String::new(),
+            next: Vec::new(),
+            body: Body::Plan(PlanBody {
+                steps,
+                deferred,
+                max_steps,
+                tiers: tiers
+                    .into_iter()
+                    .map(|(name, count)| (name.to_string(), count))
+                    .collect(),
+            }),
+        }
+    }
+
     /// The envelope's verdict.
     pub fn status(&self) -> Status {
         self.status
@@ -984,6 +1023,23 @@ impl Envelope {
                     ),
                 ]),
             )),
+            Body::Plan(plan) => pairs.push((
+                "plan",
+                Json::object(vec![
+                    ("steps", Json::array(plan.steps.clone())),
+                    ("deferred", Json::array(plan.deferred.clone())),
+                    ("max_steps", Json::number(plan.max_steps)),
+                    (
+                        "tiers",
+                        Json::object(
+                            plan.tiers
+                                .iter()
+                                .map(|(name, count)| (name.as_str(), Json::number(*count)))
+                                .collect(),
+                        ),
+                    ),
+                ]),
+            )),
         }
         Json::object(pairs)
     }
@@ -1029,6 +1085,31 @@ fn render_json(json: &Json) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_lists_steps_deferred_and_tiers() {
+        let envelope = Envelope::plan(
+            None,
+            Basis::None,
+            vec![Json::object(vec![
+                ("index", Json::number(0)),
+                ("tool", Json::string("alpha__webfetch")),
+            ])],
+            vec![Json::object(vec![
+                ("index", Json::number(2)),
+                ("tool", Json::string("beta__search")),
+            ])],
+            2,
+            vec![("declared", 0), ("external", 1), ("observed", 0)],
+        );
+        let text = envelope.render();
+        assert!(text.contains(r#""reason_code":"planned""#), "{text}");
+        assert!(text.contains(r#""max_steps":2"#), "{text}");
+        assert!(text.contains(r#""tool":"alpha__webfetch""#), "{text}");
+        assert!(text.contains(r#""deferred":[{"index":2"#), "{text}");
+        assert!(text.contains(r#""tiers":{"declared":0,"external":1,"observed":0}"#), "{text}");
+        assert!(!text.contains(r#""rows""#), "{text}");
+    }
 
     #[test]
     fn basis_has_one_json_shape_per_variant() {
