@@ -5,7 +5,7 @@
 
 use crate::cues;
 use crate::index::{self, IndexReport};
-use crate::ledger::{clean, escape, manifest, parse_hash, slug, tsv};
+use crate::ledger::{clean, decode_cell, encode_cell, escape, manifest, parse_hash, slug, tsv};
 use crate::patterns;
 use crate::prose_filters::{is_code_like, is_meta_discourse, is_page_furniture};
 use crate::review;
@@ -51,6 +51,9 @@ pub struct GraphReport {
 impl GraphReport {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let manifest = manifest(dir.join("graph.manifest.tsv"))?;
+        if manifest.get("version").map(String::as_str) != Some("graph-v2") {
+            return Err("graph version: a pre-v2 ledger is rebuilt".to_string());
+        }
         let document_hash = parse_hash(&manifest, "hash")?;
         let mut events = Vec::new();
         for (index, line) in tsv(dir.join("events.tsv"))?.into_iter().enumerate() {
@@ -63,19 +66,19 @@ impl GraphReport {
                     let Some((role, entity)) = pair.split_once('=') else {
                         return Err(format!("events.tsv:{}: invalid role binding", index + 1));
                     };
-                    roles.insert(role.to_string(), entity.to_string());
+                    roles.insert(decode_cell(role), decode_cell(entity));
                 }
             }
             events.push(EventRow {
-                id: line[0].clone(),
-                kind: line[1].clone(),
+                id: decode_cell(&line[0]),
+                kind: decode_cell(&line[1]),
                 page: line[2]
                     .parse()
                     .map_err(|_| format!("events.tsv:{}: invalid page", index + 1))?,
-                voice: line[3].clone(),
-                status: line[4].clone(),
+                voice: decode_cell(&line[3]),
+                status: decode_cell(&line[4]),
                 roles,
-                sentence: line[6].clone(),
+                sentence: decode_cell(&line[6]),
             });
         }
         let mut claims = Vec::new();
@@ -84,19 +87,19 @@ impl GraphReport {
                 return Err(format!("claims.tsv:{}: expected 8 or 9 columns", index + 1));
             }
             claims.push(ClaimRow {
-                id: line[0].clone(),
-                pattern: line[1].clone(),
-                subject: line[2].clone(),
-                verb: line[3].clone(),
-                object: line[4].clone(),
+                id: decode_cell(&line[0]),
+                pattern: decode_cell(&line[1]),
+                subject: decode_cell(&line[2]),
+                verb: decode_cell(&line[3]),
+                object: decode_cell(&line[4]),
                 page: line[5]
                     .parse()
                     .map_err(|_| format!("claims.tsv:{}: invalid page", index + 1))?,
-                status: line[6].clone(),
-                sentence: line[7].clone(),
+                status: decode_cell(&line[6]),
+                sentence: decode_cell(&line[7]),
                 // A pre-clause ledger has no ninth column; its sentence is the
                 // claim's only span.
-                clause: line.get(8).cloned().unwrap_or_else(|| line[7].clone()),
+                clause: decode_cell(line.get(8).unwrap_or(&line[7])),
             });
         }
         Ok(Self {
@@ -137,7 +140,7 @@ impl GraphReport {
         fs::write(
             dir.join("graph.manifest.tsv"),
             format!(
-                "# key\tvalue\nhash\t{:016x}\nversion\tgraph-v1\nevents\t{}\nclaims\t{}\n",
+                "# key\tvalue\nhash\t{:016x}\nversion\tgraph-v2\nevents\t{}\nclaims\t{}\n",
                 self.document_hash,
                 self.events.len(),
                 self.claims.len()
@@ -156,13 +159,13 @@ impl GraphReport {
                 .join(",");
             events.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                event.id,
-                event.kind,
+                encode_cell(&event.id),
+                encode_cell(&event.kind),
                 event.page,
-                event.voice,
-                event.status,
-                role_text,
-                clean(&event.sentence)
+                encode_cell(&event.voice),
+                encode_cell(&event.status),
+                encode_cell(&role_text),
+                encode_cell(&event.sentence)
             ));
             for (role, entity) in &event.roles {
                 roles.push_str(&format!("{}\t{}\t{}\n", event.id, role, entity));
@@ -176,15 +179,15 @@ impl GraphReport {
         for claim in &self.claims {
             claims.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                claim.id,
-                claim.pattern,
-                clean(&claim.subject),
-                claim.verb,
-                clean(&claim.object),
+                encode_cell(&claim.id),
+                encode_cell(&claim.pattern),
+                encode_cell(&claim.subject),
+                encode_cell(&claim.verb),
+                encode_cell(&claim.object),
                 claim.page,
-                claim.status,
-                clean(&claim.sentence),
-                clean(&claim.clause)
+                encode_cell(&claim.status),
+                encode_cell(&claim.sentence),
+                encode_cell(&claim.clause)
             ));
         }
         fs::write(dir.join("claims.tsv"), claims).map_err(|error| error.to_string())?;
@@ -686,6 +689,39 @@ pub(crate) fn speculative_event(sentence: &str, verb: &str) -> bool {
 mod tests {
     use super::*;
     use crate::index::Roster;
+
+    #[test]
+    fn a_multiline_graph_round_trips() {
+        let graph = GraphReport {
+            document_hash: 7,
+            events: vec![EventRow {
+                id: "e1".to_string(),
+                kind: "action".to_string(),
+                page: 1,
+                sentence: "a\nb\tc".to_string(),
+                roles: BTreeMap::from([("agent".to_string(), "a b".to_string())]),
+                voice: "active".to_string(),
+                status: "admitted".to_string(),
+            }],
+            claims: vec![ClaimRow {
+                id: "c1".to_string(),
+                pattern: "definition".to_string(),
+                subject: "a\tb".to_string(),
+                verb: "is".to_string(),
+                object: "c\nd".to_string(),
+                page: 1,
+                sentence: "a\nb is c".to_string(),
+                clause: "a\tb is c".to_string(),
+                status: "admitted".to_string(),
+            }],
+        };
+        let dir = std::env::temp_dir().join(format!("rheo-graph-rt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        graph.write(&dir).expect("write");
+        let loaded = GraphReport::load(&dir).expect("load");
+        assert_eq!(loaded, graph);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn graph_binds_roster_roles() {

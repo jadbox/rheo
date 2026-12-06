@@ -1494,6 +1494,11 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
                 .map(|pair| pair[1].as_str())
         };
         let cache = rest_flag("--cache-dir").or_else(|| rest_flag("--cache"));
+        // The library read is a cache by default: the second render is a graph
+        // and derived-knowledge hit, not a rebuild.
+        let reader_cache = cache
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
         let refresh = rest.iter().any(|a| a == "--refresh");
         let text_path = if doc_path.to_lowercase().ends_with(".pdf") {
             let progress = rheo_host::DocProgress::detect(
@@ -1522,6 +1527,7 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
             } else if let Some((wordnet, _)) = find_lexicons() {
                 cmd.arg("--wordnet").arg(wordnet);
             }
+            cmd.arg("--cache").arg(&reader_cache);
             if json_mode {
                 cmd.arg("--json");
             }

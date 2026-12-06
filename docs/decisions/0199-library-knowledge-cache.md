@@ -98,7 +98,8 @@ answer with a checkable-looking citation; the lexicon digest is mandatory.
   `rheo_effect::ENVELOPE_CONTRACT`; `KNOWLEDGE_VERSION = 1`.
 - `ops::compact_prose_with_knowledge` reuses the cached entailments, closure,
   and weed; a pack is refused with a cache (a pack is a premise source). The
-  graph, index, sentence ledger, and render still run.
+  graph is the second sidecar (below); the index, sentence ledger, and render
+  still run.
 - `rheo-read --compact --cache <dir>`: a full document caches; a
   `--chapter`/`--pages` slice rebuilds (its graph is a slice). Prints
   `knowledge: cached` or `knowledge: rebuilt`.
@@ -123,3 +124,36 @@ invariance render.
 
 Gates: `rheo-read` lib **194**, `compact_render` **47**, bin **4**; the
 pre-existing `bohm_gold` input loss is unchanged.
+
+### Graph sidecar (2026-12-06): the ask ledger was lossy for the render
+
+The full graph is the second measured phase (**4.37 s**). The first attempt
+reused the `--ask` ledger's `graph.manifest.tsv`/`claims.tsv`/`events.tsv`
+directly. It failed its own gate: `GraphReport::write` used `clean`, which
+flattens tabs and newlines, so the cached render changed
+(`candidate 1497 -> 583`, 187 claim diffs, `sound=false`). The ledger is a
+query view, not the render's graph.
+
+- `GraphReport` is now **graph-v2**: every string cell is
+  `encode_cell`/`decode_cell`, so tabs, newlines, and backslashes round-trip.
+  A v1 ledger refuses by name and rebuilds (`a_multiline_graph_round_trips`).
+- The compact caches only the **graph**, not the index. The index is 0.36 s and
+  its TSV is a query view; rebuilding it avoids a latent lossy cache. The
+  `--ask` ledger remains index+graph.
+- `rheo-read --compact --cache` loads the graph when `graph-v2` and the document
+  hash match; a `--chapter`/`--pages` slice rebuilds (its graph is a slice).
+- `CliProseRunner` now passes `--cache` with `knowledge::default_cache_dir()`
+  (`RHEO_ASK_CACHE` or `~/.cache/rheo-llm/ask`) when the user gives no flag, so
+  the global library condense is a cache hit on the second render. Test:
+  `a_library_condense_uses_the_reader_cache_without_a_flag`.
+
+| Run | Wall | Graph | Entailments | Weed |
+|---|---|---|---|---|
+| fresh | **23.75 s** | build **4.37 s** | 1.65 s | 4.21 s |
+| cached | **13.42 s** | **load 0.6 s** | 0 ms | 0 ms |
+
+The full 20-key JSON is again **byte-identical** (`equal True`): 4,087 claims,
+FNV **207a99d1183d037b**. Gates: `rheo-read` lib **196**, `compact_render`
+**47**, `scope` **8**, `consistency` **27+1**, `docs` **7**; the pre-existing
+`bohm_gold` input loss is unchanged. The render (~11.5–16.5 s) remains the next
+measured phase and is still not cached.

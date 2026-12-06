@@ -145,3 +145,43 @@ fn a_two_document_question_loads_one_scope() {
     assert_eq!(stdout.matches("--scope-text").count(), 2, "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_library_condense_uses_the_reader_cache_without_a_flag() {
+    let dir = fixture("condense-cache");
+    fs::write(dir.join("a.md"), "# Plan\nThe pump is off.\n").unwrap();
+    let log = dir.join("args.log");
+    let reader = dir.join("fake-reader.sh");
+    fs::write(
+        &reader,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \" $* \" in\n  *\" --json \"*) echo '{{\"invariance\":{{\"sound\":true}},\"compacted_text\":\"ok\"}}' ;;\n  *) echo 'ok' ;;\nesac\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&reader).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&reader, perms).unwrap();
+    }
+    let cache = dir.join("default-cache");
+    let out = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg("Condense a.md")
+        .current_dir(&dir)
+        .env("RHEO_READ_BIN", &reader)
+        .env("RHEO_ASK_CACHE", &cache)
+        .output()
+        .expect("ask");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let args = fs::read_to_string(&log).expect("args log");
+    let expected = format!("--cache {}", cache.display());
+    assert!(!args.lines().next().unwrap_or("").is_empty(), "{args}");
+    for line in args.lines() {
+        assert!(line.contains(&expected), "{line}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

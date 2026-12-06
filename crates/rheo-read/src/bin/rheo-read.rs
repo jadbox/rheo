@@ -1127,12 +1127,7 @@ fn load_ask_document(
     let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let cache_dir = cache
         .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+        .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
     let document_hash = index::document_hash(&text);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
@@ -1850,6 +1845,7 @@ fn run_compact(
     let wordnet_dir = resolve_default_wordnet(wordnet)?;
     let wordnet =
         WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))?;
+    let roster_path_hash = roster.as_deref().map(index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
         None => None,
@@ -1857,13 +1853,41 @@ fn run_compact(
     // A sidecar caches the reasoning, not the render. A chapter/page slice has
     // its own graph, so it rebuilds; a full document can reuse the body.
     let cache_dir = cache.map(std::path::PathBuf::from);
+    let document_hash = index::document_hash(&text);
+    let lexicon = rheo_read::wordnet::lexicon_digest(&wordnet_dir);
     let key = rheo_read::knowledge::KnowledgeKey::new(
-        index::document_hash(&text),
+        document_hash,
         rheo_read::knowledge::roster_digest(roster.as_ref()),
-        rheo_read::wordnet::lexicon_digest(&wordnet_dir),
+        lexicon,
         READER_VERSION,
     );
     let slice = chapter.is_some() || pages.is_some();
+    let ledger_dir = cache_dir.as_ref().map(|dir| {
+        dir.join(format!(
+            "ledger-{document_hash:016x}-{roster_path_hash:016x}-l{lexicon:016x}-v{READER_VERSION}"
+        ))
+    });
+    // The graph is the expensive sidecar (4.4 s). The index is cheap and its
+    // TSV form is a query view, so it is always rebuilt: a compact render needs
+    // the in-memory index, and a lossy round trip is not a cache.
+    let (cached_graph, graph_state) = match (&ledger_dir, slice) {
+        (Some(dir), false) => match graph::GraphReport::load(dir) {
+            Ok(graph) if graph.document_hash == document_hash => (Some(graph), Some("cached")),
+            Ok(_) => (None, Some("rebuild (document hash changed)")),
+            Err(error) => {
+                eprintln!("ledger: rebuild ({error})");
+                (None, Some("rebuild"))
+            }
+        },
+        _ => (None, None),
+    };
+    let options = ops::CompactOptions {
+        span_cut,
+        chapter,
+        pages,
+        condense,
+        core,
+    };
     let (knowledge, cached) = match &cache_dir {
         Some(dir) if !slice => match rheo_read::knowledge::load(&key.path(dir), &key) {
             rheo_read::knowledge::Loaded::Hit(knowledge) => (Some(knowledge), true),
@@ -1872,20 +1896,42 @@ fn run_compact(
         },
         _ => (None, false),
     };
-    let report = ops::compact_prose_with_knowledge(
-        &text,
-        &wordnet,
-        roster.as_ref(),
-        ops::CompactOptions {
-            span_cut,
-            chapter,
-            pages,
-            condense,
-            core,
-        },
-        None,
-        knowledge.as_ref(),
-    )?;
+    let report = if slice {
+        // A slice has its own graph; the compact builds the full index and the
+        // slice graph, so there is no full graph to load or write.
+        ops::compact_prose_with_knowledge(
+            &text,
+            &wordnet,
+            roster.as_ref(),
+            options,
+            None,
+            knowledge.as_ref(),
+        )?
+    } else {
+        let index = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+        let graph = match cached_graph {
+            Some(graph) => graph,
+            None => {
+                let graph = graph::build(&text, &index, &wordnet);
+                if let Some(dir) = &ledger_dir {
+                    graph.write(dir)?;
+                }
+                graph
+            }
+        };
+        ops::compact_prose_with_read(
+            &text,
+            &wordnet,
+            roster.as_ref(),
+            options,
+            None,
+            ops::CachedRead {
+                index: &index,
+                graph: &graph,
+                knowledge: knowledge.as_ref(),
+            },
+        )?
+    };
     if let Some(dir) = &cache_dir
         && !slice
         && !cached
@@ -1896,6 +1942,9 @@ fn run_compact(
             weed: report.weed_findings.clone(),
         };
         rheo_read::knowledge::save(&key.path(dir), &key, &body)?;
+    }
+    if let Some(state) = graph_state {
+        eprintln!("ledger: {state}");
     }
     if cache_dir.is_some() && !slice {
         eprintln!(
@@ -2241,12 +2290,7 @@ fn build_scope_documents(
     query::multidoc::check_scope_bounds(paths.len(), bytes)?;
     let cache_dir = cache
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|home| PathBuf::from(home).join(".cache/rheo-llm/ask"))
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+        .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
     let mut built = Vec::new();
     let mut hits = 0usize;
     let mut misses = 0usize;

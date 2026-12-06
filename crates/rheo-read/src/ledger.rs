@@ -15,6 +15,46 @@ pub(crate) fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+/// Encode a cell so tabs and newlines survive a TSV round trip. The reader's
+/// claims and sentences can span lines; a flattened cell is a different render.
+pub(crate) fn encode_cell(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The inverse of `encode_cell`. An unknown escape is kept verbatim.
+pub(crate) fn decode_cell(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 /// Read a TSV file, skipping blank and comment lines.
 pub(crate) fn tsv(path: PathBuf) -> Result<Vec<Vec<String>>, String> {
     let input =
@@ -59,4 +99,18 @@ pub(crate) fn slug(text: &str) -> String {
         }
     }
     out.trim_matches('_').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_cell, encode_cell};
+
+    #[test]
+    fn a_tab_and_a_newline_survive_one_tsv_round_trip() {
+        let text = "first line\nsecond\tcolumn\\end";
+        let encoded = encode_cell(text);
+        assert!(!encoded.contains('\n'));
+        assert!(!encoded.contains('\t'));
+        assert_eq!(decode_cell(&encoded), text);
+    }
 }

@@ -1653,6 +1653,14 @@ fn cut_ledger(cuts: &[Cut]) -> String {
     out
 }
 
+/// A read's attested graph and derived body, loaded from cache. The graph is
+/// the full document's; a chapter/page slice ignores it and rebuilds.
+pub struct CachedRead<'a> {
+    pub index: &'a index::IndexReport,
+    pub graph: &'a graph::GraphReport,
+    pub knowledge: Option<&'a DerivedKnowledge>,
+}
+
 /// The reader's derived body: the entailment edges, the class closure, and the
 /// weed receipts. It carries no rendered text. A sidecar may persist it; a
 /// derived edge is never `Observed`.
@@ -4519,14 +4527,59 @@ pub fn compact_prose_with_knowledge(
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
     knowledge: Option<&DerivedKnowledge>,
 ) -> Result<CompactReport, String> {
+    compact_prose_inner(text, wordnet, roster, opts, pack, knowledge, None)
+}
+
+/// The same reader with the full document's attested index and graph loaded
+/// from cache. The graph is reused only for a whole-document read; a slice has
+/// its own graph. The derived body is reused independently.
+pub fn compact_prose_with_read(
+    text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    opts: CompactOptions,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    read: CachedRead<'_>,
+) -> Result<CompactReport, String> {
+    compact_prose_inner(
+        text,
+        wordnet,
+        roster,
+        opts,
+        pack,
+        read.knowledge,
+        Some((read.index, read.graph)),
+    )
+}
+
+fn compact_prose_inner(
+    text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    opts: CompactOptions,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    knowledge: Option<&DerivedKnowledge>,
+    cached: Option<(&index::IndexReport, &graph::GraphReport)>,
+) -> Result<CompactReport, String> {
     if pack.is_some() && knowledge.is_some() {
         return Err("a knowledge cache does not carry a domain pack".to_string());
     }
     let profile = std::env::var_os("RHEO_PROFILE").is_some();
     let profile_start = std::time::Instant::now();
-    let full_index = index::build_filtered(text, roster, Some(wordnet));
+    let built_index;
+    let full_index: &index::IndexReport = match cached {
+        Some((index, _)) => index,
+        None => {
+            built_index = index::build_filtered(text, roster, Some(wordnet));
+            &built_index
+        }
+    };
     if profile {
-        eprintln!("profile index: {} ms", profile_start.elapsed().as_millis());
+        eprintln!(
+            "profile index: {} ms{}",
+            profile_start.elapsed().as_millis(),
+            if cached.is_some() { " (supplied)" } else { "" }
+        );
     }
     let graph_start = std::time::Instant::now();
     let term_counts: BTreeMap<String, usize> = full_index
@@ -4538,14 +4591,19 @@ pub fn compact_prose_with_knowledge(
         text: slice_text,
         scope_label,
         page_range,
-    } = slice_document(text, &full_index, opts.chapter, opts.pages)?;
+    } = slice_document(text, full_index, opts.chapter, opts.pages)?;
 
-    let slice_index = if scope_label.is_some() {
-        index::build_filtered(&slice_text, roster, Some(wordnet))
+    let built_slice_index;
+    let slice_index: &index::IndexReport = if scope_label.is_some() {
+        built_slice_index = index::build_filtered(&slice_text, roster, Some(wordnet));
+        &built_slice_index
     } else {
         full_index
     };
-    let mut slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    let mut slice_graph = match cached {
+        Some((_, graph)) if scope_label.is_none() => graph.clone(),
+        _ => graph::build(&slice_text, slice_index, wordnet),
+    };
     // The original ledger is the same for every candidate render; compute it
     // once, before a pack adds its cited premises.
     let base = invariance_base(&slice_text, &slice_graph);
