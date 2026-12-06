@@ -3070,6 +3070,54 @@ pub fn exportation_in(
     out
 }
 
+/// Material implication: `Either not A or B` gives the conditional `A -> B`.
+/// The one premise is the disjunction; the consequence is the conditional.
+pub fn material_implication(specs: &[Spec]) -> Vec<Derivation> {
+    material_implication_in(specs, |_, _| true)
+}
+
+pub fn material_implication_in(
+    specs: &[Spec],
+    _same_block: impl Fn(&Span, &Span) -> bool,
+) -> Vec<Derivation> {
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(disjunction) = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "disjunction")
+        else {
+            continue;
+        };
+        let left = disjunction.subject.trim();
+        let right = disjunction.object.trim();
+        let Some(antecedent) = negated_base(left) else {
+            continue;
+        };
+        if has_negation(right)
+            || !plausible_conditional(&antecedent)
+            || !plausible_conditional(right)
+        {
+            continue;
+        }
+        if !seen.insert((antecedent.clone(), right.to_string())) {
+            continue;
+        }
+        out.push(Derivation {
+            condition: antecedent,
+            premise: format!("Either {left} or {right}"),
+            consequent: right.to_string(),
+            rule_span: disjunction.span.clone(),
+            premise_span: disjunction.span.clone(),
+            extra_spans: Vec::new(),
+            stated: false,
+            rule: "material implication",
+        });
+    }
+    out
+}
+
 pub fn disjunctive_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     disjunctive_syllogism_in(specs, |_, _| true)
 }
@@ -3173,8 +3221,8 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 
 /// Every prose derivation: modus ponens, then modus tollens, then a
 /// demonstrative implication, then a hypothetical syllogism, then a
-/// contraposition, the two dilemmas, absorption, exportation, then a
-/// disjunctive syllogism. One entry per rule
+/// contraposition, the two dilemmas, absorption, exportation, material
+/// implication, then a disjunctive syllogism. One entry per rule
 /// and conclusion, each carrying its form and both citations.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
@@ -3193,6 +3241,7 @@ pub fn derivations_in(
     out.extend(destructive_dilemma_in(specs, &same_block));
     out.extend(absorption_in(specs, &same_block));
     out.extend(exportation_in(specs, &same_block));
+    out.extend(material_implication_in(specs, &same_block));
     out.extend(disjunctive_syllogism_in(specs, same_block));
     out
 }

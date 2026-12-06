@@ -565,7 +565,7 @@ Current capabilities:
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.
 
-**Seven inference forms, one fragment.** A guarded claim (`When C, S` or
+**Eight inference forms, one fragment.** A guarded claim (`When C, S` or
 `If C, then S`) and an asserted condition `C` derive `S` (modus ponens); the
 same conditional and an asserted `not S` derive `not C` (modus tollens). Two
 stated conditionals `A -> B` and `B -> C` derive the chain `A -> C`
@@ -579,7 +579,8 @@ receipt never loses a premise. A destructive dilemma (`A -> B`, `C -> D`,
 `not B or not D`) gives `not A or not C`; the negative disjunct is matched by
 its positive base, and all three supports are cited. Exportation
 (`(A and B) -> C`) gives `A -> (B -> C)`; the guard is a two-part conjunction.
-A
+Material implication (`Either not A or B`) gives `A -> B`; the disjunction is
+the premise. A
 proposition's identity is its subject and its predicate object; the auxiliary
 (copula or modal) carries tense and mood, not identity, so `will bark` and
 `did not bark` are the same proposition `the dog barks`. A negated subject, a
