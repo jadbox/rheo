@@ -18,7 +18,10 @@ mod resources;
 pub mod soft;
 pub mod update;
 
-pub use documents::{default_cache_dir, load_document, load_layout_document};
+pub use documents::{
+    DocProgress, default_cache_dir, load_document, load_document_to, load_document_with,
+    load_layout_document, load_layout_document_with,
+};
 pub use help::HelpReport;
 pub use plan::clean_action_prompt;
 pub use query::{QueryAnswer, QuerySession, answer, load, query};

@@ -79,9 +79,17 @@ struct Options {
     /// Cross-domain join: the Rust source and the declared `term<TAB>SYMBOL` map.
     constants: Option<String>,
     map_path: Option<String>,
+    /// Suppress the library source/attribution and extraction progress.
+    quiet: bool,
 }
 
 impl Options {
+    /// One progress decision for the whole question: `--quiet`/`--json` are
+    /// silent, a terminal gets an updating line, a pipe gets start/finish.
+    fn progress(&self) -> rheo_host::DocProgress {
+        rheo_host::DocProgress::detect(self.quiet, self.json)
+    }
+
     /// The question currently being answered. `ask` answers the list one at a
     /// time so a batch reports each result on its own.
     fn question(&self) -> &str {
@@ -1245,10 +1253,11 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     }
     autocorrect_questions(&mut options);
     if !assertions.is_empty() {
-        let source = load_document(
+        let source = load_document_with_progress(
             &options.document,
             options.cache_dir.as_deref(),
             options.refresh,
+            options.progress(),
         )
         .ok();
         for question in &mut options.questions {
@@ -1364,7 +1373,11 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
         let cache = rest_flag("--cache-dir").or_else(|| rest_flag("--cache"));
         let refresh = rest.iter().any(|a| a == "--refresh");
         let text_path = if doc_path.to_lowercase().ends_with(".pdf") {
-            let text = load_document(doc_path, cache, refresh)?;
+            let progress = rheo_host::DocProgress::detect(
+                rest.iter().any(|arg| arg == "--quiet"),
+                rest.iter().any(|arg| arg == "--json"),
+            );
+            let text = load_document_with_progress(doc_path, cache, refresh, progress)?;
             discovery_text(&text, cache)?
         } else {
             doc_path.to_string()
@@ -1623,10 +1636,11 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     {
         return ask_discover(&discovery_args(options));
     }
-    let text = load_document(
+    let text = load_document_with_progress(
         &options.document,
         options.cache_dir.as_deref(),
         options.refresh,
+        options.progress(),
     )?;
     let pages = parse_pages(&text);
     if pages.is_empty() {
@@ -2681,6 +2695,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         answer_cert,
         constants,
         map_path,
+        quiet,
     })
 }
 
@@ -3841,10 +3856,11 @@ fn autocorrect_questions(options: &mut Options) {
     if options.questions.is_empty() || !Path::new(&options.document).is_file() {
         return;
     }
-    let Ok(text) = load_document(
+    let Ok(text) = load_document_with_progress(
         &options.document,
         options.cache_dir.as_deref(),
         options.refresh,
+        options.progress(),
     ) else {
         return;
     };
@@ -4075,7 +4091,9 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     })?;
     // `rheo-read` reads text. Extract a PDF through the same cache `ask` uses.
     let document = if document.to_lowercase().ends_with(".pdf") {
-        let text = load_document(&document, cache.as_deref(), false)?;
+        let progress =
+            rheo_host::DocProgress::detect(quiet, rest.iter().any(|arg| arg == "--json"));
+        let text = load_document_with_progress(&document, cache.as_deref(), false, progress)?;
         discovery_text(&text, cache.as_deref())?
     } else {
         document
@@ -4620,7 +4638,27 @@ pub(crate) fn load_document(
     cache_dir: Option<&str>,
     refresh: bool,
 ) -> Result<String, String> {
-    rheo_host::load_document(path, cache_dir.map(Path::new), &pdf_script_path(), refresh)
+    load_document_with_progress(
+        path,
+        cache_dir,
+        refresh,
+        rheo_host::DocProgress::detect(false, false),
+    )
+}
+
+pub(crate) fn load_document_with_progress(
+    path: &str,
+    cache_dir: Option<&str>,
+    refresh: bool,
+    progress: rheo_host::DocProgress,
+) -> Result<String, String> {
+    rheo_host::load_document_with(
+        path,
+        cache_dir.map(Path::new),
+        &pdf_script_path(),
+        refresh,
+        progress,
+    )
 }
 
 /// Markers that name a document inside the prompt itself.

@@ -170,6 +170,20 @@ pages=$(pdfinfo "$input" | awk '/^Pages:/ { print $2; exit }')
 ((last >= first && last <= pages)) ||
     die "--last $last is outside $first..$pages"
 
+# Progress is one throttled updating line on a terminal, never per-page spam.
+# The host sets RHEO_PDF_PROGRESS=1 only when its own stderr is a TTY; because
+# it pipes the child's stderr to forward the `\r` bytes, it attests that with
+# RHEO_PDF_PROGRESS_HOST_TTY. A direct invocation still needs a real stderr TTY.
+progress=0
+if [[ ${RHEO_PDF_PROGRESS:-0} == 1 ]]; then
+    if [[ -t 2 || ${RHEO_PDF_PROGRESS_HOST_TTY:-0} == 1 ]]; then
+        progress=1
+    fi
+fi
+progress_every=${RHEO_PDF_PROGRESS_EVERY:-10}
+[[ $progress_every =~ ^[1-9][0-9]*$ ]] || progress_every=10
+total=$((last - first + 1))
+
 if [[ -z $output ]]; then
     output=${input%.[Pp][Dd][Ff]}.txt
 fi
@@ -231,6 +245,7 @@ started=$SECONDS
 case "$engine" in
     text)
         if ((layout)); then
+            ((progress)) && printf '\rextracting layout pages %d..%d' "$first" "$last" >&2
             pdftohtml -xml -stdout -i -f "$first" -l "$last" "$input" >"$work/layout.xml" 2>/dev/null
             cat >"$work/layout.py" <<'PY'
 import html
@@ -268,12 +283,21 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as source:
         print(text)
 PY
             python3 "$work/layout.py" "$work/layout.xml" >"$output"
+            ((progress)) && printf '\rextracting layout pages %d..%d\n' "$first" "$last" >&2
         else
             command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
             pdftotext -f "$first" -l "$last" "$input" - |
-                awk -v first="$first" 'BEGIN { RS = "\f" } {
+                awk -v first="$first" -v total="$total" -v progress="$progress" \
+                    -v every="$progress_every" 'BEGIN { RS = "\f" } {
                     printf "%s=== page %d ===\n%s\n",
                         (NR == 1 ? "" : "\f"), NR + first - 1, $0
+                    if (progress && NR <= total && (NR % every == 0 || NR == total)) {
+                        printf "\rextracting page %d/%d", NR, total > "/dev/stderr"
+                    }
+                } END {
+                    if (progress) {
+                        printf "\rextracting page %d/%d\n", total, total > "/dev/stderr"
+                    }
                 }' >"$output"
         fi
         ;;
@@ -289,7 +313,9 @@ PY
             python3 -c 'import easyocr' 2>/dev/null ||
                 die "easyocr is not installed: pip install easyocr"
         fi
-        echo "rendering pages $first..$last at ${dpi} DPI" >&2
+        if ((progress)); then
+            printf '\rrendering pages %d..%d at %d DPI' "$first" "$last" "$dpi" >&2
+        fi
         pdftoppm -f "$first" -l "$last" -r "$dpi" -gray -png "$input" "$work/page"
         shopt -s nullglob
         images=("$work"/page-*.png)
@@ -306,7 +332,10 @@ PY
                 number=$((10#$number))
                 page_txt=$work/page-$number.txt
                 done_pages=$((done_pages + 1))
-                printf 'ocr %d/%d page %d\n' "$done_pages" "$total" "$number" >&2
+                if ((progress)) &&
+                    ((done_pages % progress_every == 0 || done_pages == total)); then
+                    printf '\rextracting page %d/%d' "$done_pages" "$total" >&2
+                fi
                 if ! tesseract "$img" "${page_txt%.txt}" -l "$lang" --psm "$psm" \
                     -c preserve_interword_spaces=1 2>"$work/tesseract.err"; then
                     cat "$work/tesseract.err" >&2
@@ -318,6 +347,7 @@ PY
             done
         else
             python3 - "$lang" "${images[@]}" >"$output" <<'PY'
+import os
 import sys
 
 try:
@@ -338,7 +368,8 @@ aliases = {
 }
 lang = aliases.get(sys.argv[1], sys.argv[1])
 reader = easyocr.Reader([lang], gpu=gpu)
-print(f"easyocr: {lang}, gpu={gpu}", file=sys.stderr)
+if os.environ.get("RHEO_PDF_PROGRESS") == "1":
+    print(f"easyocr: {lang}, gpu={gpu}", file=sys.stderr)
 for index, path in enumerate(sys.argv[2:]):
     page = int(path.rsplit("-", 1)[1].split(".")[0])
     prefix = "" if index == 0 else "\f"
@@ -346,6 +377,9 @@ for index, path in enumerate(sys.argv[2:]):
     for line in reader.readtext(path, detail=0, paragraph=True):
         print(line)
 PY
+        fi
+        if ((progress)); then
+            printf '\rextracting page %d/%d\n' "$total" "$total" >&2
         fi
         ;;
 esac

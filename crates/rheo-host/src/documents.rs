@@ -3,8 +3,38 @@
 
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// How an extraction reports progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocProgress {
+    /// `--quiet` or `--json`: no progress lines and no script updates.
+    Off,
+    /// A pipe: one `extracting:` line and one `cache:` line.
+    Lines,
+    /// A terminal: one throttled updating line owned by the script.
+    Tty,
+}
+
+impl DocProgress {
+    /// Decide once, at the CLI boundary. `--quiet`/`--json` win; otherwise a
+    /// terminal gets an updating line and a pipe gets start/finish lines.
+    pub fn detect(quiet: bool, json: bool) -> Self {
+        if quiet || json {
+            Self::Off
+        } else if std::io::stderr().is_terminal() {
+            Self::Tty
+        } else {
+            Self::Lines
+        }
+    }
+
+    fn script_flag(self) -> &'static str {
+        if self == Self::Tty { "1" } else { "0" }
+    }
+}
 
 pub fn load_document(
     path: &str,
@@ -12,7 +42,24 @@ pub fn load_document(
     pdf_script: &Path,
     refresh: bool,
 ) -> Result<String, String> {
-    load_pdf(path, cache_dir, pdf_script, refresh, false)
+    load_document_with(path, cache_dir, pdf_script, refresh, DocProgress::Lines)
+}
+
+pub fn load_document_with(
+    path: &str,
+    cache_dir: Option<&Path>,
+    pdf_script: &Path,
+    refresh: bool,
+    progress: DocProgress,
+) -> Result<String, String> {
+    load_document_to(
+        path,
+        cache_dir,
+        pdf_script,
+        refresh,
+        progress,
+        &mut std::io::stderr(),
+    )
 }
 
 /// The same PDF pipeline, in layout mode: each line keeps its x/y and font
@@ -23,15 +70,47 @@ pub fn load_layout_document(
     pdf_script: &Path,
     refresh: bool,
 ) -> Result<String, String> {
-    load_pdf(path, cache_dir, pdf_script, refresh, true)
+    load_layout_document_with(path, cache_dir, pdf_script, refresh, DocProgress::Lines)
 }
 
-fn load_pdf(
+pub fn load_layout_document_with(
+    path: &str,
+    cache_dir: Option<&Path>,
+    pdf_script: &Path,
+    refresh: bool,
+    progress: DocProgress,
+) -> Result<String, String> {
+    load_pdf_to(
+        path,
+        cache_dir,
+        pdf_script,
+        refresh,
+        true,
+        progress,
+        &mut std::io::stderr(),
+    )
+}
+
+/// The testable seam: progress is written to `ui`, not directly to stderr.
+pub fn load_document_to<W: Write>(
+    path: &str,
+    cache_dir: Option<&Path>,
+    pdf_script: &Path,
+    refresh: bool,
+    progress: DocProgress,
+    ui: &mut W,
+) -> Result<String, String> {
+    load_pdf_to(path, cache_dir, pdf_script, refresh, false, progress, ui)
+}
+
+fn load_pdf_to<W: Write>(
     path: &str,
     cache_dir: Option<&Path>,
     pdf_script: &Path,
     refresh: bool,
     layout: bool,
+    progress: DocProgress,
+    ui: &mut W,
 ) -> Result<String, String> {
     let source = Path::new(path);
     if !source.is_file() {
@@ -66,22 +145,72 @@ fn load_pdf(
                 pdf_script.display()
             ));
         }
-        eprintln!("extracting{}: {path}", if layout { " layout" } else { "" });
+        if progress == DocProgress::Lines {
+            let _ = writeln!(
+                ui,
+                "extracting{}: {path}",
+                if layout { " layout" } else { "" }
+            );
+            let _ = ui.flush();
+        }
         // Write beside the cache entry, not into it: a killed extraction must
         // not look like a cached document to the next question.
         let partial = PathBuf::from(format!("{}.part", output.display()));
         let _ = fs::remove_file(&partial);
         let mut command = Command::new("bash");
-        command.arg(pdf_script).arg("--output").arg(&partial);
+        command
+            .arg(pdf_script)
+            .arg("--output")
+            .arg(&partial)
+            .env("RHEO_PDF_PROGRESS", progress.script_flag())
+            // The child's stderr is piped (so the host can forward the `\r`
+            // updates), so it is not itself a TTY. This flag attests that the
+            // host's own stderr was a terminal when it chose `Tty`.
+            .env(
+                "RHEO_PDF_PROGRESS_HOST_TTY",
+                if progress == DocProgress::Tty {
+                    "1"
+                } else {
+                    "0"
+                },
+            );
         if layout {
             command.arg("--layout");
         }
-        let status = command
-            .arg(source)
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .status()
-            .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
+        let status = if progress == DocProgress::Tty {
+            // The script owns the one updating line; forward its raw bytes so
+            // the `\r` updates reach the terminal unchanged.
+            let mut child = command
+                .arg(source)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
+            if let Some(mut stderr) = child.stderr.take() {
+                let mut buffer = [0u8; 4096];
+                loop {
+                    match stderr.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            let _ = ui.write_all(&buffer[..read]);
+                            let _ = ui.flush();
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+            }
+            child
+                .wait()
+                .map_err(|error| format!("pdf-to-text.sh: {error}"))?
+        } else {
+            command
+                .arg(source)
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .status()
+                .map_err(|error| format!("pdf-to-text.sh: {error}"))?
+        };
         if !status.success() {
             let _ = fs::remove_file(&partial);
             return Err(format!("pdf-to-text.sh failed with {status}"));
@@ -91,7 +220,10 @@ fn load_pdf(
             format!("{}: {error}", output.display())
         })?;
         trim_cache(&cache, &output, CACHE_LIMIT);
-        eprintln!("cache: {}", output.display());
+        if progress == DocProgress::Lines {
+            let _ = writeln!(ui, "cache: {}", output.display());
+            let _ = ui.flush();
+        }
     }
     fs::read_to_string(&output).map_err(|error| format!("{}: {error}", output.display()))
 }
