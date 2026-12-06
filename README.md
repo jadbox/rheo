@@ -216,6 +216,14 @@ cargo build --release
   --mcp 'docs=npx -y @modelcontextprotocol/server-filesystem /srv/docs'
 ```
 
+A prose span edit is an exact-word transform with a certificate: only the
+matched spans change, and the diff is the receipt.
+
+```bash
+./rheo ask --root . 'replace "dogs" with "cats" in notes.md'
+./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'
+```
+
 Point any OpenAI client at it:
 
 ```bash

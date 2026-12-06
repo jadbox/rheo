@@ -14,6 +14,7 @@ path = "src/main.rs"
 rheo-ts = { path = "../rheo-ts" }
 rheo-rust = { path = "../rheo-rust" }
 rheo-code = { path = "../rheo-code" }
+rheo-tool = { path = "../rheo-tool" }
 plugin-formalities = { path = "../plugin-formalities" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-py = { path = "../rheo-py" }

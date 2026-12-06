@@ -1954,8 +1954,15 @@ impl Server {
             Ok(target) => target,
             Err(reason) => return Intent::Refuse(reason),
         };
+        let cited = request.path.display().to_string();
         let matcher = rheo_code::transform::matcher::Matcher::exact_word(request.find.clone());
-        let plan = match rheo_code::transform::plan_path(&target, matcher, &request.replace, 1000) {
+        let plan = match rheo_code::transform::plan_cited(
+            &target,
+            std::path::Path::new(&cited),
+            matcher,
+            &request.replace,
+            1000,
+        ) {
             Ok(plan) => plan,
             Err(refusal) => return Intent::Refuse(refusal.to_string()),
         };
@@ -1963,28 +1970,11 @@ impl Server {
             Ok(certificate) => certificate,
             Err(refusal) => return Intent::Refuse(refusal.to_string()),
         };
-        let target_text = target.display().to_string();
-        let spec = json!({
-            "claim": certificate.spec.claim,
-            "file": target_text,
-            "matches": certificate.spec.matches.len(),
-            "postcondition": {
-                "old": certificate.spec.postcondition.old,
-                "new": certificate.spec.postcondition.new,
-            },
-            "before": format!("{:016x}", certificate.before_hash),
-            "after": format!("{:016x}", certificate.after_hash),
-        });
-        let envelope = rheo_effect::Envelope::artifact(
-            Some(target_text.clone()),
-            rheo_effect::Basis::Explicit {
-                target: target_text.clone(),
-            },
-            serde_json::to_string(&spec).unwrap_or_default(),
-            certificate.diff,
-            vec![rheo_effect::Basis::Explicit { target: target_text }],
-        );
-        Intent::Direct(serde_json::from_str(&envelope.render()).unwrap_or(Value::Null))
+        // The citation is the path the request named, not the absolute path,
+        // so the CLI and the service print the same envelope.
+        Intent::Direct(
+            serde_json::from_str(&certificate.envelope(&cited)).unwrap_or(Value::Null),
+        )
     }
 
     /// Execute one reserved MCP lookup and project its bytes as `External`.

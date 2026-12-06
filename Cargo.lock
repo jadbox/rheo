@@ -616,6 +616,7 @@ dependencies = [
  "rheo-rust",
  "rheo-serve",
  "rheo-simplify",
+ "rheo-tool",
  "rheo-ts",
  "serde_json",
  "world-plugin",
@@ -625,10 +626,12 @@ dependencies = [
 name = "rheo-code"
 version = "0.1.0"
 dependencies = [
+ "rheo-effect",
  "rheo-py",
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",
+ "serde_json",
 ]
 
 [[package]]

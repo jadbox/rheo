@@ -1148,6 +1148,76 @@ fn multiple_questions(args: &[String]) -> bool {
 /// A construction the grammar does not recognize is answered by the goal
 /// boundary in `ask_one`, before any source is resolved. A recognized goal is
 /// still the build plugin's plan and refuses nothing here.
+/// A prose replace is the same certificate on the CLI and the service: parse,
+/// guard the path under `--root`, plan, verify, write, print the envelope.
+fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Ok(None);
+    };
+    let request = match rheo_code::transform::intent::parse(&common.prompt) {
+        Ok(request) => request,
+        Err(refusal) if refusal.code != "intent_shape" => {
+            return Ok(Some(transform_refusal(&common, refusal)));
+        }
+        Err(_) => return Ok(None),
+    };
+    let root = common.root.clone().unwrap_or_else(|| PathBuf::from("."));
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let target = match rheo_tool::policy::guard_path(&root, &request.path) {
+        Ok(target) => target,
+        Err(reason) => {
+            return Ok(Some(transform_refusal(
+                &common,
+                rheo_code::transform::Refusal::new("path", reason),
+            )));
+        }
+    };
+    let cited = request.path.display().to_string();
+    let matcher = rheo_code::transform::matcher::Matcher::exact_word(request.find.clone());
+    let plan = match rheo_code::transform::plan_cited(
+        &target,
+        Path::new(&cited),
+        matcher,
+        &request.replace,
+        1000,
+    ) {
+        Ok(plan) => plan,
+        Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
+    };
+    let certificate = match rheo_code::transform::apply_to_path(&plan) {
+        Ok(certificate) => certificate,
+        Err(refusal) => return Ok(Some(transform_refusal(&common, refusal))),
+    };
+    if common.json {
+        println!("{}", certificate.envelope(&cited));
+    } else {
+        println!(
+            "patched: {cited} ({} matches)",
+            certificate.spec.matches.len()
+        );
+        print!("{}", certificate.diff);
+    }
+    Ok(Some(ExitCode::SUCCESS))
+}
+
+fn transform_refusal(common: &crate::route::Common, refusal: rheo_code::transform::Refusal) -> ExitCode {
+    if common.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "refused",
+                "reason_code": refusal.code,
+                "reason": refusal.detail,
+            })
+        );
+    } else {
+        println!("refused: {refusal}");
+    }
+    ExitCode::from(2)
+}
+
 fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Ok(None);
@@ -1172,6 +1242,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(code) = maybe_transform(args)? {
+        return Ok(code);
     }
     if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);

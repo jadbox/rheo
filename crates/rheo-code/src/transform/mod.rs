@@ -55,6 +55,8 @@ pub struct TransformSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub spec: TransformSpec,
+    /// The bytes the plan reads and writes.
+    pub path: PathBuf,
     pub before_text: String,
     pub before_hash: u64,
     pub replacement: String,
@@ -68,6 +70,41 @@ pub struct Certificate {
     pub after_hash: u64,
     pub diff: String,
     pub rendered: String,
+}
+
+impl Certificate {
+    /// The certificate projection every surface prints: the claim, the match
+    /// count, the postcondition, and the content hashes.
+    pub fn projection(&self, file: &str) -> serde_json::Value {
+        serde_json::json!({
+            "claim": self.spec.claim,
+            "file": file,
+            "matches": self.spec.matches.len(),
+            "postcondition": {
+                "old": self.spec.postcondition.old,
+                "new": self.spec.postcondition.new,
+            },
+            "before": format!("{:016x}", self.before_hash),
+            "after": format!("{:016x}", self.after_hash),
+        })
+    }
+
+    /// The one artifact envelope for a transform: the spec and the diff.
+    pub fn envelope(&self, file: &str) -> String {
+        let spec = serde_json::to_string(&self.projection(file)).unwrap_or_default();
+        rheo_effect::Envelope::artifact(
+            Some(file.to_string()),
+            rheo_effect::Basis::Explicit {
+                target: file.to_string(),
+            },
+            spec,
+            self.diff.clone(),
+            vec![rheo_effect::Basis::Explicit {
+                target: file.to_string(),
+            }],
+        )
+        .render()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +150,21 @@ pub fn plan_path(
 ) -> Result<Plan, Refusal> {
     let text = read_text(path)?;
     plan_text(path, &text, matcher, replacement, limit)
+}
+
+/// Plan over `path`, but cite the path the request named. The CLI and the
+/// service root differently; the citation must not.
+pub fn plan_cited(
+    path: &Path,
+    cited: &Path,
+    matcher: Matcher,
+    replacement: &str,
+    limit: usize,
+) -> Result<Plan, Refusal> {
+    let text = read_text(path)?;
+    let mut plan = plan_text(cited, &text, matcher, replacement, limit)?;
+    plan.path = path.to_path_buf();
+    Ok(plan)
 }
 
 /// Plan a transform over text already in memory.
@@ -164,6 +216,7 @@ pub fn plan_text(
     };
     Ok(Plan {
         spec,
+        path: path.to_path_buf(),
         before_text: text.to_string(),
         before_hash: fnv(text.as_bytes()),
         replacement: replacement.to_string(),
@@ -214,10 +267,10 @@ pub fn apply(plan: &Plan, current: &str) -> Result<Certificate, Refusal> {
 
 /// Apply a plan to its file and write the result. A refusal writes nothing.
 pub fn apply_to_path(plan: &Plan) -> Result<Certificate, Refusal> {
-    let current = read_text(&plan.spec.file)?;
+    let current = read_text(&plan.path)?;
     let certificate = apply(plan, &current)?;
-    std::fs::write(&plan.spec.file, &certificate.rendered)
-        .map_err(|error| Refusal::new("write", format!("{}: {error}", plan.spec.file.display())))?;
+    std::fs::write(&plan.path, &certificate.rendered)
+        .map_err(|error| Refusal::new("write", format!("{}: {error}", plan.path.display())))?;
     Ok(certificate)
 }
 
