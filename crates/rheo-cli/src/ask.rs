@@ -4331,6 +4331,7 @@ Options:
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --suggest          Ask for answerable questions instead of an answer
       --json             Machine-readable answer: status, reason, rows
+      --quiet            Suppress the library source/attribution on stderr
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won (discovery/scope)
   -p, --question Q       Ask another question in the same invocation
