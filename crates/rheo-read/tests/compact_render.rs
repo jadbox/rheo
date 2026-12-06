@@ -1838,6 +1838,54 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
     assert_eq!(cut.retained.len(), 0);
 }
 
+/// The 40-doc gold corpus: every span cut is sound (0 claim/event/number
+/// diffs) and the mean is at the measured 8.79% ceiling, not a class whitelist.
+#[test]
+fn the_gold_corpus_span_cut_is_sound_and_near_the_ceiling() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let mut docs = 0usize;
+    let mut sum = 0u64;
+    let mut min = u32::MAX;
+    let mut max = 0u32;
+    for entry in fs::read_dir(gold_dir()).expect("gold dir") {
+        let path = entry.expect("entry").path();
+        if !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("doc-") && name.ends_with(".md"))
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("gold doc");
+        let report = compact_prose(
+            &text,
+            wordnet,
+            None,
+            CompactOptions {
+                span_cut: true,
+                ..CompactOptions::default()
+            },
+        )
+        .expect("compact a gold doc");
+        let cut = report.span_cut.expect("span cut requested");
+        assert!(cut.sound, "{}: {:?}", path.display(), cut.refusal);
+        assert!(cut.diffs.is_empty(), "{}: {:?}", path.display(), cut.diffs);
+        docs += 1;
+        sum += u64::from(cut.reduction_bps);
+        min = min.min(cut.reduction_bps);
+        max = max.max(cut.reduction_bps);
+    }
+    assert_eq!(docs, 40, "the gold corpus has 40 documents");
+    let mean = sum / docs as u64;
+    eprintln!("span-cut: {docs} sound, mean {mean} bps, min {min}, max {max}");
+    assert!(
+        mean >= 850,
+        "the span cut mean is {mean} bps, below the 8.5% floor"
+    );
+}
+
 /// A real gold document's span cut is sound and removes close to a tenth of
 /// its bytes. This is the clean-corpus ceiling, not a lossy class whitelist.
 /// The floor is 8.4%: admitting the three `must` requirements and the
