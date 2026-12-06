@@ -1326,10 +1326,11 @@ impl Server {
                 None
             };
             let mut scope_documents = documents.clone();
-            if let Some(path) = &library
-                && let Ok(text) = std::fs::read_to_string(path)
+            if let Some(scope) = &library
+                && let Ok(text) = std::fs::read_to_string(&scope.path)
             {
-                let name = path
+                let name = scope
+                    .path
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or("library")
@@ -1353,7 +1354,11 @@ impl Server {
                     // sentence pair is the named fallback when no reader is
                     // available. The receipt keeps both citations.
                     let receipt = self
-                        .reader_pack(&documents, library.as_deref(), fact)
+                        .reader_pack(
+                            &documents,
+                            library.as_ref().map(|scope| scope.path.as_path()),
+                            fact,
+                        )
                         .and_then(|report| report.receipt)
                         .map(|receipt| format!("{receipt}\n(document {})", document.name))
                         .unwrap_or_else(|| {
@@ -1876,6 +1881,25 @@ impl Server {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
+        }
+        // No attachment and no configured reader: the ranked global-library
+        // entry is the document. The answer names the entry.
+        if documents.is_empty()
+            && target.is_none()
+            && let Some(scope) = self.library_scope(question)
+        {
+            let source = scope.path.to_string_lossy().to_string();
+            return match self.reader_answer(&source, question, documents, None, json) {
+                Ok(answer) => {
+                    let named = if json {
+                        answer
+                    } else {
+                        format!("source: library {}\n{answer}", scope.entry)
+                    };
+                    Ok(Intent::Observed(named))
+                }
+                Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
+            };
         }
         Ok(Intent::Refuse(
             "rheo-llm is an exact engine, not a generative model. Send a JSON \
@@ -4489,6 +4513,14 @@ struct SimplifyOutcome {
     sound: bool,
 }
 
+/// The automatic library selection: the entry name for attribution and the
+/// absolute text path for the reader.
+#[derive(Clone, Debug)]
+struct LibraryScope {
+    entry: String,
+    path: std::path::PathBuf,
+}
+
 /// One reader pack response: the first receipt and the two counts that prove
 /// a shared content key entered once.
 struct PackReport {
@@ -4857,13 +4889,16 @@ impl Server {
     /// the reader for the pack receipt and returns it.
     /// The automatic global-library scope: the same ranked entry the CLI
     /// selects, when no configured reader source exists.
-    fn library_scope(&self, question: &str) -> Option<std::path::PathBuf> {
+    fn library_scope(&self, question: &str) -> Option<LibraryScope> {
         if self.reader.is_some() || !self.host.library_enabled() {
             return None;
         }
         rheo_library::resolve_question(question, 5)
             .ok()
-            .map(|outcome| outcome.winner_path)
+            .map(|outcome| LibraryScope {
+                entry: outcome.winner_relpath,
+                path: outcome.winner_path,
+            })
     }
 
     /// The reader's own pack proof for one declared claim against the session
@@ -5938,6 +5973,61 @@ mod tests {
             .expect("content");
         assert!(content.contains("contradicts observed"), "{content}");
         assert!(content.contains("door.md"), "{content}");
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_plain_question_answers_from_the_automatic_library_entry() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-auto-answer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        fs::create_dir_all(&library_dir).unwrap();
+        fs::write(library_dir.join("door.md"), "The door is open.\n").unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        if reader_binary().is_none() {
+            eprintln!("skip: no rheo-read binary");
+            unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let messages = json!([
+            {"role": "user", "content": "What is the door?"}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            content.contains("source: library door.md"),
+            "{content}"
+        );
+        assert!(content.contains("definition: door = open"), "{content}");
+        assert!(!content.contains("exact engine"), "{content}");
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
     }
