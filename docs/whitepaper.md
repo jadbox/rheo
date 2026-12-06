@@ -1494,6 +1494,13 @@ not exist is a named refusal. The CLI and the service share that grammar before
 any parser; the typed `Request`/`Target` seam is the next step, while the
 profile reader stays CLI-owned (the service passes its envelope through).
 
+**An external tool result is External.** A catalog tool's bytes are quoted as
+`Basis::External { tool, uri }`, never `Observed` or `Attested`; a tool result
+never enters the document ledger or a `.rheom`. Selection is exact-name, the
+arguments are schema-checked, and URL/path policy runs before the call; an
+undeclared tool, a missing or mistyped argument, a private URL, or a path that
+escapes the root refuses by name. MCP discovery and the planner are later.
+
 **The project is the same fold at the directory altitude.** A directory prompt
 is not a new verb: `ask -p "condense ./"` reads the project's own guide
 (`README.md`, the whitepaper in the root or `docs/`) and prints the operation
