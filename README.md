@@ -225,6 +225,10 @@ with `--write` (or say `and overwrite`).
 ./rheo ask --root . --write 'replace "dogs" with "cats" in notes.md'    # apply
 ./rheo ask --root . --json 'replace "dogs" with "cats" in notes.md'     # envelope
 
+# A download is validated before it writes: public URL, byte cap,
+# content/extension match, then a re-read hash. The agent fetches the bytes.
+./rheo ask --root . '{"tool":"download","arguments":{"url":"https://example.com/a.html","filePath":"a.html","content":"<h1>hi</h1>"}}'
+
 # The harness's local read tools execute under --root and return envelopes.
 ./rheo ask --root . --json '{"tool":"read","arguments":{"filePath":"notes.md"}}'
 ./rheo ask --root . '{"tool":"grep","arguments":{"pattern":"dogs"}}'

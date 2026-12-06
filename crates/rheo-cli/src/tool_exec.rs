@@ -39,6 +39,7 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
         Capability::FileRead => read(&common, &root, &arguments),
         Capability::Grep => grep(&common, &root, &arguments),
         Capability::Glob => glob(&common, &root, &arguments),
+        Capability::Download => download(&common, &root, &arguments),
         Capability::WebFetch | Capability::WebSearch => {
             if common.json {
                 println!("{}", json!({"tool": name, "arguments": arguments}));
@@ -165,6 +166,30 @@ fn glob(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
         }
     }
     emit(common, pattern.to_string(), rows, lines.join("\n"))
+}
+
+fn download(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
+    let (Some(url), Some(file), Some(content)) = (
+        arguments.get("url").and_then(Value::as_str),
+        arguments.get("filePath").and_then(Value::as_str),
+        arguments.get("content").and_then(Value::as_str),
+    ) else {
+        return refuse(common, "schema", "schema: missing url, filePath, or content");
+    };
+    let download = match rheo_tool::download::prepare(url, file, content) {
+        Ok(download) => download,
+        Err(refusal) => return refuse(common, refusal.code, &refusal.detail),
+    };
+    let written = match rheo_tool::download::write(root, &download) {
+        Ok(written) => written,
+        Err(refusal) => return refuse(common, refusal.code, &refusal.detail),
+    };
+    if common.json {
+        println!("{}", written.envelope());
+    } else {
+        println!("{}", written.describe());
+    }
+    ExitCode::SUCCESS
 }
 
 fn emit(

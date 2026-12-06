@@ -288,3 +288,117 @@ fn the_cli_and_the_service_select_the_same_tool_call() {
     assert_eq!(cli["arguments"], arguments);
     let _ = fs::remove_dir_all(Path::new(&dir));
 }
+
+/// A one-shot HTTP server standing in for the agent's fetch. The URL Rheo is
+/// given is public; the bytes are local, so this is a synthetic byte source,
+/// not a claim about the network identity.
+fn fake_server(body: &'static str) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fake server");
+    let address = listener.local_addr().expect("address");
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request = [0u8; 1024];
+        let _ = stream.read(&mut request);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).expect("write");
+    });
+    (format!("http://{address}/a.html"), handle)
+}
+
+fn fetch(address: &str) -> String {
+    let authority = address
+        .strip_prefix("http://")
+        .expect("http")
+        .split('/')
+        .next()
+        .expect("authority");
+    let mut stream = TcpStream::connect(authority).expect("connect");
+    stream
+        .write_all(
+            format!("GET /a.html HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .expect("request");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read");
+    response
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_string())
+        .expect("body")
+}
+
+#[test]
+fn the_cli_and_the_service_write_the_same_download() {
+    let (address, server) = fake_server("<h1>hi</h1>");
+    let body = fetch(&address);
+    server.join().expect("server");
+
+    let dir = scratch("download-parity");
+    let port = free_port();
+    let bind = format!("127.0.0.1:{port}");
+    let state = dir.join("state");
+    let started = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LIBRARY_DIR", dir.join("library"))
+        .args(["serve", "start", "--bind", &bind, "--root"])
+        .arg(&dir)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--log")
+        .arg(dir.join("serve.log"))
+        .args(["--no-library"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("serve start");
+    assert!(
+        started.status.success(),
+        "start failed: {}{}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&started.stderr)
+    );
+    wait_for_health(&bind);
+
+    let prompt = json!({
+        "tool": "download",
+        "arguments": {
+            "url": "https://example.com/a.html",
+            "filePath": "a.html",
+            "content": body,
+        }
+    })
+    .to_string();
+
+    let cli_output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--root"])
+        .arg(&dir)
+        .args(["--json", &prompt])
+        .output()
+        .expect("cli");
+    assert!(
+        cli_output.status.success(),
+        "cli failed: {}",
+        String::from_utf8_lossy(&cli_output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&cli_output.stdout).expect("cli envelope");
+    assert_eq!(cli["source"]["kind"], "external", "{cli}");
+    assert_eq!(cli["source"]["tool"], "download");
+    assert_eq!(
+        fs::read_to_string(dir.join("a.html")).expect("cli file"),
+        "<h1>hi</h1>"
+    );
+    fs::remove_file(dir.join("a.html")).expect("reset");
+
+    let service = chat(&bind, &prompt, rheo_tool::harness::tools());
+    let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["serve", "stop", "--bind", &bind, "--state-dir"])
+        .arg(&state)
+        .status();
+    assert_eq!(cli, service);
+    assert_eq!(
+        fs::read_to_string(dir.join("a.html")).expect("service file"),
+        "<h1>hi</h1>"
+    );
+    let _ = fs::remove_dir_all(Path::new(&dir));
+}

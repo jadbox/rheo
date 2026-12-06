@@ -23,6 +23,7 @@ const CAPABILITIES: &[(&str, Capability)] = &[
     ("glob", Capability::Glob),
     ("grep", Capability::Grep),
     ("bash", Capability::Shell),
+    ("download", Capability::Download),
 ];
 
 /// Who declared the tool.
@@ -63,6 +64,8 @@ pub enum Capability {
     Grep,
     /// A shell command; the harness owns execution.
     Shell,
+    /// A validated external byte download, written under the root.
+    Download,
     /// A native engine tool.
     Native,
     /// A declared tool with no first-slice policy.
@@ -79,6 +82,7 @@ impl Capability {
             Self::Glob => "glob",
             Self::Grep => "grep",
             Self::Shell => "shell",
+            Self::Download => "download",
             Self::Native => "native",
             Self::Other => "other",
         }

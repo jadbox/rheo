@@ -111,3 +111,41 @@ fn an_undeclared_tool_refuses_and_a_web_tool_is_a_call() {
     assert!(stdout.contains("the agent executes this tool"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_download_writes_after_the_binary_check() {
+    let dir = scratch("download");
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"download","arguments":{"url":"https://example.com/a.html","filePath":"a.html","content":"<h1>hi</h1>"}}"#,
+        true,
+    );
+    assert_eq!(code, 0, "{stdout}");
+    let envelope: Value = serde_json::from_str(&stdout).expect("download envelope");
+    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
+    assert_eq!(envelope["source"]["tool"], "download");
+    assert_eq!(
+        fs::read_to_string(dir.join("a.html")).expect("file"),
+        "<h1>hi</h1>"
+    );
+
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"download","arguments":{"url":"https://example.com/a.png","filePath":"a.png","content":"hello"}}"#,
+        true,
+    );
+    assert_eq!(code, 2, "{stdout}");
+    let refusal: Value = serde_json::from_str(&stdout).expect("refusal");
+    assert_eq!(refusal["reason_code"], "content_mismatch");
+    assert!(!dir.join("a.png").exists());
+
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"download","arguments":{"url":"http://127.0.0.1/a.html","filePath":"b.html","content":"hi"}}"#,
+        true,
+    );
+    assert_eq!(code, 2, "{stdout}");
+    let refusal: Value = serde_json::from_str(&stdout).expect("refusal");
+    assert_eq!(refusal["reason_code"], "private_url");
+    let _ = fs::remove_dir_all(&dir);
+}

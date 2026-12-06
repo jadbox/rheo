@@ -1939,6 +1939,29 @@ impl Server {
         )
     }
 
+    /// Validate fetched bytes, write them under the root, and verify the file.
+    fn download_call(&self, arguments: &Value) -> Result<Intent, String> {
+        let url = arguments
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "schema: missing url".to_string())?;
+        let file = arguments
+            .get("filePath")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "schema: missing filePath".to_string())?;
+        let content = arguments
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "schema: missing content".to_string())?;
+        let download = rheo_tool::download::prepare(url, file, content)
+            .map_err(|refusal| refusal.to_string())?;
+        let written = rheo_tool::download::write(self.host.root(), &download)
+            .map_err(|refusal| refusal.to_string())?;
+        Ok(Intent::Direct(
+            serde_json::from_str(&written.envelope()).unwrap_or(Value::Null),
+        ))
+    }
+
     /// Execute one reserved MCP lookup and project its bytes as `External`.
     /// The explicit request names one tool, so it is the primary lookup.
     fn mcp_call(&self, name: &str, arguments: Value) -> Result<Intent, String> {
@@ -1999,6 +2022,9 @@ impl Server {
         // A discovered MCP tool is service-executed: the client cannot reach
         // the operator's server, so the service calls it and returns an
         // `External` envelope. A client-declared tool stays a tool call.
+        if spec.capability == tooling::catalog::Capability::Download {
+            return self.download_call(&arguments).map(Some);
+        }
         if spec.origin == tooling::catalog::Origin::Mcp {
             return self.mcp_call(&spec.name, arguments).map(Some);
         }

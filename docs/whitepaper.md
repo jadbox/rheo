@@ -1496,6 +1496,8 @@ profile reader stays CLI-owned (the service passes its envelope through).
 
 **Every safety claim is a falsifier.** Out-of-grammar calls no tool; an undeclared tool, a private URL, a path that escapes the root, a resource method used as a tool, and text masquerading as an image each refuse by name; selection is deterministic, with no model in the path. The gate asserts them together against a real service.
 
+**A download is validated bytes, not a socket.** The agent fetches; Rheo checks the URL is public, the body is at most the byte cap, and the content matches the target extension, then writes under the root and re-reads the file to verify the hash. A private URL, an oversize body, a text-as-image mismatch, or a path escape refuses by name and writes nothing. The result is `External`, with the file, size, and hash.
+
 **A capability decides its executor.** `FileRead`, `Grep`, and `Glob` execute locally under the root; `WebFetch` and `WebSearch` become a call for the agent; `FileWrite` and `Shell` belong to the certificate and the harness, and the CLI refuses them `requires_agent`. One catalog selects, one executor runs, and a local read is an `Explicit` envelope.
 
 **The harness catalog is one table.** The local rows (`read`, `write`, `edit`, `glob`, `grep`, `bash`, `webfetch`, `websearch`) are declared once; the service receives them in `tools[]`, the CLI declares them locally, and both build the same plan envelope. A lookup plan is the same JSON on both surfaces, and the planner is the same pure function.

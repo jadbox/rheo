@@ -51,6 +51,15 @@ pub fn tools() -> Value {
             "type": "object",
             "properties": {"query": {"type": "string"}},
             "required": ["query"]
+        })),
+        row("download", "Write fetched bytes under the root after a binary-safe check.", json!({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "filePath": {"type": "string"},
+                "content": {"type": "string"}
+            },
+            "required": ["url", "filePath", "content"]
         }))
     ])
 }
@@ -78,7 +87,7 @@ mod tests {
     #[test]
     fn the_harness_catalog_has_the_local_and_lookup_tools() {
         let catalog = catalog().expect("catalog");
-        assert_eq!(catalog.names().len(), 8);
+        assert_eq!(catalog.names().len(), 9);
         assert!(catalog.get("webfetch").expect("fetch").external());
         assert!(catalog.get("websearch").expect("search").external());
         assert!(catalog.get("read").is_ok());
