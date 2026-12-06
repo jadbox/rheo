@@ -118,8 +118,8 @@ pub(crate) fn maybe_ambiguous_condense(args: &[String]) -> Result<Option<ExitCod
     let report = format!("rheo ask 'report {show}'");
     let optimize = format!("rheo ask 'optimize {show}'");
     if args.iter().any(|arg| arg == "--json") {
-        let next = rheo_effect::Next::many(&[report.as_str(), optimize.as_str()])
-            .expect("two remedies");
+        let next =
+            rheo_effect::Next::many(&[report.as_str(), optimize.as_str()]).expect("two remedies");
         let envelope = rheo_effect::Envelope::refused(
             Some(show.clone()),
             rheo_effect::Basis::None,
@@ -201,10 +201,8 @@ fn report(dir: &Path) -> Result<(), String> {
     // The fusion sites the census projected: a body where the e-graph can
     // prove two (or more) scans are one traversal. A site is not an applied
     // rewrite; the covering test and the writer are separate gates.
-    let fusions: Vec<&rheo_rust::census::BodyFact> = facts
-        .iter()
-        .filter(|fact| fact.fusion.is_some())
-        .collect();
+    let fusions: Vec<&rheo_rust::census::BodyFact> =
+        facts.iter().filter(|fact| fact.fusion.is_some()).collect();
     if !fusions.is_empty() {
         println!("fusion sites: {}", fusions.len());
         for fact in fusions.iter().take(10) {

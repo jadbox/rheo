@@ -52,7 +52,9 @@ fn a_reader_without_the_contract_handshake_refuses_with_a_next() {
     let next = parsed["next"].as_array().expect("next array");
     assert!(!next.is_empty(), "{stdout}");
     assert!(
-        next[0].as_str().is_some_and(|step| step.contains("rheo-read")),
+        next[0]
+            .as_str()
+            .is_some_and(|step| step.contains("rheo-read")),
         "{stdout}"
     );
     let _ = fs::remove_dir_all(&dir);

@@ -70,9 +70,7 @@ fn run() -> Result<ExitCode, String> {
     // can silently treat it as prose.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(missing) = route::missing_at_path(&args) {
-        return Err(format!(
-            "`{missing}` does not name a file or directory"
-        ));
+        return Err(format!("`{missing}` does not name a file or directory"));
     }
     let raw: Vec<String> = route::strip_at_paths(&args);
     match raw.first().map(String::as_str) {

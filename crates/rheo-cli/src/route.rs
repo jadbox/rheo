@@ -441,7 +441,9 @@ pub(crate) fn missing_at_path(args: &[String]) -> Option<String> {
             let document = Path::new(rest)
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| DOCUMENT.contains(&extension.to_ascii_lowercase().as_str()));
+                .is_some_and(|extension| {
+                    DOCUMENT.contains(&extension.to_ascii_lowercase().as_str())
+                });
             if !(rest.contains('/') || document) {
                 continue;
             }

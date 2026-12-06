@@ -1197,10 +1197,7 @@ fn optimize_code_file(
     if !contexts.contains_key(&key) {
         contexts.insert(
             key.clone(),
-            rheo_host::update::CrateContext::build_with(
-                file,
-                test_command.map(str::to_string),
-            )?,
+            rheo_host::update::CrateContext::build_with(file, test_command.map(str::to_string))?,
         );
     }
     let context = contexts.get(&key).expect("just inserted");

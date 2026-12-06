@@ -2337,7 +2337,11 @@ const TS_LOCALS: &[&str] = &["let", "const", "var"];
 fn rust_source_laws(
     slice: &str,
     classes: &rheo_reason::effect::Declared,
-) -> (String, usize, Option<rheo_reason::adapter::CegisCertificate>) {
+) -> (
+    String,
+    usize,
+    Option<rheo_reason::adapter::CegisCertificate>,
+) {
     install_oracles();
     // The algorithm laws run first: the rescan, sum run, argmin, and sort are
     // removed before the line laws see the index/first reads.
@@ -4215,11 +4219,7 @@ fn run_test(dir: &Path, filter: Option<&str>, test_command: Option<&str>) -> Res
     run_test_args(dir, &args, test_command)
 }
 
-fn run_test_scope(
-    dir: &Path,
-    scope: &TestScope,
-    test_command: Option<&str>,
-) -> Result<(), String> {
+fn run_test_scope(dir: &Path, scope: &TestScope, test_command: Option<&str>) -> Result<(), String> {
     match scope {
         TestScope::Lib => {
             if dir.join("src/lib.rs").is_file() {
@@ -4232,11 +4232,7 @@ fn run_test_scope(
     }
 }
 
-fn run_test_args(
-    dir: &Path,
-    args: &[&str],
-    test_command: Option<&str>,
-) -> Result<(), String> {
+fn run_test_args(dir: &Path, args: &[&str], test_command: Option<&str>) -> Result<(), String> {
     // 8.3: a declared `test` command replaces `cargo test`.
     if let Some(command) = test_command {
         let parts: Vec<&str> = command.split_whitespace().collect();

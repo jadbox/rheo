@@ -176,8 +176,7 @@ fn the_cli_and_the_service_return_the_same_envelope() {
     assert_eq!(keys(&cli), expected_keys(), "{cli}");
     assert_eq!(keys(&service), keys(&cli), "service: {service}\ncli: {cli}");
     assert_eq!(
-        service["rows"][0]["detail"],
-        cli["rows"][0]["detail"],
+        service["rows"][0]["detail"], cli["rows"][0]["detail"],
         "service: {service}\ncli: {cli}"
     );
     assert_eq!(cli["rows"][0]["detail"], "three deaths", "{cli}");

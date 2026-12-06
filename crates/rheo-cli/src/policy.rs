@@ -145,9 +145,10 @@ mod tests {
         assert!(policy.strict);
         let before = policy.digest();
 
-        let tampered =
-            Policy::parse("frozen = [\"src/lib.rs\"]\ntest = \"cargo test\"\nwrite = false\nstrict = true\n")
-                .expect("tampered");
+        let tampered = Policy::parse(
+            "frozen = [\"src/lib.rs\"]\ntest = \"cargo test\"\nwrite = false\nstrict = true\n",
+        )
+        .expect("tampered");
         assert_ne!(before, tampered.digest());
     }
 

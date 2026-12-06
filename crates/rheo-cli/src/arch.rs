@@ -334,7 +334,11 @@ fn workspace_members(root: &Path) -> Option<(Vec<String>, usize)> {
         if collecting {
             for item in trimmed.split([',', '[', ']']) {
                 let item = item.trim().trim_matches('"').trim();
-                if item.is_empty() || item.contains('=') || item == "members" || item.starts_with('#') {
+                if item.is_empty()
+                    || item.contains('=')
+                    || item == "members"
+                    || item.starts_with('#')
+                {
                     continue;
                 }
                 patterns.push(item.to_string());
@@ -539,7 +543,6 @@ mod tests {
         assert!(findings[0].manifest.contains("Cargo.toml:"), "{findings:?}");
     }
 
-
     #[test]
     fn a_crate_outside_the_workspace_is_a_two_span_finding() {
         let root = std::env::temp_dir().join("rheo-arch-orphan");
@@ -547,8 +550,7 @@ mod tests {
         std::fs::create_dir_all(root.join("docs")).expect("docs");
         std::fs::create_dir_all(root.join("crates/a/src")).expect("a");
         std::fs::create_dir_all(root.join("crates/b/src")).expect("b");
-        std::fs::write(root.join("docs/whitepaper.md"), "The core is CPU-only.\n")
-            .expect("guide");
+        std::fs::write(root.join("docs/whitepaper.md"), "The core is CPU-only.\n").expect("guide");
         std::fs::write(
             root.join("Cargo.toml"),
             "[workspace]\nmembers = [\"crates/a\"]\n",

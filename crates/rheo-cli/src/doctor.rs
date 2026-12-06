@@ -143,10 +143,7 @@ pub fn on_path(tool: &str) -> bool {
 pub fn find_lexicon(root: &Path) -> bool {
     let mut directory = Some(root);
     while let Some(current) = directory {
-        if current
-            .join("training/lexicons/wordnet-3.1/dict")
-            .is_dir()
-        {
+        if current.join("training/lexicons/wordnet-3.1/dict").is_dir() {
             return true;
         }
         directory = current.parent();
@@ -204,9 +201,11 @@ mod tests {
             lexicon: true,
         });
         assert!(!report.failed(), "{report:?}");
-        assert!(report
-            .checks
-            .iter()
-            .any(|check| check.name == "bwrap" && check.status == Status::Warn));
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|check| check.name == "bwrap" && check.status == Status::Warn)
+        );
     }
 }

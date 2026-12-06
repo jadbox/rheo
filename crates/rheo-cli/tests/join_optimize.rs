@@ -70,7 +70,10 @@ fn the_cli_previews_and_writes_the_join_plan_behind_its_test() {
     .expect("manifest");
     let file = dir.join("src/lib.rs");
     fs::write(&file, LIB).expect("lib");
-    assert!(run_test(&dir), "the covering test is red before the rewrite");
+    assert!(
+        run_test(&dir),
+        "the covering test is red before the rewrite"
+    );
 
     let binary = env!("CARGO_BIN_EXE_rheo");
     let preview = Command::new(binary)
@@ -85,7 +88,9 @@ fn the_cli_previews_and_writes_the_join_plan_behind_its_test() {
     assert!(stdout.contains("Quad -> Linear"), "{stdout}");
     assert!(stdout.contains("red-before"), "{stdout}");
     assert!(
-        fs::read_to_string(&file).expect("source").contains("for (scope, claim) in holds"),
+        fs::read_to_string(&file)
+            .expect("source")
+            .contains("for (scope, claim) in holds"),
         "a preview must not write"
     );
 
@@ -98,7 +103,10 @@ fn the_cli_previews_and_writes_the_join_plan_behind_its_test() {
     let rewritten = fs::read_to_string(&file).expect("rewritten");
     assert!(rewritten.contains("HashMap"), "{rewritten}");
     assert!(rewritten.contains("index.get"), "{rewritten}");
-    assert!(run_test(&dir), "the covering test is green after the rewrite");
+    assert!(
+        run_test(&dir),
+        "the covering test is green after the rewrite"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -16,10 +16,7 @@ fn root() -> PathBuf {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "rheo-report-{}-{label}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("rheo-report-{}-{label}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).expect("scratch");
     fs::write(
@@ -61,7 +58,15 @@ fn condense_a_directory_refuses_with_both_remedies() {
     assert_eq!(value["reason_code"], "ambiguous_verb", "{stdout}");
     let next = value["next"].as_array().expect("next");
     assert_eq!(next.len(), 2, "{stdout}");
-    assert!(next[0].as_str().is_some_and(|step| step.contains("report")), "{stdout}");
-    assert!(next[1].as_str().is_some_and(|step| step.contains("optimize")), "{stdout}");
+    assert!(
+        next[0].as_str().is_some_and(|step| step.contains("report")),
+        "{stdout}"
+    );
+    assert!(
+        next[1]
+            .as_str()
+            .is_some_and(|step| step.contains("optimize")),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
