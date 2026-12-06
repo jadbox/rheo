@@ -1254,10 +1254,11 @@ impl Server {
         }
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
-        let mut catalog = match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
-            Ok(catalog) => catalog,
-            Err(reason) => return json_error(400, &reason),
-        };
+        let mut catalog =
+            match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
+                Ok(catalog) => catalog,
+                Err(reason) => return json_error(400, &reason),
+            };
         // Discovered MCP rows are service-owned; they join the request catalog
         // by their exact `server__tool` name.
         let discovered = match self.mcp.lock() {
@@ -1310,9 +1311,7 @@ impl Server {
                 Err(error) => return json_error(400, &error),
             }
         };
-        if !fact_only
-            && let Some(matched) = rheo_host::soft::match_question(&user, &assertions)
-        {
+        if !fact_only && let Some(matched) = rheo_host::soft::match_question(&user, &assertions) {
             // A soft fact is conversation memory: `Declared`, with the turn
             // that carries the assertion. It is never `Observed`.
             let fact = matched.assertion;
@@ -1639,13 +1638,12 @@ impl Server {
             && let Ok(selection) =
                 rheo_tool::plan::plan(catalog, &slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST)
             && let Some(step) = selection.steps.first()
-            && let Some(intent) =
-                self.declared_tool_call(
-                    catalog,
-                    &step.tool,
-                    step.arguments.clone(),
-                    web_fetch_count(catalog, messages),
-                )?
+            && let Some(intent) = self.declared_tool_call(
+                catalog,
+                &step.call.name,
+                step.call.arguments.clone(),
+                web_fetch_count(catalog, messages),
+            )?
         {
             return Ok(intent);
         }
@@ -1868,15 +1866,17 @@ impl Server {
             return Ok(match answer {
                 Ok(answer) => Intent::Observed(answer),
                 Err((reason, next)) => {
-                    let target = self.reader.clone().or_else(|| {
-                        documents.first().map(|document| document.name.clone())
-                    });
+                    let target = self
+                        .reader
+                        .clone()
+                        .or_else(|| documents.first().map(|document| document.name.clone()));
                     self.profile_refusal(target, &reason, &next, json)
                 }
             });
         }
         if let Some(reader) = self.reader.as_deref() {
-            let answer = self.reader_answer(reader, question, documents, target.as_deref(), json, None);
+            let answer =
+                self.reader_answer(reader, question, documents, target.as_deref(), json, None);
             return Ok(match answer {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
@@ -2122,7 +2122,11 @@ impl Server {
     /// named refusals, never a call.
     /// The read-only plan envelope: steps, deferred, the bound, and the tier
     /// each step would produce.
-    fn plan_intent(&self, catalog: &tooling::catalog::Catalog, slots: &rheo_tool::plan::Slots) -> Intent {
+    fn plan_intent(
+        &self,
+        catalog: &tooling::catalog::Catalog,
+        slots: &rheo_tool::plan::Slots,
+    ) -> Intent {
         let rendered =
             rheo_tool::plan::envelope(catalog, slots, rheo_tool::MAX_LOOKUPS_PER_REQUEST);
         Intent::Direct(serde_json::from_str(&rendered).unwrap_or(Value::Null))
@@ -2154,14 +2158,20 @@ impl Server {
         else {
             return Ok(None);
         };
-        let Some(position) = selection.steps.iter().position(|step| step.tool == last) else {
+        let Some(position) = selection
+            .steps
+            .iter()
+            .position(|step| step.call.name == last)
+        else {
             return Ok(None);
         };
         let used = messages[index..]
             .iter()
             .filter(|message| {
                 message.get("role").and_then(Value::as_str) == Some("assistant")
-                    && message.get("tool_calls").is_some_and(|calls| !calls.is_null())
+                    && message
+                        .get("tool_calls")
+                        .is_some_and(|calls| !calls.is_null())
             })
             .count();
         if used >= selection.steps.len() {
@@ -2172,17 +2182,14 @@ impl Server {
         };
         self.declared_tool_call(
             catalog,
-            &next.tool,
-            next.arguments.clone(),
+            &next.call.name,
+            next.call.arguments.clone(),
             web_fetch_count(catalog, messages),
         )
     }
 
     /// Plan, verify, and write a prose transform under the workspace root.
-    fn apply_transform(
-        &self,
-        request: &rheo_code::transform::intent::TransformIntent,
-    ) -> Intent {
+    fn apply_transform(&self, request: &rheo_code::transform::intent::TransformIntent) -> Intent {
         let target = match rheo_tool::policy::guard_path(self.host.root(), &request.path) {
             Ok(target) => target,
             Err(reason) => return Intent::Refuse(reason),
@@ -2814,9 +2821,12 @@ impl Server {
         if question.is_empty() {
             return Err(("empty question".to_string(), "ask a question".to_string()));
         }
-        let dir = self
-            .profile_dir()
-            .map_err(|reason| (reason, "pass `--profile <dir>` with a profile.tsv".to_string()))?;
+        let dir = self.profile_dir().map_err(|reason| {
+            (
+                reason,
+                "pass `--profile <dir>` with a profile.tsv".to_string(),
+            )
+        })?;
         let paths = match (documents.is_empty(), self.reader.as_deref(), target) {
             (false, _, _) => self.upload_paths(documents),
             (true, Some(reader), _) => self.reader_paths(reader),
@@ -2831,7 +2841,10 @@ impl Server {
         .map_err(|reason| (reason, "name a readable document".to_string()))?;
         if paths.len() != 1 {
             return Err((
-                format!("a profile answers one document; {} are in scope", paths.len()),
+                format!(
+                    "a profile answers one document; {} are in scope",
+                    paths.len()
+                ),
                 "attach one document or ask one document at a time".to_string(),
             ));
         }
@@ -2841,10 +2854,12 @@ impl Server {
                 "cargo build -p rheo-cli, or set RHEO_BIN".to_string(),
             )
         })?;
-        let _guard = self
-            .reader_lock
-            .lock()
-            .map_err(|_| ("profile lock poisoned".to_string(), "restart the service".to_string()))?;
+        let _guard = self.reader_lock.lock().map_err(|_| {
+            (
+                "profile lock poisoned".to_string(),
+                "restart the service".to_string(),
+            )
+        })?;
         let mut command = Command::new(binary);
         command.current_dir(self.host.root());
         command
@@ -3012,8 +3027,7 @@ impl Server {
             .output()
             .map_err(|error| format!("rheo-read: {error}"))?;
         drop(_guard);
-        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr))
-        {
+        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
             return Err(problem);
         }
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -3248,7 +3262,10 @@ impl Server {
             return Err((-32602, "missing tool name".to_string()));
         };
         if name == "resources/list" || name.starts_with("resources/") {
-            return Err((-32602, format!("resource_not_callable: `{name}` is not a tool")));
+            return Err((
+                -32602,
+                format!("resource_not_callable: `{name}` is not a tool"),
+            ));
         }
         let args = params
             .get("arguments")
@@ -4440,8 +4457,7 @@ fn research_tool(catalog: &tooling::catalog::Catalog) -> Option<String> {
         .names()
         .into_iter()
         .find(|name| {
-            name.contains("perplexity")
-                && (name.ends_with("search") || name.ends_with("ask"))
+            name.contains("perplexity") && (name.ends_with("search") || name.ends_with("ask"))
         })
         .or_else(|| {
             catalog
@@ -4949,10 +4965,7 @@ impl Server {
             return None;
         }
         let (wordnet, _) = find_lexicons()?;
-        let declare = format!(
-            "{subject}|{predicate}|{}|is|{}",
-            fact.polarity, fact.turn
-        );
+        let declare = format!("{subject}|{predicate}|{}|is|{}", fact.polarity, fact.turn);
         let _guard = self.reader_lock.lock().ok()?;
         let mut command = Command::new(reader);
         command
@@ -5831,7 +5844,9 @@ mod tests {
             .as_str()
             .expect("content");
         assert!(
-            content.contains("answer: no — declared by you (session turn 1; soft fact: The door is not red)"),
+            content.contains(
+                "answer: no — declared by you (session turn 1; soft fact: The door is not red)"
+            ),
             "{content}"
         );
         let _ = fs::remove_dir_all(dir);
@@ -6037,10 +6052,7 @@ mod tests {
         let content = reply["choices"][0]["message"]["content"]
             .as_str()
             .expect("content");
-        assert!(
-            content.contains("source: library door.md"),
-            "{content}"
-        );
+        assert!(content.contains("source: library door.md"), "{content}");
         assert!(content.contains("definition: door = open"), "{content}");
         assert!(!content.contains("exact engine"), "{content}");
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
@@ -6195,7 +6207,10 @@ mod tests {
             )),
             "{key}"
         );
-        assert_eq!(session_id(&json!({"session_id": "Alpha Team"})), "alpha_team");
+        assert_eq!(
+            session_id(&json!({"session_id": "Alpha Team"})),
+            "alpha_team"
+        );
         assert_eq!(session_id(&json!({"user": "bob"})), "bob");
         assert_eq!(session_id(&json!({})), "default");
         let _ = fs::remove_dir_all(&dir);
@@ -6237,7 +6252,10 @@ mod tests {
             None,
         );
         let ask = args(&ask);
-        let at = ask.iter().position(|arg| arg == "--cache").expect("ask cache");
+        let at = ask
+            .iter()
+            .position(|arg| arg == "--cache")
+            .expect("ask cache");
         assert_eq!(ask[at + 1], service.reader_cache().to_string_lossy());
         let library = service.reader_command(
             reader,
@@ -6261,7 +6279,8 @@ mod tests {
             env.contains(&("RHEO_LIBRARY_ENTRY".to_string(), "door.md".to_string())),
             "{env:?}"
         );
-        let compact = service.compact_command(reader, Path::new("a.md"), Path::new("/wn"), &[], true);
+        let compact =
+            service.compact_command(reader, Path::new("a.md"), Path::new("/wn"), &[], true);
         let compact = args(&compact);
         let at = compact
             .iter()

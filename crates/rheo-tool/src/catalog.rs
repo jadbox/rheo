@@ -102,7 +102,27 @@ pub struct ToolSpec {
 impl ToolSpec {
     /// True when a result from this tool is external provenance.
     pub fn external(&self) -> bool {
-        matches!(self.capability, Capability::WebFetch | Capability::WebSearch)
+        matches!(
+            self.capability,
+            Capability::WebFetch | Capability::WebSearch
+        )
+    }
+}
+
+/// One call to a declared tool: the exact name and the argument object.
+/// The plan's step and the service's completion both name this type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolCall {
+    pub name: String,
+    pub arguments: Value,
+}
+
+impl ToolCall {
+    pub fn new(name: impl Into<String>, arguments: Value) -> Self {
+        Self {
+            name: name.into(),
+            arguments,
+        }
     }
 }
 
@@ -345,7 +365,10 @@ mod tests {
         .expect("cli catalog");
         assert_eq!(cli.get("read").expect("read").origin, Origin::Native);
         // The capability table names the policy, whatever the origin.
-        assert_eq!(cli.get("read").expect("read").capability, Capability::FileRead);
+        assert_eq!(
+            cli.get("read").expect("read").capability,
+            Capability::FileRead
+        );
         assert_eq!(cli.get("bash").expect("bash").capability, Capability::Shell);
         assert!(cli.native_alias("query").is_none());
     }

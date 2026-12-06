@@ -2,7 +2,7 @@
 //! against the exact catalog, proposes at most the two most important lookups,
 //! and defers the rest. It never guesses a tool and never calls one.
 
-use crate::catalog::{Capability, Catalog, Origin, ToolSpec};
+use crate::catalog::{Capability, Catalog, Origin, ToolCall, ToolSpec};
 use crate::mcp::{Importance, MAX_LOOKUPS_PER_REQUEST};
 
 /// The most web fetches one evocation may make, independent of the two-lookup
@@ -20,8 +20,7 @@ pub struct Slots {
 /// One proposed call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
-    pub tool: String,
-    pub arguments: Value,
+    pub call: ToolCall,
     pub importance: Importance,
 }
 
@@ -63,17 +62,13 @@ pub fn lookups(catalog: &Catalog, slots: &Slots) -> Result<Vec<Step>, Refusal> {
         match catalog.implementers(Capability::WebFetch).as_slice() {
             [] => {}
             [spec] => steps.push(Step {
-                tool: spec.name.clone(),
-                arguments: json!({ url_field(spec): url }),
+                call: ToolCall::new(spec.name.clone(), json!({ url_field(spec): url })),
                 importance: Importance::Primary,
             }),
             many => {
                 return Err(Refusal::new(
                     "plan_ambiguous",
-                    format!(
-                        "more than one web_fetch tool is declared: {}",
-                        names(many)
-                    ),
+                    format!("more than one web_fetch tool is declared: {}", names(many)),
                 ));
             }
         }
@@ -83,8 +78,7 @@ pub fn lookups(catalog: &Catalog, slots: &Slots) -> Result<Vec<Step>, Refusal> {
         match searchers.as_slice() {
             [] => {}
             [spec] => steps.push(Step {
-                tool: spec.name.clone(),
-                arguments: json!({ query_field(spec): query }),
+                call: ToolCall::new(spec.name.clone(), json!({ query_field(spec): query })),
                 importance: Importance::Secondary,
             }),
             many => {
@@ -220,7 +214,7 @@ pub fn describe(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
                 if selection.steps.len() == 1 { "" } else { "s" }
             );
             for (index, step) in selection.steps.iter().enumerate() {
-                let (capability, executor) = match catalog.get(&step.tool) {
+                let (capability, executor) = match catalog.get(&step.call.name) {
                     Ok(spec) => (
                         spec.capability.label().to_string(),
                         if spec.external() { "agent" } else { "local" }.to_string(),
@@ -230,8 +224,8 @@ pub fn describe(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
                 out.push_str(&format!(
                     "\n  {}. {} {}  [{}, {}, {}]",
                     index + 1,
-                    step.tool,
-                    arguments_text(&step.arguments),
+                    step.call.name,
+                    arguments_text(&step.call.arguments),
                     step.importance.label(),
                     capability,
                     executor
@@ -241,7 +235,7 @@ pub fn describe(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
                 let names = selection
                     .deferred
                     .iter()
-                    .map(|step| step.tool.as_str())
+                    .map(|step| step.call.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
                 out.push_str(&format!("\n  deferred: {names}"));
@@ -278,7 +272,7 @@ pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
                 .iter()
                 .filter(|step| {
                     catalog
-                        .get(&step.tool)
+                        .get(&step.call.name)
                         .is_ok_and(|spec| spec.external())
                 })
                 .count();
@@ -290,7 +284,11 @@ pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
                 steps,
                 deferred,
                 bound,
-                vec![("declared", declared), ("external", external), ("observed", 0)],
+                vec![
+                    ("declared", declared),
+                    ("external", external),
+                    ("observed", 0),
+                ],
             )
             .render()
         }
@@ -307,22 +305,21 @@ pub fn envelope(catalog: &Catalog, slots: &Slots, max_steps: usize) -> String {
     }
 }
 
-fn step_json(
-    catalog: &Catalog,
-    index: usize,
-    step: &Step,
-) -> rheo_effect::Json {
-    let (origin, capability) = match catalog.get(&step.tool) {
+fn step_json(catalog: &Catalog, index: usize, step: &Step) -> rheo_effect::Json {
+    let (origin, capability) = match catalog.get(&step.call.name) {
         Ok(spec) => (spec.origin.label(), spec.capability.label()),
         Err(_) => ("unknown", "other"),
     };
     rheo_effect::Json::object(vec![
         ("index", rheo_effect::Json::number(index)),
-        ("tool", rheo_effect::Json::string(&step.tool)),
+        ("tool", rheo_effect::Json::string(&step.call.name)),
         ("origin", rheo_effect::Json::string(origin)),
         ("capability", rheo_effect::Json::string(capability)),
-        ("importance", rheo_effect::Json::string(step.importance.label())),
-        ("arguments", effect_json(&step.arguments)),
+        (
+            "importance",
+            rheo_effect::Json::string(step.importance.label()),
+        ),
+        ("arguments", effect_json(&step.call.arguments)),
     ])
 }
 
@@ -333,9 +330,7 @@ fn effect_json(value: &serde_json::Value) -> rheo_effect::Json {
         Value::Bool(value) => rheo_effect::Json::bool(*value),
         Value::Number(value) => rheo_effect::Json::number(value),
         Value::String(value) => rheo_effect::Json::string(value),
-        Value::Array(values) => {
-            rheo_effect::Json::array(values.iter().map(effect_json).collect())
-        }
+        Value::Array(values) => rheo_effect::Json::array(values.iter().map(effect_json).collect()),
         Value::Object(pairs) => rheo_effect::Json::object(
             pairs
                 .iter()
@@ -374,10 +369,13 @@ mod tests {
         )
         .expect("plan");
         assert_eq!(selection.steps.len(), 2);
-        assert_eq!(selection.steps[0].tool, "webfetch");
+        assert_eq!(selection.steps[0].call.name, "webfetch");
         assert_eq!(selection.steps[0].importance, Importance::Primary);
-        assert_eq!(selection.steps[0].arguments, json!({"url": "https://example.com/"}));
-        assert_eq!(selection.steps[1].tool, "search");
+        assert_eq!(
+            selection.steps[0].call.arguments,
+            json!({"url": "https://example.com/"})
+        );
+        assert_eq!(selection.steps[1].call.name, "search");
         assert_eq!(selection.steps[1].importance, Importance::Secondary);
     }
 
@@ -386,18 +384,15 @@ mod tests {
         let selection = select(
             vec![
                 Step {
-                    tool: "gamma".into(),
-                    arguments: json!({}),
+                    call: ToolCall::new("gamma", json!({})),
                     importance: Importance::Ancillary,
                 },
                 Step {
-                    tool: "alpha".into(),
-                    arguments: json!({}),
+                    call: ToolCall::new("alpha", json!({})),
                     importance: Importance::Primary,
                 },
                 Step {
-                    tool: "beta".into(),
-                    arguments: json!({}),
+                    call: ToolCall::new("beta", json!({})),
                     importance: Importance::Secondary,
                 },
             ],
@@ -405,7 +400,7 @@ mod tests {
         )
         .expect("select");
         assert_eq!(selection.steps.len(), 1);
-        assert_eq!(selection.steps[0].tool, "alpha");
+        assert_eq!(selection.steps[0].call.name, "alpha");
         assert_eq!(selection.deferred.len(), 2);
     }
 
@@ -414,8 +409,7 @@ mod tests {
         let selection = select(
             (0..4)
                 .map(|index| Step {
-                    tool: format!("tool{index}"),
-                    arguments: json!({}),
+                    call: ToolCall::new(format!("tool{index}"), json!({})),
                     importance: Importance::Primary,
                 })
                 .collect(),
@@ -430,15 +424,25 @@ mod tests {
     fn no_capability_or_a_zero_bound_refuses_by_name() {
         let empty = Catalog::parse(Some(&json!([])), &[]).expect("empty");
         assert_eq!(
-            plan(&empty, &Slots { url: Some("https://x/".into()), query: None }, 2)
-                .unwrap_err()
-                .code,
+            plan(
+                &empty,
+                &Slots {
+                    url: Some("https://x/".into()),
+                    query: None
+                },
+                2
+            )
+            .unwrap_err()
+            .code,
             "plan_no_lookup"
         );
         assert_eq!(
             plan(
                 &catalog(),
-                &Slots { url: Some("https://x/".into()), query: None },
+                &Slots {
+                    url: Some("https://x/".into()),
+                    query: None
+                },
                 0
             )
             .unwrap_err()
@@ -452,18 +456,15 @@ mod tests {
         let selection = select(
             vec![
                 Step {
-                    tool: "webfetch".into(),
-                    arguments: json!({"url": "https://c/"}),
+                    call: ToolCall::new("webfetch", json!({"url": "https://c/"})),
                     importance: Importance::Ancillary,
                 },
                 Step {
-                    tool: "webfetch".into(),
-                    arguments: json!({"url": "https://a/"}),
+                    call: ToolCall::new("webfetch", json!({"url": "https://a/"})),
                     importance: Importance::Primary,
                 },
                 Step {
-                    tool: "webfetch".into(),
-                    arguments: json!({"url": "https://b/"}),
+                    call: ToolCall::new("webfetch", json!({"url": "https://b/"})),
                     importance: Importance::Secondary,
                 },
             ],
@@ -471,10 +472,10 @@ mod tests {
         )
         .expect("select");
         assert_eq!(selection.steps.len(), 2);
-        assert_eq!(selection.steps[0].arguments["url"], "https://a/");
-        assert_eq!(selection.steps[1].arguments["url"], "https://b/");
+        assert_eq!(selection.steps[0].call.arguments["url"], "https://a/");
+        assert_eq!(selection.steps[1].call.arguments["url"], "https://b/");
         assert_eq!(selection.deferred.len(), 1);
-        assert_eq!(selection.deferred[0].arguments["url"], "https://c/");
+        assert_eq!(selection.deferred[0].call.arguments["url"], "https://c/");
     }
 
     #[test]
@@ -504,7 +505,10 @@ mod tests {
         let catalog = Catalog::parse(Some(&tools), &[]).expect("catalog");
         let refusal = plan(
             &catalog,
-            &Slots { url: None, query: Some("rust".into()) },
+            &Slots {
+                url: None,
+                query: Some("rust".into()),
+            },
             2,
         )
         .unwrap_err();
