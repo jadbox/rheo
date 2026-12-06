@@ -7,8 +7,9 @@
 pub mod census;
 pub mod code_ts;
 pub mod fold;
-pub mod oracle;
 pub mod lexicon;
+pub mod lookup;
+pub mod oracle;
 
 pub use code_ts::*;
 pub use lexicon::*;

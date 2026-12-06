@@ -2334,7 +2334,7 @@ fn gate_refused_with_law_rust(body: &str, classes: &rheo_reason::effect::Declare
 }
 
 fn gate_refused_with_law_ts(body: &str, classes: &rheo_reason::effect::Declared) -> bool {
-    let (lawed, changed) = ts_source_laws(body, classes);
+    let (lawed, changed) = ts_source_laws(body, classes, None);
     changed > 0
         && rheo_reason::optimize::erased_binding(body, &lawed, &["let ", "const ", "var "])
             .is_none()
@@ -2416,10 +2416,23 @@ fn install_oracles() {
 }
 
 /// The source-law chain for a TypeScript body.
-fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
+fn ts_source_laws(
+    slice: &str,
+    classes: &rheo_reason::effect::Declared,
+    name: Option<&str>,
+) -> (String, usize) {
     install_oracles();
-    // The algorithm law first: a sum loop is one reduce, gated by node.
-    let (text, sum) = rheo_ts::fold::sum_loop_with(slice, |target| {
+    // The join law first: one first-match lookup becomes one Map build + get.
+    // The applier is certificate-gated; the package's node test is the oracle.
+    let (text, lookup) = match name {
+        Some(name) => match rheo_ts::lookup::apply_lookup(slice, name) {
+            Ok(applied) => (applied.source, 1),
+            Err(_) => (slice.to_string(), 0),
+        },
+        None => (slice.to_string(), 0),
+    };
+    // The algorithm law next: a sum loop is one reduce, gated by node.
+    let (text, sum) = rheo_ts::fold::sum_loop_with(&text, |target| {
         rheo_reason::adapter::judge_oracle(rheo_reason::adapter::OracleKind::Ts, target)
     });
     let (text, filter) = rheo_ts::fold::filter_loop_with(&text, |target| {
@@ -2448,7 +2461,10 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
     let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
     let (text, j) = rheo_reason::optimize::drop_return_await(&text);
-    (text, sum + filter + a + b + c + d + e + f + g + h + i + j)
+    (
+        text,
+        lookup + sum + filter + a + b + c + d + e + f + g + h + i + j,
+    )
 }
 fn optimize_file_with(
     file: &Path,
@@ -3590,7 +3606,7 @@ fn optimize_ts_with(
         };
         // The laws edit the source, not the print: a binding the source wrote
         // plainly is inlined where it stands, so comments and layout survive.
-        let (source_lawed, source_laws) = ts_source_laws(slice, &classes);
+        let (source_lawed, source_laws) = ts_source_laws(slice, &classes, Some(&name));
 
         // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns_with_syntax(
@@ -3691,7 +3707,10 @@ fn optimize_ts_with(
         // and a guard plus a return state the same sentence, and the taller
         // form is a translation choice, not a simplification.
         let height = |body: &str| body.lines().filter(|line| !line.trim().is_empty()).count();
-        if height(&candidate) > height(slice) {
+        // A certified law may be taller: the lookup's index build is an
+        // algorithmic win (comparisons, not lines). The sentence writer keeps
+        // the height guard; a law is its own witness.
+        if source_laws == 0 && height(&candidate) > height(slice) {
             report
                 .refused
                 .push((name, "the canonical form is taller".to_string()));

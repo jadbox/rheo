@@ -522,14 +522,14 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<rheo_reason::adapter::B
     Err("not an accumulator, build loop, or group-by".to_string())
 }
 
-fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
+pub(crate) fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
     let mut cursor = node.walk();
     node.children(&mut cursor)
         .filter(|child| child.is_named())
         .collect()
 }
 
-fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
+pub(crate) fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
     &source[node.byte_range()]
 }
 
@@ -558,7 +558,7 @@ fn strip_outer_parens(text: &str) -> &str {
     inner.trim()
 }
 
-fn has_token(source: &str, node: tree_sitter::Node, token: &str) -> bool {
+pub(crate) fn has_token(source: &str, node: tree_sitter::Node, token: &str) -> bool {
     (0..node.child_count())
         .filter_map(|index| node.child(index))
         .any(|child| !child.is_named() && text(source, child).trim() == token)
@@ -2351,7 +2351,7 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
 /// legal assertion; trying it second refuses nothing, because a file only the
 /// TSX grammar reads is JSX. JavaScript is the third spelling, for a file with
 /// no annotations at all.
-fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
+pub(crate) fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
     let mut parser = tree_sitter::Parser::new();
     let grammars = [
         tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
@@ -2741,6 +2741,14 @@ fn module_bindings<'t>(tree: &'t tree_sitter::Tree, src: &str) -> Vec<Binding<'t
 
 /// The binding for `name`, or the refusal a name deserves. A bare name whose
 /// call is repeated is ambiguous: the second body is never silently bound.
+pub(crate) fn function_node<'t>(
+    tree: &'t tree_sitter::Tree,
+    src: &str,
+    name: &str,
+) -> Option<tree_sitter::Node<'t>> {
+    binding_for(tree, src, name).ok().map(|binding| binding.node)
+}
+
 fn binding_for<'t>(
     tree: &'t tree_sitter::Tree,
     src: &str,
