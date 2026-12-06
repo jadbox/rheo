@@ -24,6 +24,7 @@ mod library;
 mod plugin_host;
 mod policy;
 mod project;
+mod proposal;
 mod receipt;
 mod repair;
 mod repair_ledger;

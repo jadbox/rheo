@@ -315,10 +315,19 @@ fn report_json(dir: &Path) -> Result<(), String> {
     let tests = crate::arch::test_findings(dir);
     let hypotheses = crate::arch::hypotheses(dir);
     let (cross, refusals) = cross_derivations(&contract_report, &arch, &tests, &hypotheses);
+    let facts = census(dir);
+    let proposal = crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests);
+    let (delete, update, generate) = proposal.counts();
+    let mut json = cross_json(&root, &cross, &refusals);
+    json["proposals"] = serde_json::json!({
+        "delete": delete,
+        "update": update,
+        "generate": generate,
+        "refused": proposal.refused,
+    });
     println!(
         "{}",
-        serde_json::to_string(&cross_json(&root, &cross, &refusals))
-            .map_err(|error| error.to_string())?
+        serde_json::to_string(&json).map_err(|error| error.to_string())?
     );
     Ok(())
 }
@@ -536,6 +545,15 @@ fn report(dir: &Path) -> Result<(), String> {
                 hypothesis.missing.join(", ")
             );
         }
+    }
+    let proposal = crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests);
+    let (delete, update, generate) = proposal.counts();
+    println!("proposals: {delete} delete, {update} update, {generate} generate");
+    for refusal in proposal.refused.iter().take(8) {
+        println!("  refused: {refusal}");
+    }
+    if proposal.refused.len() > 8 {
+        println!("  (+{} more refusals)", proposal.refused.len() - 8);
     }
     // S5.2 option A: one cross-projection derivation ledger. Each row joins
     // the prose/guide span to the manifest or body span the existing checks

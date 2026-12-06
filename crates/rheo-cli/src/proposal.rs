@@ -1,0 +1,271 @@
+//! Phase 10.3: the delete/update/generate matching laws over the report
+//! findings. A row is a proposal with two citations; a missing test is a
+//! review item, never a deletion.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rheo_code::proposal::{Change, ChangeSet, Citation, Kind, Oracle, ProposalBasis};
+use rheo_rust::census::{BodyFact, DuplicateGroup};
+
+pub(crate) struct ProposalReport {
+    pub changes: ChangeSet,
+    pub refused: Vec<String>,
+}
+
+impl ProposalReport {
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let mut delete = 0;
+        let mut update = 0;
+        let mut generate = 0;
+        for change in &self.changes.changes {
+            match change.kind {
+                Kind::Delete => delete += 1,
+                Kind::Update => update += 1,
+                Kind::Generate => generate += 1,
+            }
+        }
+        (delete, update, generate)
+    }
+}
+
+/// The real changelog over a project root. The report passes its own data;
+/// this convenience is the test oracle.
+#[cfg(test)]
+pub(crate) fn changelog(root: &Path) -> ProposalReport {
+    let facts = crate::crawl::census(root);
+    let contracts = rheo_read::contracts::report(root);
+    let arch = crate::arch::findings(root);
+    let tests = crate::arch::test_findings(root);
+    proposals(root, &facts, &contracts, &arch, &tests)
+}
+
+pub(crate) fn proposals(
+    root: &Path,
+    facts: &[BodyFact],
+    contracts: &rheo_read::contracts::ContractReport,
+    arch: &[crate::arch::ArchFinding],
+    tests: &[crate::arch::TestFinding],
+) -> ProposalReport {
+    let mut changes = Vec::new();
+    let mut refused = Vec::new();
+
+    // A missing test is a review item: a Generate row, never a Delete.
+    for test in tests {
+        changes.push(Change::new(
+            Kind::Generate,
+            citation(&test.claim, &test.claim),
+            citation(&test.file, &format!("{} ({})", test.file, test.name)),
+            String::new(),
+            ProposalBasis::Observed,
+            BTreeMap::new(),
+            Oracle::Refused(
+                "a generated test needs the function's behavior and arguments".to_string(),
+            ),
+        ));
+    }
+
+    // A contract violation is an Update; a refusal has no checkable contract.
+    for finding in &contracts.findings {
+        changes.push(Change::new(
+            Kind::Update,
+            citation(&finding.doc, &finding.doc),
+            citation(&finding.body, &finding.body),
+            String::new(),
+            ProposalBasis::Observed,
+            before_hash(root, &finding.body),
+            Oracle::Command("cargo test".to_string()),
+        ));
+    }
+    for refusal in &contracts.refusals {
+        refused.push(format!(
+            "contract {} vs {}: {}",
+            refusal.doc, refusal.body, refusal.reason
+        ));
+    }
+
+    // An architecture contradiction is an Update of the manifest/spec.
+    for finding in arch {
+        changes.push(Change::new(
+            Kind::Update,
+            citation(&finding.claim, &finding.claim),
+            citation(&finding.manifest, &finding.manifest),
+            String::new(),
+            ProposalBasis::Observed,
+            before_hash(root, &finding.manifest),
+            Oracle::Command("cargo check".to_string()),
+        ));
+    }
+
+    // A duplicate is a Delete only for a real operation. Trait defaults,
+    // named constructors, private-state scaffolding, and quoted aliases are
+    // named refusals.
+    for group in rheo_rust::census::duplicate_groups(facts) {
+        match duplicate_class(&group, facts) {
+            DuplicateClass::Real => {
+                let spec = Citation::new(
+                    "docs/whitepaper.md",
+                    0,
+                    "two identical predicates are one operation".to_string(),
+                );
+                let code = citation(&group.members[0], &group.members[0]);
+                changes.push(Change::new(
+                    Kind::Delete,
+                    spec,
+                    code,
+                    String::new(),
+                    ProposalBasis::Inferred,
+                    before_hash(root, &group.members[0]),
+                    Oracle::Refused(
+                        "delete the duplicate copy; a covering test names the retained owner"
+                            .to_string(),
+                    ),
+                ));
+            }
+            DuplicateClass::Refused(reason) => refused.push(format!(
+                "duplicate {}: {reason}",
+                group.members.join(", ")
+            )),
+        }
+    }
+    for group in rheo_rust::census::cross_owner_groups(facts) {
+        let members: Vec<&BodyFact> = group
+            .members
+            .iter()
+            .filter_map(|member| find_fact(facts, member))
+            .collect();
+        let reason = if !members.is_empty() && members.iter().all(|fact| is_quote(fact)) {
+            "a quoted expression or one-line alias, not a duplicate operation"
+        } else {
+            "a cross-owner group needs its owners inspected before a cut"
+        };
+        refused.push(format!(
+            "cross-owner {}: {} ({reason})",
+            group.artifact,
+            group.members.join(", ")
+        ));
+    }
+
+    ProposalReport {
+        changes: ChangeSet::new(changes),
+        refused,
+    }
+}
+
+enum DuplicateClass {
+    Real,
+    Refused(&'static str),
+}
+
+fn duplicate_class(group: &DuplicateGroup, facts: &[BodyFact]) -> DuplicateClass {
+    if group.ret == "Self" && !group.owner.is_empty() {
+        return DuplicateClass::Refused("named constructors; the names carry intent");
+    }
+    let members: Vec<&BodyFact> = group
+        .members
+        .iter()
+        .filter_map(|member| find_fact(facts, member))
+        .collect();
+    if members.len() != group.members.len() || members.is_empty() {
+        return DuplicateClass::Refused("a member body is absent from the census");
+    }
+    if members.iter().any(|fact| fact.trait_impl) {
+        return DuplicateClass::Refused("trait default/impl scaffolding");
+    }
+    if members.iter().any(|fact| fact.touches_private) {
+        return DuplicateClass::Refused("private-state scaffolding");
+    }
+    if members.iter().all(|fact| is_quote(fact)) {
+        return DuplicateClass::Refused("a quoted expression, not an operation");
+    }
+    DuplicateClass::Real
+}
+
+fn find_fact<'a>(facts: &'a [BodyFact], member: &str) -> Option<&'a BodyFact> {
+    facts
+        .iter()
+        .find(|fact| format!("{}:{}", fact.file.display(), fact.name) == member)
+}
+
+fn is_quote(fact: &BodyFact) -> bool {
+    matches!(
+        &fact.core,
+        Some(core)
+            if matches!(
+                core.node,
+                rheo_reason::core_ir::Node::Atom(rheo_reason::core_ir::Atom::Lit(_))
+            )
+    )
+}
+
+fn citation(text: &str, sentence: &str) -> Citation {
+    let head = text
+        .split_once(" (")
+        .map(|(head, _)| head)
+        .unwrap_or(text);
+    if let Some((file, line)) = head.rsplit_once(':')
+        && let Ok(line) = line.parse::<usize>()
+    {
+        return Citation::new(file, line, sentence);
+    }
+    Citation::new(text, 0, sentence)
+}
+
+fn before_hash(root: &Path, text: &str) -> BTreeMap<PathBuf, Option<u64>> {
+    let file = file_of(text);
+    let path = root.join(&file);
+    match std::fs::read_to_string(&path) {
+        Ok(content) => BTreeMap::from([(
+            PathBuf::from(file),
+            Some(rheo_effect::document_hash(&content)),
+        )]),
+        Err(_) => BTreeMap::new(),
+    }
+}
+
+fn file_of(text: &str) -> String {
+    let head = text
+        .split_once(" (")
+        .map(|(head, _)| head)
+        .unwrap_or(text);
+    head.rsplit_once(':')
+        .and_then(|(file, line)| line.parse::<usize>().ok().map(|_| file.to_string()))
+        .unwrap_or_else(|| head.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn the_real_changelog_is_zero_delete_update_with_named_refusals() {
+        let report = changelog(&root());
+        let (delete, update, generate) = report.counts();
+        assert_eq!(delete, 0, "{:?}", report.changes.changes);
+        assert_eq!(update, 0, "{:?}", report.changes.changes);
+        assert!(generate > 0, "the missing-test review rows");
+        assert!(report.refused.iter().any(|refusal| refusal.contains("duplicate")), "{:?}", report.refused);
+        assert!(
+            report
+                .changes
+                .changes
+                .iter()
+                .all(|change| !change.spec.file.as_os_str().is_empty()
+                    && !change.code.file.as_os_str().is_empty()),
+            "a one-sided row is not a proposal"
+        );
+        assert!(
+            report
+                .changes
+                .changes
+                .iter()
+                .filter(|change| change.kind == Kind::Generate)
+                .all(|change| matches!(change.oracle, Oracle::Refused(_))),
+            "a missing test is a review item, never a deletion"
+        );
+    }
+}
