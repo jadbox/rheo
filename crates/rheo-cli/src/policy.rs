@@ -5,7 +5,7 @@
 //! value is a named refusal. The policy is hashed into the receipt, so a
 //! tampered policy changes the receipt hash.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Policy {
@@ -71,6 +71,31 @@ impl Policy {
             hash = hash.wrapping_mul(0x100_0000_01b3);
         }
         format!("{hash:016x}")
+    }
+
+    /// Whether `file` is a frozen path this policy declares (relative to
+    /// `root`).
+    pub(crate) fn is_frozen(&self, root: &Path, file: &Path) -> bool {
+        let Ok(relative) = file.strip_prefix(root) else {
+            return false;
+        };
+        self.frozen
+            .iter()
+            .any(|frozen| Path::new(frozen) == relative)
+    }
+}
+
+/// The nearest directory with a manifest or `.git`: the policy root.
+pub(crate) fn root_for(path: &Path) -> Option<PathBuf> {
+    let mut current = path.parent().unwrap_or(Path::new("."));
+    loop {
+        if current.join("Cargo.toml").is_file() || current.join(".git").exists() {
+            return Some(current.to_path_buf());
+        }
+        match current.parent() {
+            Some(parent) if parent != current => current = parent,
+            _ => return None,
+        }
     }
 }
 

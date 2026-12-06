@@ -1161,6 +1161,7 @@ fn optimize_code_file(
     file: &Path,
     preview: bool,
     contexts: &mut BTreeMap<PathBuf, rheo_host::update::CrateContext>,
+    test_command: Option<&str>,
 ) -> Result<rheo_host::update::OptimizeReport, String> {
     let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
@@ -1194,7 +1195,13 @@ fn optimize_code_file(
         };
     };
     if !contexts.contains_key(&key) {
-        contexts.insert(key.clone(), rheo_host::update::CrateContext::build(file)?);
+        contexts.insert(
+            key.clone(),
+            rheo_host::update::CrateContext::build_with(
+                file,
+                test_command.map(str::to_string),
+            )?,
+        );
     }
     let context = contexts.get(&key).expect("just inserted");
     if preview {
@@ -1235,6 +1242,11 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
     let mut code_files = 0usize;
     let mut failed = 0usize;
     let mut contexts: BTreeMap<PathBuf, rheo_host::update::CrateContext> = BTreeMap::new();
+    let dir_test = crate::policy::root_for(dir)
+        .map(|root| crate::policy::Policy::load(&root))
+        .transpose()?
+        .flatten()
+        .and_then(|policy| policy.test);
     for file in &files {
         if rheo_code::code_reader::is_prose_path(file) {
             let (claims, findings, contradictions) = prose_summary(file);
@@ -1246,7 +1258,12 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
         }
         code_files += 1;
         let mode = simplify.unwrap_or(SimplifyMode::Overwrite);
-        match optimize_code_file(file, mode != SimplifyMode::Overwrite, &mut contexts) {
+        match optimize_code_file(
+            file,
+            mode != SimplifyMode::Overwrite,
+            &mut contexts,
+            dir_test.as_deref(),
+        ) {
             Ok(report) if mode == SimplifyMode::Overwrite => {
                 totals.0 += report.rewritten.len();
                 totals.1 += report.unchanged.len();
@@ -2685,17 +2702,57 @@ fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
             adapter.capabilities()
         ));
     }
-    if mode == SimplifyMode::Overwrite {
+    // 8.3: the workspace policy. A frozen path is never edited; a `write = true`
+    // default turns the naked verb into a write.
+    let root = crate::policy::root_for(file);
+    let policy = match &root {
+        Some(root) => crate::policy::Policy::load(root)?,
+        None => None,
+    };
+    if let (Some(root), Some(policy)) = (&root, &policy)
+        && policy.is_frozen(root, file)
+    {
+        return Err(format!(
+            "frozen path `{}` is declared in rheo.toml and cannot be edited",
+            file.display()
+        ));
+    }
+    let mode = if mode == SimplifyMode::Preview
+        && policy.as_ref().and_then(|policy| policy.write) == Some(true)
+    {
+        SimplifyMode::Overwrite
+    } else {
+        mode
+    };
+    let report = if mode == SimplifyMode::Overwrite {
         let mut contexts = BTreeMap::new();
-        let report = optimize_code_file(file, false, &mut contexts)?;
+        let report = optimize_code_file(
+            file,
+            false,
+            &mut contexts,
+            policy.as_ref().and_then(|policy| policy.test.as_deref()),
+        )?;
         print_optimize_report(file, &report);
+        report
     } else {
         let mut contexts = BTreeMap::new();
-        let report = optimize_code_file(file, true, &mut contexts)?;
+        let report = optimize_code_file(
+            file,
+            true,
+            &mut contexts,
+            policy.as_ref().and_then(|policy| policy.test.as_deref()),
+        )?;
         print_preview(file, &report);
         if mode == SimplifyMode::Save {
             save_copy(file, &report)?;
         }
+        report
+    };
+    // 8.3: `strict` turns a refusal or a no-test skip into a non-zero exit.
+    if policy.as_ref().is_some_and(|policy| policy.strict)
+        && (!report.refused.is_empty() || !report.no_test.is_empty())
+    {
+        return Ok(ExitCode::from(1));
     }
     Ok(ExitCode::SUCCESS)
 }

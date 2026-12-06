@@ -251,16 +251,16 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
     let outcome = match &mode {
-        Mode::Refactor => run_test(&crate_dir, None).map(|()| Applied {
+        Mode::Refactor => run_test(&crate_dir, None, None).map(|()| Applied {
             name: update.name.clone(),
             backup: backup.clone(),
             superseded: Vec::new(),
         }),
         Mode::Change { superseded } => {
             let new_test = format!("{}_tests", update.name);
-            match run_test(&crate_dir, Some(&new_test)) {
+            match run_test(&crate_dir, Some(&new_test), None) {
                 Err(reason) => Err(reason),
-                Ok(()) => match run_test(&crate_dir, Some(superseded)) {
+                Ok(()) => match run_test(&crate_dir, Some(superseded), None) {
                     Ok(()) => Err(format!(
                         "the test `{superseded}` still passes; the behavior did not change"
                     )),
@@ -1201,6 +1201,8 @@ pub struct CrateContext {
     crate_dir: PathBuf,
     classes: rheo_reason::effect::Declared,
     test_text: Vec<(TestScope, String)>,
+    /// The policy's `test` command (8.3); `None` uses `cargo test`.
+    test_command: Option<String>,
 }
 
 /// Where a covering test lives: the crate's lib unit tests, or one integration
@@ -1214,6 +1216,11 @@ enum TestScope {
 
 impl CrateContext {
     pub fn build(file: &Path) -> Result<Self, String> {
+        Self::build_with(file, None)
+    }
+
+    /// Build a context with the policy's declared test command.
+    pub fn build_with(file: &Path, test_command: Option<String>) -> Result<Self, String> {
         let crate_dir = crate_root(file)?;
         let classes = declared_crate_classes_rust(&crate_dir);
         let mut sources = Vec::new();
@@ -1243,6 +1250,7 @@ impl CrateContext {
             crate_dir,
             classes,
             test_text,
+            test_command,
         })
     }
 
@@ -2773,11 +2781,11 @@ fn optimize_file_with(
     scopes.sort_by_key(|scope| format!("{scope:?}"));
     scopes.dedup();
     let outcome = if scopes.is_empty() {
-        run_test(&crate_dir, None)
+        run_test(&crate_dir, None, context.test_command.as_deref())
     } else {
-        scopes
-            .iter()
-            .try_for_each(|scope| run_test_scope(&crate_dir, scope))
+        scopes.iter().try_for_each(|scope| {
+            run_test_scope(&crate_dir, scope, context.test_command.as_deref())
+        })
     };
     match outcome {
         Ok(()) => {
@@ -4202,25 +4210,60 @@ fn crate_root(file: &Path) -> Result<PathBuf, String> {
     Err(format!("no Cargo.toml above {}", file.display()))
 }
 
-fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
+fn run_test(dir: &Path, filter: Option<&str>, test_command: Option<&str>) -> Result<(), String> {
     let args: Vec<&str> = filter.into_iter().collect();
-    run_test_args(dir, &args)
+    run_test_args(dir, &args, test_command)
 }
 
-fn run_test_scope(dir: &Path, scope: &TestScope) -> Result<(), String> {
+fn run_test_scope(
+    dir: &Path,
+    scope: &TestScope,
+    test_command: Option<&str>,
+) -> Result<(), String> {
     match scope {
         TestScope::Lib => {
             if dir.join("src/lib.rs").is_file() {
-                run_test_args(dir, &["--lib"])
+                run_test_args(dir, &["--lib"], test_command)
             } else {
-                run_test_args(dir, &["--bins"])
+                run_test_args(dir, &["--bins"], test_command)
             }
         }
-        TestScope::Integration(bin) => run_test_args(dir, &["--test", bin]),
+        TestScope::Integration(bin) => run_test_args(dir, &["--test", bin], test_command),
     }
 }
 
-fn run_test_args(dir: &Path, args: &[&str]) -> Result<(), String> {
+fn run_test_args(
+    dir: &Path,
+    args: &[&str],
+    test_command: Option<&str>,
+) -> Result<(), String> {
+    // 8.3: a declared `test` command replaces `cargo test`.
+    if let Some(command) = test_command {
+        let parts: Vec<&str> = command.split_whitespace().collect();
+        let Some((program, rest)) = parts.split_first() else {
+            return Err("rheo.toml: the test command is empty".to_string());
+        };
+        let output = Command::new(program)
+            .args(rest)
+            .current_dir(dir)
+            .env_remove("CARGO_TARGET_DIR")
+            .output()
+            .map_err(|error| format!("test command `{command}`: {error}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail = stderr
+            .lines()
+            .rev()
+            .take(8)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(format!("test command `{command}` failed\n{tail}"));
+    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.arg("test").arg("--quiet");

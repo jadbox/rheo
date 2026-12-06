@@ -3142,3 +3142,81 @@ fn a_receipt_inherits_the_workspace_policy() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_workspace_policy_enforces_frozen_write_and_test() {
+    let dir = std::env::temp_dir().join("rheo-policy-enforce");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::create_dir_all(dir.join("tests")).expect("tests");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"policy-enforce\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let source = "pub fn accepts(energy: f64) -> bool {\n    if energy >= 1.75 && energy >= 1.8 {\n        true\n    } else {\n        false\n    }\n}\n";
+    let lib = dir.join("src/lib.rs");
+    fs::write(&lib, source).expect("lib");
+    fs::write(
+        dir.join("tests/behaviour.rs"),
+        "#[test]\nfn accepts_the_documented_energy() {\n    assert!(!policy_enforce::accepts(1.75));\n    assert!(policy_enforce::accepts(1.8));\n}\n",
+    )
+    .expect("test");
+    let run = |prompt: &str| {
+        Command::new(binary())
+            .args(["-p", prompt])
+            .current_dir(&dir)
+            .output()
+            .expect("ask")
+    };
+
+    // A frozen path is never edited.
+    fs::write(
+        dir.join("rheo.toml"),
+        "frozen = [\"src/lib.rs\"]\nwrite = true\nstrict = true\n",
+    )
+    .expect("policy");
+    let frozen = run("simplify src/lib.rs");
+    assert!(!frozen.status.success(), "a frozen write must fail");
+    assert!(
+        String::from_utf8_lossy(&frozen.stderr).contains("frozen path"),
+        "{}",
+        String::from_utf8_lossy(&frozen.stderr)
+    );
+    assert!(
+        fs::read_to_string(&lib).expect("read").contains("1.75"),
+        "a frozen file changed"
+    );
+
+    // `write = true` makes the naked verb write (the covering test passes).
+    fs::write(
+        dir.join("rheo.toml"),
+        "test = \"cargo test\"\nwrite = true\nstrict = true\n",
+    )
+    .expect("policy");
+    let written = run("simplify src/lib.rs");
+    assert!(
+        written.status.success(),
+        "{}",
+        String::from_utf8_lossy(&written.stderr)
+    );
+    assert!(
+        !fs::read_to_string(&lib).expect("read").contains("1.75"),
+        "write = true did not write"
+    );
+
+    // A declared test command gates the write; `false` reverts it.
+    fs::write(&lib, source).expect("reset");
+    fs::write(
+        dir.join("rheo.toml"),
+        "test = \"false\"\nwrite = true\nstrict = true\n",
+    )
+    .expect("policy");
+    let failed = run("simplify src/lib.rs");
+    assert!(!failed.status.success(), "a failing test command must fail");
+    assert!(
+        fs::read_to_string(&lib).expect("read").contains("1.75"),
+        "a failed test command did not revert the write"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
