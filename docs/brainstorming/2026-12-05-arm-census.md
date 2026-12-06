@@ -56,3 +56,29 @@ Controls (must not cluster):
   per-module ≥25% is a skeleton artifact.
 - If the folded body does not re-explain or fails its covering tests, the
   fold is refused.
+
+## First landing — the `parse_args` witness (2026-12-05)
+
+`numeric.rs:170` is a **measured skeleton artifact**: its arms are one-line
+`"word" => N` literal mappings, so a table of the same literals is not
+net-negative after `rustfmt`. The real witness is `parse_args`: 30 value-flag
+arms repeat the same six-line fetch/error/advance template.
+
+Folded: one `value(args, &mut index, flag, what)` helper + 30 one-line rows.
+
+- `parse_args`: **488 -> 300 lines (-188, 38.5%)**.
+- file net: **87 insertions / 230 deletions = -143** (the covering test adds
+  ~40 lines).
+- covering test: `cargo test -p rheo-read --bin rheo-read` **3 passed**
+  (binding + skip, repeated push, missing-value error).
+- **mutant kill:** the off-by-one mutant (`*index += 1`) fails 2/3; the
+  restored `*index += 2` is green 3/3.
+- binary smoke: `--compact --text doc-001.md` parses and runs.
+- the 30 data rows (flag + error message) remain distinctions; only the
+  duplicated *operation* is removed, so `ΔR_dist > 0` and the net LOC is
+  negative — the real arm inversion, not a skeleton count.
+
+The general `anti_unify::cluster_arms` (one parametric `CoreIR` law + one
+finite `Complex` table, Datalog disjointness/purity) remains the next slice;
+this is its first real witness.
+

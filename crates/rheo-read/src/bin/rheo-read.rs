@@ -642,6 +642,18 @@ impl Raw {
     }
 }
 
+/// The value of a flag that takes one argument: the next token, with the
+/// flag's own error, and the two-step index advance. One template, one row per
+/// flag (the arm inversion).
+fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
+    let value = args
+        .get(*index + 1)
+        .ok_or_else(|| format!("`{flag}` requires {what}"))?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
+
 fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut options = Options {
         suggest_limit: 5,
@@ -684,57 +696,26 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
-            "--text" => {
-                text = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--text` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--text" => text = Some(value(args, &mut index, "--text", "a path")?),
             "--scope" => {
-                scope = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--scope` requires a path, directory, or glob".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                scope = Some(value(
+                    args,
+                    &mut index,
+                    "--scope",
+                    "a path, directory, or glob",
+                )?)
             }
-            "--scope-text" => {
-                scope_texts.push(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--scope-text` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--scope-text" => scope_texts.push(value(args, &mut index, "--scope-text", "a path")?),
             "--check-scope" => {
-                check_scope = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--check-scope` requires a certificate".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                check_scope = Some(value(args, &mut index, "--check-scope", "a certificate")?)
             }
             "--branch" => {
                 options.branch_mode = true;
                 index += 1;
             }
-            "--retract" => {
-                retract = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--retract" => retract = Some(value(args, &mut index, "--retract", "a ground atom")?),
             "--query-atom" => {
-                query_atom = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                query_atom = Some(value(args, &mut index, "--query-atom", "a ground atom")?)
             }
             "--any" => {
                 options.any_mode = true;
@@ -744,30 +725,9 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.all_mode = true;
                 index += 1;
             }
-            "--gold" => {
-                gold = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--gold` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--wordnet" => {
-                wordnet = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--wordnet` requires a directory".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--verbnet" => {
-                verbnet = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--verbnet` requires a directory".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--gold" => gold = Some(value(args, &mut index, "--gold", "a TSV")?),
+            "--wordnet" => wordnet = Some(value(args, &mut index, "--wordnet", "a directory")?),
+            "--verbnet" => verbnet = Some(value(args, &mut index, "--verbnet", "a directory")?),
             "--index" => {
                 options.index_mode = true;
                 index += 1;
@@ -788,22 +748,8 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.term_mode = true;
                 index += 1;
             }
-            "--layout" => {
-                layout = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--layout` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--source" => {
-                source = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--source` requires a name".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--layout" => layout = Some(value(args, &mut index, "--layout", "a path")?),
+            "--source" => source = Some(value(args, &mut index, "--source", "a name")?),
             "--overview" => {
                 options.ask_mode = true;
                 options.overview_mode = true;
@@ -836,14 +782,7 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 );
                 index += 2;
             }
-            "--section" => {
-                section = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--section` requires a number".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--section" => section = Some(value(args, &mut index, "--section", "a number")?),
             "--pages" => {
                 let value = args
                     .get(index + 1)
@@ -872,30 +811,16 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.explain_mode = true;
                 index += 1;
             }
-            "--question" => {
-                question = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--question` requires text".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--question" => question = Some(value(args, &mut index, "--question", "text")?),
             "--what-if" => {
-                what_if = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--what-if` requires `<id>=false` or `auto`".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                what_if = Some(value(
+                    args,
+                    &mut index,
+                    "--what-if",
+                    "`<id>=false` or `auto`",
+                )?)
             }
-            "--cache" => {
-                cache = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--cache` requires a directory".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--cache" => cache = Some(value(args, &mut index, "--cache", "a directory")?),
             "--support-profile" => {
                 let value = args
                     .get(index + 1)
@@ -909,22 +834,8 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 };
                 index += 2;
             }
-            "--cert" => {
-                cert = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--cert` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--check-cert" => {
-                check_cert = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--check-cert` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--cert" => cert = Some(value(args, &mut index, "--cert", "a path")?),
+            "--check-cert" => check_cert = Some(value(args, &mut index, "--check-cert", "a path")?),
             "--patterns" => {
                 options.patterns_mode = true;
                 index += 1;
@@ -933,62 +844,13 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.review_mode = true;
                 index += 1;
             }
-            "--roster" => {
-                roster = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--states" => {
-                states = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--states` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--decisions" => {
-                decisions = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--decisions` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--verbs" => {
-                verbs_file = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--verbs` requires a file".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--scenes" => {
-                scenes = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--scenes` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--seeds" => {
-                seeds = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--seeds` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--out" => {
-                out = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--out` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--roster" => roster = Some(value(args, &mut index, "--roster", "a TSV")?),
+            "--states" => states = Some(value(args, &mut index, "--states", "a TSV")?),
+            "--decisions" => decisions = Some(value(args, &mut index, "--decisions", "a TSV")?),
+            "--verbs" => verbs_file = Some(value(args, &mut index, "--verbs", "a file")?),
+            "--scenes" => scenes = Some(value(args, &mut index, "--scenes", "a TSV")?),
+            "--seeds" => seeds = Some(value(args, &mut index, "--seeds", "a TSV")?),
+            "--out" => out = Some(value(args, &mut index, "--out", "a path")?),
             "--rename" => {
                 options.rename_mode = true;
                 index += 1;
@@ -1016,41 +878,15 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 index += 1;
             }
             "--substitute" => {
-                substitutions.push(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--substitute` requires OLD=NEW".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                substitutions.push(value(args, &mut index, "--substitute", "OLD=NEW")?)
             }
             "--modality-check" => {
                 options.modality_mode = true;
                 index += 1;
             }
-            "--spec" => {
-                spec = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--spec` requires a file".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--map" => {
-                map = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--map` requires a TSV file".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--root" => {
-                root = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--root` requires a directory".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--spec" => spec = Some(value(args, &mut index, "--spec", "a file")?),
+            "--map" => map = Some(value(args, &mut index, "--map", "a TSV file")?),
+            "--root" => root = Some(value(args, &mut index, "--root", "a directory")?),
             "--policy-check" => {
                 options.policy_mode = true;
                 index += 1;
@@ -1063,21 +899,9 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.public_tested_mode = true;
                 index += 1;
             }
-            "--policy" => {
-                policy = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--policy` requires a file".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
+            "--policy" => policy = Some(value(args, &mut index, "--policy", "a file")?),
             "--manifest" => {
-                manifest = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--manifest` requires a Cargo.toml path".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                manifest = Some(value(args, &mut index, "--manifest", "a Cargo.toml path")?)
             }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
@@ -2975,5 +2799,38 @@ fn print_suggestions(header: &str, suggestions: &[query::suggest::Suggestion]) {
             let proof = row.proof.as_deref().unwrap_or("-");
             println!("    basis: p{} ({proof})", row.page);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn value_flags_bind_and_skip_their_argument() {
+        let raw = parse_args(&args(&["--text", "a.md", "--gold", "g.tsv"])).expect("parsed");
+        assert_eq!(raw.text.as_deref(), Some("a.md"));
+        assert_eq!(raw.gold.as_deref(), Some("g.tsv"));
+        assert_eq!(raw.section, None);
+    }
+
+    #[test]
+    fn a_repeated_value_flag_pushes() {
+        let raw =
+            parse_args(&args(&["--scope-text", "a.md", "--scope-text", "b.md"])).expect("parsed");
+        assert_eq!(
+            raw.scope_texts,
+            vec!["a.md".to_string(), "b.md".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_missing_value_names_the_flag() {
+        let error = parse_args(&args(&["--text"])).err().expect("refused");
+        assert_eq!(error, "`--text` requires a path");
     }
 }

@@ -356,6 +356,79 @@ fn loop_lgg(left: &Loop, right: &Loop, context: &mut Context) -> CoreIR {
     }
 }
 
+/// A cluster of sibling arms: one parametric law and the finite table of rows
+/// that recovers each arm. The bound fragment is an `App` of differing
+/// arguments (a dispatch row); a `Let`/`Branch`/`Fold`/`Loop`/`Law` body is a
+/// named gap, never a guessed table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArmCluster {
+    pub template: CoreIR,
+    pub rows: Vec<Subst>,
+}
+
+/// Enfold sibling arms: take the least general generalization of the whole
+/// set, then require every arm to specialize it. One arm that does not share
+/// the template makes the set heterogeneous, and it refuses (rule 131: a
+/// vacuous abstraction is a distinction destroyed, not a law found).
+pub fn cluster_arms(terms: &[CoreIR]) -> Option<ArmCluster> {
+    let (first, rest) = terms.split_first()?;
+    if rest.is_empty() {
+        return None;
+    }
+    let mut template = first.clone();
+    for term in rest {
+        template = generalize(&template, term)?.term;
+    }
+    if !matches!(template.node, Node::App { .. } | Node::Atom(_)) {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for term in terms {
+        let mut subst = Subst::default();
+        if !bind_row(&template, term, &mut subst) {
+            return None;
+        }
+        if apply(&template, &subst).key() != term.key() {
+            return None;
+        }
+        rows.push(subst);
+    }
+    Some(ArmCluster { template, rows })
+}
+
+/// Match a template against one arm, binding each metavariable to the arm's
+/// leaf. The bound fragment is `App`/`Atom`; any other template node refuses.
+fn bind_row(template: &CoreIR, term: &CoreIR, subst: &mut Subst) -> bool {
+    if let Node::Atom(Atom::Var(name)) = &template.node {
+        if let Some(existing) = subst.0.get(name) {
+            return existing.key() == term.key();
+        }
+        subst.0.insert(name.clone(), term.clone());
+        return true;
+    }
+    match (&template.node, &term.node) {
+        (Node::Atom(left), Node::Atom(right)) => left == right,
+        (
+            Node::App {
+                op: left_op,
+                args: left_args,
+            },
+            Node::App {
+                op: right_op,
+                args: right_args,
+            },
+        ) => {
+            left_op == right_op
+                && left_args.len() == right_args.len()
+                && left_args
+                    .iter()
+                    .zip(right_args)
+                    .all(|(left, right)| bind_row(left, right, subst))
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,5 +530,26 @@ mod tests {
             right.key()
         );
         assert_eq!(generalization.left.0.len(), 1, "one distinction: the body");
+    }
+
+    #[test]
+    fn a_cluster_of_arms_is_one_law_and_a_table() {
+        let arms = vec![
+            CoreIR::app("value", vec![CoreIR::lit("--text"), CoreIR::lit("a path")]),
+            CoreIR::app("value", vec![CoreIR::lit("--gold"), CoreIR::lit("a TSV")]),
+            CoreIR::app("value", vec![CoreIR::lit("--out"), CoreIR::lit("a path")]),
+        ];
+        let cluster = cluster_arms(&arms).expect("one template");
+        assert_eq!(cluster.rows.len(), arms.len());
+        for (term, row) in arms.iter().zip(&cluster.rows) {
+            assert_eq!(apply(&cluster.template, row).key(), term.key());
+        }
+        assert!(matches!(cluster.template.node, Node::App { .. }));
+        // A heterogeneous arm refuses: there is no one template.
+        let mixed = vec![
+            CoreIR::app("value", vec![CoreIR::lit("--text")]),
+            CoreIR::app("count", vec![CoreIR::lit("xs")]),
+        ];
+        assert!(cluster_arms(&mixed).is_none());
     }
 }
