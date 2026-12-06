@@ -87,7 +87,7 @@ fn a_value_flag_match_is_one_law_and_a_row_table() {
     assert_eq!(table.delta_r_dist_bps(), 5000);
 
     let rewritten = emit(FIXTURE, "parse_things", &groups);
-    assert!(rewritten.contains("fn value<A: AsRef<[String]>>("));
+    assert!(rewritten.contains("fn value(args: &[String]"));
     assert_eq!(
         rewritten.matches(" = Some(value(args, &mut index,").count(),
         4,
@@ -107,7 +107,7 @@ fn the_helper_is_inserted_before_the_doc_block() {
     let doc = FIXTURE.replacen("fn parse_things", "/// Parse things.\nfn parse_things", 1);
     let out = emit(&doc, "parse_things", &find(&doc, "parse_things"));
     assert!(out.contains("/// Parse things.\nfn parse_things"));
-    assert!(out.find("fn value<").unwrap() < out.find("/// Parse things.").unwrap());
+    assert!(out.find("fn value(").unwrap() < out.find("/// Parse things.").unwrap());
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn a_number_group_is_one_law_and_a_table() {
     assert_eq!(table.arms(), 4);
     assert_eq!(table.delta_r_dist_bps(), 2500);
     let out = emit(NUMBERED, "number_parse", &groups);
-    assert!(out.contains("fn number<A, T>"));
+    assert!(out.contains("fn number<T>"));
     assert_eq!(out.matches("= Some(number(args, &mut index,").count(), 4);
     assert!(out.contains("`--a` requires a number"));
 }

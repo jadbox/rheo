@@ -1770,16 +1770,20 @@ fn item_start(source: &str, fn_at: usize) -> usize {
 /// test: a write folds only a function its tests name; a preview shows every
 /// fold and marks an uncovered one. The helper lands above the doc block, so
 /// the edit's `before`/`after` carry the whole item.
-fn fold_arms(
-    source: &str,
-    only: Option<&str>,
-    preview: bool,
-    context: &CrateContext,
-) -> (String, Vec<OptimizeEdit>, Vec<String>, Vec<String>) {
+struct ArmFold {
+    source: String,
+    edits: Vec<OptimizeEdit>,
+    folded: Vec<String>,
+    uncovered: Vec<String>,
+    refused: Vec<(String, String)>,
+}
+
+fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateContext) -> ArmFold {
     let mut source = source.to_string();
     let mut edits = Vec::new();
     let mut folded = Vec::new();
     let mut uncovered = Vec::new();
+    let mut refused = Vec::new();
     for name in rheo_reason::code_source::library_function_names(&source) {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
@@ -1807,25 +1811,45 @@ fn fold_arms(
         let Some(after_at) = rewritten.find(after_slice) else {
             continue;
         };
+        // The measured item gate: the helper + function, formatted by the same
+        // tool the project formats with. A line-growing fold is refused; a
+        // line-neutral fold needs a positive distinction delta. The numbers
+        // ride in the edit name so a preview is explicit.
+        let before_item = &source[start..fn_at + slice.len()];
+        let after_item = &rewritten[helper_at..after_at + after_slice.len()];
+        let (lines, formatted) = item_line_delta(before_item, after_item);
+        let delta = groups
+            .iter()
+            .filter_map(|group| group.table())
+            .map(|table| table.delta_r_dist_bps())
+            .max()
+            .unwrap_or(0);
+        if lines > 0 || (lines == 0 && delta <= 0) {
+            refused.push((
+                name.clone(),
+                format!("the fold's item is {lines:+} lines (Δ{delta} bps); not a reduction"),
+            ));
+            continue;
+        }
+        let raw = if formatted { "" } else { " raw" };
         // Two display edits: the new helper above the item, and the arm rows.
         // The proposal is one whole-file splice; the edits are its readable
         // projection, not a second application.
         let doc_at = item_start(&rewritten, after_at);
         let helper_text = rewritten[helper_at..doc_at].to_string();
-        let anchor_start = start;
-        let anchor_end = source[anchor_start..]
+        let anchor_end = source[start..]
             .find('\n')
-            .map(|offset| anchor_start + offset + 1)
-            .unwrap_or(anchor_start);
-        let anchor = &source[anchor_start..anchor_end];
+            .map(|offset| start + offset + 1)
+            .unwrap_or(start);
+        let anchor = &source[start..anchor_end];
         edits.push(OptimizeEdit {
-            name: format!("{name} (value-flag helper)"),
+            name: format!("{name} (value-flag helper, line {lines:+}{raw})"),
             before: anchor.to_string(),
             after: format!("{helper_text}{anchor}"),
             applies: covered,
         });
         edits.push(OptimizeEdit {
-            name: format!("{name} (value-flag arms)"),
+            name: format!("{name} (value-flag arms, line {lines:+}{raw}, Δ{delta} bps)"),
             before: source[fn_at..fn_at + slice.len()].to_string(),
             after: rewritten[after_at..after_at + after_slice.len()].to_string(),
             applies: covered,
@@ -1833,7 +1857,42 @@ fn fold_arms(
         folded.push(name);
         source = rewritten;
     }
-    (source, edits, folded, uncovered)
+    ArmFold {
+        source,
+        edits,
+        folded,
+        uncovered,
+        refused,
+    }
+}
+
+/// The post-rustfmt line delta of one function item (helper + body). The source
+/// is already formatted; only the proposal is run through `rustfmt`. If the
+/// tool is absent, the raw delta is returned and named `raw` by the caller.
+fn item_line_delta(before: &str, after: &str) -> (i64, bool) {
+    let before_lines = before.lines().count() as i64;
+    match formatted_line_count(after) {
+        Some(lines) => (lines as i64 - before_lines, true),
+        None => (after.lines().count() as i64 - before_lines, false),
+    }
+}
+
+fn formatted_line_count(text: &str) -> Option<usize> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("rustfmt")
+        .args(["--edition", "2024", "--emit", "stdout"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    child.stdin.as_mut()?.write_all(text.as_bytes()).ok()?;
+    let output = child.wait_with_output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).lines().count())
 }
 
 /// One prompt, one pass: explain every library function, synthesize its
@@ -2316,8 +2375,10 @@ fn optimize_file_with(
     let crate_dir = context.dir().to_path_buf();
     let mut report = empty_report();
     report.certificates.extend(join_receipts);
-    let (source, arm_edits, arm_folded, arm_uncovered) = fold_arms(&source, only, preview, context);
-    report.no_test.extend(arm_uncovered);
+    let arm = fold_arms(&source, only, preview, context);
+    let source = arm.source;
+    report.no_test.extend(arm.uncovered);
+    report.refused.extend(arm.refused);
     let classes = file_classes_rust(&source, &context.classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
@@ -2506,7 +2567,7 @@ fn optimize_file_with(
     if candidates.is_empty()
         && removed_wrappers.is_empty()
         && join_edits.is_empty()
-        && arm_edits.is_empty()
+        && arm.edits.is_empty()
     {
         return Ok(report);
     }
@@ -2528,7 +2589,7 @@ fn optimize_file_with(
         spliced.replace_range(*start..*end, &format!("\n{indented}\n{close_indent}"));
     }
     if preview {
-        report.edits = arm_edits;
+        report.edits = arm.edits;
         report.edits.extend(removed_edits.clone());
         report.edits.extend(join_edits.iter().cloned());
         report.edits.extend(
@@ -2549,7 +2610,7 @@ fn optimize_file_with(
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_test(&crate_dir, None) {
         Ok(()) => {
-            report.rewritten = arm_folded;
+            report.rewritten = arm.folded;
             report.rewritten.extend(joined.iter().cloned());
             report
                 .rewritten
@@ -4503,18 +4564,17 @@ edition = "2021"
             report
                 .edits
                 .iter()
-                .any(|edit| edit.name == "parse (value-flag helper)"),
+                .any(|edit| edit.name.starts_with("parse (value-flag helper, line -")),
             "{report:?}"
         );
         assert!(
-            report
-                .edits
-                .iter()
-                .any(|edit| edit.name == "parse (value-flag arms)"),
+            report.edits.iter().any(|edit| {
+                edit.name.starts_with("parse (value-flag arms, line -") && edit.name.contains("Δ")
+            }),
             "{report:?}"
         );
         let proposal = report.proposal.expect("proposal");
-        assert!(proposal.contains("fn value<A: AsRef<[String]>>("));
+        assert!(proposal.contains("fn value(args: &[String]"));
         assert!(proposal.contains("value(args, &mut index"));
         assert!(proposal.contains("`--path` requires a file"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4555,6 +4615,57 @@ edition = "2021"
             "{report:?}"
         );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), bare);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_growing_fold_is_refused() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-arms-grow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            r#"[package]
+name = "arms-grow"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        // One-line arms: the helper costs more lines than the arms it replaces.
+        let source = r#"pub fn parse(args: &[String]) -> Result<(), String> {
+    let mut a = None;
+    let mut b = None;
+    let mut c = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--a" => { a = Some(args.get(index + 1).ok_or("a")?.clone()); index += 2; }
+            "--b" => { b = Some(args.get(index + 1).ok_or("b")?.clone()); index += 2; }
+            "--c" => { c = Some(args.get(index + 1).ok_or("c")?.clone()); index += 2; }
+            _ => return Err("unknown".to_string()),
+        }
+    }
+    Ok(())
+}
+"#;
+        let file = dir.join("src/lib.rs");
+        std::fs::write(&file, source).unwrap();
+        let report = crate::update::preview_file(&file).expect("preview");
+        assert!(
+            report
+                .edits
+                .iter()
+                .all(|edit| !edit.name.starts_with("parse (value-flag")),
+            "a growing fold is not proposed: {report:?}"
+        );
+        assert!(
+            report
+                .refused
+                .iter()
+                .any(|(name, reason)| name == "parse" && reason.contains("not a reduction")),
+            "{report:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

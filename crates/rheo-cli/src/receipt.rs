@@ -12,15 +12,9 @@ use serde_json::json;
 
 use crate::ledger_io;
 
-/// The value of a flag that takes one argument: the next token, its
-/// message when absent, and the two-step index advance. One template,
-/// one row per flag (the arm inversion).
-fn value<A: AsRef<[String]>>(args: A, index: &mut usize, message: &str) -> Result<String, String> {
-    let value = args
-        .as_ref()
-        .get(*index + 1)
-        .ok_or_else(|| message.to_string())?
-        .clone();
+/// The next argument, its message, and the two-step advance (the arm inversion).
+fn value(args: &[String], index: &mut usize, msg: &str) -> Result<String, String> {
+    let value = args.get(*index + 1).ok_or_else(|| msg.to_string())?.clone();
     *index += 2;
     Ok(value)
 }

@@ -176,17 +176,21 @@ fold preserves the exact error text and the numeric template shares it.
 - **Numeric** (`ask.rs:parse_options`, 4 arms: `--limit`, `--through-page`,
   `--as-of`, `--top`): one `number<A, T>` helper parses, refuses zero, and
   advances two. `parse_options` **417 -> 397 (-20)**; fold-only file **7495 ->
-  7495 (0)** post-rustfmt; `ΔR_dist` **2500**. Two site tests; the `*index +=
+  7489 (-6)** post-rustfmt; `ΔR_dist` **2500**. Two site tests; the `*index +=
   1` mutant fails `every_folded_number_flag_binds_its_argument`.
 - **Deferred** (`receipt.rs:receipt_command`, 3 arms: `--ledger` is
   `let value = ...; target = Some(value.clone())`, the other two are direct):
   the deferred local is a spelling of `Set`, not a second operation.
-  `receipt_command` **172 -> 160 (-12)**; fold-only file **267 -> 268 (+1)**
+  `receipt_command` **172 -> 160 (-12)**; fold-only file **267 -> 262 (-5)**
   post-rustfmt; `ΔR_dist` **3333**. Two site tests; the cursor mutant fails
   `a_value_flag_skips_its_argument`.
-- The **operation count** drops (4 -> 1, 3 -> 1). The file is line-neutral, so
-  these are **distinction reductions at line parity**, recorded as such under
-  rule 227 — not line wins.
+- The **operation count** drops (4 -> 1, 3 -> 1) and the measured item also
+  shrinks, so these are line wins with a distinction delta.
+- **Post-rustfmt item gate (host):** `fold_arms` formats the helper+function
+  item with `rustfmt` and measures the delta. It accepts `line < 0`, or
+  `line == 0` with `ΔR_dist > 0`, and refuses `line > 0` by name; the edit
+  name carries `line -6, Δ2500 bps` so a preview is explicit. A one-line-arm
+  fixture grows and is refused (`a_line_growing_fold_is_refused`).
 - Named refusals: a direct assignment (`options.bind = args.get(...)?.clone()`)
   and `PathBuf::from` without `Some` (`serve.rs`); the five-arm census count
   there is not one homogeneous group.

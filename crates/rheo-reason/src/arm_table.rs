@@ -206,7 +206,12 @@ mod tests {
             "index",
             vec![
                 number("--limit", "limit", "a number", "a positive number"),
-                number("--through-page", "through_page", "a page number", "a positive number"),
+                number(
+                    "--through-page",
+                    "through_page",
+                    "a page number",
+                    "a positive number",
+                ),
                 number("--as-of", "as_of", "a page number", "a positive number"),
                 number("--top", "top", "a number", "a positive number"),
             ],
@@ -223,7 +228,10 @@ mod tests {
                 number("--c", "c", "a number", "a positive number"),
             ],
         );
-        assert!(mixed.is_none(), "a text and a number row are two operations");
+        assert!(
+            mixed.is_none(),
+            "a text and a number row are two operations"
+        );
     }
 
     #[test]

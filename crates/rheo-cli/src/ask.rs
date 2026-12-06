@@ -2225,18 +2225,15 @@ fn next_value(
 /// The number of a flag that takes one argument: parse the next token,
 /// refuse an absent or zero value with its message, and advance the
 /// index by two. One template, one row per flag (the arm inversion).
-fn number<A, T>(args: A, index: &mut usize, message: &str, positive: &str) -> Result<T, String>
+/// Parse the next argument, refuse zero, and advance two (the arm inversion).
+fn number<T>(args: &[String], index: &mut usize, msg: &str, pos: &str) -> Result<T, String>
 where
-    A: AsRef<[String]>,
     T: std::str::FromStr + Default + PartialEq,
 {
-    let value = args
-        .as_ref()
-        .get(*index + 1)
-        .ok_or_else(|| message.to_string())?;
-    let parsed: T = value.parse().map_err(|_| positive.to_string())?;
+    let value = args.get(*index + 1).ok_or_else(|| msg.to_string())?;
+    let parsed: T = value.parse().map_err(|_| pos.to_string())?;
     if parsed == T::default() {
-        return Err(positive.to_string());
+        return Err(pos.to_string());
     }
     *index += 2;
     Ok(parsed)

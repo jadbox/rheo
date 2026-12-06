@@ -238,18 +238,11 @@ fn call(group: &Group, row: &ArmRow, helper: &str) -> String {
 
 fn text_helper(name: &str) -> String {
     format!(
-        "/// The value of a flag that takes one argument: the next token, its\n\
-         /// message when absent, and the two-step index advance. One template,\n\
-         /// one row per flag (the arm inversion).\n\
-         fn {name}<A: AsRef<[String]>>(\n\
-         \x20   args: A,\n\
-         \x20   index: &mut usize,\n\
-         \x20   message: &str,\n\
-         ) -> Result<String, String> {{\n\
+        "/// The next argument, its message, and the two-step advance (the arm inversion).\n\
+         fn {name}(args: &[String], index: &mut usize, msg: &str) -> Result<String, String> {{\n\
          \x20   let value = args\n\
-         \x20       .as_ref()\n\
          \x20       .get(*index + 1)\n\
-         \x20       .ok_or_else(|| message.to_string())?\n\
+         \x20       .ok_or_else(|| msg.to_string())?\n\
          \x20       .clone();\n\
          \x20   *index += 2;\n\
          \x20   Ok(value)\n\
@@ -259,28 +252,19 @@ fn text_helper(name: &str) -> String {
 
 fn number_helper(name: &str) -> String {
     format!(
-        "/// The number of a flag that takes one argument: parse the next token,\n\
-         /// refuse an absent or zero value with its message, and advance the\n\
-         /// index by two. One template, one row per flag (the arm inversion).\n\
-         fn {name}<A, T>(\n\
-         \x20   args: A,\n\
-         \x20   index: &mut usize,\n\
-         \x20   message: &str,\n\
-         \x20   positive: &str,\n\
-         ) -> Result<T, String>\n\
+        "/// Parse the next argument, refuse zero, and advance two (the arm inversion).\n\
+         fn {name}<T>(args: &[String], index: &mut usize, msg: &str, pos: &str) -> Result<T, String>\n\
          where\n\
-         \x20   A: AsRef<[String]>,\n\
          \x20   T: std::str::FromStr + Default + PartialEq,\n\
          {{\n\
          \x20   let value = args\n\
-         \x20       .as_ref()\n\
          \x20       .get(*index + 1)\n\
-         \x20       .ok_or_else(|| message.to_string())?;\n\
+         \x20       .ok_or_else(|| msg.to_string())?;\n\
          \x20   let parsed: T = value\n\
          \x20       .parse()\n\
-         \x20       .map_err(|_| positive.to_string())?;\n\
+         \x20       .map_err(|_| pos.to_string())?;\n\
          \x20   if parsed == T::default() {{\n\
-         \x20       return Err(positive.to_string());\n\
+         \x20       return Err(pos.to_string());\n\
          \x20   }}\n\
          \x20   *index += 2;\n\
          \x20   Ok(parsed)\n\
@@ -288,7 +272,6 @@ fn number_helper(name: &str) -> String {
     )
 }
 
-/// The block arms of the first `match` in `source[from..to]`.
 fn arms(source: &str, from: usize, to: usize) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     let Some(rel) = source[from..to].find("match ") else {
