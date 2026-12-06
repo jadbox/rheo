@@ -1,0 +1,58 @@
+# Phase 0 arm census — 2026-12-05
+
+Read-only skeleton census over `crates/*/src/**/*.rs` (77 large `match` blocks
+with ≥6 arms and ≥25 lines). This is a conservative proxy for the true
+`anti_unify` arm LGG: it finds candidates and false positives and emits
+nothing. The tool is `scripts/arm_census.py`; run
+`python3 scripts/arm_census.py crates`.
+
+## The gate
+
+Neon's Phase 0 stop-loss: proceed to an emitter only if **≥3 real modules
+project ≥25% post-`rustfmt` net reduction with 0 false positives** on the
+heterogeneous controls.
+
+**Result: pass — 13 modules ≥25%, 0 false positives.**
+
+| block | net / lines | % | arms | groups |
+|---|---:|---:|---:|---:|
+| `rheo-read/src/bin/rheo-read.rs:686` `parse_args` | 280 / 401 | 70% | 61 | 13 |
+| `rheo-cli/src/ask.rs:2249` | 174 / 279 | 62% | 34 | 8 |
+| `rheo-math/src/units.rs:140` | 67 / 125 | 54% | 57 | 9 |
+| `rheo-cli/src/route.rs:119` | 32 / 127 | 25% | 16 | 10 |
+| `rheo-read/src/query/numeric.rs:170` | 26 / 31 | 84% | 29 | 2 |
+| `rheo-reason/src/realize.rs:112` | 24 / 71 | 34% | 17 | 7 |
+| `rheo-reason/src/plan.rs:89` | 24 / 40 | 60% | 15 | 3 |
+| `rheo-reason/src/refine.rs:123` | 18 / 38 | 47% | 6 | 2 |
+| `rheo-rust/src/spec_rust.rs:802` | 18 / 32 | 56% | 10 | 2 |
+| `rheo-py/src/lib.rs:2921` | 18 / 32 | 56% | 10 | 2 |
+| `rheo-read/src/query/reply.rs:1114` | 18 / 26 | 69% | 8 | 1 |
+| `rheo-math/src/exact.rs:126` | 16 / 41 | 39% | 8 | 3 |
+| `rheo-read/src/cues.rs:137` | 12 / 45 | 27% | 8 | 4 |
+
+Controls (must not cluster):
+
+- `rheo-reason/src/code_eval.rs:1288` — **0 / 259 (0%)**, 24 arms, **22 groups** (heterogeneous; no fold).
+- `rheo-reason/src/synth_body.rs` — the large dispatchers are 0–8% (402: 8%, 503: 3%, 2761: 0%, 3351: 4%).
+
+## Honest denominator
+
+- Total projected net over all 77 large matches: **941 lines (0.57% of
+  ~164k prod LOC)**; the 13 ≥25% modules sum **727 lines (0.44%)**.
+- The ≥25% is **per dispatcher/module** (a CLI/router/units dispatch ladder
+  hiding a finite table), not the whole repository. The plan's Denominator
+  honesty holds: canonical crates stay 0–10%; ≥25% applies to unfolded
+  dispatch/router/codec/CLI subsystems.
+- The census is a skeleton proxy. The next slice is the true
+  `anti_unify::cluster_arms` (one parametric law + one finite relation table)
+  and the `parse_args` fold behind a compiled differential with 100%
+  mutant-kill. The gate licenses that slice; it is not itself the reduction.
+
+## Falsifiers
+
+- If the true LGG folds `code_eval.rs:1288` or `synth_body.rs` (the 0% /
+  ≤8% controls), the skeleton over-counted and the slice stops.
+- If the `parse_args` folded body is not net-negative after `rustfmt`, the
+  per-module ≥25% is a skeleton artifact.
+- If the folded body does not re-explain or fails its covering tests, the
+  fold is refused.
