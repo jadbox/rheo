@@ -9,9 +9,9 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreNode, Guard, GuardJoin, GuardOp, JoinBody,
-    JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape, Theory, Tie, Transform,
-    synthesize,
+    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreLoop, CoreNode, Guard, GuardJoin,
+    GuardOp, JoinBody, JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape,
+    Theory, Tie, Transform, synthesize,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -51,6 +51,117 @@ pub fn expression_body(source: &str) -> Result<Body, String> {
 /// The same body lowered to the one algebra.
 pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())
+}
+
+/// Lower a top-level `for`, `while`, or `match` function body directly from
+/// tree-sitter-rust into structured `CoreIR::{Loop, Branch}` without string
+/// slicing. Refuses any other shape by name.
+pub fn lower_control_ast(source: &str, name: &str) -> Result<CoreIR, String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let statements = named_children(body);
+    let [only] = statements.as_slice() else {
+        return Err("not a single control expression".to_string());
+    };
+    let expr = if only.kind() == "expression_statement" {
+        only.named_child(0).unwrap_or(*only)
+    } else {
+        *only
+    };
+    match expr.kind() {
+        "for_expression" => {
+            let pattern = expr
+                .child_by_field_name("pattern")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "for_expression has no pattern".to_string())?;
+            let value = expr
+                .child_by_field_name("value")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "for_expression has no iterable".to_string())?;
+            let loop_body = expr
+                .child_by_field_name("body")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "for_expression has no body".to_string())?;
+            Ok(CoreIR {
+                node: CoreNode::Loop(CoreLoop {
+                    header: Box::new(CoreIR::app(
+                        "for_in",
+                        vec![CoreIR::var(pattern), CoreIR::place(value)],
+                    )),
+                    body: Box::new(CoreIR::lit(loop_body)),
+                    completion: None,
+                }),
+                span: None,
+            })
+        }
+        "while_expression" => {
+            let cond = expr
+                .child_by_field_name("condition")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "while_expression has no condition".to_string())?;
+            let loop_body = expr
+                .child_by_field_name("body")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "while_expression has no body".to_string())?;
+            Ok(CoreIR {
+                node: CoreNode::Loop(CoreLoop {
+                    header: Box::new(CoreIR::app("while", vec![CoreIR::lit(cond)])),
+                    body: Box::new(CoreIR::lit(loop_body)),
+                    completion: None,
+                }),
+                span: None,
+            })
+        }
+        "match_expression" => {
+            let scrutinee = expr
+                .child_by_field_name("value")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .ok_or_else(|| "match_expression has no scrutinee".to_string())?;
+            let block = expr
+                .child_by_field_name("body")
+                .ok_or_else(|| "match_expression has no arms".to_string())?;
+            let arms: Vec<(String, String)> = named_children(block)
+                .into_iter()
+                .filter(|n| n.kind() == "match_arm")
+                .filter_map(|arm| {
+                    let pat = arm.child_by_field_name("pattern")?;
+                    let val = arm.child_by_field_name("value")?;
+                    Some((
+                        source[pat.byte_range()].trim().to_string(),
+                        source[val.byte_range()].trim().to_string(),
+                    ))
+                })
+                .collect();
+            if arms.is_empty() {
+                return Err("match_expression has no arms".to_string());
+            }
+            let mut acc = CoreIR::lit("unreachable");
+            for (pat, val) in arms.into_iter().rev() {
+                if pat == "_" {
+                    acc = CoreIR::lit(val);
+                } else {
+                    let guard = CoreIR::app(
+                        "matches",
+                        vec![CoreIR::place(scrutinee.clone()), CoreIR::lit(pat)],
+                    );
+                    acc = CoreIR {
+                        node: CoreNode::Branch {
+                            guard: Box::new(guard),
+                            then: Box::new(CoreIR::lit(val)),
+                            other: Box::new(acc),
+                        },
+                        span: None,
+                    };
+                }
+            }
+            Ok(acc)
+        }
+        other => Err(format!("unsupported control expression `{other}`")),
+    }
 }
 
 /// A join site: the engine shape and guards, plus the source span and the
@@ -1699,5 +1810,28 @@ fn pick(heavy_armor: bool, clothed: bool) -> &'static str {
             error.contains("not certified") || error.contains("already minimal"),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod control_ast_tests {
+    use super::*;
+
+    #[test]
+    fn for_while_and_match_lower_to_structured_core_ir() {
+        let for_src = "fn walk(xs: &[i32]) { for x in xs { println!(\"{x}\"); } }";
+        let for_ir = lower_control_ast(for_src, "walk").expect("for");
+        assert!(matches!(for_ir.node, CoreNode::Loop(_)), "{for_ir:?}");
+        assert!(for_ir.key().contains("for_in"), "{}", for_ir.key());
+
+        let while_src = "fn spin(mut n: usize) { while n > 0 { n -= 1; } }";
+        let while_ir = lower_control_ast(while_src, "spin").expect("while");
+        assert!(matches!(while_ir.node, CoreNode::Loop(_)), "{while_ir:?}");
+        assert!(while_ir.key().contains("while"), "{}", while_ir.key());
+
+        let match_src = "fn label(x: i32) -> &'static str { match x { 0 => \"zero\", _ => \"other\" } }";
+        let match_ir = lower_control_ast(match_src, "label").expect("match");
+        assert!(matches!(match_ir.node, CoreNode::Branch { .. }), "{match_ir:?}");
+        assert!(match_ir.key().contains("matches"), "{}", match_ir.key());
     }
 }

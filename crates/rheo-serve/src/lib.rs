@@ -77,6 +77,22 @@ pub fn shared_intent(prompt: &str) -> rheo_effect::Intent {
     }
 }
 
+/// Project an `Envelope` through the shared Data-register response catalog.
+pub fn render_envelope_response(
+    envelope: &rheo_effect::Envelope,
+    intent: rheo_effect::Intent,
+    tier: rheo_effect::ResponseTier,
+) -> Result<rheo_effect::Response, String> {
+    let ctx = rheo_effect::response::ResponseContext {
+        intent,
+        status: envelope.status(),
+        tier,
+        has_next: !envelope.next.is_empty(),
+        frame: rheo_effect::response::Frame::Literal,
+    };
+    rheo_effect::response::render::render(&rheo_effect::response::default_catalog(), envelope, &ctx)
+}
+
 /// The service's projection of a prompt onto the shared harness shape. The
 /// CLI calls `rheo_tool::plan::shape` directly; this wrapper proves both
 /// surfaces share the same classifier.
