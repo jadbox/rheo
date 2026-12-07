@@ -377,6 +377,17 @@ fn code_tokens(text: &str) -> Vec<String> {
 /// no document, no execution. Detection and planning share the same strippers,
 /// so a new clause cannot be plannable but undetected.
 pub fn recognizes(prompt: &str) -> bool {
+    // A how-to question ("how do I list files in bash?") asks the book,
+    // it does not request the action: the reader owns it. Imperatives
+    // ("list the files", "can you list the files?") still recognize.
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.starts_with("how do i")
+        || lower.starts_with("how can i")
+        || lower.starts_with("how to ")
+        || lower.starts_with("how would i")
+    {
+        return false;
+    }
     split_clauses(prompt)
         .iter()
         .any(|clause| recognizes_clause(clause))
@@ -410,7 +421,16 @@ pub fn recognizes_clause(clause: &str) -> bool {
             .is_some_and(command_on_path);
     }
     if lower.starts_with("list ") {
-        return lower.contains("file") || lower.contains("director");
+        // "list files in bash" is a how-to question about the shell, not
+        // an action clause; "list files in this directory" is an action.
+        let context_shell = ["bash", "sh", "zsh", "fish", "shell", "powershell"]
+            .iter()
+            .any(|lang| {
+                lower
+                    .trim_end_matches(['.', '?', '!'])
+                    .ends_with(&format!(" in {lang}"))
+            });
+        return !context_shell && (lower.contains("file") || lower.contains("director"));
     }
     strip_cd_clause(clause, &lower).is_some()
         || strip_mkdir_clause(clause, &lower).is_some()
@@ -4241,6 +4261,10 @@ mod tests {
         assert!(recognizes("list files in the folder"));
         assert!(recognizes("run printf hello"));
         assert!(!recognizes("sing a song"));
+        // A how-to question asks the book; it is not an action request.
+        assert!(!recognizes("how do I list files in bash?"));
+        assert!(!recognizes_clause("list files in bash"));
+        assert!(recognizes_clause("list files in this directory"));
         assert!(command_on_path("sh"));
         assert!(!command_on_path("rheo-no-such-command-9f3a"));
     }

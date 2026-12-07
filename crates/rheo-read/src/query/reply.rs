@@ -830,6 +830,10 @@ pub struct EntityView {
     /// Contents/index lines omitted from the display.
     pub omitted: usize,
     pub mentions: Vec<(usize, String)>,
+    /// One composed identification extracted from the entity's own
+    /// mentions (`Paul Atreides, who had become Muad'Dib, …`), when a
+    /// mention states one; the mentions themselves stay unedited.
+    pub composed: Option<String>,
 }
 
 pub struct Group {
@@ -903,15 +907,41 @@ impl fmt::Display for Verdict {
                 Ok(())
             }
             Verdict::Definition {
-                claims, evidence, ..
+                term,
+                claims,
+                evidence,
             } => {
                 for claim in claims {
                     writeln!(formatter, "  - p{} — \"{}\"", claim.page, claim.sentence)?;
-                    writeln!(
-                        formatter,
-                        "    definition: {} = {}",
-                        claim.subject, claim.object
-                    )?;
+                    // The synthesized line is printed only when the claim
+                    // actually defines the queried term; a subject/object
+                    // split of some other sentence is not a definition of
+                    // this term and must not be dressed as one.
+                    let naming = {
+                        let lower = claim.sentence.to_lowercase();
+                        lower.contains(&format!("is called {term}"))
+                            || lower.contains(&format!("called a {term}"))
+                            || lower.contains(&format!("called an {term}"))
+                    };
+                    let subject = claim.subject.trim().to_lowercase();
+                    let subject = ["the ", "a ", "an "]
+                        .iter()
+                        .find_map(|article| subject.strip_prefix(article))
+                        .unwrap_or(&subject)
+                        .to_string();
+                    let exact_subject = subject == *term
+                        || subject == format!("{term}s")
+                        || subject == format!("{term}es");
+                    if (exact_subject
+                        || (term.contains(' ') && super::definiendum(&claim.subject, term)))
+                        && !naming
+                    {
+                        writeln!(
+                            formatter,
+                            "    definition: {} = {}",
+                            claim.subject, claim.object
+                        )?;
+                    }
                 }
                 if !evidence.is_empty() {
                     writeln!(formatter, "evidence:")?;
@@ -1073,6 +1103,9 @@ impl fmt::Display for Verdict {
                         "  - {} — {} — {} mentions",
                         view.label, view.kind, view.total
                     )?;
+                }
+                if let Some(composed) = &view.composed {
+                    writeln!(formatter, "    composed: {composed}")?;
                 }
                 for (page, sentence) in &view.mentions {
                     writeln!(formatter, "    - p{page} — \"{sentence}\"")?;
@@ -1273,6 +1306,51 @@ mod tests {
             sentence: sentence.to_string(),
             proof: None,
         }
+    }
+
+    #[test]
+    fn a_naming_sentence_gets_no_synthesized_definition_line() {
+        let verdict = Verdict::Definition {
+            term: "goroutine".to_string(),
+            claims: vec![
+                Definition {
+                    page: 236,
+                    sentence: "In Go, each concurrently executing activity is called a goroutine."
+                        .to_string(),
+                    subject: "goroutine".to_string(),
+                    object: "go each concurrently executing activity".to_string(),
+                },
+                Definition {
+                    page: 262,
+                    sentence: "The main goroutine is responsible for de-duplicating items."
+                        .to_string(),
+                    subject: "goroutine".to_string(),
+                    object: "responsible for de-duplicating items".to_string(),
+                },
+                Definition {
+                    page: 237,
+                    sentence: "When a program starts, its only goroutine is the one that calls the main function."
+                        .to_string(),
+                    subject: "program starts its only goroutine".to_string(),
+                    object: "calls the main function".to_string(),
+                },
+            ],
+            evidence: Vec::new(),
+        };
+        let rendered = format!("{verdict}");
+        assert!(rendered.contains("p236"), "{rendered}");
+        assert!(
+            !rendered.contains("definition: goroutine = go each"),
+            "naming sentence must not be re-dressed: {rendered}"
+        );
+        assert!(
+            rendered.contains("definition: goroutine = responsible"),
+            "{rendered}"
+        );
+        assert!(
+            !rendered.contains("definition: program starts"),
+            "head-containing subject is not the term itself: {rendered}"
+        );
     }
 
     #[test]

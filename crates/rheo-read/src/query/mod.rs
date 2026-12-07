@@ -3322,8 +3322,41 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
         .filter(|mention| !is_index_line(&mention.sentence))
         .map(|mention| (mention.page, clean(&mention.sentence)))
         .collect();
-    mentions.sort();
+    // Definitional mentions lead: the answer to "who is X?" starts with
+    // the sentence that identifies X, not the earliest page that names it.
+    mentions.sort_by_key(|(page, sentence)| {
+        let dialogue = sentence.trim_start().starts_with('"');
+        (
+            dialogue || !definitional_sentence(sentence, &entity.display),
+            *page,
+            sentence.clone(),
+        )
+    });
     mentions.dedup();
+    // Composition is extraction, never paraphrase: an appositive after
+    // the name ("Paul Atreides, who had become Muad'Dib, …") or a copula
+    // sentence starting with the name states the identification in the
+    // source's own words.
+    let composed = mentions.iter().find_map(|(_, sentence)| {
+        let lower = sentence.to_lowercase();
+        let name = entity.display.to_lowercase();
+        if let Some(at) = lower.find(&name) {
+            let rest = &sentence[at + entity.display.len()..];
+            if let Some(who) = rest.find(", who ") {
+                return Some(format!(
+                    "{}{}",
+                    entity.display,
+                    rest[who..].trim_end_matches('.')
+                ));
+            }
+        }
+        let trimmed = sentence.trim();
+        let starts = trimmed.to_lowercase().starts_with(&name)
+            || trimmed.to_lowercase().starts_with(&format!("the {name}"));
+        starts
+            .then(|| trimmed.trim_end_matches('.').to_string())
+            .filter(|_| trimmed.to_lowercase().contains(" is "))
+    });
     // A scientific term can occur hundreds of times. Show the first dozen;
     // the total stays visible and the full list stays in the ledger.
     mentions.truncate(12);
@@ -3334,6 +3367,7 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
         total,
         omitted,
         mentions,
+        composed,
     }
 }
 
@@ -4463,7 +4497,16 @@ fn definition_candidate(
                     }
                     + if category_bonus { 5 } else { 0 }
                     - if conditional { 4 } else { 0 }
-                    - if purpose { 5 } else { 0 };
+                    - if purpose { 5 } else { 0 }
+                    - if !kind_predicate(&object) { 8 } else { 0 }
+                    + if lower.contains(&format!("is called {search}"))
+                        || lower.contains(&format!("called a {search}"))
+                        || lower.contains(&format!("called an {search}"))
+                    {
+                        6
+                    } else {
+                        0
+                    };
                 let candidate = Definition {
                     page: page.number,
                     sentence: clean(&sentence),
@@ -4515,12 +4558,27 @@ fn add_definition_candidate(
                 .iter()
                 .any(|claim| claim.page == candidate.page && claim.sentence == candidate.sentence)
             {
-                claims.insert(0, candidate);
+                // Insert in sorted position (exact subject, then page),
+                // not blindly first: a candidate about a subtype must not
+                // outrank the term's own definition.
+                let exact = |subject: &str| {
+                    let subject = subject.trim().to_lowercase();
+                    let subject = ["the ", "a ", "an "]
+                        .iter()
+                        .find_map(|article| subject.strip_prefix(article))
+                        .unwrap_or(&subject);
+                    subject == term || subject == format!("{term}s")
+                };
+                let pos = claims
+                    .iter()
+                    .position(|claim| !exact(&claim.subject) || claim.page > candidate.page)
+                    .unwrap_or(claims.len());
+                claims.insert(pos, candidate);
             }
             // The definition sits beside the term's passages, not over them:
             // `what is X?` keeps the sentence on the term's page as evidence.
             if evidence.is_empty() {
-                evidence = passages(document, &term);
+                evidence = definition_evidence(passages(document, &term));
             }
             Verdict::Definition {
                 term,
@@ -4531,20 +4589,35 @@ fn add_definition_candidate(
         Verdict::Known(view) => Verdict::Definition {
             term,
             claims: vec![candidate],
-            evidence: evidence_rows_from_known(&view),
+            evidence: definition_evidence(evidence_rows_from_known(&view)),
         },
         Verdict::Unknown(_) => Verdict::Definition {
             term: term.clone(),
             claims: vec![candidate],
-            evidence: passages(document, &term),
+            evidence: definition_evidence(passages(document, &term)),
         },
         Verdict::Passages { term, rows } => Verdict::Definition {
             term,
             claims: vec![candidate],
-            evidence: rows,
+            evidence: definition_evidence(rows),
         },
         other => other,
     }
+}
+
+/// Definition evidence excludes code spans and dialogue: a fenced code
+/// block or a spoken line that merely contains the term is not evidence
+/// for what the term means. Prose mentions pass through untouched.
+fn definition_evidence(rows: Vec<Row>) -> Vec<Row> {
+    rows.into_iter()
+        .filter(|row| {
+            let trimmed = row.sentence.trim_start();
+            !crate::prose_filters::is_code_like(&row.sentence)
+                && !trimmed.starts_with('"')
+                && !trimmed.starts_with('\u{201c}')
+                && !trimmed.starts_with("``")
+        })
+        .collect()
 }
 
 fn entity_covers_head(
@@ -4592,6 +4665,20 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
                 && kind_predicate(&claim.object)
                 && !purpose_predicate(&claim.object)
         })
+        .collect::<Vec<_>>();
+    // Exact-subject definitions outrank head-containing ones, then page:
+    // passage frequency alone put a property sentence over the definition.
+    claims.sort_by_key(|claim| {
+        let subject = claim.subject.trim().to_lowercase();
+        let subject = ["the ", "a ", "an "]
+            .iter()
+            .find_map(|article| subject.strip_prefix(article))
+            .unwrap_or(&subject)
+            .to_string();
+        (subject != term, claim.page, claim.sentence.clone())
+    });
+    let mut claims = claims
+        .into_iter()
         .map(|claim| Definition {
             page: claim.page,
             sentence: clean(&claim.sentence),

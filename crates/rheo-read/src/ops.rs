@@ -4615,7 +4615,7 @@ pub fn essence_sentences(report: &CompactReport) -> Vec<CompactSentence> {
             sentence: candidate
                 .sentence
                 .sentence
-                .trim_start_matches(|ch: char| ch == '#' || ch == '>' || ch == ' ')
+                .trim_start_matches(['#', '>', ' '])
                 .replace("**", "")
                 .split_whitespace()
                 .filter(|word| *word != ">")

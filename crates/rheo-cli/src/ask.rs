@@ -1664,7 +1664,21 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     };
     // S12: a recognised prompt-only inquiry is not a code-workspace query;
     // fall through to ask_one, which answers it through the inquiry route.
-    if rheo_reason::inquiry::parse_essence_question(&prompt).is_some()
+    // Only a prose-looking essence target bypasses the simplify executor:
+    // `explain stats.go:top` is a code explanation (its named refusal) and
+    // must not be diverted by the essence surface form.
+    let essence_target =
+        rheo_reason::inquiry::parse_essence_question(&prompt).is_some_and(|phrase| {
+            let phrase = phrase.trim();
+            matches!(phrase, "this" | "this file" | "this document" | "this doc")
+                || phrase.ends_with(".md")
+                || phrase.ends_with(".txt")
+                || phrase.ends_with(".markdown")
+                || Path::new(&phrase).is_file()
+                || Path::new(&format!("{phrase}.md")).is_file()
+                || Path::new(&format!("docs/{phrase}.md")).is_file()
+        });
+    if essence_target
         || rheo_reason::inquiry::parse_similarity_question(&prompt).is_some()
         || rheo_reason::inquiry::parse_choice_question(&prompt).is_some()
         || rheo_reason::inquiry::parse_circle_question(&prompt).is_some()
