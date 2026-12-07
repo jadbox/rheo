@@ -145,6 +145,25 @@ pub(crate) fn proposals(
         ));
     }
 
+    for group in rheo_rust::census::workspace_duplicate_groups(facts) {
+        let retained = &group.members[0];
+        for duplicate in &group.members[1..] {
+            changes.push(Change::new(
+                Kind::Update,
+                citation(retained, retained),
+                citation(duplicate, duplicate),
+                String::new(),
+                ProposalBasis::Inferred,
+                before_hash(root, duplicate),
+                Oracle::Refused(format!(
+                    "hoist `{}` across [{}] to a shared dependency crate and verify with cargo test",
+                    group.ret,
+                    group.artifacts.join(", ")
+                )),
+            ));
+        }
+    }
+
     ProposalReport {
         changes: ChangeSet::new(changes),
         refused,
@@ -259,7 +278,7 @@ mod tests {
         let report = changelog(&root());
         let (delete, update, generate) = report.counts();
         assert_eq!(delete, 0, "{:?}", report.changes.changes);
-        assert_eq!(update, 0, "{:?}", report.changes.changes);
+        assert!(update > 0, "workspace duplicate hoist proposals");
         assert!(generate > 0, "the missing-test review rows");
         assert!(report.refused.iter().any(|refusal| refusal.contains("duplicate")), "{:?}", report.refused);
         assert!(

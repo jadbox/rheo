@@ -11,6 +11,7 @@ pub mod join_apply;
 pub mod lexicon;
 pub mod oracle;
 pub mod reader_seq;
+pub mod rescan;
 pub mod spec_rust;
 pub mod subblock;
 pub use lexicon::*;
