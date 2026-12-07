@@ -231,6 +231,16 @@ fn sync_loaded(
             if outcome.embedded == 1 {
                 eprintln!("indexing library: embedding changed documents…");
             }
+            // Same contract as the full pass: progress every 10, and a
+            // periodic save so a kill keeps embeddings computed so far.
+            if outcome.embedded % 10 == 0 {
+                eprintln!(
+                    "indexing library: {}/{} changed documents",
+                    outcome.embedded,
+                    changed.len()
+                );
+                ledger::save_default(&ledger)?;
+            }
         }
         // Prune records in scope whose document is gone.
         let before = ledger.records.len();

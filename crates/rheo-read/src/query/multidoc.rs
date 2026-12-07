@@ -554,10 +554,10 @@ impl fmt::Display for ScopeReply {
                 )
             }
             ScopeVerdict::Exists { witnesses } if super::is_term_question(&self.question) => {
-                let term = self
-                    .answer_term
-                    .clone()
-                    .or_else(|| super::question_term(&self.question));
+                // The asked phrase names the answer ("double solution"),
+                // not the first positive document's head term ("solution").
+                let term = super::question_term(&self.question)
+                    .or_else(|| self.answer_term.clone());
                 let kind = match self.answer_kind.unwrap_or("passage") {
                     "passage" => "passages",
                     "mention" => "mentions",

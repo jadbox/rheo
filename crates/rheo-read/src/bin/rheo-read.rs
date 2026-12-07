@@ -2034,10 +2034,15 @@ fn run_compact(
             knowledge.as_ref(),
         )?
     } else {
+        eprintln!(
+            "indexing document ({} pages)…",
+            text.matches("=== page").count()
+        );
         let index = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
         let graph = match cached_graph {
             Some(graph) => graph,
             None => {
+                eprintln!("building claim graph…");
                 let graph = graph::build(&text, &index, &wordnet);
                 if let Some(dir) = &ledger_dir {
                     graph.write(dir)?;
@@ -2243,8 +2248,13 @@ fn run() -> Result<ExitCode, String> {
                 None => None,
             };
             let wordnet = WordNet::load(Path::new(&wordnet))?;
+            eprintln!(
+                "indexing document ({} pages)…",
+                text.matches("=== page").count()
+            );
             let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
             report.write(Path::new(&out))?;
+            eprintln!("building claim graph…");
             let graph = graph::build(&text, &report, &wordnet);
             graph.write(Path::new(&out))?;
             println!("{} out={out}", report.summary());
