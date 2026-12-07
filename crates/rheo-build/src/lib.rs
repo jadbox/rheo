@@ -330,7 +330,7 @@ pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading,
 /// the CLI's answer envelope and a bare `-p` run say the same sentence.
 pub fn refusal(prompt: &str) -> String {
     format!(
-        "`{}` names no constructible goal. I build: {GOAL_BOUNDARY}.",
+        "`{}` names no constructible goal. I build: {GOAL_BOUNDARY}. For a whole program from one sentence, use `build <description> into <dir>`.",
         prompt.trim()
     )
 }

@@ -559,8 +559,13 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     // would answer from the nearest prose, not the source that attests the
     // language; refuse instead.
     if plugin_bash::is_code_request(&crate::plugin_host::clean_action_prompt(question)) {
+        let remedy = if rheo_reason::program_plan::plan_program(question).is_ok() {
+            "; or build it from the description: `build <description> into <dir>`"
+        } else {
+            "; add the book or name a file"
+        };
         return Err(format!(
-            "refused: no attested source for `{}`; add the book or name a file",
+            "refused: no attested source for `{}`{remedy}",
             question.trim()
         ));
     }
