@@ -176,6 +176,20 @@ fn sync_loaded(
             );
             outcome.embedded += 1;
             next.insert(doc.relpath.clone(), record);
+            // Progress + incremental saves: a first sync over a large
+            // library outlasts casual timeouts, and a kill must not lose
+            // the embeddings already computed.
+            if outcome.embedded % 10 == 0 {
+                eprintln!(
+                    "indexing library: {}/{} documents",
+                    outcome.embedded,
+                    docs.len()
+                );
+                let mut snapshot = ledger.clone();
+                snapshot.records = next.clone();
+                snapshot.config = config.clone();
+                ledger::save_default(&snapshot)?;
+            }
         }
         // Keep provenance learned at add time (a copied file's source).
         for (relpath, record) in next.iter_mut() {
@@ -214,6 +228,9 @@ fn sync_loaded(
             }
             ledger.records.insert(doc.relpath.clone(), record);
             outcome.embedded += 1;
+            if outcome.embedded == 1 {
+                eprintln!("indexing library: embedding changed documents…");
+            }
         }
         // Prune records in scope whose document is gone.
         let before = ledger.records.len();
