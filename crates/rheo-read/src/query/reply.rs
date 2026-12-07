@@ -259,8 +259,17 @@ impl Reply {
             }
             Verdict::Passages { term, rows } => {
                 if !polar && let Some(profile) = &profile {
+                    // A row is a mention of its own label (a comparison's
+                    // fallback cites each side under its own name); the
+                    // verdict term is the fallback label only when a row
+                    // carries none.
                     rows.retain(|row| {
-                        Support::check_mention(&row.sentence, term, profile).status
+                        let label = if row.label.is_empty() {
+                            term.as_str()
+                        } else {
+                            row.label.as_str()
+                        };
+                        Support::check_mention(&row.sentence, label, profile).status
                             == SupportStatus::Supported
                     });
                     if rows.is_empty() {

@@ -321,7 +321,7 @@ pub fn reply_with_plugins(
                 intersection(&text, index, graph, wordnet)
             }
         }
-        Shape::Comparison => term_comparison(&text, &lower, document),
+        Shape::Comparison => term_comparison(&text, &lower, document, field.as_ref()),
     }?;
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
@@ -1748,7 +1748,39 @@ fn contains_whole_term(haystack: &str, needle: &str) -> bool {
 /// rather than a person. An unsupported term refuses with a suggestion.
 /// A comparison cites the sentence that carries both terms; a document with no
 /// such sentence refuses rather than juxtaposing unrelated mentions.
-fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Result<Reply, String> {
+/// One side of a comparison with no joint attested sentence: its own best
+/// definition candidate when the field report is at hand, else its top
+/// passages. Rows carry the side as their label, which is what the support
+/// retry checks.
+fn comparison_side_rows(
+    document: &str,
+    side: &str,
+    field: Option<&crate::field::FieldReport>,
+) -> Vec<Row> {
+    let term = ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| side.strip_prefix(article))
+        .unwrap_or(side)
+        .trim();
+    if let Some(field) = field
+        && let Some(definition) = definition_candidate(term, document, field)
+    {
+        return vec![Row {
+            label: term.to_string(),
+            page: definition.page,
+            sentence: definition.sentence,
+            proof: None,
+        }];
+    }
+    passages(document, term).into_iter().take(3).collect()
+}
+
+fn term_comparison(
+    question: &str,
+    lower: &str,
+    document: Option<&str>,
+    field: Option<&crate::field::FieldReport>,
+) -> Result<Reply, String> {
     let Some(document) = document else {
         return Ok(Reply::unknown(
             question,
@@ -1777,10 +1809,43 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
         }
     }
     if rows.is_empty() {
-        return Ok(Reply::unknown(
+        // No sentence attests the contrast itself (a dictionary states each
+        // entry separately). Cite each side's own attested definition or
+        // passages, labelled as exactly that — juxtaposition, never a
+        // claimed difference the document does not state.
+        let mut fallback: Vec<Row> = Vec::new();
+        let mut unattested: Vec<&str> = Vec::new();
+        for side in [&left, &right] {
+            let rows = comparison_side_rows(document, side, field);
+            if rows.is_empty() {
+                unattested.push(side);
+            }
+            fallback.extend(rows);
+        }
+        if fallback.is_empty() {
+            return Ok(Reply::unknown(
+                question,
+                format!("no attested sentence compares `{left}` and `{right}`"),
+            ));
+        }
+        let mut reply = Reply::new(
             question,
-            format!("no attested sentence compares `{left}` and `{right}`"),
-        ));
+            Verdict::Passages {
+                term: format!("{left} / {right}"),
+                rows: fallback,
+            },
+        );
+        reply.notes.push(if unattested.is_empty() {
+            format!(
+                "no attested sentence compares `{left}` and `{right}`; each side's attested definition or passages, not a definition of the difference"
+            )
+        } else {
+            format!(
+                "no attested sentence compares `{left}` and `{right}`; `{}` has no attested definition or passage here, not a definition of the difference",
+                unattested.join("` and `")
+            )
+        });
+        return Ok(reply);
     }
     let mut reply = Reply::new(
         question,
@@ -2187,7 +2252,7 @@ fn third_person(verb: &str) -> String {
 /// A comparison answer over a document, exposed for held-out measurement.
 pub fn comparison_answer(question: &str, document: &str) -> Result<Reply, String> {
     let lower = question.trim().to_lowercase();
-    term_comparison(question, &lower, Some(document))
+    term_comparison(question, &lower, Some(document), None)
 }
 
 /// `how is X different to Y?` / `what is the difference between X and Y?`.
@@ -2210,6 +2275,32 @@ fn comparison_terms(lower: &str) -> Option<(String, String)> {
     {
         return Some((clean_term(left), clean_term(right)));
     }
+    if let Some(rest) = question.strip_prefix("how do ")
+        && let Some(head) = rest.split(" differ").next()
+        && let Some((left, right)) = head.split_once(" and ")
+    {
+        return Some((clean_term(left), clean_term(right)));
+    }
+    if let Some(rest) = question.strip_prefix("compare ") {
+        // `compare the symptoms of A and B`: the aspect noun names what to
+        // compare about each side, not a third term.
+        let rest = match rest.strip_prefix("the ") {
+            Some(after)
+                if after
+                    .split_once(" of ")
+                    .is_some_and(|(aspect, _)| !aspect.contains(' ')) =>
+            {
+                after
+                    .split_once(" of ")
+                    .map(|(_, tail)| tail)
+                    .unwrap_or(after)
+            }
+            _ => rest,
+        };
+        if let Some((left, right)) = rest.split_once(" and ") {
+            return Some((clean_term(left), clean_term(right)));
+        }
+    }
     for separator in [" vs ", " versus "] {
         if let Some((left, right)) = question.split_once(separator) {
             return Some((clean_term(left), clean_term(right)));
@@ -2228,7 +2319,15 @@ fn content_words(text: &str) -> Vec<String> {
 }
 
 fn singular(word: &str) -> String {
-    if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") {
+    // `-us`/`-is` words are already singular (`virus`, `bronchitis`,
+    // `sepsis`): stripping the s mangles the term (`viru`) everywhere a
+    // label or a support check reads it back.
+    if word.len() > 3
+        && word.ends_with('s')
+        && !word.ends_with("ss")
+        && !word.ends_with("us")
+        && !word.ends_with("is")
+    {
         word[..word.len() - 1].to_string()
     } else {
         word.to_string()
@@ -5807,6 +5906,7 @@ mod tests {
             "how is distinction different to flux?",
             "how is distinction different to flux?",
             Some(document),
+            None,
         )
         .expect("comparison");
         let rendered = reply.to_string();
@@ -5815,6 +5915,32 @@ mod tests {
             "{rendered}"
         );
         assert!(rendered.contains("contrast"), "{rendered}");
+    }
+
+    #[test]
+    fn a_comparison_without_a_contrast_sentence_cites_each_side() {
+        // No sentence attests the difference itself; each side's own
+        // attested sentence is cited and labelled as juxtaposition.
+        let document = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n\n=== page 2 ===\nThe kidney is a bean shaped organ that filters blood.\n";
+        let reply = term_comparison(
+            "what is the difference between liver and kidney?",
+            "what is the difference between liver and kidney?",
+            Some(document),
+            None,
+        )
+        .expect("comparison fallback");
+        let rendered = reply.to_string();
+        assert!(
+            rendered.contains("large gland in the abdomen"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("filters blood"), "{rendered}");
+        assert!(rendered.contains("each side's attested"), "{rendered}");
+        // `-us`/`-is` words are already singular: the label is `virus`,
+        // never the mangled `viru`.
+        assert_eq!(singular("virus"), "virus");
+        assert_eq!(singular("bronchitis"), "bronchitis");
+        assert_eq!(singular("symptoms"), "symptom");
     }
 
     #[test]
