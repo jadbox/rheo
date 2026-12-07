@@ -1318,7 +1318,17 @@ impl Server {
                 .and_then(|format| format.get("type"))
                 .and_then(Value::as_str)
                 == Some("json_object");
-        let mut intent = if fact_only {
+        // S12.3: a clarification answer converts the pending disconnect
+        // before the bare soft-fact recording would swallow the turn.
+        let continuation = if documents.is_empty() {
+            Self::clarification_continuation(raw_messages)
+                .and_then(|combined| self.inquiry_answer(&combined))
+        } else {
+            None
+        };
+        let mut intent = if let Some(intent) = continuation {
+            intent
+        } else if fact_only {
             let recorded = soft
                 .iter()
                 .map(ToString::to_string)
@@ -1604,6 +1614,13 @@ impl Server {
                     user.trim()
                 )));
             }
+        }
+        if documents.is_empty()
+            && !user.contains('@')
+            && let Some(combined) = Self::clarification_continuation(messages)
+            && let Some(intent) = self.inquiry_answer(&combined)
+        {
+            return Ok(intent);
         }
         if documents.is_empty()
             && !user.contains('@')
@@ -2874,6 +2891,48 @@ impl Server {
     /// answered by the CLI binary itself, exactly like spec prompts: one
     /// implementation, identical envelopes on both surfaces. Unrecognised
     /// prompts fall through to the reader/library paths below.
+    /// S12.3 clarification continuation: the previous assistant turn was a
+    /// disconnect receipt naming one missing premise, and the current user
+    /// turn answers it with a declarative kind assertion. The re-ask is the
+    /// original question preceded by the answer, so the assertion re-enters
+    /// as a cited session fact (never lexicon truth) and only an `Unknown`
+    /// can convert — a proven answer was never a disconnect to continue.
+    fn clarification_continuation(messages: &[Value]) -> Option<String> {
+        let last_user = messages
+            .iter()
+            .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"))?;
+        let answer = messages[last_user].get("content").and_then(Value::as_str)?;
+        if answer.contains('?') || rheo_reason::inquiry::parse_kind_assertions(answer).is_empty() {
+            return None;
+        }
+        let assistant = messages[..last_user].iter().rposition(|message| {
+            message.get("role").and_then(Value::as_str) == Some("assistant")
+        })?;
+        let prior = messages[assistant].get("content").and_then(Value::as_str)?;
+        let markers = [
+            "no admitted kind for",
+            "missing distinction is",
+            "appears illogical",
+            "no admitted property is shared",
+        ];
+        if !markers.iter().any(|marker| prior.contains(marker)) {
+            return None;
+        }
+        let question = messages[..assistant]
+            .iter()
+            .rev()
+            .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+            .and_then(|message| message.get("content").and_then(Value::as_str))?;
+        if !question.contains('?') {
+            return None;
+        }
+        Some(format!(
+            "{}. {}",
+            answer.trim().trim_end_matches('.'),
+            question.trim()
+        ))
+    }
+
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
         use rheo_reason::inquiry;
         let recognised = inquiry::parse_similarity_question(user).is_some()
@@ -2917,6 +2976,13 @@ impl Server {
             let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
             if !reason.is_empty() {
                 lines.push(reason.to_string());
+            }
+        }
+        if let Some(next) = value.get("next").and_then(Value::as_array) {
+            for step in next.iter().filter_map(Value::as_str) {
+                if !step.is_empty() {
+                    lines.push(format!("next: {step}"));
+                }
             }
         }
         if lines.is_empty() {
@@ -5733,6 +5799,35 @@ mod tests {
         );
         assert!(!content.contains("Observed"), "{content}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_clarification_answer_reasks_the_original_question_with_the_assertion() {
+        let messages = json!([
+            {"role": "user", "content": "Why is a raven like a quokka?"},
+            {"role": "assistant", "content": "I have no admitted kind for quokka, so no property of quokka can be demonstrated from the premises.\nnext: Supply an admitted kind for quokka"},
+            {"role": "user", "content": "A quokka is an animal."}
+        ]);
+        let combined = Server::clarification_continuation(messages.as_array().expect("messages"))
+            .expect("continuation");
+        assert_eq!(
+            combined,
+            "A quokka is an animal. Why is a raven like a quokka?"
+        );
+        // A fresh question is not a clarification answer, and a proven
+        // prior turn (no disconnect marker) never continues.
+        let fresh = json!([
+            {"role": "user", "content": "Why is a raven like a quokka?"},
+            {"role": "assistant", "content": "I have no admitted kind for quokka."},
+            {"role": "user", "content": "Why is a crow like a raven?"}
+        ]);
+        assert!(Server::clarification_continuation(fresh.as_array().expect("messages")).is_none());
+        let proven = json!([
+            {"role": "user", "content": "Why is a raven like a crow?"},
+            {"role": "assistant", "content": "raven and crow share an admitted kind: bird."},
+            {"role": "user", "content": "A quokka is an animal."}
+        ]);
+        assert!(Server::clarification_continuation(proven.as_array().expect("messages")).is_none());
     }
 
     #[test]

@@ -1088,6 +1088,43 @@ pub fn deduction_answers(
     Ok(answers)
 }
 
+/// Declarative kind assertions in a prompt ("A quokka is an animal") as
+/// cited facts: the clarification answer re-entering as a session span.
+/// Interrogative segments are never assertions. This is the re-entry seam
+/// of the clarification loop: the caller's answer becomes one `KindFact`
+/// with its prompt span, at session tier, never lexicon truth.
+pub fn parse_kind_assertions(text: &str) -> Vec<KindFact> {
+    let mut out = Vec::new();
+    for segment in text.split(['.', '?', '!']).map(str::trim) {
+        if segment.is_empty() {
+            continue;
+        }
+        let lower = segment.to_lowercase();
+        if lower.starts_with("why ")
+            || lower.starts_with("how ")
+            || lower.starts_with("what ")
+            || lower.starts_with("who ")
+        {
+            continue;
+        }
+        for article in [" is a ", " is an ", " is the "] {
+            if let Some((term, kind)) = lower.split_once(article) {
+                let term = strip_article(term.trim());
+                let kind = kind.trim();
+                if plausible_term(&term) && plausible_term(kind) {
+                    out.push(KindFact::new(
+                        term,
+                        kind.to_string(),
+                        format!("session:prompt:{segment}"),
+                    ));
+                }
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -2747,6 +2784,38 @@ mod tests {
             ["nina".to_string()]
                 .into_iter()
                 .collect::<std::collections::BTreeSet<_>>()
+        );
+    }
+
+    #[test]
+    fn a_clarification_answer_reenters_as_a_cited_kind_fact() {
+        let assertions =
+            parse_kind_assertions("A quokka is an animal. Why is a raven like a quokka?");
+        assert_eq!(assertions.len(), 1, "{assertions:?}");
+        assert_eq!(assertions[0].term, "quokka");
+        assert_eq!(assertions[0].kind, "animal");
+        assert!(assertions[0].span.starts_with("session:prompt:"));
+        assert!(parse_kind_assertions("Why is a raven like a writing desk?").is_empty());
+        assert!(parse_kind_assertions("The door is red.").is_empty());
+        // The answered fact unbinds the term without flipping a prior proof:
+        // raven/quokka now shares animal; raven/crow is unchanged.
+        let mut facts = facts();
+        let before = common_kinds("raven", "crow", &facts, 6);
+        facts.extend(assertions);
+        facts.push(KindFact::new("raven", "animal", "test:raven->animal"));
+        assert!(matches!(
+            common_kinds("raven", "quokka", &facts, 6),
+            Similarity::Shared { .. }
+        ));
+        // The proven answer itself is preserved (witness spans may grow
+        // with the added evidence; the common kind does not change).
+        let common_of = |outcome: &Similarity| match outcome {
+            Similarity::Shared { common, .. } => common.clone(),
+            other => panic!("expected shared, got {other:?}"),
+        };
+        assert_eq!(
+            common_of(&common_kinds("raven", "crow", &facts, 6)),
+            common_of(&before)
         );
     }
 

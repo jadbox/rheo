@@ -1406,6 +1406,26 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 failed |= code != 0;
                 continue;
             }
+            // Same reconstruction for a clarification answer: the asserted
+            // kind sentence re-enters as a cited session fact beside the
+            // lexicon's (12.3), so an unbound term the user just supplied
+            // no longer disconnects.
+            let premise_text = format!(
+                "{}. {}",
+                assertions
+                    .iter()
+                    .map(|fact| fact.sentence.as_str())
+                    .collect::<Vec<_>>()
+                    .join(". "),
+                question
+            );
+            if let Some((left, right)) =
+                rheo_reason::inquiry::parse_similarity_question(&premise_text)
+            {
+                options.questions = vec![premise_text];
+                failed |= answer_similarity(&options, &left, &right) != 0;
+                continue;
+            }
         }
         failed |= ask_one(&options)? != 0;
     }
@@ -1776,7 +1796,7 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
         }
         return 1;
     };
-    let facts: Vec<KindFact> = rheo_read::wordnet::WordNet::noun_kind_facts(
+    let mut facts: Vec<KindFact> = rheo_read::wordnet::WordNet::noun_kind_facts(
         &wordnet_dir,
         &[left.to_string(), right.to_string()],
     )
@@ -1784,6 +1804,15 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
     .into_iter()
     .map(|(term, kind, span)| KindFact::new(term, kind, span))
     .collect();
+    // Clarification re-entry: declarative kind assertions in the prompt
+    // itself ("A quokka is an animal. Why is a raven like a quokka?") are
+    // cited session facts beside the lexicon's, never upgrades of it.
+    let prompt = options.question();
+    for assertion in rheo_reason::inquiry::parse_kind_assertions(prompt) {
+        if assertion.term == left || assertion.term == right {
+            facts.push(assertion);
+        }
+    }
     let outcome = rheo_reason::inquiry::common_kinds(left, right, &facts, 6);
     let explained = outcome.explain();
     match outcome {
