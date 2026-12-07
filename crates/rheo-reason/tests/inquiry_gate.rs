@@ -420,6 +420,59 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     }
                 }
             }
+            "linguistic" => {
+                let constraints = &item["constraints"];
+                let char_of = |value: &Value| {
+                    value
+                        .as_str()
+                        .map(|text| text.chars().next().expect("one letter"))
+                };
+                let taken = rheo_reason::inquiry::WitnessConstraints {
+                    forbidden: constraints["forbidden"]
+                        .as_array()
+                        .expect("forbidden")
+                        .iter()
+                        .map(|w| w.as_str().expect("word").to_string())
+                        .collect(),
+                    required: constraints["required"]
+                        .as_array()
+                        .expect("required")
+                        .iter()
+                        .map(|w| w.as_str().expect("word").to_string())
+                        .collect(),
+                    no_letter: char_of(&constraints["no_letter"]),
+                    starts_with: char_of(&constraints["starts_with"]),
+                    max_words: constraints["max_words"].as_u64().map(|n| n as usize),
+                };
+                let outcome =
+                    rheo_reason::inquiry::check_witness(item["sentence"].as_str(), &taken);
+                let expected = &item["expected"];
+                if let Some(proven) = expected["proven"].as_bool() {
+                    assert_eq!(
+                        matches!(outcome, rheo_reason::inquiry::WitnessOutcome::Proven { .. }),
+                        proven,
+                        "{id}: {outcome:?}"
+                    );
+                } else {
+                    let disconnect = outcome
+                        .disconnect()
+                        .unwrap_or_else(|| panic!("{id}: expected a disconnect, got {outcome:?}"));
+                    assert_eq!(
+                        disconnect.kind(),
+                        expected["kind"].as_str().expect("kind"),
+                        "{id}: {disconnect:?}"
+                    );
+                    if disconnect.kind() == "generation_gap" {
+                        assert!(
+                            matches!(
+                                rheo_reason::inquiry::next_for(disconnect),
+                                rheo_reason::inquiry::NextStep::Question(_)
+                            ),
+                            "{id}: {disconnect:?}"
+                        );
+                    }
+                }
+            }
             "affordance" => {
                 let Some(lexicon) = lexicon.as_ref() else {
                     if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
@@ -508,6 +561,10 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     );
     assert!(
         counts.get("epistemic").is_some_and(|n| *n >= 6),
+        "{counts:?}"
+    );
+    assert!(
+        counts.get("linguistic").is_some_and(|n| *n >= 10),
         "{counts:?}"
     );
 }

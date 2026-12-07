@@ -873,6 +873,122 @@ pub fn normative_choice(
     }
 }
 
+/// Declared constraints for a linguistic witness check: data the caller
+/// supplies (a pack), never engine intuition about good sentences.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WitnessConstraints {
+    pub forbidden: Vec<String>,
+    pub required: Vec<String>,
+    pub no_letter: Option<char>,
+    pub starts_with: Option<char>,
+    pub max_words: Option<usize>,
+}
+
+/// The outcome of a witness check: the candidate proven word by word, or
+/// the disconnect naming the exact word and constraint that stop it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WitnessOutcome {
+    Proven { words: Vec<String> },
+    Disconnected(Disconnect),
+}
+
+impl WitnessOutcome {
+    pub fn explain(&self) -> String {
+        match self {
+            Self::Proven { words } => format!(
+                "witness proven word by word: {} ({} words satisfy every declared constraint)",
+                words.join(" "),
+                words.len()
+            ),
+            Self::Disconnected(disconnect) => disconnect.explain(),
+        }
+    }
+
+    pub fn disconnect(&self) -> Option<&Disconnect> {
+        match self {
+            Self::Proven { .. } => None,
+            Self::Disconnected(disconnect) => Some(disconnect),
+        }
+    }
+}
+
+fn witness_words(sentence: &str) -> Vec<String> {
+    sentence
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '\'')
+                .to_lowercase()
+        })
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// The witness-check projection (S12 linguistic): a candidate sentence is
+/// proven or refused word by word against the declared constraints —
+/// forbidden words, a banned letter, an initial-letter law, a length
+/// bound, required words. Generation stays outside the answer path: no
+/// candidate sentence is a `generation_gap`, counted in the denominator
+/// like every other non-proof. A violated word constraint contradicts the
+/// declaration at that word's position; a missing required word is the
+/// missing premise, named.
+pub fn check_witness(sentence: Option<&str>, constraints: &WitnessConstraints) -> WitnessOutcome {
+    let Some(sentence) = sentence else {
+        return WitnessOutcome::Disconnected(Disconnect::GenerationGap {
+            detail: "no candidate sentence was supplied to check; write one and it will be checked word by word".to_string(),
+        });
+    };
+    let words = witness_words(sentence);
+    if words.is_empty() {
+        return WitnessOutcome::Disconnected(Disconnect::GenerationGap {
+            detail: "the candidate sentence is empty; there is no witness to check".to_string(),
+        });
+    }
+    let refused = |position: usize, word: &str, constraint: String| {
+        WitnessOutcome::Disconnected(Disconnect::Contradiction {
+            left: format!("word {position} `{word}`"),
+            right: constraint,
+        })
+    };
+    for (index, word) in words.iter().enumerate() {
+        let position = index + 1;
+        if constraints
+            .forbidden
+            .iter()
+            .any(|banned| banned.eq_ignore_ascii_case(word))
+        {
+            return refused(position, word, format!("forbidden({word})"));
+        }
+        if let Some(letter) = constraints.no_letter
+            && word.contains(letter)
+        {
+            return refused(position, word, format!("no_letter({letter})"));
+        }
+        if let Some(letter) = constraints.starts_with
+            && !word.starts_with(letter)
+        {
+            return refused(position, word, format!("starts_with({letter})"));
+        }
+    }
+    if let Some(max_words) = constraints.max_words
+        && words.len() > max_words
+    {
+        return WitnessOutcome::Disconnected(Disconnect::OutOfBound {
+            detail: format!(
+                "{} words exceed the declared bound of {max_words}",
+                words.len()
+            ),
+        });
+    }
+    for required in &constraints.required {
+        if !words.iter().any(|word| word.eq_ignore_ascii_case(required)) {
+            return WitnessOutcome::Disconnected(Disconnect::MissingPremise {
+                atom: format!("required_word({required})"),
+            });
+        }
+    }
+    WitnessOutcome::Proven { words }
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -2230,6 +2346,74 @@ mod tests {
                 .map_err(|d| d.kind()),
             Err("divergence")
         );
+    }
+
+    fn witness_constraints() -> WitnessConstraints {
+        WitnessConstraints {
+            forbidden: vec!["very".into()],
+            required: vec!["fox".into()],
+            no_letter: None,
+            starts_with: None,
+            max_words: Some(12),
+        }
+    }
+
+    #[test]
+    fn a_witness_is_proven_word_by_word_or_refused_at_the_word() {
+        let constraints = witness_constraints();
+        let proven = check_witness(Some("A quick brown fox jumps."), &constraints);
+        assert!(
+            matches!(proven, WitnessOutcome::Proven { .. }),
+            "{proven:?}"
+        );
+        assert!(proven.explain().contains("5 words"), "{proven:?}");
+        // Twin: insert the forbidden word; refusal names its position.
+        let refused = check_witness(Some("A very quick brown fox"), &constraints);
+        assert_eq!(
+            refused.disconnect(),
+            Some(&Disconnect::Contradiction {
+                left: "word 2 `very`".into(),
+                right: "forbidden(very)".into(),
+            }),
+            "{refused:?}"
+        );
+        // Required word absent is the named missing premise.
+        let missing = check_witness(Some("A quick brown dog"), &constraints);
+        assert_eq!(
+            missing.disconnect(),
+            Some(&Disconnect::MissingPremise {
+                atom: "required_word(fox)".into()
+            }),
+            "{missing:?}"
+        );
+        // A lipogram: the banned letter refuses at its first word.
+        let lipogram = WitnessConstraints {
+            no_letter: Some('e'),
+            ..WitnessConstraints::default()
+        };
+        assert!(matches!(
+            check_witness(Some("A swift fox jumps past a dog"), &lipogram),
+            WitnessOutcome::Proven { .. }
+        ));
+        let broken = check_witness(Some("The swift fox jumps"), &lipogram);
+        assert_eq!(
+            broken.disconnect().map(|d| d.kind()),
+            Some("contradiction"),
+            "{broken:?}"
+        );
+        // Bare generation requests are a generation gap, never a witness.
+        for candidate in [None, Some("  ")] {
+            let gap = check_witness(candidate, &constraints);
+            assert_eq!(
+                gap.disconnect().map(|d| d.kind()),
+                Some("generation_gap"),
+                "{gap:?}"
+            );
+        }
+        assert!(matches!(
+            next_for(check_witness(None, &constraints).disconnect().expect("gap")),
+            NextStep::Question(_)
+        ));
     }
 
     fn all_guards() -> crate::egraph::Guards {
