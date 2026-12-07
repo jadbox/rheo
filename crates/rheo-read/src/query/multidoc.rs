@@ -565,13 +565,22 @@ impl fmt::Display for ScopeReply {
                 };
                 // A definition leads with its definition claims; mentions are
                 // counted, not dumped as if they were definitions.
+                let mut seen = std::collections::BTreeSet::new();
                 let shown: Vec<&ScopeWitness> = if kind == "definition" {
                     witnesses
                         .iter()
                         .filter(|witness| witness.kind == "definition")
+                        .filter(|witness| {
+                            seen.insert((&witness.document, witness.page, flat(&witness.sentence)))
+                        })
                         .collect()
                 } else {
-                    witnesses.iter().collect()
+                    witnesses
+                        .iter()
+                        .filter(|witness| {
+                            seen.insert((&witness.document, witness.page, flat(&witness.sentence)))
+                        })
+                        .collect()
                 };
                 let cited = if kind == "definition" {
                     shown.len()
