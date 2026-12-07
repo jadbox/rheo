@@ -719,6 +719,94 @@ pub fn projected_answers(
     Ok(answers)
 }
 
+/// A bound circle-arrangement question: the assignment problem its
+/// premises state, plus the projection atom the final question asks.
+/// Binder surface only — which assignments survive is the pack's to prove.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CircleQuestion {
+    pub problem: AssignmentProblem,
+    pub query_pred: String,
+    pub query_entity: String,
+}
+
+/// Read "A is on B's immediate left. … Who is on A's immediate right?"
+/// sentences into an assignment problem over generated cycle slots. The
+/// slot cycle is the declared circle frame (an assumption of the binder,
+/// cited as such); entity order is first appearance.
+pub fn parse_circle_question(text: &str) -> Option<CircleQuestion> {
+    let lower = text.to_lowercase();
+    let segments: Vec<&str> = lower
+        .split(['.', '?'])
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let mut entities: Vec<String> = Vec::new();
+    let mut constraints: Vec<(String, Vec<String>)> = Vec::new();
+    let mut query: Option<(String, String)> = None;
+    for segment in &segments {
+        if let Some(rest) = segment.strip_prefix("who is on ") {
+            let (entity, side) = rest.split_once("'s immediate ")?;
+            let pred = match side.trim() {
+                "left" => "immediate_left_of",
+                "right" => "immediate_right_of",
+                _ => return None,
+            };
+            let entity = entity.trim().to_string();
+            if !plausible_term(&entity) {
+                return None;
+            }
+            query = Some((pred.into(), entity));
+            continue;
+        }
+        let Some((left, right)) = segment.split_once(" is on ") else {
+            continue;
+        };
+        let Some((right_name, side)) = right.split_once("'s immediate ") else {
+            continue;
+        };
+        let pred = match side.trim() {
+            "left" => "immediate_left_of",
+            "right" => "immediate_right_of",
+            _ => continue,
+        };
+        let (left, right_name) = (left.trim(), right_name.trim());
+        if !plausible_term(left) || !plausible_term(right_name) {
+            continue;
+        }
+        for name in [left, right_name] {
+            if !entities.iter().any(|e| e == name) {
+                entities.push(name.to_string());
+            }
+        }
+        constraints.push((pred.into(), vec![left.into(), right_name.into()]));
+    }
+    let (query_pred, query_entity) = query?;
+    if entities.len() < 3 || constraints.is_empty() || !entities.contains(&query_entity) {
+        return None;
+    }
+    let slots: Vec<String> = (0..entities.len()).map(|i| format!("s{i}")).collect();
+    let premises: Vec<(String, Vec<String>)> = slots
+        .iter()
+        .enumerate()
+        .map(|(i, slot)| {
+            (
+                "succ".into(),
+                vec![slot.clone(), slots[(i + 1) % slots.len()].clone()],
+            )
+        })
+        .collect();
+    Some(CircleQuestion {
+        problem: AssignmentProblem {
+            entities,
+            slots,
+            premises,
+            constraints,
+        },
+        query_pred,
+        query_entity,
+    })
+}
+
 /// Read a similarity question into its two terms. Recognised surface forms
 /// only; anything else is None and another route may read it.
 pub fn parse_similarity_question(question: &str) -> Option<(String, String)> {
@@ -1219,6 +1307,24 @@ mod tests {
                 .map_err(|d| d.kind()),
             Err("missing_premise")
         );
+    }
+
+    #[test]
+    fn circle_questions_bind_to_the_orientation_problem() {
+        let bound = parse_circle_question(
+            "Alan is on Bob's immediate left. Bob is on Colin's immediate left. Colin is on Dave's immediate left. Dave is on Emily's immediate left. Who is on Alan's immediate right?",
+        )
+        .expect("circle form");
+        assert_eq!(bound.query_pred, "immediate_right_of");
+        assert_eq!(bound.query_entity, "alan");
+        assert_eq!(bound.problem.entities.len(), 5);
+        assert_eq!(bound.problem.constraints.len(), 4);
+        assert!(bound.problem.premises.iter().all(|(p, _)| p == "succ"));
+        let pack = orientation_pack();
+        let answers = projected_answers(&bound.problem, &pack, "immediate_right_of(?x, alan)")
+            .expect("projection");
+        assert_eq!(answers, vec!["bob".to_string()].into_iter().collect());
+        assert_eq!(parse_circle_question("Who was possessed?"), None);
     }
 
     #[test]

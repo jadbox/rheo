@@ -27,7 +27,7 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         let id = item["id"].as_str().expect("id");
         let family = item["family"].as_str().expect("family");
         *counts.entry(family.to_string()).or_default() += 1;
-        let text_q = item["text"].as_str().expect("text");
+        let text_q = item["text"].as_str().unwrap_or("");
         match family {
             "similarity" => {
                 let (left, right) = parse_similarity_question(text_q)
@@ -199,6 +199,65 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     strings(&item["expected"]["answers"]).into_iter().collect();
                 assert_eq!(answers, expected, "{id}");
             }
+            "plan" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let program_text =
+                    std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                        .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let program = rheo_reason::parse_program(&program_text).expect("plan pack parses");
+                let knowledge = rheo_reason::evaluate(&program).expect("plan pack evaluates");
+                let catalog =
+                    rheo_reason::plan::Catalog::from_knowledge(&knowledge).expect("catalog reads");
+                let goal = item["goal"].as_str().expect("goal");
+                let max_depth = item["max_depth"].as_u64().expect("max_depth") as usize;
+                let objective = match item["objective"].as_str().expect("objective") {
+                    "steps" => rheo_reason::plan::PlanObjective::Steps,
+                    "cost" => rheo_reason::plan::PlanObjective::Cost,
+                    other => panic!("{id}: unknown objective {other}"),
+                };
+                let plans = catalog
+                    .optimal_plans(goal, max_depth, objective)
+                    .unwrap_or_else(|e| panic!("{id}: no optimal plan: {e}"));
+                let expected = &item["expected"];
+                let steps = expected["steps"].as_u64().expect("steps") as usize;
+                assert!(!plans.is_empty(), "{id}: no plans");
+                assert!(
+                    plans.iter().all(|plan| plan.steps.len() == steps),
+                    "{id}: expected {steps} steps, got {:?}",
+                    plans.iter().map(|p| p.steps.len()).collect::<Vec<_>>()
+                );
+                let firsts: Vec<&str> = expected["first_actions"]
+                    .as_array()
+                    .expect("first_actions")
+                    .iter()
+                    .map(|v| v.as_str().expect("first action"))
+                    .collect();
+                assert!(
+                    plans
+                        .iter()
+                        .all(|plan| firsts.contains(&plan.steps[0].action.as_str())),
+                    "{id}: first actions {:?} not in {firsts:?}",
+                    plans
+                        .iter()
+                        .map(|p| p.steps[0].action.clone())
+                        .collect::<Vec<_>>()
+                );
+                if let Some(cost) = expected["cost"].as_u64() {
+                    let total: i64 = plans[0]
+                        .steps
+                        .iter()
+                        .map(|step| {
+                            catalog
+                                .actions
+                                .iter()
+                                .find(|a| a.name == step.action)
+                                .expect("action")
+                                .cost as i64
+                        })
+                        .sum();
+                    assert_eq!(total as u64, cost, "{id}");
+                }
+            }
             other => panic!("{id}: unknown family {other}"),
         }
     }
@@ -210,4 +269,5 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     assert!(counts.get("choice").is_some_and(|n| *n >= 3), "{counts:?}");
     assert!(counts.get("indexed").is_some_and(|n| *n >= 2), "{counts:?}");
     assert!(counts.get("assign").is_some_and(|n| *n >= 3), "{counts:?}");
+    assert!(counts.get("plan").is_some_and(|n| *n >= 2), "{counts:?}");
 }

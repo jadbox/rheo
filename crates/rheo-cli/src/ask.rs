@@ -1386,7 +1386,27 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         if question.trim().is_empty() && !options.suggest {
             continue;
         }
-        options.questions = vec![question];
+        options.questions = vec![question.clone()];
+        // S11 spatial: the circle premises were stripped above as soft
+        // assertions; reconstruct them with the surviving question so the
+        // orientation inquiry sees the whole problem it was asked.
+        if options.library_entry.is_some() && !assertions.is_empty() {
+            let premise_text = format!(
+                "{}. {}",
+                assertions
+                    .iter()
+                    .map(|fact| fact.sentence.as_str())
+                    .collect::<Vec<_>>()
+                    .join(". "),
+                question
+            );
+            if let Some(circle) = rheo_reason::inquiry::parse_circle_question(&premise_text)
+                && let Some(code) = answer_circle(&options, &circle)
+            {
+                failed |= code != 0;
+                continue;
+            }
+        }
         failed |= ask_one(&options)? != 0;
     }
     Ok(ExitCode::from(u8::from(failed)))
@@ -1938,6 +1958,89 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
     }
 }
 
+/// S11 spatial inquiries: a bound circle question decided by the
+/// orientation pack's assignment projection.
+fn answer_circle(options: &Options, bound: &rheo_reason::inquiry::CircleQuestion) -> Option<u8> {
+    let pack_path = find_pack_file("orientation.rhl")?;
+    let text = std::fs::read_to_string(&pack_path).ok()?;
+    let pack = rheo_reason::domain_pack::DomainPack::parse(&text).ok()?;
+    let query = format!("{}(?x, {})", bound.query_pred, bound.query_entity);
+    let side = if bound.query_pred.contains("right") {
+        "right"
+    } else {
+        "left"
+    };
+    let capitalise = |name: &str| -> String {
+        let mut chars = name.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => name.to_string(),
+        }
+    };
+    let entity = capitalise(&bound.query_entity);
+    match rheo_reason::inquiry::projected_answers(&bound.problem, &pack, &query) {
+        Ok(answers) if answers.len() == 1 => {
+            let answer = answers.iter().next().expect("one");
+            let detail = format!("{} is on {entity}'s immediate {side}.", capitalise(answer));
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(detail)),
+                    (
+                        "pack",
+                        plugin_api::Json::string(format!("{}@{:016x}", pack.name, pack.hash)),
+                    ),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{detail}");
+                println!("basis: pack {}@{:016x}", pack.name, pack.hash);
+            }
+            Some(0)
+        }
+        Ok(answers) if !answers.is_empty() => {
+            let detail = format!(
+                "{entity}'s immediate {side} could be any of: {} (the premises do not determine one).",
+                answers.iter().cloned().collect::<Vec<_>>().join(", ")
+            );
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(detail)),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{detail}");
+            }
+            Some(0)
+        }
+        Ok(_) => {
+            println!("No surviving assignment answers the question.");
+            Some(1)
+        }
+        Err(disconnect) => {
+            let explain = disconnect.explain();
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    disconnect.kind(),
+                    &explain,
+                    rheo_effect::Next::question("Rephrase the question or add a premise"),
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+            }
+            Some(1)
+        }
+    }
+}
+
 fn ask_one(options: &Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
@@ -1979,6 +2082,12 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     if options.library_entry.is_some()
         && let Some(choice) = rheo_reason::inquiry::parse_choice_question(options.question())
         && let Some(code) = answer_choice(options, &choice)
+    {
+        return Ok(code);
+    }
+    if options.library_entry.is_some()
+        && let Some(circle) = rheo_reason::inquiry::parse_circle_question(options.question())
+        && let Some(code) = answer_circle(options, &circle)
     {
         return Ok(code);
     }

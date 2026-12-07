@@ -1,0 +1,107 @@
+sort entity.
+pred action(entity).
+pred command(entity, entity).
+pred requires(entity, entity).
+pred creates(entity, entity).
+pred deletes(entity, entity).
+pred initial(entity).
+pred goal(entity, entity).
+pred forbidden(entity, entity, entity).
+fact @src("pack:river:1") action(cross_east_alone).
+fact @src("pack:river:2") command(cross_east_alone, "cross_east_alone").
+fact @src("pack:river:3") requires(cross_east_alone, f_w).
+fact @src("pack:river:4") creates(cross_east_alone, f_e).
+fact @src("pack:river:5") deletes(cross_east_alone, f_w).
+fact @src("pack:river:6") action(cross_west_alone).
+fact @src("pack:river:7") command(cross_west_alone, "cross_west_alone").
+fact @src("pack:river:8") requires(cross_west_alone, f_e).
+fact @src("pack:river:9") creates(cross_west_alone, f_w).
+fact @src("pack:river:10") deletes(cross_west_alone, f_e).
+fact @src("pack:river:11") action(cross_east_wolf).
+fact @src("pack:river:12") command(cross_east_wolf, "cross_east_wolf").
+fact @src("pack:river:13") requires(cross_east_wolf, f_w).
+fact @src("pack:river:14") requires(cross_east_wolf, w_w).
+fact @src("pack:river:15") creates(cross_east_wolf, f_e).
+fact @src("pack:river:16") creates(cross_east_wolf, w_e).
+fact @src("pack:river:17") deletes(cross_east_wolf, f_w).
+fact @src("pack:river:18") deletes(cross_east_wolf, w_w).
+fact @src("pack:river:19") action(cross_west_wolf).
+fact @src("pack:river:20") command(cross_west_wolf, "cross_west_wolf").
+fact @src("pack:river:21") requires(cross_west_wolf, f_e).
+fact @src("pack:river:22") requires(cross_west_wolf, w_e).
+fact @src("pack:river:23") creates(cross_west_wolf, f_w).
+fact @src("pack:river:24") creates(cross_west_wolf, w_w).
+fact @src("pack:river:25") deletes(cross_west_wolf, f_e).
+fact @src("pack:river:26") deletes(cross_west_wolf, w_e).
+fact @src("pack:river:27") action(cross_east_goat).
+fact @src("pack:river:28") command(cross_east_goat, "cross_east_goat").
+fact @src("pack:river:29") requires(cross_east_goat, f_w).
+fact @src("pack:river:30") requires(cross_east_goat, g_w).
+fact @src("pack:river:31") creates(cross_east_goat, f_e).
+fact @src("pack:river:32") creates(cross_east_goat, g_e).
+fact @src("pack:river:33") deletes(cross_east_goat, f_w).
+fact @src("pack:river:34") deletes(cross_east_goat, g_w).
+fact @src("pack:river:35") action(cross_west_goat).
+fact @src("pack:river:36") command(cross_west_goat, "cross_west_goat").
+fact @src("pack:river:37") requires(cross_west_goat, f_e).
+fact @src("pack:river:38") requires(cross_west_goat, g_e).
+fact @src("pack:river:39") creates(cross_west_goat, f_w).
+fact @src("pack:river:40") creates(cross_west_goat, g_w).
+fact @src("pack:river:41") deletes(cross_west_goat, f_e).
+fact @src("pack:river:42") deletes(cross_west_goat, g_e).
+fact @src("pack:river:43") action(cross_east_cabbage).
+fact @src("pack:river:44") command(cross_east_cabbage, "cross_east_cabbage").
+fact @src("pack:river:45") requires(cross_east_cabbage, f_w).
+fact @src("pack:river:46") requires(cross_east_cabbage, c_w).
+fact @src("pack:river:47") creates(cross_east_cabbage, f_e).
+fact @src("pack:river:48") creates(cross_east_cabbage, c_e).
+fact @src("pack:river:49") deletes(cross_east_cabbage, f_w).
+fact @src("pack:river:50") deletes(cross_east_cabbage, c_w).
+fact @src("pack:river:51") action(cross_west_cabbage).
+fact @src("pack:river:52") command(cross_west_cabbage, "cross_west_cabbage").
+fact @src("pack:river:53") requires(cross_west_cabbage, f_e).
+fact @src("pack:river:54") requires(cross_west_cabbage, c_e).
+fact @src("pack:river:55") creates(cross_west_cabbage, f_w).
+fact @src("pack:river:56") creates(cross_west_cabbage, c_w).
+fact @src("pack:river:57") deletes(cross_west_cabbage, f_e).
+fact @src("pack:river:58") deletes(cross_west_cabbage, c_e).
+fact @src("pack:river:59") action(cross_east_all).
+fact @src("pack:river:60") command(cross_east_all, "cross_east_all").
+fact @src("pack:river:61") requires(cross_east_all, f_w).
+fact @src("pack:river:62") requires(cross_east_all, w_w).
+fact @src("pack:river:63") requires(cross_east_all, g_w).
+fact @src("pack:river:64") requires(cross_east_all, c_w).
+fact @src("pack:river:65") creates(cross_east_all, f_e).
+fact @src("pack:river:66") creates(cross_east_all, w_e).
+fact @src("pack:river:67") creates(cross_east_all, g_e).
+fact @src("pack:river:68") creates(cross_east_all, c_e).
+fact @src("pack:river:69") deletes(cross_east_all, f_w).
+fact @src("pack:river:70") deletes(cross_east_all, w_w).
+fact @src("pack:river:71") deletes(cross_east_all, g_w).
+fact @src("pack:river:72") deletes(cross_east_all, c_w).
+fact @src("pack:river:73") action(cross_west_all).
+fact @src("pack:river:74") command(cross_west_all, "cross_west_all").
+fact @src("pack:river:75") requires(cross_west_all, f_e).
+fact @src("pack:river:76") requires(cross_west_all, w_e).
+fact @src("pack:river:77") requires(cross_west_all, g_e).
+fact @src("pack:river:78") requires(cross_west_all, c_e).
+fact @src("pack:river:79") creates(cross_west_all, f_w).
+fact @src("pack:river:80") creates(cross_west_all, w_w).
+fact @src("pack:river:81") creates(cross_west_all, g_w).
+fact @src("pack:river:82") creates(cross_west_all, c_w).
+fact @src("pack:river:83") deletes(cross_west_all, f_e).
+fact @src("pack:river:84") deletes(cross_west_all, w_e).
+fact @src("pack:river:85") deletes(cross_west_all, g_e).
+fact @src("pack:river:86") deletes(cross_west_all, c_e).
+fact @src("pack:river:87") initial(f_w).
+fact @src("pack:river:88") initial(w_w).
+fact @src("pack:river:89") initial(g_w).
+fact @src("pack:river:90") initial(c_w).
+fact @src("pack:river:91") goal(target, f_e).
+fact @src("pack:river:92") goal(target, w_e).
+fact @src("pack:river:93") goal(target, g_e).
+fact @src("pack:river:94") goal(target, c_e).
+fact @src("pack:river:95") forbidden(w_w, g_w, f_e).
+fact @src("pack:river:96") forbidden(g_w, c_w, f_e).
+fact @src("pack:river:97") forbidden(w_e, g_e, f_w).
+fact @src("pack:river:98") forbidden(g_e, c_e, f_w).
