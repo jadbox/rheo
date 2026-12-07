@@ -129,7 +129,13 @@ pub fn save(path: &Path, ledger: &Ledger) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    let tmp = path.with_extension("json.tmp");
+    // Per-process tmp name: concurrent saves must not clobber one shared
+    // tmp file (two `rheo` processes syncing the same library is normal).
+    let tmp = path.with_file_name(format!(
+        "{}.tmp-{}",
+        path.file_name().map_or_else(|| "ledger".to_string(), |name| name.to_string_lossy().into_owned()),
+        std::process::id()
+    ));
     let body = serde_json::to_string_pretty(ledger).map_err(|e| format!("{e}"))?;
     fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
     fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -143,6 +149,10 @@ pub fn save_default(ledger: &Ledger) -> Result<(), String> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SyncOutcome {
     pub embedded: usize,
+    /// Documents written as placeholders because no converted text was
+    /// available (e.g. a PDF whose mirror does not exist yet). They are
+    /// not searchable and not counted as embedded.
+    pub pending: usize,
     pub reused: usize,
     pub removed: usize,
     /// True when the corpus average length was refitted and every document was
