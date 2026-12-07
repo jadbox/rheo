@@ -2837,11 +2837,14 @@ impl Server {
 
     /// Double-space prose paragraphs for a Markdown renderer: extra blank
     /// lines collapse to one paragraph break under CommonMark, so the
-    /// spacer is a non-breaking-space line between blank lines. The host
+    /// spacer is a non-breaking-space line at the head of the next
+    /// paragraph — exactly one blank line of rendered height. (A spacer
+    /// paragraph of its own, blank lines on both sides, stacks two
+    /// paragraph margins around it and reads triple-spaced.) The host
     /// body carries real blank lines (`\n\n\n`); this surface translates
     /// them. Plain-text surfaces keep the blank lines themselves.
     fn markdown_paragraphs(body: &str) -> String {
-        body.replace("\n\n\n", "\n\n&nbsp;\n\n")
+        body.replace("\n\n\n", "\n\n&nbsp;\n")
     }
 
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
@@ -7101,7 +7104,7 @@ mod tests {
         // Markdown chat renderer shows as the extra vertical space.
         assert_eq!(
             Server::markdown_paragraphs("First paragraph.\n\n\nSecond paragraph."),
-            "First paragraph.\n\n&nbsp;\n\nSecond paragraph."
+            "First paragraph.\n\n&nbsp;\nSecond paragraph."
         );
         assert_eq!(
             Server::markdown_paragraphs("One paragraph only."),
