@@ -1994,20 +1994,59 @@ fn is_cli_request(request: &str) -> bool {
 pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_lowercase();
-    let Some(rest) = lower.strip_prefix("build ") else {
-        return Ok(None);
-    };
-    let Some((_, dir)) = rest.rsplit_once(" into ") else {
-        return Ok(None);
-    };
-    // The request keeps its case; the cue matched the lowercased copy.
-    let (request, _) = trimmed["build ".len()..]
-        .rsplit_once(" into ")
-        .ok_or("a build needs `build <sentence> into <dir>`")?;
-    let dir = std::path::Path::new(dir.trim());
-    if dir.as_os_str().is_empty() {
-        return Err("a build needs a target directory: `build <sentence> into <dir>`".to_string());
+    if let Some(rest) = lower.strip_prefix("build ") {
+        let Some((_, dir)) = rest.rsplit_once(" into ") else {
+            return Ok(None);
+        };
+        // The request keeps its case; the cue matched the lowercased copy.
+        let (request, _) = trimmed["build ".len()..]
+            .rsplit_once(" into ")
+            .ok_or("a build needs `build <sentence> into <dir>`")?;
+        let dir = std::path::Path::new(dir.trim());
+        if dir.as_os_str().is_empty() {
+            return Err(
+                "a build needs a target directory: `build <sentence> into <dir>`".to_string(),
+            );
+        }
+        return build_into(request, dir).map(Some);
     }
+    // `create/make <sentence>` assembles into the current directory when
+    // the sentence selects a program family; anything else falls through
+    // to the construct grammar (functions, pages, lists).
+    let create_rest = ["create ", "make "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix));
+    if let Some(rest) = create_rest {
+        let request = trimmed[trimmed.len() - rest.len()..].trim();
+        let claimable = rheo_reason::program_plan::plan_program(request).is_ok()
+            || is_cli_request(request)
+            || rheo_code::assemble::is_marks_ts(request)
+            || rheo_code::assemble::is_connect(request)
+            || rheo_code::assemble::is_marks(request)
+            || rheo_code::assemble::is_counting(request)
+            || rheo_code::assemble::is_task_list(request)
+            || rheo_code::assemble::is_word_count(request)
+            || rheo_code::assemble::is_neighbour_count(request)
+            || rheo_code::assemble::is_retry(request);
+        if !claimable {
+            return Ok(None);
+        }
+        let dir = std::path::Path::new(".");
+        if dir.join("Cargo.toml").exists() {
+            return Err(format!(
+                "refused: `{}` already holds a crate; build into a fresh directory: `build <sentence> into <dir>`",
+                dir.display()
+            ));
+        }
+        return build_into(request, dir).map(Some);
+    }
+    Ok(None)
+}
+
+/// Assemble one sentence into a program under `dir`, then verify it with
+/// the target's own tests and demo. Shared by `build … into <dir>` and
+/// the `create/make …` form (current directory).
+fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> {
     // The sentence selects the family. A ranked frequency is its own
     // mechanism; a sentence with no grid may still be a line-stream CLI;
     // anything else refuses.
@@ -2095,7 +2134,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     // A TypeScript crate is a library: its node tests are the demonstration.
     if typescript {
         println!("node --test: ok");
-        return Ok(Some(ExitCode::SUCCESS));
+        return Ok(ExitCode::SUCCESS);
     }
     // A CLI reads its sample from stdin; a game renders demo frames.
     let is_cli = request.to_lowercase().contains("cli");
@@ -2122,7 +2161,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
             ));
         }
         println!("cli: {}", String::from_utf8_lossy(&demo.stdout).trim());
-        return Ok(Some(ExitCode::SUCCESS));
+        return Ok(ExitCode::SUCCESS);
     }
     let demo = command
         .env("RHEO_DEMO", "1")
@@ -2141,7 +2180,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         .unwrap_or("demo ran")
         .to_string();
     println!("{last}");
-    Ok(Some(ExitCode::SUCCESS))
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `plan <feature sentence>`: a program plan whose components are selected by

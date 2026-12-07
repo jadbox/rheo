@@ -20,6 +20,28 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(common) = route::parse_common(&filtered)? else {
         return Ok(None);
     };
+    // `build <sentence> into <dir>` is the program builder's, not a spec
+    // prompt: its trailing directory is a target, never a spec root.
+    if common.prompt.trim().to_lowercase().starts_with("build ") {
+        return Ok(None);
+    }
+    // A code verb over a named file (`explain stats.go:top`) is the code
+    // path's, not a spec prompt: the file token is an artifact, never a
+    // spec root to refuse on.
+    let lower = common.prompt.trim().to_lowercase();
+    let code_verb = ["explain ", "audit ", "check ", "optimize ", "simplify "]
+        .iter()
+        .any(|verb| lower.starts_with(verb));
+    if code_verb
+        && common.prompt.split_whitespace().any(|token| {
+            let token =
+                token.trim_matches(|c: char| matches!(c, '"' | '\'' | '(' | ')' | ',' | ';'));
+            let path_part = token.split(':').next().unwrap_or(token);
+            Path::new(path_part).is_file()
+        })
+    {
+        return Ok(None);
+    }
     let root = common.root.clone().unwrap_or_else(|| PathBuf::from("."));
     let request = match rheo_effect::request::resolve_spec(&common.prompt, &root) {
         SpecResolution::Resolved(request) => request,
@@ -61,7 +83,15 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     } else {
         Some(set.apply(&root, &accept, &frozen, |change| run_oracle(&root, change)))
     };
-    print_report(&common.json, &request, &root, &set, &report.refused, (delete, update, generate), &outcome)?;
+    print_report(
+        &common.json,
+        &request,
+        &root,
+        &set,
+        &report.refused,
+        (delete, update, generate),
+        &outcome,
+    )?;
     Ok(Some(ExitCode::SUCCESS))
 }
 
@@ -104,9 +134,9 @@ fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
                 Err(format!("`{command}` failed"))
             }
         }
-        Oracle::Postcondition { old, new } => Err(format!(
-            "postcondition old={old} new={new} has no runner"
-        )),
+        Oracle::Postcondition { old, new } => {
+            Err(format!("postcondition old={old} new={new} has no runner"))
+        }
         Oracle::Refused(reason) => Err(reason.clone()),
     }
 }
@@ -170,7 +200,10 @@ fn print_report(
             }
             None => {}
         }
-        println!("{}", serde_json::to_string_pretty(&object).map_err(|error| error.to_string())?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&object).map_err(|error| error.to_string())?
+        );
         return Ok(());
     }
     println!("spec: {}", spec_text(&request.spec));
