@@ -284,10 +284,14 @@ fn is_small_word(word: &str) -> bool {
 
 /// Whether a body reads as prose rather than a list of titles. A sentence
 /// terminator on a line of several words is the cheap, source-independent
-/// signal; a table of contents does not have one.
+/// signal; a table of contents does not have one. The terminator may sit
+/// inside a closing quote or bracket (`…as it seems!”` ends a story's last
+/// line of dialogue, not a title list).
 pub fn prose(body: &str) -> bool {
     body.lines().any(|line| {
-        let line = line.trim_end();
+        let line = line
+            .trim_end()
+            .trim_end_matches(|ch| matches!(ch, '”' | '’' | '"' | '\'' | ')' | ']'));
         line.split_whitespace().count() >= 4
             && line
                 .chars()
@@ -599,6 +603,8 @@ merchant owned a parrot.
         assert!(!prose(
             "The Precious Treasury of the Basic Space\nThe Precious Treasury of Pith Instructions"
         ));
+        // Dialogue-final prose: the terminator sits inside the closing quote.
+        assert!(prose("One must never compare oneself to others, even on the surface; truly nothing is as it seems!\u{201D}"));
     }
 
     #[test]
