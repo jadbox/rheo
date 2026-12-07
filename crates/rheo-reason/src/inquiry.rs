@@ -807,6 +807,42 @@ pub fn parse_circle_question(text: &str) -> Option<CircleQuestion> {
     })
 }
 
+/// A bound river-crossing question: the pack variant is the only thing the
+/// binder decides (separate compartments change the plan's depth, and the
+/// pack — not the binder — owns the dangers and actions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RiverQuestion {
+    pub compartments: bool,
+}
+
+/// Read a farmer/river crossing question. Requires the river, the farmer,
+/// and the wolf/goat/cabbage trio in the text; a compartments phrase selects
+/// the compartments pack.
+pub fn parse_river_question(text: &str) -> Option<RiverQuestion> {
+    let lower = text.to_lowercase();
+    if !lower.contains("river") || !lower.contains("farmer") {
+        return None;
+    }
+    if !["wolf", "goat", "cabbage"]
+        .iter()
+        .all(|item| lower.contains(item))
+    {
+        return None;
+    }
+    let asks = lower.contains("how can")
+        || lower.contains("how does")
+        || lower.contains("how do")
+        || lower.contains("bring")
+        || lower.contains("cross");
+    if !asks {
+        return None;
+    }
+    Some(RiverQuestion {
+        compartments: lower.contains("separate compartments")
+            || lower.contains("secure compartments"),
+    })
+}
+
 /// Read a similarity question into its two terms. Recognised surface forms
 /// only; anything else is None and another route may read it.
 pub fn parse_similarity_question(question: &str) -> Option<(String, String)> {
@@ -1325,6 +1361,27 @@ mod tests {
             .expect("projection");
         assert_eq!(answers, vec!["bob".to_string()].into_iter().collect());
         assert_eq!(parse_circle_question("Who was possessed?"), None);
+    }
+
+    #[test]
+    fn river_questions_bind_by_capacity_phrase_only() {
+        let classic = "A farmer wants to cross a river and take with him a wolf, a goat and a cabbage. How can he bring them across without anything being eaten?";
+        assert_eq!(
+            parse_river_question(classic),
+            Some(RiverQuestion {
+                compartments: false
+            })
+        );
+        let compartments = "A farmer wants to cross a river and take with him a wolf, a goat and a cabbage. He has a boat with three secure separate compartments. How can he efficiently bring them across?";
+        assert_eq!(
+            parse_river_question(compartments),
+            Some(RiverQuestion { compartments: true })
+        );
+        assert_eq!(parse_river_question("The river is wide."), None);
+        assert_eq!(
+            parse_river_question("How can a farmer cross a river?"),
+            None
+        );
     }
 
     #[test]

@@ -2041,6 +2041,74 @@ fn answer_circle(options: &Options, bound: &rheo_reason::inquiry::CircleQuestion
     }
 }
 
+/// S11 river inquiries: the binder selects the pack variant, the planner
+/// owns the crossing. Step text is rendered from pack action names only.
+fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) -> Option<u8> {
+    let file = if bound.compartments {
+        "river-compartments.rhl"
+    } else {
+        "river.rhl"
+    };
+    let path = find_pack_file(file)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let program = rheo_reason::parse_program(&text).ok()?;
+    let knowledge = rheo_reason::evaluate(&program).ok()?;
+    let catalog = rheo_reason::plan::Catalog::from_knowledge(&knowledge).ok()?;
+    let render_step = |action: &str| -> String {
+        let mut parts = action.splitn(3, '_');
+        let _cross = parts.next().unwrap_or("");
+        let direction = parts.next().unwrap_or("");
+        let item = parts.next().unwrap_or("");
+        match (direction, item) {
+            ("east", "alone") => "Cross alone to the far shore".into(),
+            ("west", "alone") => "Return alone".into(),
+            ("east", "all") => "Take everyone across".into(),
+            ("west", "all") => "Bring everyone back".into(),
+            ("east", item) => format!("Take the {item} across"),
+            ("west", item) => format!("Bring the {item} back"),
+            _ => action.to_string(),
+        }
+    };
+    match catalog.optimal_plans("target", 12, rheo_reason::plan::PlanObjective::Steps) {
+        Ok(plans) => {
+            let plan = plans.into_iter().next().expect("one optimal plan");
+            let steps: Vec<String> = plan.steps.iter().map(|s| render_step(&s.action)).collect();
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(steps.join("; "))),
+                    ("pack", plugin_api::Json::string(file)),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                for (index, step) in steps.iter().enumerate() {
+                    println!("{}. {step}.", index + 1);
+                }
+                println!("basis: pack {file}");
+            }
+            Some(0)
+        }
+        Err(error) => {
+            let explain = format!("No crossing plan within the bound: {error}");
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    "missing_premise",
+                    &explain,
+                    rheo_effect::Next::question("Rephrase the crossing or add a source"),
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+            }
+            Some(1)
+        }
+    }
+}
+
 fn ask_one(options: &Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
@@ -2088,6 +2156,12 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     if options.library_entry.is_some()
         && let Some(circle) = rheo_reason::inquiry::parse_circle_question(options.question())
         && let Some(code) = answer_circle(options, &circle)
+    {
+        return Ok(code);
+    }
+    if options.library_entry.is_some()
+        && let Some(river) = rheo_reason::inquiry::parse_river_question(options.question())
+        && let Some(code) = answer_river(options, &river)
     {
         return Ok(code);
     }
