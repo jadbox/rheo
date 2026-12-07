@@ -2835,6 +2835,15 @@ impl Server {
         Ok(text)
     }
 
+    /// Double-space prose paragraphs for a Markdown renderer: extra blank
+    /// lines collapse to one paragraph break under CommonMark, so the
+    /// spacer is a non-breaking-space line between blank lines. The host
+    /// body carries real blank lines (`\n\n\n`); this surface translates
+    /// them. Plain-text surfaces keep the blank lines themselves.
+    fn markdown_paragraphs(body: &str) -> String {
+        body.replace("\n\n\n", "\n\n&nbsp;\n\n")
+    }
+
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
     /// fable from the source the request names — or, without a subject, from the
     /// first source that attests one. Retrieval, never generation.
@@ -2911,7 +2920,7 @@ impl Server {
                 if matched.is_empty() && !rheo_host::form::prose(&body) {
                     continue;
                 }
-                let answer = format!("{title}\n\n{body}");
+                let answer = format!("{title}\n\n{}", Self::markdown_paragraphs(&body));
                 if !matched.is_empty() {
                     return Ok(answer);
                 }
@@ -7084,6 +7093,20 @@ mod tests {
         );
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_paragraphs_double_space_with_an_nbsp_line() {
+        // CommonMark collapses blank lines; the spacer line is what a
+        // Markdown chat renderer shows as the extra vertical space.
+        assert_eq!(
+            Server::markdown_paragraphs("First paragraph.\n\n\nSecond paragraph."),
+            "First paragraph.\n\n&nbsp;\n\nSecond paragraph."
+        );
+        assert_eq!(
+            Server::markdown_paragraphs("One paragraph only."),
+            "One paragraph only."
+        );
     }
 
 }

@@ -430,7 +430,9 @@ fn reflow(body: &str) -> String {
             return;
         }
         if !out.is_empty() {
-            out.push_str("\n\n");
+            // Prose responses double-space paragraphs: one blank line
+            // reads as a wrap, two read as a paragraph break.
+            out.push_str("\n\n\n");
         }
         out.push_str(paragraph);
         paragraph.clear();
@@ -626,9 +628,10 @@ merchant owned a parrot.
         assert!(body.contains("flew about"), "{body}");
         assert!(body.contains("stopped speaking suddenly."), "{body}");
         assert!(!body.contains("speak-\n"), "{body}");
-        // Paragraphs keep exactly one blank line between them.
-        assert!(body.contains("\n\nA cat entered the shop."), "{body}");
-        assert!(!body.contains("\n\n\n"), "{body}");
+        // Paragraphs are double-spaced: exactly one blank line's worth of
+        // extra space (three newlines) between them, never more.
+        assert!(body.contains("\n\n\nA cat entered the shop."), "{body}");
+        assert!(!body.contains("\n\n\n\n"), "{body}");
     }
 
     #[test]
