@@ -554,10 +554,10 @@ impl fmt::Display for ScopeReply {
                 )
             }
             ScopeVerdict::Exists { witnesses } if super::is_term_question(&self.question) => {
-                let term = self
-                    .answer_term
-                    .clone()
-                    .or_else(|| super::question_term(&self.question));
+                // The asked phrase names the answer ("double solution"),
+                // not the first positive document's head term ("solution").
+                let term = super::question_term(&self.question)
+                    .or_else(|| self.answer_term.clone());
                 let kind = match self.answer_kind.unwrap_or("passage") {
                     "passage" => "passages",
                     "mention" => "mentions",
@@ -1050,9 +1050,38 @@ pub fn ask_scope(
         }
     }
 
+    // Term passages lead, strongest first: a contiguous phrase match
+    // ("double solution") outranks every token scattered through a
+    // sentence ("Solution … double in size" in a calculus book), which
+    // outranks head-only coincidences from other books.
+    let wanted: Vec<String> = crate::reader::tokenize(&question.to_lowercase())
+        .into_iter()
+        .filter(|token| token.len() >= 3 && !crate::reader::stopword(token))
+        .collect();
+    let term_tier = |sentence: &str| -> u8 {
+        let lower = sentence.to_lowercase();
+        let tokens: Vec<&str> = lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .collect();
+        if wanted.len() >= 2
+            && tokens
+                .windows(wanted.len())
+                .any(|window| window == wanted.as_slice())
+        {
+            return 2;
+        }
+        let present: std::collections::BTreeSet<&str> = tokens.into_iter().collect();
+        if wanted.iter().all(|token| present.contains(token.as_str())) {
+            1
+        } else {
+            0
+        }
+    };
     positives.sort_by(|left, right| {
-        kind_rank(left.kind)
-            .cmp(&kind_rank(right.kind))
+        term_tier(&right.sentence)
+            .cmp(&term_tier(&left.sentence))
+            .then_with(|| kind_rank(left.kind).cmp(&kind_rank(right.kind)))
             .then_with(|| left.document.cmp(&right.document))
             .then_with(|| left.page.cmp(&right.page))
     });

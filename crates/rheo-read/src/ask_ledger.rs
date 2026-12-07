@@ -65,11 +65,16 @@ pub fn load_or_build(
                 (Err(error), _) | (_, Err(error)) => error,
                 _ => "document hash changed".to_string(),
             };
+            eprintln!(
+                "indexing document ({} pages)…",
+                text.matches("=== page").count()
+            );
             let stage = std::time::Instant::now();
             let index = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
             if profile {
                 eprintln!("profile ask_ledger index: {:?}", stage.elapsed());
             }
+            eprintln!("building claim graph…");
             let stage = std::time::Instant::now();
             let graph = graph::build(&text, &index, &wordnet);
             if profile {
