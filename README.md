@@ -180,6 +180,46 @@ Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction,
 `3` error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty
 unless the status is an answer.
 
+## For Agents: compacting a project and spec-driven proposals
+
+An agent can use `rheo` as a deterministic, preview-first reviewer and super-compiler over any repository. Nothing is written unless the prompt explicitly says `accept N`, `accept all`, `and save`, `and overwrite`, or passes `--yes` / `--write`.
+
+### 1. Compact & audit a project folder
+
+```bash
+# Guide-first project inventory: operations, duplicates, workspace duplicates,
+# architecture contradictions, missing tests, and proposals (read-only).
+./rheo ask "report ./"
+./rheo ask "report ./crates" --json
+
+# Preview unified diffs for every law-backed simplification (read-only).
+./rheo ask "simplify ./"
+./rheo ask "simplify crates/rheo-reason/src/optimize.rs"
+
+# Apply only when a covering test / oracle passes (reverts on failure).
+./rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
+```
+
+### 2. Propose improvements from a project whitepaper (or update the whitepaper)
+
+```bash
+# Compare the codebase against its whitepaper (shallow search finds docs/whitepaper.md).
+./rheo ask "Does the code match whitepaper?"
+./rheo ask "Using docs/whitepaper.md, suggest improvements to ./"
+./rheo ask "Does the code match whitepaper?" --json
+
+# Filter to deletions or reverse direction (propose prose updates to the spec).
+./rheo ask "What can I delete in the code that doesn't follow the whitepaper?"
+./rheo ask "Update whitepaper to reflect the code"
+
+# Select specific 1-based proposal(s) from the preview changelog.
+./rheo ask "Does the code match whitepaper? accept 1"
+./rheo ask "Does the code match whitepaper? accept 1,3"
+./rheo ask "Does the code match whitepaper? accept all"
+```
+
+Every proposal carries a deterministic short ID, both citations (`spec` and `code`), its `oracle`, and a unified git-style diff when edits are present. Unproven generations and cross-boundary hoists (where no `Cargo.toml` dependency edge exists) are refused by name rather than guessed.
+
 ## Start the OpenAI-compatible service
 
 The service binds to loopback by default and has no authentication. It serves
