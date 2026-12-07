@@ -556,8 +556,8 @@ impl fmt::Display for ScopeReply {
             ScopeVerdict::Exists { witnesses } if super::is_term_question(&self.question) => {
                 // The asked phrase names the answer ("double solution"),
                 // not the first positive document's head term ("solution").
-                let term = super::question_term(&self.question)
-                    .or_else(|| self.answer_term.clone());
+                let term =
+                    super::question_term(&self.question).or_else(|| self.answer_term.clone());
                 let kind = match self.answer_kind.unwrap_or("passage") {
                     "passage" => "passages",
                     "mention" => "mentions",
@@ -694,16 +694,24 @@ impl fmt::Display for ScopeReply {
                 Ok(())
             }
             ScopeVerdict::Compared {
-                shared,
-                differs,
-                ..
+                shared, differs, ..
             } => {
-                let documents = self
-                    .members
-                    .iter()
-                    .map(|member| member.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" vs ");
+                // The header names the compared documents without becoming
+                // a wall of paths when the scope is a whole library.
+                let documents = if self.members.len() <= 3 {
+                    self.members
+                        .iter()
+                        .map(|member| member.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" vs ")
+                } else {
+                    format!(
+                        "{} vs {} … and {} more documents",
+                        self.members[0].id,
+                        self.members[1].id,
+                        self.members.len() - 2
+                    )
+                };
                 writeln!(
                     formatter,
                     "comparison: {documents} (coverage {indexed}/{total})"
@@ -750,11 +758,33 @@ impl fmt::Display for ScopeReply {
 }
 
 /// A comparison cue names two documents' difference, not a term question.
+/// Cues are whole words: the substring `differ` inside `difference` (or
+/// `undifferentiated`) must not, by itself, route a term question here.
 pub fn is_document_comparison(question: &str) -> bool {
-    let lower = question.to_lowercase();
-    ["differ", "compare", "comparison", "contradict", "versus", " vs "]
-        .iter()
-        .any(|cue| lower.contains(cue))
+    question
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| {
+            matches!(
+                word,
+                "differ"
+                    | "differs"
+                    | "differing"
+                    | "difference"
+                    | "differences"
+                    | "different"
+                    | "compare"
+                    | "compares"
+                    | "compared"
+                    | "comparing"
+                    | "comparison"
+                    | "contradict"
+                    | "contradicts"
+                    | "contradiction"
+                    | "versus"
+                    | "vs"
+            )
+        })
 }
 
 /// Compare two or more documents by their admitted claims. A claim's identity
@@ -889,7 +919,12 @@ pub fn compare_documents(
 fn claim_key(claim: &crate::graph::ClaimRow) -> String {
     [&claim.subject, &claim.verb, &claim.object]
         .iter()
-        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+        .map(|part| {
+            part.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        })
         .collect::<Vec<_>>()
         .join(" | ")
 }
@@ -917,7 +952,13 @@ pub fn ask_scope(
             assumption: None,
         };
     }
-    if documents.len() >= 2 && is_document_comparison(question) {
+    // A term comparison (`difference between the liver and the kidney`)
+    // is answered per document by the fold below, never as a comparison of
+    // the scope's documents themselves — however many books the scope holds.
+    if documents.len() >= 2
+        && is_document_comparison(question)
+        && super::comparison_terms(&question.to_lowercase()).is_none()
+    {
         return compare_documents(question, documents, scope);
     }
 

@@ -2270,10 +2270,19 @@ fn comparison_terms(lower: &str) -> Option<(String, String)> {
             return Some((clean_term(left), clean_term(right)));
         }
     }
-    if let Some(rest) = question.strip_prefix("what is the difference between ")
-        && let Some((left, right)) = rest.split_once(" and ")
-    {
-        return Some((clean_term(left), clean_term(right)));
+    for prefix in [
+        "what is the difference between ",
+        "what are the differences between ",
+        "the difference between ",
+        "the differences between ",
+        "difference between ",
+        "differences between ",
+    ] {
+        if let Some(rest) = question.strip_prefix(prefix)
+            && let Some((left, right)) = rest.split_once(" and ")
+        {
+            return Some((clean_term(left), clean_term(right)));
+        }
     }
     if let Some(rest) = question.strip_prefix("how do ")
         && let Some(head) = rest.split(" differ").next()

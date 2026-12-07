@@ -392,8 +392,14 @@ fn a_comparison_cites_each_document_and_refuses_an_unindexed_member() {
     assert_eq!(reply.status(), "answer", "{reply}");
     let text = reply.to_string();
     assert!(text.contains("shared: 1"), "{text}");
-    assert!(text.contains("a.md p1"), "the left span is not cited: {text}");
-    assert!(text.contains("b.md p1"), "the right span is not cited: {text}");
+    assert!(
+        text.contains("a.md p1"),
+        "the left span is not cited: {text}"
+    );
+    assert!(
+        text.contains("b.md p1"),
+        "the right span is not cited: {text}"
+    );
     assert!(text.contains("verdict: differs"), "{text}");
 
     let unindexed: Vec<ScopedDocument<'_>> = built
@@ -408,5 +414,81 @@ fn a_comparison_cites_each_document_and_refuses_an_unindexed_member() {
         .collect();
     let refused = compare_documents("How do the documents differ?", &unindexed, "explicit list");
     assert_eq!(refused.status(), "unknown", "{refused}");
-    assert!(refused.to_string().contains("`b.md` is not indexed"), "{refused}");
+    assert!(
+        refused.to_string().contains("`b.md` is not indexed"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_term_difference_is_not_a_document_comparison() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let liver = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n";
+    let kidney = "=== page 1 ===\nThe kidney is a bean shaped organ that filters blood.\n";
+    let built = [
+        build("organs.txt", liver, &roster, &wordnet),
+        build("other.txt", kidney, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    // The bare phrasing: `difference` must not route a term question into a
+    // comparison of the scope's documents (which rendered every member id
+    // as one wall of paths).
+    let reply = ask_scope(
+        "difference between the liver and the kidney",
+        &docs,
+        Quantifier::Any,
+        "books",
+        &wordnet,
+    );
+    let text = reply.to_string();
+    assert!(
+        !text.starts_with("comparison:"),
+        "term question hijacked as document comparison: {text}"
+    );
+    assert!(text.contains("large gland"), "{text}");
+    assert!(text.contains("filters blood"), "{text}");
+
+    // A genuine document comparison over a wide scope names two documents
+    // and counts the rest; it never joins every id into one line.
+    let wide_texts: Vec<&'static str> = (0..5)
+        .map(|n| -> &'static str {
+            Box::leak(
+                format!("=== page 1 ===\nDocument {n} states the pump is off.\n").into_boxed_str(),
+            )
+        })
+        .collect();
+    let wide_built: Vec<_> = wide_texts
+        .iter()
+        .enumerate()
+        .map(|(n, text)| build(&format!("doc{n}.txt"), text, &roster, &wordnet))
+        .collect();
+    let wide: Vec<ScopedDocument<'_>> = wide_built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let compared = compare_documents("How do the documents differ?", &wide, "wide scope");
+    let text = compared.to_string();
+    assert!(text.contains("and 3 more documents"), "{text}");
+    assert!(!text.contains("doc0.txt vs doc1.txt vs doc2.txt"), "{text}");
 }
