@@ -509,6 +509,18 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    let workspace_dups = rheo_rust::census::workspace_duplicate_groups(&facts);
+    if !workspace_dups.is_empty() {
+        println!("workspace duplicates: {} groups", workspace_dups.len());
+        for group in workspace_dups.iter().take(10) {
+            println!(
+                "  crates={} ret={}: {}",
+                group.artifacts.join(","),
+                group.ret,
+                group.members.join(", ")
+            );
+        }
+    }
     let arch = crate::arch::findings(dir);
     if arch.is_empty() {
         println!("architecture: none");

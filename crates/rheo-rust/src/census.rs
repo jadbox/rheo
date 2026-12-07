@@ -407,6 +407,69 @@ pub fn duplicate_groups(facts: &[BodyFact]) -> Vec<DuplicateGroup> {
     out
 }
 
+/// A cross-crate duplicate free function: the exact same lowered body and
+/// return type appearing across two or more crates, excluding trait impls,
+/// private-state bodies, and owner methods.
+#[derive(Clone, Debug)]
+pub struct WorkspaceDuplicateGroup {
+    pub key: String,
+    pub ret: String,
+    pub artifacts: Vec<String>,
+    pub members: Vec<String>,
+}
+
+/// Pure free-function duplicates across distinct crates in the workspace.
+pub fn workspace_duplicate_groups(facts: &[BodyFact]) -> Vec<WorkspaceDuplicateGroup> {
+    let mut groups: BTreeMap<(String, String), Vec<&BodyFact>> = BTreeMap::new();
+    for fact in facts {
+        let Some(core) = &fact.core else {
+            continue;
+        };
+        if fact.trait_impl
+            || fact.touches_private
+            || fact.owner.as_deref().is_some_and(|o| !o.is_empty())
+        {
+            continue;
+        }
+        groups
+            .entry((core.key(), fact.ret.clone().unwrap_or_default()))
+            .or_default()
+            .push(fact);
+    }
+    let mut out: Vec<WorkspaceDuplicateGroup> = groups
+        .into_iter()
+        .filter_map(|((key, ret), members)| {
+            let mut artifacts: Vec<String> = members
+                .iter()
+                .map(|fact| artifact_of(&fact.file))
+                .collect();
+            artifacts.sort();
+            artifacts.dedup();
+            if artifacts.len() < 2 {
+                return None;
+            }
+            let mut names: Vec<String> = members
+                .iter()
+                .map(|fact| format!("{}:{}", fact.file.display(), fact.name))
+                .collect();
+            names.sort();
+            Some(WorkspaceDuplicateGroup {
+                key,
+                ret,
+                artifacts,
+                members: names,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.members
+            .len()
+            .cmp(&a.members.len())
+            .then(a.artifacts.cmp(&b.artifacts))
+    });
+    out
+}
+
 /// A cross-owner duplicate: the same built body (same key and return) on two
 /// or more **different** owners. The typed quotient keys on the owner, so it
 /// reports these as separate size-1 groups; a true "one operation, many
@@ -672,7 +735,6 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     // `map`) or a reduction (`reduce`) does. A control skeleton (`Seq`/`Let`/
     // `Branch`) is glue, not a domain operation (rule 224).
     let std_combinator = matches!(sketch, "map" | "filter" | "first" | "empty_default");
-    let domain = matches!(skeleton, "fold" | "app") && !std_combinator;
     let source_lines: usize = entries.iter().map(|(_, lines, _)| *lines).sum();
     let shared_lines = entries
         .iter()
@@ -682,6 +744,13 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     // A caller keeps its signature and closing brace (+2) and pays one call.
     let call_lines = entries.len() * 3;
     let saved_lines = source_lines as isize - (shared_lines as isize + call_lines as isize);
+    // Shallow `Seq` clusters (`bind,return`, `retif,return`) are glue (rule 224),
+    // and high-parameter matches (`params > 2`) are coincidental shapes; a deep
+    // multi-clause procedure (≥6 sketch clauses, ≥30 saved lines, ≤2 LGG
+    // parameters, restoring LGG, non-negative ΔR_dist) is a real structural hoist.
+    let deep_seq =
+        skeleton == "seq" && sketch.split(',').count() >= 6 && saved_lines >= 30 && params <= 2;
+    let domain = (matches!(skeleton, "fold" | "app") && !std_combinator) || deep_seq;
     let group = entries.len();
     let delta_r_dist_bps = if group == 0 {
         0
