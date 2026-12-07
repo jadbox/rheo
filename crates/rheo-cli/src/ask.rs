@@ -83,6 +83,10 @@ struct Options {
     map_path: Option<String>,
     /// Suppress the library source/attribution and extraction progress.
     quiet: bool,
+    /// The ask ledger built for this invocation's document, keyed by
+    /// (document hash, roster hash): every `-p` question reuses one build
+    /// instead of rebuilding index+graph per question.
+    ledger: Option<(u64, u64, std::sync::Arc<rheo_read::ask_ledger::AskLedger>)>,
 }
 
 impl Options {
@@ -1252,13 +1256,13 @@ fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
         return Ok(None);
     }
     let json = common.json || rheo_host::reflect::wants_json(&prompt);
-    let options = Options {
+    let mut options = Options {
         document: String::new(),
         questions: vec![prompt],
         json,
         ..Options::default()
     };
-    Ok(Some(ExitCode::from(ask_one(&options)?)))
+    Ok(Some(ExitCode::from(ask_one(&mut options)?)))
 }
 
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
@@ -1432,7 +1436,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 continue;
             }
         }
-        failed |= ask_one(&options)? != 0;
+        failed |= ask_one(&mut options)? != 0;
     }
     Ok(ExitCode::from(u8::from(failed)))
 }
@@ -2471,7 +2475,7 @@ fn answer_affordance(
     }
 }
 
-fn ask_one(options: &Options) -> Result<u8, String> {
+fn ask_one(options: &mut Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
     if let crate::route::Request::Construct { prompt } = crate::route::classify(options.question())
@@ -2630,34 +2634,79 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .take(6000)
         .collect::<String>()
         .to_lowercase();
-    // A reader-owned shape answers in-process: no discovery subprocess, so no
-    // stale binary and no second document load. JSON keeps the discovery shape.
-    // A matched profile owns its document: its state relation and curated rows
-    // must not be shadowed, so the reader yields there.
+    // A reader-owned shape answers in-process from the ask ledger: the same
+    // cached index+graph the discovery subprocess loads, built (or reused
+    // across this invocation's questions) instead of rebuilt per question.
+    // JSON keeps the discovery shape; the test/cert gates route there too,
+    // because discovery is what runs them. A matched profile owns its
+    // document: its state relation and curated rows must not be shadowed,
+    // so the reader yields there.
     let profile = load_profile(options.profile.as_deref(), &title)?;
     if profile.is_none()
         && !options.json
         && options.as_of.is_none()
+        && options.test.is_none()
+        && options.answer_cert.is_none()
+        && options.cert.is_none()
         && let Some(shape) = rheo_read::query::reader_shape(options.question())
     {
         let Some((wordnet_dir, _)) = find_lexicons() else {
             return Err("no WordNet found; set RHEO_LEXICONS".to_string());
         };
-        let wordnet = rheo_read::wordnet::WordNet::load_cached(
-            &wordnet_dir,
-            Some(&rheo_read::wordnet::shared_cache_dir()),
-        )?;
-        // The raw text keeps the page boundaries the timeline needs; the
-        // profile path joins pages for its title.
-        let index = rheo_read::index::build(&text, None);
-        let graph = rheo_read::graph::build(&text, &index, &wordnet);
-        let mut reply = rheo_read::query::reply_with_text(
+        let roster = match &options.roster {
+            Some(path) => Some(rheo_read::index::Roster::load(std::path::Path::new(path))?),
+            None => None,
+        };
+        let roster_hash = rheo_read::knowledge::roster_digest(roster.as_ref());
+        let document_hash = rheo_read::index::document_hash(&text);
+        let ledger = match &options.ledger {
+            Some((document, roster_key, ledger))
+                if *document == document_hash && *roster_key == roster_hash =>
+            {
+                ledger.clone()
+            }
+            _ => {
+                let states = match &options.states {
+                    Some(path) => {
+                        Some(rheo_read::states::States::load(std::path::Path::new(path))?)
+                    }
+                    None => None,
+                };
+                let cache_dir = options
+                    .cache_dir
+                    .as_deref()
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
+                let ledger = std::sync::Arc::new(rheo_read::ask_ledger::load_or_build(
+                    text.clone(),
+                    roster,
+                    states,
+                    &wordnet_dir,
+                    &cache_dir,
+                )?);
+                options.ledger = Some((document_hash, roster_hash, ledger.clone()));
+                ledger
+            }
+        };
+        if options.explain {
+            if ledger.hit {
+                eprintln!("ledger: cached {}", ledger.ledger_dir.display());
+            } else if let Some(reason) = &ledger.miss_reason {
+                eprintln!("ledger: rebuild ({reason})");
+            }
+        }
+        let registry = rheo_read::plugin::Registry::with_defaults();
+        let mut reply = rheo_read::query::reply_with_plugins(
             options.question(),
-            &index,
-            &graph,
-            &wordnet,
+            &rheo_read::query::ReaderContext {
+                index: &ledger.index,
+                graph: &ledger.graph,
+                wordnet: &ledger.wordnet,
+                registry: &registry,
+                roster: ledger.roster.as_ref(),
+            },
             None,
-            Some(&text),
+            Some(&ledger.text),
         )?;
         reply.support_profile = Some(rheo_reason::support::SupportProfile::english());
         reply.retry_support();
@@ -2693,7 +2742,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         if options.as_of.is_some() {
             return Err("`--as-of` requires a profile with a state relation".to_string());
         }
-        if let Some(code) = answer_conjoined(options)? {
+        if let Some(code) = answer_conjoined(&mut *options)? {
             return Ok(code);
         }
         eprintln!("no profile matched; using discovery");
@@ -2749,19 +2798,19 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     let queries = match parse_plan(&profile, options.question(), &alias_index, &entities) {
         Ok(queries) => queries,
         Err(refusal) if refusal.fallback => {
-            if let Some(code) = answer_conjoined(options)? {
+            if let Some(code) = answer_conjoined(&mut *options)? {
                 return Ok(code);
             }
             return ask_discover(&discovery_args(options));
         }
         Err(refusal) if refusal.unknown => {
-            if let Some(code) = answer_conjoined(options)? {
+            if let Some(code) = answer_conjoined(&mut *options)? {
                 return Ok(code);
             }
             return Ok(unknown(options, &refusal.message));
         }
         Err(refusal) => {
-            if let Some(code) = answer_conjoined(options)? {
+            if let Some(code) = answer_conjoined(&mut *options)? {
                 return Ok(code);
             }
             return Ok(refuse(options, &refusal.message));
@@ -3176,7 +3225,7 @@ fn strip_document_title(question: &str, document: &str) -> String {
 
 /// Answer each part of a conjoined question when the whole one cannot be
 /// planned. `None` when the prompt is a single question.
-fn answer_conjoined(options: &Options) -> Result<Option<u8>, String> {
+fn answer_conjoined(options: &mut Options) -> Result<Option<u8>, String> {
     let parts = split_conjoined_questions(options.question());
     if parts.len() <= 1 {
         return Ok(None);
@@ -3185,7 +3234,8 @@ fn answer_conjoined(options: &Options) -> Result<Option<u8>, String> {
     for part in parts {
         let mut sub = options.clone();
         sub.questions = vec![part];
-        failed |= ask_one(&sub)?;
+        failed |= ask_one(&mut sub)?;
+        options.ledger = sub.ledger.clone();
     }
     Ok(Some(failed))
 }
@@ -3675,6 +3725,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         constants,
         map_path,
         quiet,
+        ledger: None,
         yes,
     })
 }

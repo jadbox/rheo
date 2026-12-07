@@ -1344,3 +1344,69 @@ fn profile_why_explains_outcome_and_support() {
     assert!(stderr.contains("scope="), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn asks_reuse_one_ask_ledger_across_questions() {
+    // Every reader shape answers from the ask ledger: the first question
+    // builds it, later questions (same or separate invocation) load it.
+    let dir = temp("ledger");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("ledger temp");
+    let doc = dir.join("tools.txt");
+    fs::write(
+        &doc,
+        "=== page 1 ===\nA zorblax is a small hand tool. The zorblax is used for winding rope. Every zorblax has a wooden handle. A flumby is a flat paddle. The flumby is used for smoothing clay. A flumby has a wide blade.\n",
+    )
+    .expect("doc");
+    let cache = dir.join("cache");
+    let ask = |args: &[&str]| {
+        let mut command = Command::new(binary());
+        command.arg("ask").arg(&doc);
+        command.args(args);
+        command.arg("--cache-dir").arg(&cache);
+        command.output().expect("ask")
+    };
+    let ledger_dirs = |cache: &Path| -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = fs::read_dir(cache)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        path.is_dir()
+                            && path
+                                .file_name()
+                                .is_some_and(|name| name.to_string_lossy().starts_with("ledger-"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        dirs.sort();
+        dirs
+    };
+
+    // Two questions in one invocation: one ledger dir, both answered.
+    let both = ask(&[
+        "-p",
+        "what is a zorblax?",
+        "-p",
+        "what is a flumby?",
+        "--explain",
+    ]);
+    let stdout = String::from_utf8_lossy(&both.stdout);
+    let stderr = String::from_utf8_lossy(&both.stderr);
+    assert_eq!(both.status.code(), Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.contains("small hand tool"), "{stdout}");
+    assert!(stdout.contains("flat paddle"), "{stdout}");
+    assert_eq!(ledger_dirs(&cache).len(), 1, "{stderr}");
+    assert!(stderr.contains("ledger: rebuild"), "{stderr}");
+
+    // A second invocation loads the same ledger instead of rebuilding.
+    let again = ask(&["-p", "what is a zorblax?", "--explain"]);
+    let stdout = String::from_utf8_lossy(&again.stdout);
+    let stderr = String::from_utf8_lossy(&again.stderr);
+    assert_eq!(again.status.code(), Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.contains("small hand tool"), "{stdout}");
+    assert!(stderr.contains("ledger: cached"), "{stderr}");
+    assert_eq!(ledger_dirs(&cache).len(), 1, "{stderr}");
+}

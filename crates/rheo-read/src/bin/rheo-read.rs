@@ -1061,9 +1061,17 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
         None => None,
     };
-    let wordnet = WordNet::load_ask(Path::new(&wordnet), None)?;
-    let report = index::build(&text, roster.as_ref());
-    let graph = graph::build(&text, &report, &wordnet);
+    let cache_dir = cache
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
+    let ledger = rheo_read::ask_ledger::load_or_build(
+        text,
+        roster,
+        None,
+        Path::new(&wordnet),
+        &cache_dir,
+    )?;
+    let graph = ledger.graph;
     let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
     if let Some(path) = &cert {
         std::fs::write(path, &branch.certificate).map_err(|error| format!("{path}: {error}"))?;
@@ -1149,56 +1157,46 @@ fn load_ask_document(
 ) -> Result<AskDocument, String> {
     let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
     let text = std::fs::read_to_string(text).map_err(|error| format!("{text}: {error}"))?;
-    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let cache_dir = cache
         .map(std::path::PathBuf::from)
         .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
-    let document_hash = index::document_hash(&text);
     let roster = match roster {
-        Some(path) => Some(index::Roster::load(Path::new(&path))?),
+        Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
     };
-    let lexicon = rheo_read::wordnet::lexicon_digest(Path::new(wordnet));
-    let wordnet = match states {
-        Some(path) => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?
-            .with_states(rheo_read::states::States::load(Path::new(path))?),
-        None => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?,
+    let states = match states {
+        Some(path) => Some(rheo_read::states::States::load(Path::new(path))?),
+        None => None,
     };
-    let ledger_dir = cache_dir.join(format!(
-        "ledger-{document_hash:016x}-{roster_hash:016x}-l{lexicon:016x}-v{READER_VERSION}"
-    ));
-    let cached = match (
-        index::IndexReport::load(&ledger_dir),
-        graph::GraphReport::load(&ledger_dir),
-    ) {
-        (Ok(index), Ok(graph))
-            if index.document_hash == document_hash && graph.document_hash == document_hash =>
-        {
-            Some((index, graph))
-        }
-        (index, graph) => {
-            let reason = match (index, graph) {
-                (Err(error), _) | (_, Err(error)) => error,
-                _ => "document hash changed".to_string(),
-            };
-            eprintln!("ledger: rebuild ({reason})");
-            None
-        }
-    };
-    let (report, graph) = if let Some(cached) = cached {
+    let ledger = rheo_read::ask_ledger::load_or_build(
+        text,
+        roster,
+        states,
+        Path::new(wordnet),
+        &cache_dir,
+    )?;
+    if let Some(reason) = &ledger.miss_reason {
+        eprintln!("ledger: rebuild ({reason})");
+    }
+    if ledger.hit {
         if explain {
-            eprintln!("ledger: cached {}", ledger_dir.display());
+            eprintln!("ledger: cached {}", ledger.ledger_dir.display());
         }
-        cached
     } else {
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-        eprintln!("{}", report.summary());
-        let graph = graph::build(&text, &report, &wordnet);
-        eprintln!("{}", graph.summary());
-        report.write(&ledger_dir)?;
-        graph.write(&ledger_dir)?;
-        (report, graph)
-    };
+        eprintln!("{}", ledger.index.summary());
+        eprintln!("{}", ledger.graph.summary());
+    }
+    let rheo_read::ask_ledger::AskLedger {
+        index: report,
+        graph,
+        wordnet,
+        roster,
+        text,
+        document_hash,
+        roster_hash,
+        ledger_dir,
+        ..
+    } = ledger;
     if let Some(path) = cert {
         let facts = graph
             .admitted()
@@ -1973,11 +1971,11 @@ fn run_compact(
     let wordnet_dir = resolve_default_wordnet(wordnet)?;
     let wordnet =
         WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))?;
-    let roster_path_hash = roster.as_deref().map(index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
         None => None,
     };
+    let roster_hash = rheo_read::knowledge::roster_digest(roster.as_ref());
     // A sidecar caches the reasoning, not the render. A chapter/page slice has
     // its own graph, so it rebuilds; a full document can reuse the body.
     let cache_dir = cache.map(std::path::PathBuf::from);
@@ -1992,7 +1990,7 @@ fn run_compact(
     let slice = chapter.is_some() || pages.is_some();
     let ledger_dir = cache_dir.as_ref().map(|dir| {
         dir.join(format!(
-            "ledger-{document_hash:016x}-{roster_path_hash:016x}-l{lexicon:016x}-v{READER_VERSION}"
+            "ledger-{document_hash:016x}-{roster_hash:016x}-l{lexicon:016x}-v{READER_VERSION}"
         ))
     });
     // The graph is the expensive sidecar (4.4 s). The index is cheap and its
@@ -2498,11 +2496,11 @@ fn run_scope(
     why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
-    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
     };
+    let roster_hash = rheo_read::knowledge::roster_digest(roster.as_ref());
     if let Some(formality) = plugin_formalities::formality_only(question) {
         let text = plugin_formalities::formality_reply(formality);
         if json_mode {
@@ -2654,11 +2652,11 @@ fn run_scope_branch(
     why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
-    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
     };
+    let roster_hash = rheo_read::knowledge::roster_digest(roster.as_ref());
     let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
     let label = if let Some(scope) = scope {
         paths.extend(resolve_scope_paths(scope)?);
