@@ -1945,14 +1945,17 @@ fn term_comparison(
     let Some((left, right)) = comparison_terms(lower) else {
         return Ok(Reply::unknown(question, "no two terms to compare"));
     };
+    let left_parts = content_words(&left);
+    let right_parts = content_words(&right);
     let mut rows = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
             // A term matches when all its content words occur: this unifies
             // `the implicate order` with `implicate and explicate orders`
             // (plural/lemma and coordination), not only the exact phrase.
-            if term_in(&sentence, &left)
-                && term_in(&sentence, &right)
+            let words = content_words(&sentence);
+            if term_in_parts(&words, &left_parts)
+                && term_in_parts(&words, &right_parts)
                 && (contrast_cued(&sentence) || parallel_clauses(&sentence, &left, &right))
             {
                 rows.push(Row {
@@ -2607,8 +2610,18 @@ fn term_adjacent(sentence: &str, term: &str) -> bool {
 /// All the term's content words occur in the sentence.
 fn term_in(sentence: &str, term: &str) -> bool {
     let words = content_words(sentence);
-    let parts = content_words(term);
+    term_in_words(&words, term)
+}
+
+/// `term_in` over precomputed sentence words and precomputed term parts:
+/// the joint-comparison scan checks both terms against every sentence, so
+/// neither side's words are rebuilt per sentence.
+fn term_in_parts(words: &[String], parts: &[String]) -> bool {
     !parts.is_empty() && parts.iter().all(|part| words.contains(part))
+}
+
+fn term_in_words(words: &[String], term: &str) -> bool {
+    term_in_parts(words, &content_words(term))
 }
 
 /// The label a citation can name: the term's first content word.

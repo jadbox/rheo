@@ -958,8 +958,10 @@ fn term_comparison_scope(
             });
             continue;
         }
-        let field = crate::field::FieldReport::build(document.index, document.graph, document.text);
-        let reply = super::term_comparison(question, lower, Some(document.text), Some(&field)).ok();
+        // No field report on the first pass: the joint scan and the
+        // headword/passage fallback need none, and building one per scoped
+        // document dominated the scope fold's cost.
+        let reply = super::term_comparison(question, lower, Some(document.text), None).ok();
         let is_joint = reply.as_ref().is_some_and(|reply| {
             reply
                 .notes
@@ -1073,6 +1075,66 @@ fn term_comparison_scope(
                 answer_term = Some(format!("{left} / {right}"));
             }
             positives = side_witnesses;
+        }
+    }
+    // A side no fallback attested may still have a definition candidate:
+    // build field reports only for those sides, only until each is found.
+    if !unattested.is_empty() {
+        let mut still: Vec<&str> = Vec::new();
+        for side in unattested.iter().copied() {
+            let term = ["the ", "a ", "an "]
+                .iter()
+                .find_map(|article| side.strip_prefix(article))
+                .unwrap_or(side)
+                .trim();
+            let folded_term = super::fold_separators(&super::fold_apostrophes(term));
+            let about_side = |sentence: &str| {
+                let lower = super::fold_separators(&super::fold_apostrophes(sentence));
+                lower.starts_with(&folded_term) || super::subject_clause(&lower, &folded_term)
+            };
+            let mut found = false;
+            for (at, document) in documents.iter().enumerate() {
+                if !document.indexed {
+                    continue;
+                }
+                let field =
+                    crate::field::FieldReport::build(document.index, document.graph, document.text);
+                let rows = super::comparison_side_rows(document.text, side, Some(&field));
+                if let Some(row) = rows
+                    .into_iter()
+                    .find(|row| row.label == term && about_side(&row.sentence))
+                {
+                    members[at].witnesses.push(ScopeWitness {
+                        document: document.id.clone(),
+                        page: row.page,
+                        range_end: row.page,
+                        sentence: row.sentence.clone(),
+                        proof: None,
+                        tier: Tier::Observed,
+                        kind: "passage",
+                    });
+                    members[at].status = MemberStatus::Witness;
+                    members[at].reason = None;
+                    positives.push(ScopeWitness {
+                        document: document.id.clone(),
+                        page: row.page,
+                        range_end: row.page,
+                        sentence: row.sentence,
+                        proof: None,
+                        tier: Tier::Observed,
+                        kind: "passage",
+                    });
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                still.push(side);
+            }
+        }
+        unattested = still;
+        if unattested.is_empty() && answer_term.is_none() {
+            answer_term = Some(format!("{left} / {right}"));
         }
     }
     let every_indexed_witnessed = members
