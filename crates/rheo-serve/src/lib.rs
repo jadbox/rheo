@@ -1857,6 +1857,10 @@ impl Server {
         }
         if allow_tools
             && looks_like_question(&user)
+            && self.reader.is_none()
+            && !(documents.is_empty()
+                && target.is_none()
+                && self.library_scope(question).is_some())
             && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
