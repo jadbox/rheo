@@ -174,21 +174,41 @@ pub fn intent_of(question: &str) -> Option<Intent> {
     if q.contains("date and time") || q.contains("time and date") {
         return Some(Intent::Full);
     }
-    let time = q.contains("what time")
+    // Bare "what year/what time/…" counts only when the remainder asks
+    // about *now* ("what year was Paul born?" is a library question, and
+    // substring matching must never hijack it into a clock answer).
+    let asks_now = |marker: &str| -> bool {
+        let mut from = 0;
+        while let Some(at) = q[from..].find(marker) {
+            let at = from + at;
+            let rest = q[at + marker.len()..].trim();
+            if rest.is_empty()
+                || rest.starts_with("is it")
+                || rest.starts_with("is this")
+                || rest.starts_with("is now")
+                || rest.starts_with("is currently")
+            {
+                return true;
+            }
+            from = at + marker.len();
+        }
+        false
+    };
+    let time = asks_now("what time")
         || q.contains("current time")
         || q.contains("time is it")
         || q.contains("time now");
-    let day = q.contains("what day")
-        || q.contains("which day")
+    let day = asks_now("what day")
+        || asks_now("which day")
         || q.contains("what is today")
         || q.contains("what's today")
         || q.contains("today's date");
-    let date = q.contains("what date")
+    let date = asks_now("what date")
         || q.contains("what is the date")
         || q.contains("current date")
         || q.contains("date is it")
         || q.contains("today's date");
-    let year = q.contains("what year") || q.contains("current year") || q.contains("year is it");
+    let year = asks_now("what year") || q.contains("current year") || q.contains("year is it");
     let asked = [time, day, date, year]
         .iter()
         .filter(|asked| **asked)
@@ -269,6 +289,11 @@ mod tests {
         assert!(full.text.contains("Friday, 27 November 2026"));
         assert!(full.json.contains("\"kind\":\"world\""));
         assert!(respond_at("What is the weather?", now).is_none());
+        // A historical year/time question is a library question, never a
+        // clock answer.
+        assert!(respond_at("What year was Paul Atreides born?", now).is_none());
+        assert!(respond_at("What time did the train leave?", now).is_none());
+        assert!(respond_at("What day did the battle happen?", now).is_none());
         assert!(respond_at("", now).is_none());
     }
 }
