@@ -2835,16 +2835,15 @@ impl Server {
         Ok(text)
     }
 
-    /// Double-space prose paragraphs for a Markdown renderer: extra blank
-    /// lines collapse to one paragraph break under CommonMark, so the
-    /// spacer is a non-breaking-space line at the head of the next
-    /// paragraph — exactly one blank line of rendered height. (A spacer
-    /// paragraph of its own, blank lines on both sides, stacks two
-    /// paragraph margins around it and reads triple-spaced.) The host
-    /// body carries real blank lines (`\n\n\n`); this surface translates
-    /// them. Plain-text surfaces keep the blank lines themselves.
+    /// Prose paragraphs for a Markdown renderer: one blank line between
+    /// them. (An `&nbsp;` spacer line was measured twice over: as its own
+    /// paragraph it stacked two paragraph margins — triple-spaced; at the
+    /// head of the next paragraph it still added a full extra line beyond
+    /// the renderer's own paragraph gap. The plain break is the spacing.)
+    /// The host body carries real blank lines (`\n\n\n`); this surface
+    /// normalizes them. Plain-text surfaces keep the blank lines themselves.
     fn markdown_paragraphs(body: &str) -> String {
-        body.replace("\n\n\n", "\n\n&nbsp;\n")
+        body.replace("\n\n\n", "\n\n")
     }
 
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
@@ -7100,11 +7099,11 @@ mod tests {
 
     #[test]
     fn markdown_paragraphs_double_space_with_an_nbsp_line() {
-        // CommonMark collapses blank lines; the spacer line is what a
-        // Markdown chat renderer shows as the extra vertical space.
+        // One blank line between paragraphs; no spacer token (measured
+        // over-spaced twice in LibreChat: own-paragraph, then head-of-next).
         assert_eq!(
             Server::markdown_paragraphs("First paragraph.\n\n\nSecond paragraph."),
-            "First paragraph.\n\n&nbsp;\nSecond paragraph."
+            "First paragraph.\n\nSecond paragraph."
         );
         assert_eq!(
             Server::markdown_paragraphs("One paragraph only."),
