@@ -1217,7 +1217,10 @@ fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
     Ok(Some(ExitCode::SUCCESS))
 }
 
-fn transform_refusal(common: &crate::route::Common, refusal: rheo_code::transform::Refusal) -> ExitCode {
+fn transform_refusal(
+    common: &crate::route::Common,
+    refusal: rheo_code::transform::Refusal,
+) -> ExitCode {
     if common.json {
         println!(
             "{}",
@@ -1593,9 +1596,7 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     let neutral = match rheo_simplify::classify_intent(&prompt) {
         rheo_simplify::AskIntent::Compact => rheo_effect::Intent::Compact,
         rheo_simplify::AskIntent::AuditLogic => rheo_effect::Intent::AuditLogic,
-        rheo_simplify::AskIntent::Query => {
-            crate::route::classify(&prompt).intent()
-        }
+        rheo_simplify::AskIntent::Query => crate::route::classify(&prompt).intent(),
     };
     let intent = match neutral {
         rheo_effect::Intent::Compact => rheo_simplify::AskIntent::Compact,
@@ -1722,6 +1723,221 @@ fn ask_join(options: &Options) -> Result<u8, String> {
     Ok(report.exit_code())
 }
 
+/// S11 first slice: a similarity question over admitted kinds. The facts
+/// come from the lexicon's hypernym edges (cited by synset offset); the
+/// engine decides shared kind vs presupposition disconnect. No entity is
+/// named here — the terms are the question's, the kinds are the lexicon's.
+fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
+    use rheo_reason::inquiry::{KindFact, Similarity};
+    let Some((wordnet_dir, _)) = find_lexicons() else {
+        let explain = format!(
+            "No lexicon is available, so no admitted kind for {left} or {right} can be demonstrated."
+        );
+        if options.json {
+            let envelope = rheo_effect::Envelope::refused(
+                None,
+                rheo_effect::Basis::None,
+                "unbound_term",
+                &explain,
+                rheo_effect::Next::command("Set RHEO_LEXICONS to the lexicon directory"),
+            );
+            println!("{}", envelope.render());
+        } else {
+            println!("{explain}");
+        }
+        return 1;
+    };
+    let facts: Vec<KindFact> = rheo_read::wordnet::WordNet::noun_kind_facts(
+        &wordnet_dir,
+        &[left.to_string(), right.to_string()],
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .map(|(term, kind, span)| KindFact::new(term, kind, span))
+    .collect();
+    let outcome = rheo_reason::inquiry::common_kinds(left, right, &facts, 6);
+    let explained = outcome.explain();
+    match outcome {
+        Similarity::Shared { spans, .. } => {
+            let explain = explained;
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(explain)),
+                    (
+                        "spans",
+                        plugin_api::Json::array(
+                            spans
+                                .iter()
+                                .map(|span| plugin_api::Json::string(span.clone()))
+                                .collect(),
+                        ),
+                    ),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+                if !spans.is_empty() {
+                    println!("spans: {}", spans.join(", "));
+                }
+            }
+            0
+        }
+        Similarity::Disconnected(disconnect) => {
+            let explain = disconnect.explain();
+            let (code, next) = match &disconnect {
+                rheo_reason::inquiry::Disconnect::Presupposition { .. } => (
+                    "presupposition",
+                    rheo_effect::Next::question(
+                        "State the intended shared property, or the sense in which the two are alike",
+                    ),
+                ),
+                rheo_reason::inquiry::Disconnect::UnboundTerm { term } => (
+                    "unbound_term",
+                    rheo_effect::Next::question(format!("Supply an admitted kind for {term}")),
+                ),
+                other => (
+                    other.kind(),
+                    rheo_effect::Next::question("Rephrase the question or add a source"),
+                ),
+            };
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    code,
+                    &explain,
+                    next,
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+                if let rheo_reason::inquiry::Disconnect::Presupposition {
+                    left_kinds,
+                    right_kinds,
+                    spans,
+                    ..
+                } = &disconnect
+                {
+                    println!(
+                        "kinds admitted: {left} ({left_kinds}); {right} ({right_kinds})",
+                        left_kinds = left_kinds.join(", "),
+                        right_kinds = right_kinds.join(", "),
+                    );
+                    if !spans.is_empty() {
+                        println!("spans: {}", spans.join(", "));
+                    }
+                }
+            }
+            1
+        }
+    }
+}
+
+fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
+    let mut starts: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("RHEO_PACKS") {
+        let root = std::path::PathBuf::from(dir);
+        let path = root.join(name);
+        if path.is_file() {
+            return Some(path);
+        }
+        starts.push(root);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    {
+        starts.push(exe);
+    }
+    for start in starts {
+        let mut current = Some(start.as_path());
+        while let Some(dir) = current {
+            let path = dir.join("corpora/packs").join(name);
+            if path.is_file() {
+                return Some(path);
+            }
+            current = dir.parent();
+        }
+    }
+    None
+}
+
+/// S11 choice inquiries against a versioned pack file. The pack is data;
+/// this route only binds the question's goal phrase and options against it.
+/// Returns None (fall through) when the pack binds neither the goal nor any
+/// option, so unrelated prompts still reach the library.
+fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuestion) -> Option<u8> {
+    use rheo_reason::inquiry::{ChoiceOutcome, Disconnect};
+    let pack_path = find_pack_file("motion.rhl")?;
+    let text = std::fs::read_to_string(&pack_path).ok()?;
+    let pack = rheo_reason::domain_pack::DomainPack::parse(&text).ok()?;
+    let goal_bound = pack.resolve_symbol(&question.goal_phrase).is_some()
+        || pack.resolve(&question.goal_phrase).is_some();
+    let option_bound = question
+        .options
+        .iter()
+        .any(|option| pack.derives("action", &[option]));
+    if !goal_bound && !option_bound {
+        return None;
+    }
+    let outcome = rheo_reason::inquiry::admissible_choice(question, &pack);
+    let explain = outcome.explain();
+    match outcome {
+        ChoiceOutcome::Admissible { .. } => {
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(explain)),
+                    (
+                        "pack",
+                        plugin_api::Json::string(format!("{}@{:016x}", pack.name, pack.hash)),
+                    ),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+                println!("basis: pack {}@{:016x}", pack.name, pack.hash);
+            }
+            Some(0)
+        }
+        ChoiceOutcome::Disconnected(disconnect) => {
+            let next = match &disconnect {
+                Disconnect::MissingPremise { atom } => {
+                    rheo_effect::Next::question(format!("Supply the missing premise: {atom}"))
+                }
+                Disconnect::UnboundTerm { term } => {
+                    rheo_effect::Next::question(format!("Supply an admitted goal for {term}"))
+                }
+                Disconnect::Divergence { .. } => rheo_effect::Next::question(
+                    "State the criterion that chooses among the admissible actions",
+                ),
+                other => rheo_effect::Next::question(other.explain()),
+            };
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    disconnect.kind(),
+                    &explain,
+                    next,
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+            }
+            Some(1)
+        }
+    }
+}
+
 fn ask_one(options: &Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
@@ -1750,6 +1966,21 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             println!("{}", output.text);
         }
         return Ok(output.exit);
+    }
+    // S11: a prompt-only similarity question (the document came from the
+    // library guess, not an explicit source) is an inquiry, not a book
+    // search: no entity in the string below is special to this route.
+    if options.library_entry.is_some()
+        && let Some((left, right)) =
+            rheo_reason::inquiry::parse_similarity_question(options.question())
+    {
+        return Ok(answer_similarity(options, &left, &right));
+    }
+    if options.library_entry.is_some()
+        && let Some(choice) = rheo_reason::inquiry::parse_choice_question(options.question())
+        && let Some(code) = answer_choice(options, &choice)
+    {
+        return Ok(code);
     }
     if options.retract.is_some() || options.query_atom.is_some() {
         return ask_discover(&discovery_args(options));
@@ -4882,10 +5113,7 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             let marked = token.strip_prefix('@').unwrap_or(token);
             let bare = !marked.contains('/');
             let path = root.join(marked);
-            if bare
-                && is_document_file(&path)
-                && !marked.is_empty()
-                && !Path::new(marked).is_file()
+            if bare && is_document_file(&path) && !marked.is_empty() && !Path::new(marked).is_file()
             {
                 changed = true;
                 if token.starts_with('@') {

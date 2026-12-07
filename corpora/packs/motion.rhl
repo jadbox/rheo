@@ -1,0 +1,29 @@
+# domain-pack motion
+# hash 37b8bf156b7bf391
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred action(entity).
+pred admissible(entity, entity).
+pred effect(entity, entity).
+pred goal(entity).
+pred requires(entity, entity).
+fact @src("pack:motion:9") kind(drive, action).
+fact @src("pack:motion:8") kind(walk, action).
+fact @src("pack:motion:7") kind(wash_car, goal).
+fact @src("pack:motion:16") action(drive).
+fact @src("pack:motion:14") action(walk).
+fact @src("pack:motion:17") effect(drive, car_at_wash).
+fact @src("pack:motion:15") effect(walk, agent_at_wash).
+fact @src("pack:motion:12") goal(wash_car).
+fact @src("pack:motion:13") requires(wash_car, car_at_wash).
+fact @src("pack:motion:10") binds("wash my car", wash_car).
+fact @src("pack:motion:11") binds("wash the car", wash_car).
+rule @src("pack:motion:6") admissible(?a, ?g) :- action(?a), goal(?g), requires(?g, ?c), effect(?a, ?c).

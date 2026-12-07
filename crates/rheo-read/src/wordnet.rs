@@ -1,6 +1,6 @@
 //! Minimal local WordNet loader: lemmas, synonyms, and morphology.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -606,6 +606,119 @@ impl WordNet {
         self.synsets.get(offset)
     }
 
+    /// Kind facts for the S11 inquiry similarity check: `(term, kind, span)`
+    /// hypernym edges over every noun sense of each lemma, by synset BFS.
+    /// The span is the child synset offset (`wordnet:<offset>`); the kind is
+    /// the parent synset's first lemma. A lemma with no noun sense yields no
+    /// facts, which the caller reads as an unbound term.
+    pub fn noun_kind_facts(
+        dir: &Path,
+        lemmas: &[String],
+    ) -> Result<Vec<(String, String, String)>, String> {
+        let path = dir.join("data.noun");
+        let input =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut synsets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut hypernyms: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for line in input.lines() {
+            if line.starts_with(' ') || line.is_empty() {
+                continue;
+            }
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 5 {
+                continue;
+            }
+            let Ok(word_count) = usize::from_str_radix(fields[3], 16) else {
+                continue;
+            };
+            let mut words = Vec::new();
+            for index in 0..word_count {
+                if let Some(word) = fields.get(4 + index * 2) {
+                    words.push(word.to_lowercase().replace('_', " "));
+                }
+            }
+            if words.is_empty() {
+                continue;
+            }
+            let pointer_field = 4 + word_count * 2;
+            let pointer_count = fields
+                .get(pointer_field)
+                .and_then(|count| usize::from_str_radix(count, 16).ok())
+                .unwrap_or(0);
+            let mut parents = Vec::new();
+            for index in 0..pointer_count {
+                let base = pointer_field + 1 + index * 4;
+                if fields.get(base) == Some(&"@")
+                    && let Some(parent) = fields.get(base + 1)
+                {
+                    parents.push(parent.to_string());
+                }
+            }
+            hypernyms.insert(fields[0].to_string(), parents);
+            synsets.insert(fields[0].to_string(), words);
+        }
+        let label = |offset: &str| synsets.get(offset).and_then(|words| words.first()).cloned();
+        let mut facts: BTreeSet<(String, String, String)> = BTreeSet::new();
+        for lemma in lemmas {
+            let lemma = lemma.trim().to_lowercase();
+            // Morphology fallback: a plural query term (`bananas`) resolves
+            // through its singular synsets; the requested form stays the
+            // fact's term, so callers look up what they asked.
+            let mut candidates = vec![lemma.clone()];
+            if let Some(stem) = lemma.strip_suffix("ies") {
+                candidates.push(format!("{stem}y"));
+            }
+            if lemma.ends_with('s') {
+                candidates.push(lemma.trim_end_matches('s').to_string());
+            }
+            if let Some(stem) = lemma.strip_suffix("es") {
+                candidates.push(stem.to_string());
+            }
+            let starts_for = |term: &str| -> Vec<String> {
+                synsets
+                    .iter()
+                    .filter(|(_, words)| words.iter().any(|word| word == term))
+                    .map(|(offset, _)| offset.clone())
+                    .collect()
+            };
+            let mut starts = Vec::new();
+            for candidate in &candidates {
+                starts = starts_for(candidate);
+                if !starts.is_empty() {
+                    break;
+                }
+            }
+            let mut visited: BTreeSet<String> = BTreeSet::new();
+            let mut queue: VecDeque<String> = VecDeque::new();
+            for start in &starts {
+                queue.push_back(start.clone());
+                if let Some(child) = label(start)
+                    && child != lemma
+                {
+                    facts.insert((lemma.clone(), child, format!("wordnet:{start}")));
+                }
+            }
+            while let Some(offset) = queue.pop_front() {
+                if !visited.insert(offset.clone()) {
+                    continue;
+                }
+                let Some(child) = label(&offset) else {
+                    continue;
+                };
+                let span = format!("wordnet:{offset}");
+                if let Some(parents) = hypernyms.get(&offset) {
+                    for parent in parents {
+                        if let Some(parent_label) = label(parent) {
+                            facts.insert((child.clone(), parent_label, span.clone()));
+                        }
+                        queue.push_back(parent.clone());
+                    }
+                }
+            }
+        }
+        Ok(facts.into_iter().collect())
+    }
+
     fn write_ask(&self) -> String {
         let mut out = format!(
             "wn-ask 4\n{}\t{}\t{}\nL\n",
@@ -987,6 +1100,30 @@ mod tests {
         assert!(wordnet.is_antonym("open", "closed"));
         assert!(!wordnet.is_antonym("open", "open"));
         assert_eq!(wordnet.states().loaded(), 0);
+    }
+
+    #[test]
+    fn noun_kind_facts_follow_hypernym_pointers() {
+        let dir = std::env::temp_dir().join(format!("rheo-wn-kinds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("data.noun"),
+            concat!(
+                "00000001 01 n 01 raven 0 001 @ 00000002 n 0000 | large black bird\n",
+                "00000002 01 n 01 bird 0 001 @ 00000003 n 0000 | feathered animal\n",
+                "00000003 01 n 01 animal 0 000 | living thing\n",
+                "00000004 01 n 01 banana 0 001 @ 00000005 n 0000 | yellow fruit\n",
+                "00000005 01 n 01 edible_fruit 0 000 | fruit\n",
+            ),
+        )
+        .expect("noun");
+        let facts =
+            WordNet::noun_kind_facts(&dir, &["raven".into(), "bananas".into()]).expect("facts");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(facts.contains(&("raven".into(), "bird".into(), "wordnet:00000001".into())));
+        assert!(facts.contains(&("bird".into(), "animal".into(), "wordnet:00000002".into())));
+        assert!(facts.contains(&("bananas".into(), "banana".into(), "wordnet:00000004".into())));
     }
 }
 

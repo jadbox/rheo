@@ -715,6 +715,7 @@ dependencies = [
  "rheo-algebra",
  "rheo-math",
  "rheo-rust",
+ "serde_json",
  "unicode-segmentation",
 ]
 

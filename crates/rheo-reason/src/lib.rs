@@ -39,6 +39,7 @@ pub mod error;
 pub mod evidence;
 pub mod factoring;
 pub mod fold;
+pub mod inquiry;
 mod join;
 pub mod json;
 pub mod line;
