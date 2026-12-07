@@ -2955,7 +2955,8 @@ impl Server {
 
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
         use rheo_reason::inquiry;
-        let recognised = inquiry::parse_similarity_question(user).is_some()
+        let recognised = inquiry::parse_essence_question(user).is_some()
+            || inquiry::parse_similarity_question(user).is_some()
             || inquiry::parse_choice_question(user).is_some()
             || inquiry::parse_circle_question(user).is_some()
             || inquiry::parse_river_question(user).is_some();

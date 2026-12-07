@@ -1664,7 +1664,8 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
     };
     // S12: a recognised prompt-only inquiry is not a code-workspace query;
     // fall through to ask_one, which answers it through the inquiry route.
-    if rheo_reason::inquiry::parse_similarity_question(&prompt).is_some()
+    if rheo_reason::inquiry::parse_essence_question(&prompt).is_some()
+        || rheo_reason::inquiry::parse_similarity_question(&prompt).is_some()
         || rheo_reason::inquiry::parse_choice_question(&prompt).is_some()
         || rheo_reason::inquiry::parse_circle_question(&prompt).is_some()
         || rheo_reason::inquiry::parse_river_question(&prompt).is_some()
@@ -1892,6 +1893,189 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
             1
         }
     }
+}
+
+/// Resolve an essence phrase to a document: `this file` is the explicit
+/// source, a stem matches the explicit source or a candidate path
+/// (`X`, `X.md`, `docs/X`, `docs/X.md`, `docs/X.txt`), and the global
+/// library resolves only on a stem match — a guessed book is never an
+/// essence target by vibe.
+fn resolve_essence_document(options: &Options, raw_phrase: &str) -> Option<PathBuf> {
+    let phrase = raw_phrase
+        .trim()
+        .trim_end_matches(['.', '?', '!'])
+        .trim()
+        .to_lowercase();
+    let stemmed = phrase.strip_prefix("the ").unwrap_or(&phrase).trim();
+    if matches!(
+        stemmed,
+        "" | "this" | "it" | "this file" | "this document" | "this doc"
+    ) {
+        let path = PathBuf::from(&options.document);
+        return path.is_file().then_some(path);
+    }
+    let needle = Path::new(stemmed)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(stemmed)
+        .to_lowercase();
+    let explicit = PathBuf::from(&options.document);
+    if explicit.is_file()
+        && explicit
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(&needle))
+    {
+        return Some(explicit);
+    }
+    for candidate in [
+        stemmed.to_string(),
+        format!("{stemmed}.md"),
+        format!("docs/{stemmed}"),
+        format!("docs/{stemmed}.md"),
+        format!("docs/{stemmed}.txt"),
+    ] {
+        let path = PathBuf::from(&candidate);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Ok(outcome) = rheo_library::resolve_question(stemmed, 3)
+        && outcome.winner_path.is_file()
+        && Path::new(&outcome.winner_relpath)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(&needle))
+    {
+        return Some(outcome.winner_path);
+    }
+    None
+}
+
+/// The essence route: the most condensed faithful form of a document —
+/// its definitional lead and normative core, in the source's own sentences
+/// (see `rheo_read::ops::essence_sentences`). Falls through (`None`) when
+/// the phrase names no document, so code explanations and concept
+/// questions keep their existing routes.
+fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
+    let path = resolve_essence_document(options, phrase)?;
+    let text = fs::read_to_string(&path).ok()?;
+    if text.contains('\0') {
+        return None;
+    }
+    let label = path.display().to_string();
+    let (detail, spans, kept, total) = match find_lexicons() {
+        Some((wordnet_dir, _)) => {
+            let wordnet = rheo_read::wordnet::WordNet::load_cached(
+                &wordnet_dir,
+                Some(&rheo_read::wordnet::shared_cache_dir()),
+            )
+            .ok()?;
+            let report = rheo_read::ops::compact_prose(
+                &text,
+                &wordnet,
+                None,
+                rheo_read::ops::CompactOptions::default(),
+            )
+            .ok()?;
+            let selected = rheo_read::ops::essence_sentences(&report);
+            if selected.is_empty() {
+                let explain = format!(
+                    "No admitted essence can be demonstrated for {label}: the document yields no essential definitional sentences."
+                );
+                if options.json {
+                    let envelope = rheo_effect::Envelope::refused(
+                        None,
+                        rheo_effect::Basis::None,
+                        "generation_gap",
+                        &explain,
+                        rheo_effect::Next::question("Ask about a specific claim in the document"),
+                    );
+                    println!("{}", envelope.render());
+                } else {
+                    println!("{explain}");
+                }
+                return Some(1);
+            }
+            let detail = selected
+                .iter()
+                .map(|s| s.sentence.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let mut spans: Vec<String> = selected
+                .iter()
+                .map(|s| format!("{}:{}", s.page, s.line))
+                .collect();
+            spans.dedup();
+            (detail, spans, selected.len(), report.total_sentences)
+        }
+        None => {
+            // No lexicon, no ledger: the lead paragraphs are the honest
+            // residue — headings and tables skipped, budget-capped.
+            let mut detail = String::new();
+            for paragraph in text.split("\n\n") {
+                let paragraph = paragraph.trim();
+                if paragraph.is_empty()
+                    || paragraph.starts_with('#')
+                    || paragraph.starts_with('|')
+                    || paragraph.starts_with('>')
+                {
+                    continue;
+                }
+                let flat = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+                if detail.len() + flat.len() > 1_200 && !detail.is_empty() {
+                    break;
+                }
+                if !detail.is_empty() {
+                    detail.push(' ');
+                }
+                detail.push_str(&flat);
+            }
+            if detail.is_empty() {
+                return None;
+            }
+            (detail, Vec::new(), 0, 0)
+        }
+    };
+    if options.json {
+        let mut fields = vec![
+            ("label", plugin_api::Json::string("answer")),
+            ("detail", plugin_api::Json::string(detail)),
+        ];
+        if !spans.is_empty() {
+            fields.push((
+                "spans",
+                plugin_api::Json::array(
+                    spans
+                        .iter()
+                        .map(|span| plugin_api::Json::string(span.clone()))
+                        .collect(),
+                ),
+            ));
+        }
+        let row = plugin_api::Json::object(fields);
+        let envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+        println!("{}", envelope.render());
+    } else {
+        println!("{detail}");
+        if total > 0 {
+            println!("basis: essence of {label} ({kept} of {total} sentences kept, condensed)");
+        } else {
+            println!("basis: essence of {label} (lead paragraphs; no lexicon available)");
+        }
+        if !spans.is_empty() {
+            println!(
+                "spans: {}",
+                spans
+                    .iter()
+                    .take(12)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    Some(0)
 }
 
 fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
@@ -2296,6 +2480,14 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             println!("{}", output.text);
         }
         return Ok(output.exit);
+    }
+    // Essence: "Summarize/Essence of/Brief me on/Tell me about/Explain X"
+    // (and "What is X?" when X names a document) condenses that document.
+    // An unresolved phrase falls through to the routes below.
+    if let Some(phrase) = rheo_reason::inquiry::parse_essence_question(options.question())
+        && let Some(code) = answer_essence(options, &phrase)
+    {
+        return Ok(code);
     }
     // S11: a prompt-only similarity question (the document came from the
     // library guess, not an explicit source) is an inquiry, not a book

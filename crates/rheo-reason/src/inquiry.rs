@@ -1125,6 +1125,33 @@ pub fn parse_kind_assertions(text: &str) -> Vec<KindFact> {
     out
 }
 
+/// Read an essence request ("Summarize whitepaper", "Essence of X",
+/// "Brief me on X", "Tell me about X", "Explain X", "What is X?") into the
+/// target phrase the reader resolves. Surface form only: whether the
+/// phrase names a document is the caller's resolution, and an unresolved
+/// phrase falls through to the ordinary question routes.
+pub fn parse_essence_question(text: &str) -> Option<String> {
+    let lower = text.trim().trim_end_matches('?').trim().to_lowercase();
+    for prefix in [
+        "what is the essence of ",
+        "summarize ",
+        "summarise ",
+        "brief me on ",
+        "tell me about ",
+        "essence of ",
+        "explain ",
+        "what is ",
+    ] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let rest = rest.trim().trim_end_matches(['.', '?']);
+            if !rest.is_empty() && rest.chars().count() <= 80 {
+                return Some(rest.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -2817,6 +2844,28 @@ mod tests {
             common_of(&common_kinds("raven", "crow", &facts, 6)),
             common_of(&before)
         );
+    }
+
+    #[test]
+    fn essence_requests_parse_by_surface_form_only() {
+        for (text, want) in [
+            ("Summarize whitepaper", "whitepaper"),
+            ("Summarise whitepaper.md", "whitepaper.md"),
+            ("Essence of whitepaper", "whitepaper"),
+            ("Brief me on whitepaper", "whitepaper"),
+            ("Tell me about whitepaper.md", "whitepaper.md"),
+            ("Explain whitepaper.md", "whitepaper.md"),
+            ("What is whitepaper?", "whitepaper"),
+            ("What is the essence of whitepaper?", "whitepaper"),
+        ] {
+            assert_eq!(
+                parse_essence_question(text).as_deref(),
+                Some(want),
+                "{text}"
+            );
+        }
+        assert_eq!(parse_essence_question("How does the engine work?"), None);
+        assert_eq!(parse_essence_question("Summarize"), None);
     }
 
     fn all_guards() -> crate::egraph::Guards {

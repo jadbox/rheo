@@ -1141,7 +1141,6 @@ pub fn check_structural(
     })
 }
 
-
 fn clean_policy_line(line: &str) -> String {
     line.trim()
         .trim_start_matches('>')
@@ -4001,7 +4000,9 @@ fn near_pairs(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, 
 }
 
 #[cfg(test)]
-fn near_pairs_naive(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, usize, usize)> {
+fn near_pairs_naive(
+    rows: &[(usize, String, BTreeSet<String>)],
+) -> Vec<(usize, usize, usize, usize)> {
     let mut pairs = Vec::new();
     for i in 0..rows.len() {
         for j in i + 1..rows.len() {
@@ -4124,7 +4125,10 @@ fn verify_with_base(
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
     let after_lp = plugin_lp::prose::audit(&after_norm);
     if profile {
-        eprintln!("  verify after (index+graph+audit): {} ms", lap.elapsed().as_millis());
+        eprintln!(
+            "  verify after (index+graph+audit): {} ms",
+            lap.elapsed().as_millis()
+        );
     }
 
     let after_claims = admitted_claim_keys(&after_graph);
@@ -4470,6 +4474,160 @@ pub fn closure_answer(
         .cloned()
         .unwrap_or_else(|| format!("{subject} -> {middle} (stated)"));
     Some(format!("{first}; {middle} -> {object}"))
+}
+
+/// The essence of a document over its compact ledger: the most condensed
+/// faithful form, selected from essential sentences only. Definition and
+/// rule claims outrank property claims; the lead essential sentences and
+/// normative cues (must/never/invariant/…) break ties upward; length
+/// penalizes. Selection is greedy by score under a fixed budget (14
+/// sentences, 1,800 chars); output returns to source order. Every returned
+/// sentence is the source's own, cited by its page/line — the essence is a
+/// projection of the ledger, never a paraphrase.
+pub fn essence_sentences(report: &CompactReport) -> Vec<CompactSentence> {
+    const MAX_SENTENCES: usize = 14;
+    const MAX_CHARS: usize = 1_800;
+    const MAX_SENTENCE_CHARS: usize = 600;
+    let pattern_rank = |pattern: &str| match pattern {
+        "definition" => 3,
+        "rule" | "instance" => 2,
+        "property" => 1,
+        _ => 0,
+    };
+    let mut best: BTreeMap<(usize, String), i64> = BTreeMap::new();
+    for claim in &report.claims {
+        let rank = pattern_rank(&claim.pattern) * 10;
+        if rank > 0 {
+            let slot = best
+                .entry((claim.page, claim.sentence.clone()))
+                .or_insert(0);
+            *slot = (*slot).max(rank);
+        }
+    }
+    const CUES: [&str; 9] = [
+        "must",
+        "never",
+        "always",
+        "invariant",
+        "contract",
+        "guarantee",
+        "law",
+        "principle",
+        "only",
+    ];
+    struct Candidate {
+        index: usize,
+        score: i64,
+        sentence: CompactSentence,
+    }
+    // The lead is forced: the first essential sentences of the document
+    // outrank every later cue, because an essence that opens mid-document
+    // has lost the subject it is an essence of.
+    let mut lead_bonus: BTreeMap<usize, i64> = BTreeMap::new();
+    {
+        let mut lead_rank = 0usize;
+        for (index, sentence) in report.sentences.iter().enumerate() {
+            if lead_rank >= 4 {
+                break;
+            }
+            let trimmed = sentence.sentence.trim();
+            if sentence.class != SentenceClass::Essential
+                || sentence.sentence.chars().count() > MAX_SENTENCE_CHARS
+                || trimmed.starts_with('#')
+                || !trimmed.ends_with('.')
+            {
+                continue;
+            }
+            lead_bonus.insert(index, 100 - 10 * lead_rank as i64);
+            lead_rank += 1;
+        }
+    }
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut essential_index = 0usize;
+    let mut after_heading = false;
+    for (index, sentence) in report.sentences.iter().enumerate() {
+        // Markdown headings classify as essential sentences with claims;
+        // structure is detected textually, and headings themselves are
+        // never essence content.
+        if sentence.sentence.trim_start().starts_with('#') {
+            after_heading = true;
+            continue;
+        }
+        if sentence.sentence.trim_start().starts_with('|') {
+            continue;
+        }
+        if sentence.class != SentenceClass::Essential {
+            continue;
+        }
+        let section_bonus = if after_heading { 25 } else { 0 };
+        after_heading = false;
+        let lead = match essential_index {
+            0 => 6,
+            1 => 3,
+            2 => 1,
+            _ => 0,
+        };
+        essential_index += 1;
+        let chars = sentence.sentence.chars().count();
+        if chars > MAX_SENTENCE_CHARS {
+            continue;
+        }
+        let pattern = best
+            .get(&(sentence.page, sentence.sentence.clone()))
+            .copied()
+            .unwrap_or(0);
+        let cue_hits = CUES
+            .iter()
+            .filter(|cue| {
+                sentence
+                    .sentence
+                    .to_lowercase()
+                    .split(|ch: char| !ch.is_ascii_alphabetic())
+                    .any(|word| word == **cue)
+            })
+            .count() as i64;
+        candidates.push(Candidate {
+            index,
+            score: pattern
+                + cue_hits
+                + section_bonus
+                + lead
+                + lead_bonus.get(&index).copied().unwrap_or(0)
+                - chars as i64 / 400,
+            sentence: sentence.clone(),
+        });
+    }
+    candidates.sort_by(|a, b| b.score.cmp(&a.score).then(a.index.cmp(&b.index)));
+    let mut picked: Vec<Candidate> = Vec::new();
+    let mut total_chars = 0usize;
+    for candidate in candidates {
+        let chars = candidate.sentence.sentence.chars().count();
+        if !picked.is_empty() && (picked.len() >= MAX_SENTENCES || total_chars + chars > MAX_CHARS)
+        {
+            continue;
+        }
+        total_chars += chars;
+        picked.push(candidate);
+        if picked.len() >= MAX_SENTENCES {
+            break;
+        }
+    }
+    picked.sort_by_key(|candidate| candidate.index);
+    picked
+        .into_iter()
+        .map(|candidate| CompactSentence {
+            sentence: candidate
+                .sentence
+                .sentence
+                .trim_start_matches(|ch: char| ch == '#' || ch == '>' || ch == ' ')
+                .replace("**", "")
+                .split_whitespace()
+                .filter(|word| *word != ">")
+                .collect::<Vec<_>>()
+                .join(" "),
+            ..candidate.sentence
+        })
+        .collect()
 }
 
 /// Classify sentences in `text` (or a chapter/page slice) into `essential`,
@@ -5066,15 +5224,16 @@ fn compact_prose_inner(
     };
     if knowledge.is_none()
         && let Ok(reply) = consistency::check(
-        "weed",
-        Some(&slice_text),
-        &check_scope,
-        wordnet,
-        roster,
-        ConsistencyKind::List,
-    ) && let Verdict::Consistency {
-        pairs, temporal, ..
-    } = reply.verdict
+            "weed",
+            Some(&slice_text),
+            &check_scope,
+            wordnet,
+            roster,
+            ConsistencyKind::List,
+        )
+        && let Verdict::Consistency {
+            pairs, temporal, ..
+        } = reply.verdict
     {
         for p in pairs {
             // A revision candidate is a later value of one functional relation,
@@ -5122,12 +5281,16 @@ fn compact_prose_inner(
             });
         }
     }
-    for finding in knowledge.map(|knowledge| &knowledge.weed).into_iter().flatten() {
+    for finding in knowledge
+        .map(|knowledge| &knowledge.weed)
+        .into_iter()
+        .flatten()
+    {
         weed_findings.push(finding.clone());
     }
     if knowledge.is_none() {
-    for finding in &lp_audit.findings {
-        match finding {
+        for finding in &lp_audit.findings {
+            match finding {
             plugin_lp::prose::Finding::DimensionError {
                 section,
                 sentence,
@@ -5166,7 +5329,7 @@ fn compact_prose_inner(
                 })
             }
         }
-    }
+        }
     }
 
     let build_render = |spans: &[(usize, (usize, usize), SentenceClass)],
@@ -5206,7 +5369,10 @@ fn compact_prose_inner(
     let near_start = std::time::Instant::now();
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
     if profile {
-        eprintln!("profile near duplicates: {} ms", near_start.elapsed().as_millis());
+        eprintln!(
+            "profile near duplicates: {} ms",
+            near_start.elapsed().as_millis()
+        );
     }
 
     let lossless_keep = |_: usize, class: SentenceClass| {
@@ -5216,8 +5382,7 @@ fn compact_prose_inner(
         )
     };
     let mut emitted = build_render(&span_index, &lossless_keep);
-    let mut inv =
-        verify_with_base(&base, &emitted, wordnet, roster, &allowed);
+    let mut inv = verify_with_base(&base, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
         // Retain pruned sentences that supply entity mentions needed to keep
         // attested event roles admitted in the rebuilt index.
@@ -5339,8 +5504,7 @@ fn compact_prose_inner(
         }
         if changed {
             emitted = build_render(&span_index, &lossless_keep);
-            inv =
-                verify_with_base(&base, &emitted, wordnet, roster, &allowed);
+            inv = verify_with_base(&base, &emitted, wordnet, roster, &allowed);
         }
     }
     // A cut is verified per sentence: keep every entailed cut whose own render
@@ -5352,8 +5516,7 @@ fn compact_prose_inner(
         sentences[index].class = SentenceClass::Entailed;
         span_index[index].2 = SentenceClass::Entailed;
         let trial = build_render(&span_index, &lossless_keep);
-        let trial_inv =
-            verify_with_base(&base, &trial, wordnet, roster, &allowed);
+        let trial_inv = verify_with_base(&base, &trial, wordnet, roster, &allowed);
         if trial_inv.sound {
             sentences[index].reason = reason;
             sentences[index].first_page = first_page;
@@ -6156,8 +6319,8 @@ fn mark_pronoun_stated(
     };
     for derivation in derivations.iter_mut().filter(|d| !d.stated) {
         let base = rheo_reason::spec::condition_key(&derivation.consequent);
-        let resolved = resolve(&derivation.consequent)
-            .map(|text| rheo_reason::spec::condition_key(&text));
+        let resolved =
+            resolve(&derivation.consequent).map(|text| rheo_reason::spec::condition_key(&text));
         let stated = conclusions.iter().any(|(raw, key)| {
             *key == base
                 || resolved.as_deref() == Some(key.as_str())
@@ -6209,7 +6372,10 @@ mod tests {
         slow.sort();
         let only_fast: Vec<_> = fast.iter().filter(|pair| !slow.contains(pair)).collect();
         let only_slow: Vec<_> = slow.iter().filter(|pair| !fast.contains(pair)).collect();
-        assert!(only_fast.is_empty() && only_slow.is_empty(), "fast-only {only_fast:?} slow-only {only_slow:?}");
+        assert!(
+            only_fast.is_empty() && only_slow.is_empty(),
+            "fast-only {only_fast:?} slow-only {only_slow:?}"
+        );
         assert!(!fast.is_empty());
     }
 
@@ -6429,8 +6595,11 @@ mod tests {
         // CLI/host's, and the reader refuses with a concrete next.
         let moved = check_structural(&policy, &dir, true).expect("public");
         assert!(
-            moved.refused.iter().any(|(predicate, detail)| predicate == "public_tested"
-                && detail.contains("rheo report")),
+            moved
+                .refused
+                .iter()
+                .any(|(predicate, detail)| predicate == "public_tested"
+                    && detail.contains("rheo report")),
             "{moved:?}"
         );
         assert!(
@@ -6586,5 +6755,35 @@ mod tests {
                 + report.scaffolding_count
                 + report.unparsed_count
         );
+    }
+
+    #[test]
+    fn essence_prefers_definitions_lead_and_normative_sentences() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let text = "# Notes\n\
+            The kettle is a vessel for boiling water.\n\
+            The kettle whistles when the water boils.\n\
+            A user must never pour cold water into a hot kettle.\n\
+            The kettle sits on the counter.\n";
+        let report =
+            compact_prose(text, &wordnet, None, CompactOptions::default()).expect("compact");
+        let essence = essence_sentences(&report);
+        assert!(!essence.is_empty(), "{report:?}");
+        let joined = essence
+            .iter()
+            .map(|s| s.sentence.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // The definition leads the essence; the normative rule is kept.
+        assert!(joined.starts_with("The kettle is a vessel"), "{joined}");
+        assert!(joined.contains("must never"), "{joined}");
+        assert!(essence.len() <= 14, "budget: {} sentences", essence.len());
     }
 }
