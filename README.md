@@ -220,6 +220,48 @@ An agent can use `rheo` as a deterministic, preview-first reviewer and super-com
 
 Every proposal carries a deterministic short ID, both citations (`spec` and `code`), its `oracle`, and a unified git-style diff when edits are present. Unproven generations and cross-boundary hoists (where no `Cargo.toml` dependency edge exists) are refused by name rather than guessed.
 
+### 3. Generate and edit code from prose prompts
+
+The same preview-first contract applies: nothing is written without `--yes` (or `and overwrite`), and every applied edit is verified — compile (`cargo check --tests`), then the crate's own tests when it has them — and **reverted with the diagnostic named** when verification fails. A bad change is rejected or healed by revert, never shipped broken.
+
+```bash
+# Whole program from one sentence: assembled from laws + declared templates,
+# accepted only if its own tests pass and the demo runs.
+./rheo ask "build a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls into ./game"
+./rheo ask "build a cli that reads words from stdin and prints the ten most common ones into ./wc"
+# The create/make form assembles into the current directory instead
+# (refuses by name if a crate already lives there).
+./rheo ask --root ./game "create a 30x15 snake game that wraps, eats food, grows, keeps score, wasd controls"
+
+# Add a function: the body is synthesized from the stated claim.
+./rheo ask --root ./crate -p "add a function named count_lines(text: &str) -> usize that returns the number of lines in text to src/text.rs"
+./rheo ask --root ./crate --yes -p "add a function named count_lines(text: &str) -> usize that returns the number of lines in text to src/text.rs"
+
+# Remove or replace a function (LSP-backed; basis cited per step).
+./rheo ask --root ./crate --yes -p "remove function count_lines from src/text.rs"
+./rheo ask --root ./crate --yes -p "replace the function count_words in src/text.rs with \"pub fn count_words(text: &str) -> usize { text.split_whitespace().collect::<std::collections::HashSet<_>>().len() }\""
+
+# Prose mechanism updates: preview by default, --yes applies through the
+# guarded write/test/revert boundary. Mechanisms outside the declared
+# table (e.g. counting unique values) refuse by name, never guess.
+./rheo ask --root ./crate -p "update function count_words in src/text.rs to return the number of words"
+./rheo ask --root ./crate --yes -p "update function count_words in src/text.rs to return the number of words"
+
+# How-to command questions answer from attested --help flags, without
+# executing; the imperative form executes (sandboxed) only with --yes.
+./rheo ask -p "how do I list files in bash by date modified?"
+./rheo ask --yes -p "List files in bash by date modified?"
+```
+
+CLI ergonomics worth knowing:
+
+- **Flag order:** `--yes` may precede or follow `-p "<prompt>"`; `-p` never swallows a following flag as its prompt. Consent flags (`--yes`/`-y`/`--write`) are consumed by the shared parser, never treated as a second question.
+- **Scratch crates inside a workspace tree** need an empty `[workspace]` table in their `Cargo.toml`, or LSP indexing fails on `cargo metadata` and edits abort after the indexing timeout.
+- **Verification scope:** edits are judged by `cargo check --tests` plus the crate's own tests (`cargo test --lib --tests`; doctests cannot run inside the sandbox). A removal that breaks a test import reverts naming the diagnostic.
+- **Refusals name the working form:** a `create …` the grammar cannot build, or a game with no attested source, names `build <description> into <dir>` as the remedy.
+- **Global binary:** symlink the dev build onto `PATH` so `rheo` always tracks `target/debug/rheo`, e.g. `ln -sf "$PWD/target/debug/rheo" ~/.local/bin/rheo`.
+- **Document essence:** `Summarize X`, `Essence of X`, `Brief me on X`, `Tell me about X`, `Explain X` (and `What is X?` when X names a document) return the condensed essential sentences in the source's own words, cited — never a paraphrase.
+
 ## Start the OpenAI-compatible service
 
 The service binds to loopback by default and has no authentication. It serves
