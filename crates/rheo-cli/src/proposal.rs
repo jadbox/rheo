@@ -65,7 +65,15 @@ pub(crate) fn proposals(
     }
 
     // A contract violation is an Update; a refusal has no checkable contract.
+    // Skip gitignored scratch fixtures under `tmpagent/`.
     for finding in &contracts.findings {
+        if finding.doc.contains("tmpagent/") || finding.body.contains("tmpagent/") {
+            refused.push(format!(
+                "contract {} vs {}: scratch fixture under tmpagent/",
+                finding.doc, finding.body
+            ));
+            continue;
+        }
         changes.push(Change::new(
             Kind::Update,
             citation(&finding.doc, &finding.doc),
@@ -145,9 +153,21 @@ pub(crate) fn proposals(
         ));
     }
 
+    let deps = crate_dependencies(root);
     for group in rheo_rust::census::workspace_duplicate_groups(facts) {
         let retained = &group.members[0];
+        let retained_crate = crate_of(retained);
         for duplicate in &group.members[1..] {
+            let dup_crate = crate_of(duplicate);
+            let linked = has_edge(&deps, &dup_crate, &retained_crate)
+                || has_edge(&deps, &retained_crate, &dup_crate);
+            if !linked {
+                refused.push(format!(
+                    "workspace duplicate {} vs {}: no existing dependency edge between `{}` and `{}`",
+                    retained, duplicate, retained_crate, dup_crate
+                ));
+                continue;
+            }
             changes.push(Change::new(
                 Kind::Update,
                 citation(retained, retained),
@@ -241,6 +261,45 @@ fn before_hash(root: &Path, text: &str) -> BTreeMap<PathBuf, Option<u64>> {
     }
 }
 
+fn crate_dependencies(root: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    let crates_dir = root.join("crates");
+    let Ok(entries) = std::fs::read_dir(&crates_dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let manifest = entry.path().join("Cargo.toml");
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().to_string();
+        let deps = rheo_reason::project_complex::manifest_dependencies(&text)
+            .into_iter()
+            .map(|(dep, _)| dep)
+            .collect();
+        out.insert(name, deps);
+    }
+    out
+}
+
+fn has_edge(deps: &BTreeMap<String, Vec<String>>, from: &str, to: &str) -> bool {
+    deps.get(from)
+        .is_some_and(|list| list.iter().any(|dep| dep == to))
+}
+
+fn crate_of(member: &str) -> String {
+    let path = member.split(':').next().unwrap_or(member);
+    let mut parts = path.split('/');
+    while let Some(part) = parts.next() {
+        if part == "crates"
+            && let Some(name) = parts.next()
+        {
+            return name.to_string();
+        }
+    }
+    String::new()
+}
+
 fn file_of(text: &str) -> String {
     let head = text
         .split_once(" (")
@@ -278,7 +337,7 @@ mod tests {
         let report = changelog(&root());
         let (delete, update, generate) = report.counts();
         assert_eq!(delete, 0, "{:?}", report.changes.changes);
-        assert!(update > 0, "workspace duplicate hoist proposals");
+        assert_eq!(update, 0, "{:?}", report.changes.changes);
         assert!(generate > 0, "the missing-test review rows");
         assert!(report.refused.iter().any(|refusal| refusal.contains("duplicate")), "{:?}", report.refused);
         assert!(
