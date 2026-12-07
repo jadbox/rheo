@@ -311,15 +311,131 @@ pub fn story(text: &str, title: &str) -> Option<(String, String)> {
         }
         body.push(*line);
     }
-    // Trim the PDF drop-cap and trailing blank lines.
-    let body = body
+    // Leading/trailing blank lines are trimmed; interior blanks stay as
+    // paragraph breaks for the heal pass below.
+    let mut lines: Vec<&str> = body
         .into_iter()
         .skip_while(|line| line.trim().is_empty())
         .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+        .collect();
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    let body = heal_form_body(&lines.join("\n"));
     Some((title.to_string(), body))
+}
+
+/// Heal the extraction artifacts a retrieved instance carries from its
+/// source: ligature glyphs set as their own word (`ﬂ ew` -> `flew`), a
+/// drop-cap initial split from its word (`T here` / `T\n\nwo` -> `There` /
+/// `Two`), and — for prose bodies only — typeset line wraps reflowed into
+/// paragraphs separated by one blank line, with a word hyphenated at a
+/// wrap rejoined when the continuation is lowercase. Verse keeps its
+/// lines. `A`/`I` openings never heal: the letter is a complete word.
+fn heal_form_body(body: &str) -> String {
+    let expanded = expand_ligatures(body);
+    let healed = heal_drop_cap(&expanded);
+    if prose(&healed) {
+        reflow(&healed)
+    } else {
+        healed
+    }
+}
+
+fn expand_ligatures(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        let expansion = match ch {
+            '\u{FB00}' => Some("ff"),
+            '\u{FB01}' => Some("fi"),
+            '\u{FB02}' => Some("fl"),
+            '\u{FB03}' => Some("ffi"),
+            '\u{FB04}' => Some("ffl"),
+            '\u{FB05}' | '\u{FB06}' => Some("st"),
+            _ => None,
+        };
+        match expansion {
+            Some(exp) => {
+                out.push_str(exp);
+                // A ligature glyph extracted as its own word rejoins its
+                // lowercase continuation (`ﬂ ew` -> `flew`).
+                if chars.peek() == Some(&' ')
+                    && chars.clone().nth(1).is_some_and(|c| c.is_ascii_lowercase())
+                {
+                    chars.next();
+                }
+            }
+            None => out.push(ch),
+        }
+    }
+    out
+}
+
+fn heal_drop_cap(body: &str) -> String {
+    let trimmed = body.trim_start();
+    let mut chars = trimmed.chars();
+    let Some(first) = chars.next() else {
+        return body.to_string();
+    };
+    if !first.is_ascii_uppercase() || matches!(first, 'A' | 'I') {
+        return body.to_string();
+    }
+    let rest = chars.as_str();
+    let after = rest.trim_start();
+    if after.len() == rest.len() {
+        return body.to_string();
+    }
+    if !after.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+        return body.to_string();
+    }
+    let second: String = after.chars().take_while(|c| c.is_alphabetic()).collect();
+    const FUNCTION: &[&str] = &[
+        "am", "is", "was", "were", "are", "be", "been", "being", "had", "has", "have", "the",
+        "and", "or", "but", "of", "to", "in", "on", "for", "with", "at", "by", "from", "an",
+    ];
+    if second.len() > 1 && FUNCTION.contains(&second.as_str()) {
+        return body.to_string();
+    }
+    format!("{first}{after}")
+}
+
+/// Reflow wrapped prose lines into paragraphs: lines within a paragraph
+/// join with a space (a word hyphenated at the wrap rejoins when the
+/// continuation is lowercase), and paragraphs separate by one blank line.
+fn reflow(body: &str) -> String {
+    fn flush(out: &mut String, paragraph: &mut String) {
+        if paragraph.is_empty() {
+            return;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(paragraph);
+        paragraph.clear();
+    }
+    let mut out = String::new();
+    let mut paragraph = String::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut out, &mut paragraph);
+            continue;
+        }
+        if paragraph.ends_with('-')
+            && trimmed.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        {
+            paragraph.pop();
+            paragraph.push_str(trimmed);
+        } else {
+            if !paragraph.is_empty() {
+                paragraph.push(' ');
+            }
+            paragraph.push_str(trimmed);
+        }
+    }
+    flush(&mut out, &mut paragraph);
+    out
 }
 
 #[cfg(test)]
@@ -473,9 +589,23 @@ merchant owned a parrot.
         let (title, body) = story(RUMI, "The Zoroastrian and the Moslem").expect("story");
         assert_eq!(title, "The Zoroastrian and the Moslem");
         assert!(
-            body.contains("wo men had been friends since childhood"),
+            body.contains("Two men had been friends since childhood"),
             "{body}"
         );
         assert!(!body.contains("True Servitude"), "{body}");
     }
+    #[test]
+    fn story_body_heals_drop_cap_ligature_hyphen_and_reflows_paragraphs() {
+        let text = "=== page 1 ===\nThe Parrot and the Grocer\n\nT here was once a grocer who owned a parrot. The parrot \u{FB02} ew about in fright and stopped speak-\ning suddenly.\n\nA cat entered the shop.\n";
+        let (title, body) = story(text, "The Parrot and the Grocer").expect("story");
+        assert_eq!(title, "The Parrot and the Grocer");
+        assert!(body.starts_with("There was once a grocer"), "{body}");
+        assert!(body.contains("flew about"), "{body}");
+        assert!(body.contains("stopped speaking suddenly."), "{body}");
+        assert!(!body.contains("speak-\n"), "{body}");
+        // Paragraphs keep exactly one blank line between them.
+        assert!(body.contains("\n\nA cat entered the shop."), "{body}");
+        assert!(!body.contains("\n\n\n"), "{body}");
+    }
+
 }
