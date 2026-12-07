@@ -296,17 +296,34 @@ pub fn prose(body: &str) -> bool {
     })
 }
 
-/// The story `title` and its body, up to the next title or a page marker.
+/// The story `title` and its body, up to the next title. Page markers and
+/// the printed folio digit before one are page furniture, not story
+/// boundaries: a story continues across pages, and the next page's title
+/// (when there is one) ends it.
 pub fn story(text: &str, title: &str) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.iter().position(|line| line.trim() == title)?;
     let mut body = Vec::new();
-    for line in &lines[start + 1..] {
+    for (index, line) in lines.iter().enumerate().skip(start + 1) {
         let trimmed = line.trim();
-        if is_title(trimmed)
-            || trimmed.starts_with("=== page ")
-            || (!trimmed.is_empty() && trimmed.chars().all(|ch| ch.is_ascii_digit()))
-        {
+        if trimmed.starts_with("=== page ") {
+            continue;
+        }
+        if is_title(trimmed) {
+            break;
+        }
+        // A bare folio digit is furniture only when a page marker follows
+        // it; a bare digit elsewhere keeps its old meaning (a break).
+        let is_folio = !trimmed.is_empty()
+            && trimmed.chars().all(|ch| ch.is_ascii_digit())
+            && lines[index + 1..]
+                .iter()
+                .find(|next| !next.trim().is_empty())
+                .is_some_and(|next| next.trim().starts_with("=== page "));
+        if is_folio {
+            continue;
+        }
+        if !trimmed.is_empty() && trimmed.chars().all(|ch| ch.is_ascii_digit()) {
             break;
         }
         body.push(*line);
@@ -606,6 +623,27 @@ merchant owned a parrot.
         // Paragraphs keep exactly one blank line between them.
         assert!(body.contains("\n\nA cat entered the shop."), "{body}");
         assert!(!body.contains("\n\n\n"), "{body}");
+    }
+
+    #[test]
+    fn a_story_continues_across_page_markers() {
+        // The parrot story's shape in the extracted book: the printed folio
+        // and the page marker fall mid-story (p30 ends "...came into luck.",
+        // p31 continues). Neither may truncate the body; the next title does.
+        let text = "=== page 29 ===\nThe Parrot and the Grocer\n\nA grocer owned a parrot who sang all day long.\nAfter three days and nights of remorse and suffering the parrot\u{2019}s silence, the grocer came into luck.\n6\n\n=== page 31 ===\nA bald darvish walked into the shop, and instantly the parrot began to speak once more.\n\n=== page 32 ===\nThe Angel of Death\n\nSolomon held daily audiences for his subjects.\n";
+        let (title, body) = story(text, "The Parrot and the Grocer").expect("story");
+        assert_eq!(title, "The Parrot and the Grocer");
+        assert!(
+            body.contains("A bald darvish walked into the shop"),
+            "continuation past the page marker: {body}"
+        );
+        assert!(!body.contains("=== page"), "{body}");
+        assert!(
+            !body.lines().any(|line| line.trim() == "6"),
+            "folio digit kept as prose: {body}"
+        );
+        assert!(!body.contains("Angel of Death"), "{body}");
+        assert!(!body.contains("Solomon held"), "{body}");
     }
 
 }
