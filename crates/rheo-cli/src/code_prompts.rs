@@ -1989,6 +1989,63 @@ fn is_cli_request(request: &str) -> bool {
         .any(|cue| lower.contains(cue))
 }
 
+/// Parse `update|change|modify [the] function <name> in <file> to
+/// <mechanism>` into its parts, on whitespace tokens (paths with spaces
+/// stay with the `rheo update` subcommand form).
+fn parse_update_function(prompt: &str) -> Option<(String, String, String)> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_lowercase();
+    let rest = ["update function ", "change function ", "modify function ", "update the function ", "change the function ", "modify the function "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix))?;
+    let request = &trimmed[trimmed.len() - rest.len()..];
+    let mut tokens = request.split_whitespace();
+    let name = tokens.next()?.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    if name.is_empty() || tokens.next() != Some("in") {
+        return None;
+    }
+    let file = tokens.next()?;
+    if tokens.next() != Some("to") {
+        return None;
+    }
+    let mechanism = tokens.collect::<Vec<_>>().join(" ");
+    if mechanism.is_empty() {
+        return None;
+    }
+    Some((name.to_string(), file.to_string(), mechanism))
+}
+
+/// `update function <name> in <file> to <mechanism>` as an ask prompt:
+/// preview by default; `--yes` applies through the same guarded
+/// write/test/revert boundary as the `update` subcommand.
+pub(crate) fn maybe_update_function(
+    args: &[String],
+    prompt: &str,
+) -> Result<Option<ExitCode>, String> {
+    let Some((name, file, mechanism)) = parse_update_function(prompt) else {
+        return Ok(None);
+    };
+    let common = crate::route::parse_common(args)?;
+    let yes = common.as_ref().is_some_and(|common| common.yes)
+        || args.iter().any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
+    if !yes {
+        println!("plan: update function {name} in {file} to {mechanism}");
+        println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
+        return Ok(Some(ExitCode::from(1)));
+    }
+    let root = common
+        .and_then(|common| common.root)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let applied = rheo_host::update::apply_update(
+        &root,
+        &file,
+        prompt,
+        rheo_host::update::Mode::Refactor,
+    )?;
+    println!("updated `{}`; backup {}", applied.name, applied.backup.display());
+    Ok(Some(ExitCode::SUCCESS))
+}
+
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
 pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {

@@ -22,7 +22,14 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     };
     // `build <sentence> into <dir>` is the program builder's, not a spec
     // prompt: its trailing directory is a target, never a spec root.
-    if common.prompt.trim().to_lowercase().starts_with("build ") {
+    // The same holds for `update|change|modify function …`, which the
+    // guarded update path owns.
+    let lowered = common.prompt.trim().to_lowercase();
+    if lowered.starts_with("build ")
+        || ["update function ", "change function ", "modify function ", "update the function ", "change the function ", "modify the function "]
+            .iter()
+            .any(|prefix| lowered.starts_with(prefix))
+    {
         return Ok(None);
     }
     // A code verb over a named file (`explain stats.go:top`) is the code

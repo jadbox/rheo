@@ -1343,6 +1343,24 @@ pub(crate) fn synth_rust_body(
                 format!(
                     "if {chain}.count() == 0 {{ {identity_text} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
                 )
+            } else if matches!(reduction, Reduction::Count)
+                && transform.filter.is_none()
+                && transform.map.is_none()
+                && signature_text
+                    .split(&format!("{iter}:"))
+                    .nth(1)
+                    .is_some_and(|rest| {
+                        let ty = rest
+                            .split([',', ')'])
+                            .next()
+                            .unwrap_or("")
+                            .trim();
+                        ty == "&str" || ty == "String" || ty == "&String"
+                    })
+            {
+                // A bare `&str` has no `.iter()`; counting its words is
+                // the only count a text parameter supports.
+                format!("{iter}.split_whitespace().count()")
             } else {
                 format!(
                     "{}{tail}",
@@ -3470,6 +3488,18 @@ pub fn update_request(text: &str, source: &str) -> Result<Update, String> {
     let close = matching_brace(source, open).ok_or("the function body is not closed")?;
     let param = crate::first_param(&header).ok_or("the function needs one parameter")?;
     let mechanism = normalize_mechanism(mechanism);
+    // Dedup has no shape in the declared mechanism table: refuse by name
+    // instead of synthesizing a plain count that silently drops the
+    // uniqueness the mechanism asked for.
+    if mechanism
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "unique" | "distinct" | "dedup" | "deduplicate"))
+    {
+        return Err(
+            "counting unique values is not in the declared mechanism table yet;              spell the body out with a replace-the-function request"
+                .to_string(),
+        );
+    }
     let mut spec = project_prose("update", &mechanism)?;
     crate::bind_parameter(&mut spec, &param);
     let made = synth_with(&spec, Some(&header))?;
