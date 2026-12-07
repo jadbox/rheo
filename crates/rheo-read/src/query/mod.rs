@@ -1748,10 +1748,144 @@ fn contains_whole_term(haystack: &str, needle: &str) -> bool {
 /// rather than a person. An unsupported term refuses with a suggestion.
 /// A comparison cites the sentence that carries both terms; a document with no
 /// such sentence refuses rather than juxtaposing unrelated mentions.
+/// A joint sentence attests a contrast only when it actually contrasts:
+/// an explicit contrast cue, or parallel clauses giving each term its own
+/// clause (`A fact is a distinction; a rule is its flux`). A sentence that
+/// merely co-mentions both terms (`in the kidneys, liver, and other
+/// organs`) is about a third subject, not about their difference.
+fn contrast_cued(sentence: &str) -> bool {
+    let lower = fold_separators(&fold_apostrophes(sentence)).to_lowercase();
+    [
+        " unlike ",
+        " differ",
+        " whereas ",
+        " in contrast",
+        " compared ",
+        " distinguish",
+        " rather than ",
+        " on the other hand",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
+fn parallel_clauses(sentence: &str, left: &str, right: &str) -> bool {
+    let parts: Vec<&str> = sentence.split(';').collect();
+    if parts.len() < 2 {
+        return false;
+    }
+    let left_at = parts.iter().position(|part| term_in(part, left));
+    let right_at = parts.iter().position(|part| term_in(part, right));
+    matches!((left_at, right_at), (Some(a), Some(b)) if a != b)
+}
+
 /// One side of a comparison with no joint attested sentence: its own best
 /// definition candidate when the field report is at hand, else its top
 /// passages. Rows carry the side as their label, which is what the support
 /// retry checks.
+/// A dictionary-style entry row: a line beginning with the term followed by
+/// a pronunciation/etymology bracket (`liv'er [A.S. lifer] …`), joined to
+/// the first sentence terminator. Sentence segmentation cannot be trusted
+/// here — abbreviation periods inside the bracket split the entry, and a
+/// column-spliced page glues the previous column's fragment onto the same
+/// sentence — but the headword line itself is intact.
+fn headword_entry_row(document: &str, term: &str, label: &str) -> Option<Row> {
+    let folded_term = fold_apostrophes(term);
+    if folded_term.contains(' ') || folded_term.is_empty() {
+        return None;
+    }
+    for line_start_only in [true, false] {
+    for page in crate::reader::pages(document) {
+        let lines: Vec<&str> = page.text.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            // Fold apostrophes/case as `fold_apostrophes` does, keeping a
+            // folded-byte -> original-byte map so the row quotes the source.
+            let mut folded = String::with_capacity(trimmed.len());
+            let mut map: Vec<(usize, usize)> = Vec::new();
+            for (oi, ch) in trimmed.char_indices() {
+                if matches!(ch, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}') {
+                    continue;
+                }
+                for lc in ch.to_lowercase() {
+                    map.push((folded.len(), oi));
+                    folded.push(lc);
+                }
+            }
+            for (pos, _) in folded.match_indices(&folded_term) {
+                let before_ok = pos == 0
+                    || !folded[..pos]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|ch| ch.is_alphanumeric());
+                let after = folded[pos + folded_term.len()..].trim_start();
+                if !before_ok || !after.starts_with(['(', '[']) {
+                    continue;
+                }
+                if line_start_only && pos != 0 {
+                    continue;
+                }
+                let start_orig = map[pos].1;
+                let mut joined = trimmed[start_orig..].to_string();
+                for next in lines.iter().skip(at + 1).take(6) {
+                    if joined_sentence_end(&joined).is_some() {
+                        break;
+                    }
+                    joined.push(' ');
+                    joined.push_str(next.trim());
+                }
+                let sentence = match joined_sentence_end(&joined) {
+                    Some(end) => joined[..end].to_string(),
+                    None => joined,
+                };
+                return Some(Row {
+                    label: label.to_string(),
+                    page: page.number,
+                    sentence: clean(&sentence),
+                    proof: None,
+                });
+            }
+        }
+    }
+    }
+    None
+}
+
+/// The byte end (just past the terminator) of the first sentence in `text`:
+/// a `.`/`!`/`?` followed by whitespace and a capital, or at end of text.
+fn joined_sentence_end(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    for (at, byte) in bytes.iter().enumerate() {
+        if !matches!(byte, b'.' | b'!' | b'?') {
+            continue;
+        }
+        // An initial (`A. S.`, `F. Fortnad`, `L. ren`) is not a terminator:
+        // a capital letter preceded by space/start and followed by `.`.
+        if *byte == b'.' {
+            let before = text[..at].chars().next_back();
+            let before_before = text[..at]
+                .chars()
+                .rev()
+                .nth(1);
+            if before.is_some_and(|ch| ch.is_uppercase())
+                && before_before.is_none_or(|ch| ch.is_whitespace() || matches!(ch, '(' | '['))
+            {
+                continue;
+            }
+        }
+        let mut next = at + 1;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if next >= bytes.len()
+            || text[next..].chars().next().is_some_and(|ch| ch.is_uppercase())
+        {
+            return Some(at + 1);
+        }
+    }
+    None
+}
+
 fn comparison_side_rows(
     document: &str,
     side: &str,
@@ -1762,8 +1896,21 @@ fn comparison_side_rows(
         .find_map(|article| side.strip_prefix(article))
         .unwrap_or(side)
         .trim();
+    if let Some(row) = headword_entry_row(document, term, term) {
+        return vec![row];
+    }
+    // A side row must be about the side: the term heads the sentence
+    // (its entry) or is its clause subject. A best-scoring mention that
+    // merely contains the term late (`… and also the liver, pancreas,
+    // and lungs`) is not the side's definition.
+    let folded_term = fold_separators(&fold_apostrophes(term));
+    let about_side = |sentence: &str| {
+        let lower = fold_separators(&fold_apostrophes(sentence));
+        lower.starts_with(&folded_term) || subject_clause(&lower, &folded_term)
+    };
     if let Some(field) = field
         && let Some(definition) = definition_candidate(term, document, field)
+        && about_side(&definition.sentence)
     {
         return vec![Row {
             label: term.to_string(),
@@ -1772,7 +1919,12 @@ fn comparison_side_rows(
             proof: None,
         }];
     }
-    passages(document, term).into_iter().take(3).collect()
+    let mut rows = passages(document, term);
+    if let Some(at) = rows.iter().position(|row| about_side(&row.sentence)) {
+        return vec![rows.remove(at)];
+    }
+    rows.truncate(3);
+    rows
 }
 
 fn term_comparison(
@@ -1796,7 +1948,10 @@ fn term_comparison(
             // A term matches when all its content words occur: this unifies
             // `the implicate order` with `implicate and explicate orders`
             // (plural/lemma and coordination), not only the exact phrase.
-            if term_in(&sentence, &left) && term_in(&sentence, &right) {
+            if term_in(&sentence, &left)
+                && term_in(&sentence, &right)
+                && (contrast_cued(&sentence) || parallel_clauses(&sentence, &left, &right))
+            {
                 rows.push(Row {
                     label: term_label(&left),
                     page: page.number,
@@ -4610,6 +4765,23 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
             // stronger than the term inside a gerund (`Annotating lifetimes is`).
             score = Some(if head_subject { 7 } else { 5 });
         }
+        // A dictionary headword: the term first, then pronunciation or
+        // etymology in brackets, then the definiens directly (`liver [A.S.
+        // lifer] Hepar, jecur; the largest gland …`). No copula follows the
+        // bracket, so the shapes above miss it and a passing mention
+        // (`… forming … the liver, pancreas, and lungs`) outscores the
+        // entry itself.
+        if score.is_none()
+            && head_subject
+            && after_raw.trim_start().starts_with(['(', '['])
+            && after
+                .trim_start()
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic())
+        {
+            score = Some(7);
+        }
         if score.is_none() {
             for verb in [
                 "allows",
@@ -6240,6 +6412,28 @@ mod tests {
                 "a generic head passage must not answer a noun-modified compound"
             );
         }
+    }
+
+    #[test]
+    fn a_co_mention_is_not_a_contrast() {
+        // Both terms in one sentence about a third subject (`in the kidneys,
+        // liver, and other organs`) attests no difference between them; the
+        // answer juxtaposes each side's own attested sentence instead.
+        let document = "=== page 1 ===\nAm'yloid occurring in the kidneys, liver, and other organs.\nThe liver is a large gland in the abdomen.\nThe kidney is a bean shaped organ that filters blood.\n";
+        let reply = term_comparison(
+            "difference between the liver and the kidney",
+            "difference between the liver and the kidney",
+            Some(document),
+            None,
+        )
+        .expect("comparison fallback");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("each side's attested"), "{rendered}");
+        assert!(
+            rendered.contains("large gland in the abdomen"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("filters blood"), "{rendered}");
     }
 
     #[test]

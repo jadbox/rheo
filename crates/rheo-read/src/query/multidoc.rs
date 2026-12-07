@@ -943,10 +943,11 @@ fn term_comparison_scope(
     quantifier: Quantifier,
     scope: &str,
 ) -> ScopeReply {
-    let mut members = Vec::new();
+    let mut members: Vec<ScopeMember> = Vec::new();
     let mut positives: Vec<ScopeWitness> = Vec::new();
     let mut answer_term = None;
-    for document in documents {
+    let mut fallbacks: Vec<(usize, super::reply::Reply)> = Vec::new();
+    for (index, document) in documents.iter().enumerate() {
         if !document.indexed {
             members.push(ScopeMember {
                 id: document.id.clone(),
@@ -958,16 +959,15 @@ fn term_comparison_scope(
             continue;
         }
         let field = crate::field::FieldReport::build(document.index, document.graph, document.text);
-        let joint = super::term_comparison(question, lower, Some(document.text), Some(&field))
-            .ok()
-            .filter(|reply| {
-                reply
-                    .notes
-                    .iter()
-                    .any(|note| note.starts_with("a contrast between"))
-            });
-        match joint {
-            Some(reply) => {
+        let reply = super::term_comparison(question, lower, Some(document.text), Some(&field)).ok();
+        let is_joint = reply.as_ref().is_some_and(|reply| {
+            reply
+                .notes
+                .iter()
+                .any(|note| note.starts_with("a contrast between"))
+        });
+        match (reply, is_joint) {
+            (Some(reply), true) => {
                 let witnesses = reply_witnesses(&document.id, &reply.verdict);
                 if witnesses.is_empty() {
                     members.push(ScopeMember {
@@ -993,13 +993,75 @@ fn term_comparison_scope(
                     });
                 }
             }
-            None => members.push(ScopeMember {
-                id: document.id.clone(),
-                status: MemberStatus::NoWitness,
-                pages: document.index.pages,
-                witnesses: Vec::new(),
-                reason: Some("no attested contrast sentence".to_string()),
-            }),
+            (Some(reply), false) => {
+                fallbacks.push((index, reply));
+                members.push(ScopeMember {
+                    id: document.id.clone(),
+                    status: MemberStatus::NoWitness,
+                    pages: document.index.pages,
+                    witnesses: Vec::new(),
+                    reason: Some("no attested contrast sentence".to_string()),
+                });
+            }
+            (None, _) => {
+                members.push(ScopeMember {
+                    id: document.id.clone(),
+                    status: MemberStatus::NoWitness,
+                    pages: document.index.pages,
+                    witnesses: Vec::new(),
+                    reason: Some("no attested contrast sentence".to_string()),
+                });
+            }
+        }
+    }
+    // No attested contrast anywhere: each side's own definition, from the
+    // first scoped document attesting it — the same juxtaposition the
+    // single-document fallback makes, without aggregating every book's
+    // per-side passages.
+    let mut unattested: Vec<&str> = Vec::new();
+    if positives.is_empty() {
+        let mut side_witnesses: Vec<ScopeWitness> = Vec::new();
+        for side in [left, right] {
+            let term = ["the ", "a ", "an "]
+                .iter()
+                .find_map(|article| side.strip_prefix(article))
+                .unwrap_or(side)
+                .trim();
+            let mut found: Option<(usize, ScopeWitness)> = None;
+            for (member_at, reply) in &fallbacks {
+                if let Verdict::Passages { rows, .. } = &reply.verdict
+                    && let Some(row) = rows.iter().find(|row| row.label == term)
+                {
+                    found = Some((
+                        *member_at,
+                        ScopeWitness {
+                            document: documents[*member_at].id.clone(),
+                            page: row.page,
+                            range_end: row.page,
+                            sentence: row.sentence.clone(),
+                            proof: None,
+                            tier: Tier::Observed,
+                            kind: "passage",
+                        },
+                    ));
+                    break;
+                }
+            }
+            match found {
+                Some((at, witness)) => {
+                    members[at].witnesses.push(witness.clone());
+                    members[at].status = MemberStatus::Witness;
+                    members[at].reason = None;
+                    side_witnesses.push(witness);
+                }
+                None => unattested.push(side),
+            }
+        }
+        if unattested.is_empty() {
+            if answer_term.is_none() {
+                answer_term = Some(format!("{left} / {right}"));
+            }
+            positives = side_witnesses;
         }
     }
     let every_indexed_witnessed = members
@@ -1007,9 +1069,16 @@ fn term_comparison_scope(
         .all(|member| member.status == MemberStatus::Witness);
     let verdict = if positives.is_empty() {
         ScopeVerdict::Unknown {
-            reason: format!(
-                "no attested sentence compares `{left}` and `{right}` in any scoped document"
-            ),
+            reason: if unattested.is_empty() {
+                format!(
+                    "no attested sentence compares `{left}` and `{right}` in any scoped document"
+                )
+            } else {
+                format!(
+                    "no attested sentence compares `{left}` and `{right}` in any scoped document; `{}` has no attested definition or passage here",
+                    unattested.join("` and `")
+                )
+            },
         }
     } else if quantifier == Quantifier::All && !every_indexed_witnessed {
         ScopeVerdict::Unknown {

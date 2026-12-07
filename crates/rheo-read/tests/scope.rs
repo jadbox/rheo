@@ -465,6 +465,37 @@ fn a_term_difference_is_not_a_document_comparison() {
     // its per-side passage is not aggregated as evidence.
     assert!(!text.contains("filters blood"), "{text}");
 
+    // No joint contrast sentence anywhere in the scope: each side's own
+    // definition, first attested per side, is the answer — not a refusal
+    // and not every book's per-side passages.
+    let liver_only = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n";
+    let kidney_only = "=== page 1 ===\nThe kidney is a bean shaped organ that filters blood.\n";
+    let sided_built = [
+        build("liver.txt", liver_only, &roster, &wordnet),
+        build("kidney.txt", kidney_only, &roster, &wordnet),
+    ];
+    let sided_docs: Vec<ScopedDocument<'_>> = sided_built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let sided = ask_scope(
+        "difference between the liver and the kidney",
+        &sided_docs,
+        Quantifier::Any,
+        "books",
+        &wordnet,
+    );
+    let text = sided.to_string();
+    assert!(text.contains("large gland"), "{text}");
+    assert!(text.contains("filters blood"), "{text}");
+    assert!(!text.starts_with("comparison:"), "{text}");
+
     // A genuine document comparison over a wide scope names two documents
     // and counts the rest; it never joins every id into one line.
     let wide_texts: Vec<&'static str> = (0..5)
