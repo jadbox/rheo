@@ -1450,6 +1450,7 @@ fn replace_word_with(text: &str, name: &str, value: &str, syntax: &LineSyntax) -
     let insert = if text.trim() == name
         || primary(value)
         || whole_condition(text, name)
+        || whole_assignment_rhs(text, name, start, value)
         || sole_argument(text, name)
         || argument_position(text, start, name)
     {
@@ -1674,6 +1675,35 @@ fn argument_position(text: &str, at: usize, name: &str) -> bool {
     let left = before.ends_with('(') || before.ends_with(',');
     let right = after.starts_with(',') || after.starts_with(')');
     left && right
+}
+
+/// The occurrence fills an assignment's whole right-hand side
+/// (`acc += coeff;`): arithmetic in the value binds tighter than the
+/// assignment, so no parentheses are needed — and emitting them is a
+/// warning (`-D unused-parens`) in strict crates. A value carrying a
+/// ternary, comparison, or assignment of its own still parenthesizes.
+fn whole_assignment_rhs(text: &str, name: &str, start: usize, value: &str) -> bool {
+    let after = text[start + name.len()..].trim_start();
+    if !(after.is_empty() || after.starts_with(';')) {
+        return false;
+    }
+    let before = text[..start].trim_end();
+    let assign = ["+=", "-=", "*=", "/=", "%=", "&&=", "||=", "="]
+        .iter()
+        .any(|op| before.ends_with(op));
+    if !assign || before.ends_with("==") || before.ends_with("<=") || before.ends_with(">=") {
+        return false;
+    }
+    let value = value.trim();
+    !value.is_empty()
+        && !value.contains('?')
+        && !value.contains("=>")
+        && !value.contains("==")
+        && !value.contains("<=")
+        && !value.contains(">=")
+        && !value.contains("&&")
+        && !value.contains("||")
+        && no_mutation(value)
 }
 
 /// Whether the occurrence is the sole argument of a call.
@@ -5619,6 +5649,21 @@ mod tests {
         assert_eq!(
             replace_word_with("y.strip()", "y", "a or f()", &super::PY_LINE),
             Some("(a or f()).strip()".to_string())
+        );
+        // A value filling a whole assignment RHS needs no parentheses:
+        // arithmetic binds tighter than `+=` (emitting them is an
+        // unused-parens warning under -D warnings).
+        assert_eq!(
+            replace_word_with(
+                "result.coeffs[k] += coeff;",
+                "coeff",
+                "T::from_i8(sign) * self.coeffs[i] * other.coeffs[j]",
+                &super::RUST_LINE,
+            ),
+            Some(
+                "result.coeffs[k] += T::from_i8(sign) * self.coeffs[i] * other.coeffs[j];"
+                    .to_string()
+            )
         );
     }
 
