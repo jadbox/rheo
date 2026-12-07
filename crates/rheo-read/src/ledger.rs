@@ -55,15 +55,41 @@ pub(crate) fn decode_cell(text: &str) -> String {
     out
 }
 
-/// Read a TSV file, skipping blank and comment lines.
+/// Read a TSV file, skipping blank and comment lines. Large files split
+/// their rows into contiguous chunks parsed in parallel; chunk order is
+/// preserved, so the rows are identical to the sequential read.
 pub(crate) fn tsv(path: PathBuf) -> Result<Vec<Vec<String>>, String> {
     let input =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(input
+    let lines: Vec<&str> = input
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| line.split('\t').map(str::to_string).collect())
-        .collect())
+        .collect();
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || input.len() < 256 * 1024 {
+        return Ok(lines
+            .iter()
+            .map(|line| line.split('\t').map(str::to_string).collect())
+            .collect());
+    }
+    let effective = threads.min(lines.len().max(1));
+    let chunk = lines.len().div_ceil(effective);
+    let mut parts: Vec<Vec<Vec<String>>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for piece in lines.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                piece
+                    .iter()
+                    .map(|line| line.split('\t').map(str::to_string).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for handle in handles {
+            parts.push(handle.join().expect("tsv worker"));
+        }
+    });
+    Ok(parts.concat())
 }
 
 /// A two-column TSV as a map.

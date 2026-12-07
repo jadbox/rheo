@@ -36,10 +36,15 @@ pub fn load_or_build(
     wordnet_dir: &Path,
     cache_dir: &Path,
 ) -> Result<AskLedger, String> {
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let started = std::time::Instant::now();
     let document_hash = index::document_hash(&text);
     let roster_hash = knowledge::roster_digest(roster.as_ref());
     let lexicon_hash = crate::wordnet::lexicon_digest(wordnet_dir);
     let mut wordnet = WordNet::load_ask(wordnet_dir, Some(cache_dir))?;
+    if profile {
+        eprintln!("profile ask_ledger lexicon: {:?}", started.elapsed());
+    }
     if let Some(states) = states {
         wordnet = wordnet.with_states(states);
     }
@@ -60,10 +65,22 @@ pub fn load_or_build(
                 (Err(error), _) | (_, Err(error)) => error,
                 _ => "document hash changed".to_string(),
             };
+            let stage = std::time::Instant::now();
             let index = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+            if profile {
+                eprintln!("profile ask_ledger index: {:?}", stage.elapsed());
+            }
+            let stage = std::time::Instant::now();
             let graph = graph::build(&text, &index, &wordnet);
+            if profile {
+                eprintln!("profile ask_ledger graph: {:?}", stage.elapsed());
+            }
+            let stage = std::time::Instant::now();
             index.write(&ledger_dir)?;
             graph.write(&ledger_dir)?;
+            if profile {
+                eprintln!("profile ask_ledger write: {:?}", stage.elapsed());
+            }
             (index, graph, false, Some(reason))
         }
     };

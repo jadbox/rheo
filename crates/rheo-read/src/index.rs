@@ -169,67 +169,115 @@ fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>
     let mut term_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut entity_words = BTreeSet::new();
 
+    // Phase 1 (parallel): per-sentence scans are independent — term tokens,
+    // candidate surfaces, and lowercase-roster alias hits. Phase 2 replays
+    // the insertions sequentially in document order, so the raw map, the
+    // sentence list, and every tie-break match the sequential build.
+    struct SentenceScan {
+        page: usize,
+        block: usize,
+        sentence: String,
+        terms: Vec<String>,
+        surfaces: Vec<String>,
+        roster_hits: Vec<(String, String)>,
+    }
+    let mut scans: Vec<SentenceScan> = Vec::new();
     for page in &pages {
         for (block, paragraph) in paragraphs(&page.text).into_iter().enumerate() {
             for sentence in sentences(&paragraph) {
-            sentence_list.push((page.number, block, sentence.clone()));
-            for token in tokenize(&sentence) {
-                if token.len() < 4
-                    || !token.chars().all(|ch| ch.is_alphabetic())
-                    || term_stopword(&token)
-                {
-                    continue;
-                }
-                *term_counts.entry(token).or_insert(0) += 1;
-            }
-            for surface in surfaces(&sentence) {
-                insert_mention(
-                    &mut raw,
-                    &mut entity_words,
-                    &surface,
-                    page.number,
-                    &sentence,
-                    roster,
-                    None,
-                );
-            }
-            // A roster may declare a lowercase term (`quantum mechanics`); the
-            // capitalised surface pass never sees it. Match the declared alias
-            // as a whole phrase so the roster stays the authority.
-            if let Some(roster) = roster {
-                let normalized: Vec<String> = normalize(&sentence)
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect();
-                for (alias, id) in &roster.aliases {
-                    if !alias.chars().next().is_some_and(|ch| ch.is_lowercase()) {
-                        continue;
-                    }
-                    let alias_words: Vec<&str> = alias.split_whitespace().collect();
-                    if alias_words.is_empty() || alias_words.len() > normalized.len() {
-                        continue;
-                    }
-                    if normalized.windows(alias_words.len()).any(|window| {
-                        window
-                            .iter()
-                            .map(String::as_str)
-                            .eq(alias_words.iter().copied())
-                    }) {
-                        let surface = roster.display(id).unwrap_or(alias);
-                        insert_mention(
-                            &mut raw,
-                            &mut entity_words,
-                            surface,
-                            page.number,
-                            &sentence,
-                            Some(roster),
-                            Some(id.clone()),
-                        );
-                    }
-                }
+                scans.push(SentenceScan {
+                    page: page.number,
+                    block,
+                    sentence,
+                    terms: Vec::new(),
+                    surfaces: Vec::new(),
+                    roster_hits: Vec::new(),
+                });
             }
         }
     }
+    let scan_sentence = |scan: &mut SentenceScan| {
+        scan.terms = tokenize(&scan.sentence)
+            .into_iter()
+            .filter(|token| {
+                token.len() >= 4
+                    && token.chars().all(|ch| ch.is_alphabetic())
+                    && !term_stopword(token)
+            })
+            .collect();
+        scan.surfaces = surfaces(&scan.sentence);
+        // A roster may declare a lowercase term (`quantum mechanics`); the
+        // capitalised surface pass never sees it. Match the declared alias
+        // as a whole phrase so the roster stays the authority.
+        if let Some(roster) = roster {
+            let normalized: Vec<String> = normalize(&scan.sentence)
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
+            for (alias, id) in &roster.aliases {
+                if !alias.chars().next().is_some_and(|ch| ch.is_lowercase()) {
+                    continue;
+                }
+                let alias_words: Vec<&str> = alias.split_whitespace().collect();
+                if alias_words.is_empty() || alias_words.len() > normalized.len() {
+                    continue;
+                }
+                if normalized.windows(alias_words.len()).any(|window| {
+                    window
+                        .iter()
+                        .map(String::as_str)
+                        .eq(alias_words.iter().copied())
+                }) {
+                    let surface = roster.display(id).unwrap_or(alias);
+                    scan.roster_hits.push((surface.to_string(), id.clone()));
+                }
+            }
+        }
+    };
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || scans.len() < 256 {
+        for scan in &mut scans {
+            scan_sentence(scan);
+        }
+    } else {
+        let chunk = scans.len().div_ceil(threads);
+        std::thread::scope(|scope| {
+            for piece in scans.chunks_mut(chunk) {
+                scope.spawn(move || {
+                    for scan in piece {
+                        scan_sentence(scan);
+                    }
+                });
+            }
+        });
+    }
+    for scan in &scans {
+        sentence_list.push((scan.page, scan.block, scan.sentence.clone()));
+        for token in &scan.terms {
+            *term_counts.entry(token.clone()).or_insert(0) += 1;
+        }
+        for surface in &scan.surfaces {
+            insert_mention(
+                &mut raw,
+                &mut entity_words,
+                surface,
+                scan.page,
+                &scan.sentence,
+                roster,
+                None,
+            );
+        }
+        for (surface, id) in &scan.roster_hits {
+            insert_mention(
+                &mut raw,
+                &mut entity_words,
+                surface,
+                scan.page,
+                &scan.sentence,
+                Some(roster.expect("roster hits require a roster")),
+                Some(id.clone()),
+            );
+        }
     }
 
     let mut key_to_id = BTreeMap::new();

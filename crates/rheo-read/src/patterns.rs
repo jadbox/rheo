@@ -41,13 +41,41 @@ fn parse_text_with(
     verbs: &BTreeSet<String>,
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
-    let mut out = Vec::new();
+    // Sentences parse independently; contiguous chunks run in parallel and
+    // concatenate in document order, so the parse vector is identical to
+    // the sequential pass at any thread count.
+    let mut work: Vec<(usize, String)> = Vec::new();
     for page in pages(text) {
         for sentence in sentences(&page.text) {
-            out.extend(parse_sentence_with(&sentence, page.number, verbs, nouns));
+            work.push((page.number, sentence));
         }
     }
-    out
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || work.len() < 256 {
+        return work
+            .iter()
+            .flat_map(|(page, sentence)| parse_sentence_with(sentence, *page, verbs, nouns))
+            .collect();
+    }
+    let chunk = work.len().div_ceil(threads);
+    let mut parts: Vec<Vec<PatternParse>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for piece in work.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                piece
+                    .iter()
+                    .flat_map(|(page, sentence)| {
+                        parse_sentence_with(sentence, *page, verbs, nouns)
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for handle in handles {
+            parts.push(handle.join().expect("parse worker"));
+        }
+    });
+    parts.concat()
 }
 
 pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> Vec<PatternParse> {

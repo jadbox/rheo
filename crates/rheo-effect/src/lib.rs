@@ -13,6 +13,24 @@ pub use plugin_api::{Json, collapse_whitespace, fnv1a64, is_word_char};
 pub mod request;
 pub mod response;
 
+/// The global cap on CPU parallelism for reader work (index/graph builds,
+/// ledger loads). `RHEO_MAX_THREADS` overrides it; unset or unparsable
+/// means 4, and the result never exceeds the machine's parallelism (and is
+/// never 0: 1 is the sequential path). Read once per process.
+pub fn max_threads() -> usize {
+    static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *THREADS.get_or_init(|| {
+        let want = std::env::var("RHEO_MAX_THREADS")
+            .ok()
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .unwrap_or(4);
+        let available = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1);
+        want.max(1).min(available.max(1))
+    })
+}
+
 pub use request::{Flags, Intent, MissingTarget, Request, Target};
 pub use response::{Act, Response, ResponseTier, Stance};
 
@@ -1535,4 +1553,13 @@ mod tests {
             .to_string();
         assert!(error.contains("two effect rows"), "{error}");
     }
+    #[test]
+    fn max_threads_is_bounded_and_at_least_one() {
+        let available = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let threads = super::max_threads();
+        assert!(threads >= 1 && threads <= available, "{threads}");
+        // Stable within the process (the env read is cached).
+        assert_eq!(threads, super::max_threads());
+    }
+
 }

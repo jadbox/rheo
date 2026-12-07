@@ -64,133 +64,190 @@ pub fn roster(path: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(out)
 }
 
+/// A roster indexed by each alias's first word, built once per `propose`
+/// call. Phrase resolution only ever matches an alias at a position whose
+/// word equals the alias's first word, so scanning the whole roster (and
+/// re-splitting every alias) per phrase is replaced by one bucket lookup
+/// per phrase word. Match semantics (longest alias, unique id or none)
+/// are unchanged.
+struct RosterIndex<'a> {
+    map: &'a BTreeMap<String, String>,
+    by_first: BTreeMap<String, Vec<(Vec<String>, &'a String)>>,
+}
+
+impl<'a> RosterIndex<'a> {
+    fn new(map: &'a BTreeMap<String, String>) -> Self {
+        let mut by_first: BTreeMap<String, Vec<(Vec<String>, &'a String)>> = BTreeMap::new();
+        for (alias, id) in map {
+            let words: Vec<String> = alias.split_whitespace().map(str::to_string).collect();
+            if let Some(first) = words.first() {
+                by_first.entry(first.clone()).or_default().push((words, id));
+            }
+        }
+        Self { map, by_first }
+    }
+}
+
 pub fn propose(
     parses: &[PatternParse],
     wordnet: &WordNet,
     roster: &BTreeMap<String, String>,
 ) -> Vec<Proposal> {
+    let roster = RosterIndex::new(roster);
+    // Each parse proposes independently; dedupe and id assignment stay
+    // sequential afterwards, so the proposal vector (ids included) is
+    // identical at any thread count.
+    let threads = rheo_effect::max_threads();
+    let staged: Vec<Option<Proposal>> = if threads <= 1 || parses.len() < 256 {
+        parses.iter().map(|parse| propose_parse(parse, &roster, wordnet)).collect()
+    } else {
+        let chunk = parses.len().div_ceil(threads);
+        let mut parts: Vec<Vec<Option<Proposal>>> = Vec::new();
+        let roster_ref = &roster;
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for piece in parses.chunks(chunk) {
+                handles.push(scope.spawn(move || {
+                    piece.iter().map(|parse| propose_parse(parse, roster_ref, wordnet)).collect::<Vec<_>>()
+                }));
+            }
+            for handle in handles {
+                parts.push(handle.join().expect("propose worker"));
+            }
+        });
+        parts.concat()
+    };
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    for parse in parses {
-        if parse.negative
-            || parse.pattern != "relation_active"
-                && parse.pattern != "relation_passive"
-                && parse.pattern != "relation_reported"
-        {
+    for mut proposal in staged.into_iter().flatten() {
+        let key = (
+            proposal.relation.clone(),
+            proposal.page,
+            proposal.sentence.clone(),
+            proposal.roles.clone(),
+        );
+        if !seen.insert(key) {
             continue;
         }
-        if parse.pattern == "relation_active" && starts_preposition(&parse.object) {
-            continue;
-        }
-        let relation = wordnet.inflected_lemma(&parse.verb);
-        if relation.is_empty() {
-            continue;
-        }
-        // A deterministic NP/chunk parser. The subject and object are regions
-        // before a preposition/comma/conjunction; a possessive selects the
-        // region tail; an object with a following finite verb is a clause, not
-        // a patient. A later entity in a PP is never the patient.
-        let mut roles = BTreeMap::new();
-        if parse.pattern == "relation_passive" {
-            // A relative subject (`… the baliset which had been sent …`) is
-            // the antecedent, not the preceding sentence subject.
-            let relative = parse
-                .subject
+        proposal.id = format!("p{}", out.len() + 1);
+        let mut cues_set: BTreeSet<String> = cues::forms(&proposal.relation);
+        cues_set.insert(proposal.verb.clone());
+        proposal.cues = cues_set.into_iter().collect();
+        out.push(proposal);
+    }
+    out
+}
+
+fn propose_parse(
+    parse: &PatternParse,
+    roster: &RosterIndex,
+    wordnet: &WordNet,
+) -> Option<Proposal> {
+    if parse.negative
+        || parse.pattern != "relation_active"
+            && parse.pattern != "relation_passive"
+            && parse.pattern != "relation_reported"
+    {
+        return None;
+    }
+    if parse.pattern == "relation_active" && starts_preposition(&parse.object) {
+        return None;
+    }
+    let relation = wordnet.inflected_lemma(&parse.verb);
+    if relation.is_empty() {
+        return None;
+    }
+    // A deterministic NP/chunk parser. The subject and object are regions
+    // before a preposition/comma/conjunction; a possessive selects the
+    // region tail; an object with a following finite verb is a clause, not
+    // a patient. A later entity in a PP is never the patient.
+    let mut roles = BTreeMap::new();
+    if parse.pattern == "relation_passive" {
+        // A relative subject (`… the baliset which had been sent …`) is
+        // the antecedent, not the preceding sentence subject.
+        let relative = parse
+            .subject
+            .split_whitespace()
+            .any(|word| matches!(word, "which" | "who" | "that"))
+            || parse
+                .sentence
                 .split_whitespace()
-                .any(|word| matches!(word, "which" | "who" | "that"))
-                || parse
-                    .sentence
-                    .split_whitespace()
-                    .any(|word| matches!(word, "which" | "who" | "that"));
-            let patient = if relative {
-                let words: Vec<String> = normalize_phrase(&parse.subject)
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect();
-                resolve_tail(&words, roster)
-            } else {
-                resolve_np(&parse.sentence, &parse.subject, roster)
-            };
-            if let Some(patient) = patient {
-                roles.insert("patient".to_string(), patient);
-            }
-            if let Some(agent) = resolve_by(&parse.object, roster) {
-                roles.insert("agent".to_string(), agent);
-            }
-        } else if parse.pattern == "relation_reported" {
-            // The reported complement is the object: `employ this form of
-            // quantum mechanics` binds the term inside the PP, not the
-            // leading light noun.
-            let agent = resolve_np(&parse.sentence, &parse.subject, roster);
-            let patient = resolve_phrase(&parse.object, roster).or_else(|| {
-                resolve_object(
-                    &parse.sentence,
-                    &parse.object,
-                    roster,
-                    wordnet,
-                    &parse.verb,
-                    &parse.verb,
-                )
-            });
-            if let Some(agent) = agent {
-                roles.insert("agent".to_string(), agent);
-            }
-            if let Some(patient) = patient {
-                roles.insert("patient".to_string(), patient);
-            }
-        } else if let Some((agent, patient)) = reduced_passive(parse, roster, wordnet) {
-            roles.insert("patient".to_string(), patient);
-            roles.insert("agent".to_string(), agent);
+                .any(|word| matches!(word, "which" | "who" | "that"));
+        let patient = if relative {
+            let words: Vec<String> = normalize_phrase(&parse.subject)
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
+            resolve_tail(&words, roster)
         } else {
-            let agent = resolve_np(&parse.sentence, &parse.subject, roster);
-            let patient = resolve_object(
+            resolve_np(&parse.sentence, &parse.subject, roster)
+        };
+        if let Some(patient) = patient {
+            roles.insert("patient".to_string(), patient);
+        }
+        if let Some(agent) = resolve_by(&parse.object, roster) {
+            roles.insert("agent".to_string(), agent);
+        }
+    } else if parse.pattern == "relation_reported" {
+        // The reported complement is the object: `employ this form of
+        // quantum mechanics` binds the term inside the PP, not the
+        // leading light noun.
+        let agent = resolve_np(&parse.sentence, &parse.subject, roster);
+        let patient = resolve_phrase(&parse.object, roster).or_else(|| {
+            resolve_object(
                 &parse.sentence,
                 &parse.object,
                 roster,
                 wordnet,
                 &parse.verb,
                 &parse.verb,
-            );
-            if let Some(agent) = agent {
-                roles.insert("agent".to_string(), agent);
-            }
-            if let Some(patient) = patient {
-                roles.insert("patient".to_string(), patient);
-            }
-        }
-        if roles.is_empty() {
-            continue;
-        }
-        let key = (
-            relation.clone(),
-            parse.page,
-            parse.sentence.clone(),
-            roles.clone(),
-        );
-        if !seen.insert(key) {
-            continue;
-        }
-        let mut cues_set: BTreeSet<String> = cues::forms(&relation);
-        cues_set.insert(parse.verb.clone());
-        let cues: Vec<String> = cues_set.into_iter().collect();
-        out.push(Proposal {
-            id: format!("p{}", out.len() + 1),
-            label: format!("{relation} events"),
-            relation,
-            cues,
-            roles,
-            page: parse.page,
-            sentence: parse.sentence.clone(),
-            verb: parse.verb.clone(),
-            voice: match parse.pattern.as_str() {
-                "relation_passive" => "passive",
-                "relation_reported" => "reported",
-                _ => "active",
-            }
-            .to_string(),
+            )
         });
+        if let Some(agent) = agent {
+            roles.insert("agent".to_string(), agent);
+        }
+        if let Some(patient) = patient {
+            roles.insert("patient".to_string(), patient);
+        }
+    } else if let Some((agent, patient)) = reduced_passive(parse, roster, wordnet) {
+        roles.insert("patient".to_string(), patient);
+        roles.insert("agent".to_string(), agent);
+    } else {
+        let agent = resolve_np(&parse.sentence, &parse.subject, roster);
+        let patient = resolve_object(
+            &parse.sentence,
+            &parse.object,
+            roster,
+            wordnet,
+            &parse.verb,
+            &parse.verb,
+        );
+        if let Some(agent) = agent {
+            roles.insert("agent".to_string(), agent);
+        }
+        if let Some(patient) = patient {
+            roles.insert("patient".to_string(), patient);
+        }
     }
-    out
+    if roles.is_empty() {
+        return None;
+    }
+    Some(Proposal {
+        id: String::new(),
+        label: format!("{relation} events"),
+        relation,
+        cues: Vec::new(),
+        roles,
+        page: parse.page,
+        sentence: parse.sentence.clone(),
+        verb: parse.verb.clone(),
+        voice: match parse.pattern.as_str() {
+            "relation_passive" => "passive",
+            "relation_reported" => "reported",
+            _ => "active",
+        }
+        .to_string(),
+    })
 }
 
 pub fn decisions(path: &Path) -> Result<BTreeMap<String, bool>, String> {
@@ -538,29 +595,32 @@ fn preceded_by_possessive(sentence: &str, phrase: &str) -> bool {
 }
 
 /// The last alias occurrence in the phrase, not the first.
-fn resolve_last(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_last(phrase: &str, roster: &RosterIndex) -> Option<String> {
     let text = normalize_phrase(phrase);
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut best_end = 0usize;
     let mut best_len = 0usize;
     let mut found = BTreeSet::new();
-    for (alias, id) in roster {
-        let alias_words: Vec<&str> = alias.split_whitespace().collect();
-        if alias_words.is_empty() || alias_words.len() > words.len() {
+    for (start, word) in words.iter().enumerate() {
+        let Some(bucket) = roster.by_first.get(*word) else {
             continue;
-        }
-        for start in 0..=words.len() - alias_words.len() {
-            if words[start..start + alias_words.len()] != alias_words[..] {
+        };
+        for (alias_words, id) in bucket {
+            let len = alias_words.len();
+            if len == 0 || start + len > words.len() {
                 continue;
             }
-            let end = start + alias_words.len();
-            if end > best_end || (end == best_end && alias_words.len() > best_len) {
+            if words[start..start + len] != alias_words[..] {
+                continue;
+            }
+            let end = start + len;
+            if end > best_end || (end == best_end && len > best_len) {
                 best_end = end;
-                best_len = alias_words.len();
+                best_len = len;
                 found.clear();
-                found.insert(id.clone());
-            } else if end == best_end && alias_words.len() == best_len {
-                found.insert(id.clone());
+                found.insert((*id).clone());
+            } else if end == best_end && len == best_len {
+                found.insert((*id).clone());
             }
         }
     }
@@ -568,33 +628,39 @@ fn resolve_last(phrase: &str, roster: &BTreeMap<String, String>) -> Option<Strin
 }
 
 /// An alias ending at the last word: `knowledge`, `back`, `Duncan Idaho`.
-fn resolve_tail(words: &[String], roster: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_tail(words: &[String], roster: &RosterIndex) -> Option<String> {
     let last = words.last()?;
     let mut best = 0usize;
     let mut found = BTreeSet::new();
-    for (alias, id) in roster {
-        let alias_words: Vec<&str> = alias.split_whitespace().collect();
-        if alias_words.is_empty() || alias_words.len() > words.len() {
+    // A matching alias starts at some word boundary inside `words`.
+    for start in 0..words.len() {
+        let Some(bucket) = roster.by_first.get(&words[start]) else {
             continue;
-        }
-        if alias_words.last() != Some(&last.as_str()) {
-            continue;
-        }
-        if words[words.len() - alias_words.len()..] != alias_words[..] {
-            continue;
-        }
-        if alias_words.len() > best {
-            best = alias_words.len();
-            found.clear();
-            found.insert(id.clone());
-        } else if alias_words.len() == best {
-            found.insert(id.clone());
+        };
+        for (alias_words, id) in bucket {
+            let len = alias_words.len();
+            if len == 0 || len > words.len() {
+                continue;
+            }
+            if alias_words.last() != Some(last) {
+                continue;
+            }
+            if words[words.len() - len..] != alias_words[..] {
+                continue;
+            }
+            if len > best {
+                best = len;
+                found.clear();
+                found.insert((*id).clone());
+            } else if len == best {
+                found.insert((*id).clone());
+            }
         }
     }
     (found.len() == 1).then(|| found.into_iter().next().unwrap())
 }
 
-fn resolve_np(sentence: &str, phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_np(sentence: &str, phrase: &str, roster: &RosterIndex) -> Option<String> {
     let words = region(phrase);
     if words.is_empty() {
         // A fronted PP or `As ...` clause: the subject is later in the phrase.
@@ -823,7 +889,7 @@ fn phrase_window<'a>(sentence: &'a str, phrase: &'a str) -> &'a str {
 fn resolve_object(
     sentence: &str,
     phrase: &str,
-    roster: &BTreeMap<String, String>,
+    roster: &RosterIndex,
     wordnet: &WordNet,
     verb: &str,
     _surface: &str,
@@ -857,13 +923,13 @@ fn resolve_object(
     resolve_phrase(&words.join(" "), roster)
 }
 
-fn resolve_by(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_by(phrase: &str, roster: &RosterIndex) -> Option<String> {
     resolve_phrase(phrase, roster)
 }
 
 fn reduced_passive(
     parse: &PatternParse,
-    roster: &BTreeMap<String, String>,
+    roster: &RosterIndex,
     wordnet: &WordNet,
 ) -> Option<(String, String)> {
     if parse.subject.split_whitespace().count() < 3 || !wordnet.verb_forms().contains(&parse.verb) {
@@ -886,34 +952,36 @@ fn reduced_passive(
     Some((agent, patient))
 }
 
-fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_phrase(phrase: &str, roster: &RosterIndex) -> Option<String> {
     let normalized = normalize_phrase(phrase);
     if normalized.is_empty() {
         return None;
     }
-    if let Some(id) = roster.get(&normalized) {
+    if let Some(id) = roster.map.get(&normalized) {
         return Some(id.clone());
     }
     let words: Vec<&str> = normalized.split_whitespace().collect();
     let mut best_len = 0usize;
     let mut found = BTreeSet::new();
-    for (alias, id) in roster {
-        let alias_words: Vec<&str> = alias.split_whitespace().collect();
-        if alias_words.is_empty() || alias_words.len() > words.len() {
+    for (start, word) in words.iter().enumerate() {
+        let Some(bucket) = roster.by_first.get(*word) else {
             continue;
-        }
-        if !words
-            .windows(alias_words.len())
-            .any(|window| window == alias_words.as_slice())
-        {
-            continue;
-        }
-        if alias_words.len() > best_len {
-            best_len = alias_words.len();
-            found.clear();
-            found.insert(id.clone());
-        } else if alias_words.len() == best_len {
-            found.insert(id.clone());
+        };
+        for (alias_words, id) in bucket {
+            let len = alias_words.len();
+            if len == 0 || start + len > words.len() {
+                continue;
+            }
+            if words[start..start + len] != alias_words[..] {
+                continue;
+            }
+            if len > best_len {
+                best_len = len;
+                found.clear();
+                found.insert((*id).clone());
+            } else if len == best_len {
+                found.insert((*id).clone());
+            }
         }
     }
     (found.len() == 1).then(|| found.into_iter().next().unwrap())

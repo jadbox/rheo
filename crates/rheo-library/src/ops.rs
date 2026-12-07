@@ -25,12 +25,12 @@ const PAGE_MARKER: char = '\u{c}';
 /// and re-embedded. If the corpus average length has drifted past
 /// `AVGDL_DRIFT_LIMIT`, the whole corpus is re-embedded under the new average.
 pub fn sync_entries(filter: Option<&str>) -> Result<SyncOutcome, String> {
-    sync(filter, false)
+    sync_loaded(filter, false).map(|(outcome, _ledger)| outcome)
 }
 
 /// Rebuild the ledger from scratch: refit `avgdl` and re-embed every document.
 pub fn reindex() -> Result<SyncOutcome, String> {
-    sync(None, true)
+    sync_loaded(None, true).map(|(outcome, _ledger)| outcome)
 }
 
 /// Remove every ledger record for an entry (a file name, or a folder name and
@@ -73,7 +73,10 @@ pub fn note_source(relpath: &str, source: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn sync(filter: Option<&str>, force_full: bool) -> Result<SyncOutcome, String> {
+fn sync_loaded(
+    filter: Option<&str>,
+    force_full: bool,
+) -> Result<(SyncOutcome, ledger::Ledger), String> {
     let entries = enumerate()?;
     let docs = collect_docs(&entries);
     // A full reindex rebuilds a corrupt ledger; an incremental sync reports it
@@ -220,8 +223,14 @@ fn sync(filter: Option<&str>, force_full: bool) -> Result<SyncOutcome, String> {
         outcome.removed = before - ledger.records.len();
     }
 
-    ledger::save_default(&ledger)?;
-    Ok(outcome)
+    // The ledger file is corpus-sized; rewriting it when nothing changed
+    // is the single largest cost of a stat-only sync. Save only on change
+    // (a full pass always saves: it refits the embedder config).
+    let dirty = full || outcome.embedded > 0 || outcome.removed > 0;
+    if dirty {
+        ledger::save_default(&ledger)?;
+    }
+    Ok((outcome, ledger))
 }
 
 /// A searchable record when text is available, otherwise a placeholder.
@@ -313,14 +322,14 @@ pub struct AskOutcome {
 
 /// Stat-sync the ledger, rank every searchable record, and return the winner.
 pub fn resolve_question(question: &str, top: usize) -> Result<AskOutcome, String> {
-    let outcome = sync_entries(None)?;
-    let ledger = ledger::load_default()?;
-    let searchable: Vec<LedgerRecord> = ledger
+    let (outcome, ledger) = sync_loaded(None, false)?;
+    let config = ledger.config.clone();
+    let path_by_relpath: BTreeMap<String, String> = ledger
         .records
-        .values()
-        .filter(|record| record.is_searchable())
-        .cloned()
+        .iter()
+        .map(|(relpath, record)| (relpath.clone(), record.abs_path.clone()))
         .collect();
+    let searchable: Vec<LedgerRecord> = ledger.records.into_values().collect();
 
     if searchable.is_empty() {
         // Nothing is text-embeddable. If the library has documents at all,
@@ -338,12 +347,15 @@ pub fn resolve_question(question: &str, top: usize) -> Result<AskOutcome, String
         );
     }
 
-    let ranked = bm25::query_ranked(&searchable, question, &ledger.config, top);
+    let ranked = bm25::query_ranked(&searchable, question, &config, top);
     let winner_relpath = ranked
         .first()
         .map(|(relpath, _)| relpath.clone())
         .ok_or_else(|| "ledger has no searchable documents".to_string())?;
-    let winner_path = record_path(&winner_relpath, &ledger)
+    let winner_path = path_by_relpath
+        .get(&winner_relpath)
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
         .or_else(|| resolve_relpath(&winner_relpath))
         .ok_or_else(|| {
             format!("library document `{winner_relpath}` is missing; run `rheo ls --index`")
@@ -354,13 +366,6 @@ pub fn resolve_question(question: &str, top: usize) -> Result<AskOutcome, String
         candidates: ranked,
         full_reindex: outcome.full_reindex,
     })
-}
-
-/// The absolute path recorded for a relpath, if it still exists.
-fn record_path(relpath: &str, ledger: &ledger::Ledger) -> Option<PathBuf> {
-    let record = ledger.records.get(relpath)?;
-    let path = PathBuf::from(&record.abs_path);
-    path.exists().then_some(path)
 }
 
 /// Rank the text documents inside an arbitrary folder for `question`.

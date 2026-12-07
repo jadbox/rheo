@@ -311,10 +311,28 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     // An event may be one of several serial predicates in a sentence, so the
     // event projection keeps the full parse set. A claim has one matrix verb
     // per clause, so the claim projection uses the noun-aware selector.
+    let profile = std::env::var_os("RHEO_PROFILE").is_some();
+    let stage = std::time::Instant::now();
     let examples = example_sentences(text);
+    if profile {
+        eprintln!("profile graph examples: {:?} ({} sentences)", stage.elapsed(), examples.len());
+    }
+    let stage = std::time::Instant::now();
     let event_parses = patterns::parse_text(text, &verbs);
+    if profile {
+        eprintln!("profile graph event_parse: {:?} ({} parses)", stage.elapsed(), event_parses.len());
+    }
+    let stage = std::time::Instant::now();
     let proposals = review::propose(&event_parses, wordnet, &roster);
+    if profile {
+        eprintln!("profile graph propose: {:?} ({} proposals)", stage.elapsed(), proposals.len());
+    }
+    let stage = std::time::Instant::now();
     let parses = patterns::parse_text_with_wordnet(text, &verbs, wordnet);
+    if profile {
+        eprintln!("profile graph claim_parse: {:?} ({} parses)", stage.elapsed(), parses.len());
+    }
+    let stage = std::time::Instant::now();
     // A predicate is schema-defined (`0002`). `RHEO_KINDS=a,b` extends the
     // declared set for a document that needs a domain verb; it never restores
     // the whole WordNet inventory.
@@ -350,6 +368,9 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             voice: proposal.voice,
             status: if speculative { "candidate" } else { "admitted" }.to_string(),
         });
+    }
+    if profile {
+        eprintln!("profile graph events: {:?}", stage.elapsed());
     }
     events.sort_by(|left, right| {
         left.page
