@@ -1885,14 +1885,29 @@ fn headword_entry_row(document: &str, term: &str, label: &str) -> Option<Row> {
                     }
                     let start_orig = map[pos].1;
                     let mut joined = trimmed[start_orig..].to_string();
-                    for next in lines.iter().skip(at + 1).take(6) {
-                        if joined_sentence_end(&joined).is_some() {
+                    // Join through the entry's opening sentences (up to
+                    // three), stopping at the next headword-shaped line:
+                    // a comparison side is the entry's opening, not only
+                    // its first fragment — shape, size, and seat follow
+                    // in the sentences after the headword definition.
+                    for next in lines.iter().skip(at + 1).take(10) {
+                        if sentence_end_count(&joined) >= 3 {
+                            break;
+                        }
+                        let next_folded = fold_apostrophes(next.trim());
+                        let mut parts = next_folded.splitn(2, ' ');
+                        let first = parts.next().unwrap_or("");
+                        let rest = parts.next().unwrap_or("").trim_start();
+                        if first.len() >= 2
+                            && first.chars().all(|ch| ch.is_alphanumeric())
+                            && rest.starts_with(['(', '['])
+                        {
                             break;
                         }
                         joined.push(' ');
                         joined.push_str(next.trim());
                     }
-                    let sentence = match joined_sentence_end(&joined) {
+                    let sentence = match nth_sentence_end(&joined, 3) {
                         Some(end) => joined[..end].to_string(),
                         None => joined,
                     };
@@ -1911,6 +1926,24 @@ fn headword_entry_row(document: &str, term: &str, label: &str) -> Option<Row> {
 
 /// The byte end (just past the terminator) of the first sentence in `text`:
 /// a `.`/`!`/`?` followed by whitespace and a capital, or at end of text.
+fn nth_sentence_end(text: &str, n: usize) -> Option<usize> {
+    let mut pos = 0;
+    for _ in 0..n {
+        pos += joined_sentence_end(&text[pos..])?;
+    }
+    Some(pos)
+}
+
+fn sentence_end_count(text: &str) -> usize {
+    let mut pos = 0;
+    let mut count = 0;
+    while let Some(rel) = joined_sentence_end(&text[pos..]) {
+        count += 1;
+        pos += rel;
+    }
+    count
+}
+
 fn joined_sentence_end(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     for (at, byte) in bytes.iter().enumerate() {
@@ -7157,6 +7190,30 @@ mod tests {
                 .contains("no feature in the profile is attested"),
             "{alien}"
         );
+    }
+
+    #[test]
+    fn a_comparison_side_reads_the_entry_opening() {
+        // Each side is the entry's opening (headword sentence plus the
+        // sentences that follow), so the contrast material — function,
+        // shape, seat — is present on both sides, not only the first
+        // fragment.
+        let document = "=== page 1 ===\n\
+            liver (liv'er) [A.S. lifer.] Hepar, jecur; the largest gland of the body.\n\
+            It weighs three pounds and lies under the diaphragm.\n\
+            kidney (kid'ney) [A.S. neere.] One of two organs which excrete urine.\n\
+            The kidneys are bean-shaped and lie on either side of the spine.\n";
+        let reply = term_comparison(
+            "what is the difference between liver and kidney?",
+            "what is the difference between liver and kidney?",
+            Some(document),
+            None,
+        )
+        .expect("comparison");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("weighs three pounds"), "{rendered}");
+        assert!(rendered.contains("bean-shaped"), "{rendered}");
+        assert!(rendered.contains("excrete urine"), "{rendered}");
     }
 
     #[test]
