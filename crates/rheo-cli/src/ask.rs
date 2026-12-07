@@ -1963,12 +1963,13 @@ fn resolve_essence_document(options: &Options, raw_phrase: &str) -> Option<PathB
             return Some(path);
         }
     }
-    // An explicit document is the scope: when the caller named a file (and
-    // it did not come from a library guess), a phrase naming some other
-    // library document does not hijack the ask. The library fallback also
-    // syncs the whole library ledger, which every `what is X` concept
-    // question would otherwise pay before reaching the reader.
-    if explicit.is_file() && options.library_entry.is_none() {
+    // A file is already the scope — named by the caller, or guessed from
+    // the library for a prompt-only ask (whose stem the check above already
+    // tested) — so a phrase naming some other library document does not
+    // hijack the ask. The fallback below also syncs the whole library
+    // ledger, which every `what is X` concept question would otherwise pay
+    // (twice, elapsed, on the prompt-only route) before reaching the reader.
+    if explicit.is_file() {
         return None;
     }
     if let Ok(outcome) = rheo_library::resolve_question(stemmed, 3)
