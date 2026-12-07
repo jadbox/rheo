@@ -65,6 +65,8 @@ The standing review laws live in [`AGENTS.md`](./AGENTS.md); the active design c
 
 ## Parked
 
+- **Subterm fold beyond the probe (measured 2026-12-07).** `op_coverage --subterm` landed: exactly one candidate (`any` fold ×5, refused on landing economics). The blocker is reader grain — the sentence reader quotes non-tail folds, the AST lens reads whole bodies only. Reactivate when the AST lens projects fold subterms inside larger bodies, then re-measure.
+
 - **The 25–50% essential-operation cut (0197)** — blocked on a user-named product with a redundant feature and a green suite (C7.519 survey: engine, `holonengine`, `clifford`, `dzoglang2d`, `axe`, and `implicatemodel` have none at the bar). Reactivate on that trigger, or on explicit authorization for the bounded `axe` Go package claim (outside the Rust adapter).
 
 - **The move calculus (Phase 0–6, Phase 2/3 repair search, `MoveLedger`)** — parked and archived at [`docs/archive/tasks-2026-12-04.md`](./docs/archive/tasks-2026-12-04.md); reactivate only with a named consumer and a frozen-span falsifier.
