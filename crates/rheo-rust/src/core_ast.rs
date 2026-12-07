@@ -67,10 +67,75 @@ pub fn lower_control_ast(source: &str, name: &str) -> Result<CoreIR, String> {
     let [only] = statements.as_slice() else {
         return Err("not a single control expression".to_string());
     };
-    let expr = if only.kind() == "expression_statement" {
-        only.named_child(0).unwrap_or(*only)
+    lower_control_node(*only, source)
+}
+
+/// Lower a multi-statement function block from tree-sitter-rust into
+/// structured `CoreIR::{Let, Loop, Branch, Seq}`. Succeeds only when the block
+/// contains at least one structured control node (`for`, `while`, or `match`),
+/// so trivial one-liners stay on the existing reader path.
+pub fn lower_block_ast(source: &str, name: &str) -> Result<CoreIR, String> {
+    let tree = tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let function = function_node(tree.root_node(), source, name)
+        .ok_or_else(|| format!("no function `{name}`"))?;
+    let body = function
+        .child_by_field_name("body")
+        .ok_or_else(|| "the function has no body".to_string())?;
+    let statements = named_children(body);
+    if statements.is_empty() {
+        return Err("empty block".to_string());
+    }
+    let mut has_control = false;
+    let mut lowered = Vec::with_capacity(statements.len());
+    for stmt in statements {
+        if let Ok(ir) = lower_control_node(stmt, source) {
+            has_control = true;
+            lowered.push(ir);
+        } else if stmt.kind() == "let_declaration" {
+            let pat = stmt
+                .child_by_field_name("pattern")
+                .map(|n| source[n.byte_range()].trim().to_string())
+                .unwrap_or_else(|| "_".to_string());
+            let val = stmt
+                .child_by_field_name("value")
+                .map(|n| {
+                    lower_control_node(n, source)
+                        .unwrap_or_else(|_| CoreIR::lit(source[n.byte_range()].trim().to_string()))
+                })
+                .unwrap_or_else(|| CoreIR::lit("()"));
+            if matches!(val.node, CoreNode::Loop(_) | CoreNode::Branch { .. }) {
+                has_control = true;
+            }
+            lowered.push(CoreIR {
+                node: CoreNode::Let {
+                    name: pat,
+                    value: Box::new(val),
+                    body: Box::new(CoreIR::lit("()")),
+                },
+                span: None,
+            });
+        } else {
+            lowered.push(CoreIR::lit(source[stmt.byte_range()].trim().to_string()));
+        }
+    }
+    if !has_control {
+        return Err("block has no structured control node".to_string());
+    }
+    if lowered.len() == 1 {
+        Ok(lowered.remove(0))
     } else {
-        *only
+        Ok(CoreIR {
+            node: CoreNode::Seq(lowered),
+            span: None,
+        })
+    }
+}
+
+fn lower_control_node(node: tree_sitter::Node<'_>, source: &str) -> Result<CoreIR, String> {
+    let expr = if node.kind() == "expression_statement" {
+        node.named_child(0).unwrap_or(node)
+    } else {
+        node
     };
     match expr.kind() {
         "for_expression" => {
@@ -1833,5 +1898,10 @@ mod control_ast_tests {
         let match_ir = lower_control_ast(match_src, "label").expect("match");
         assert!(matches!(match_ir.node, CoreNode::Branch { .. }), "{match_ir:?}");
         assert!(match_ir.key().contains("matches"), "{}", match_ir.key());
+
+        let block_src = "fn count_pos(xs: &[i32]) -> usize { let mut n = 0; for x in xs { if *x > 0 { n += 1; } } n }";
+        let block_ir = lower_block_ast(block_src, "count_pos").expect("block");
+        assert!(matches!(block_ir.node, CoreNode::Seq(_)), "{block_ir:?}");
+        assert!(block_ir.key().contains("for_in"), "{}", block_ir.key());
     }
 }

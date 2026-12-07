@@ -244,6 +244,17 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 core = Some(body.lower());
                 class = Class::Operation(op);
             }
+            // Upgrade opaque `Atom::Lit` or unbuilt bodies to structured
+            // `CoreIR::{Let, Loop, Branch, Seq}` via tree-sitter when `--ast`
+            // is enabled, so LGG and the e-graph see real control flow.
+            if ast
+                && core
+                    .as_ref()
+                    .is_none_or(|ir| matches!(ir.node, CoreNode::Atom(_)))
+                && let Ok(structured) = crate::core_ast::lower_block_ast(slice, &name)
+            {
+                core = Some(structured);
+            }
             let key = match &class {
                 Class::Operation(_) => body_key,
                 _ => None,
