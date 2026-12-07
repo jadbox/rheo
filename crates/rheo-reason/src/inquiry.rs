@@ -736,27 +736,34 @@ pub fn measure_assignments(
     pack: &crate::domain_pack::DomainPack,
     query: &str,
 ) -> Result<(usize, usize), Disconnect> {
-    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
-        detail: format!("query does not parse: {error:?}"),
-    })?;
-    if atom.negated || atom.args.iter().any(|arg| arg.is_var()) {
-        return Err(Disconnect::OutOfBound {
-            detail: "measure query must be a positive ground atom".into(),
-        });
-    }
-    let args: Vec<String> = atom.args.iter().map(|arg| arg.name().to_string()).collect();
+    let (pred, args) = ground_query(query, "measure")?;
     let survivors = assignments(problem, pack)?;
     let mut favourable = 0usize;
     for assignment in &survivors {
         let knowledge = assignment_knowledge(problem, pack, assignment)?;
         if matches!(
-            knowledge.answer(&crate::GroundAtom::new(atom.pred.clone(), args.clone())),
+            knowledge.answer(&crate::GroundAtom::new(pred.clone(), args.clone())),
             crate::Answer::Proven { .. }
         ) {
             favourable += 1;
         }
     }
     Ok((favourable, survivors.len()))
+}
+
+fn ground_query(query: &str, label: &str) -> Result<(String, Vec<String>), Disconnect> {
+    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("query does not parse: {error:?}"),
+    })?;
+    if atom.negated || atom.args.iter().any(|arg| arg.is_var()) {
+        return Err(Disconnect::OutOfBound {
+            detail: format!("{label} query must be a positive ground atom"),
+        });
+    }
+    Ok((
+        atom.pred,
+        atom.args.iter().map(|arg| arg.name().to_string()).collect(),
+    ))
 }
 
 /// Entailment over one world: the pack's rules plus the problem's premise
@@ -770,20 +777,100 @@ pub fn entails(
     pack: &crate::domain_pack::DomainPack,
     query: &str,
 ) -> Result<bool, Disconnect> {
-    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
-        detail: format!("query does not parse: {error:?}"),
-    })?;
-    if atom.negated || atom.args.iter().any(|arg| arg.is_var()) {
-        return Err(Disconnect::OutOfBound {
-            detail: "entailment query must be a positive ground atom".into(),
-        });
-    }
-    let args: Vec<String> = atom.args.iter().map(|arg| arg.name().to_string()).collect();
+    let (pred, args) = ground_query(query, "entailment")?;
     let knowledge = assignment_knowledge(problem, pack, &Assignment::new())?;
     Ok(matches!(
-        knowledge.answer(&crate::GroundAtom::new(atom.pred.clone(), args)),
+        knowledge.answer(&crate::GroundAtom::new(pred, args)),
         crate::Answer::Proven { .. }
     ))
+}
+
+/// Conditional measure: worlds ∩ evidence. The evidence atoms are a
+/// disjunction of observations (a goat behind the opened door is
+/// `position_of(goat_a, d3)` or `position_of(goat_b, d3)` — the goats are
+/// indistinguishable to the observer); an empty evidence list is no
+/// filter. Returns exact `(favourable, filtered_total)` counts over the
+/// surviving worlds that pass the filter. Which worlds the actor can see
+/// is the caller's declared filter, never engine intuition.
+pub fn measure_filtered(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    evidence: &[&str],
+    query: &str,
+) -> Result<(usize, usize), Disconnect> {
+    let (pred, args) = ground_query(query, "measure")?;
+    let mut evidence_atoms: Vec<(String, Vec<String>)> = Vec::new();
+    for observation in evidence {
+        evidence_atoms.push(ground_query(observation, "evidence")?);
+    }
+    let survivors = assignments(problem, pack)?;
+    let mut favourable = 0usize;
+    let mut filtered = 0usize;
+    for assignment in &survivors {
+        let knowledge = assignment_knowledge(problem, pack, assignment)?;
+        let passes = evidence_atoms.is_empty()
+            || evidence_atoms.iter().any(|(epred, eargs)| {
+                matches!(
+                    knowledge.answer(&crate::GroundAtom::new(epred.clone(), eargs.clone())),
+                    crate::Answer::Proven { .. }
+                )
+            });
+        if !passes {
+            continue;
+        }
+        filtered += 1;
+        if matches!(
+            knowledge.answer(&crate::GroundAtom::new(pred.clone(), args.clone())),
+            crate::Answer::Proven { .. }
+        ) {
+            favourable += 1;
+        }
+    }
+    Ok((favourable, filtered))
+}
+
+/// A `should` under uncertainty is decided only by a stated preference:
+/// the pack derives `chosen(actor, option)` exactly when a `prefers`
+/// premise names the option. No preference premise is a normative gap
+/// (the one typed Next asks for the value premise); several preferred
+/// options diverge. The engine never smuggles a risk preference or a
+/// moral rule of its own.
+pub fn normative_choice(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    actor: &str,
+    options: &[&str],
+) -> Result<String, Disconnect> {
+    if !crate::block::identifier(actor)
+        || options
+            .iter()
+            .any(|option| !crate::block::identifier(option))
+    {
+        return Err(Disconnect::OutOfBound {
+            detail: "normative actor and options must be plain identifiers".into(),
+        });
+    }
+    let mut chosen: Vec<String> = Vec::new();
+    for option in options {
+        if entails(problem, pack, &format!("chosen({actor}, {option})"))? {
+            chosen.push(option.to_string());
+        }
+    }
+    match chosen.len() {
+        1 => Ok(chosen.into_iter().next().expect("one chosen")),
+        0 => Err(Disconnect::NormativeGap {
+            detail: format!(
+                "no stated preference of {actor} among {}; a should under uncertainty needs a value premise",
+                options.join(", ")
+            ),
+        }),
+        _ => Err(Disconnect::Divergence {
+            detail: format!(
+                "{actor} prefers several options ({}); the premises state no criterion to choose among them",
+                chosen.join(", ")
+            ),
+        }),
+    }
 }
 
 /// One option's admitted capability for a goal verb, with the lexicon span
@@ -2059,6 +2146,89 @@ mod tests {
         assert_eq!(
             entails(&chain, &pack, "is_a(?x, mortal)").map_err(|d| d.kind()),
             Err("out_of_bound")
+        );
+    }
+
+    fn normative_pack() -> crate::domain_pack::DomainPack {
+        use crate::domain_pack::{DomainPack, PackParts, Relation, RuleDecl};
+        let rel = |name: &str, arity: usize, span: &str| Relation {
+            name: name.into(),
+            arity,
+            span: span.into(),
+        };
+        let relations = vec![
+            rel("chosen", 2, "pack:normative:0"),
+            rel("prefers", 2, "pack:normative:1"),
+            rel("option", 1, "pack:normative:2"),
+        ];
+        let rules = vec![RuleDecl {
+            text: "chosen(?a, ?o) :- prefers(?a, ?o), option(?o)".into(),
+            span: "pack:normative:3".into(),
+            premise: String::new(),
+            conclusion: String::new(),
+        }];
+        DomainPack::compile_parts(
+            "normative",
+            &PackParts {
+                relations: &relations,
+                rules: &rules,
+                ..PackParts::default()
+            },
+        )
+        .expect("normative pack")
+    }
+
+    #[test]
+    fn evidence_filters_worlds_and_a_missing_preference_is_a_normative_gap() {
+        let pack = orientation_pack();
+        let boxes = AssignmentProblem {
+            entities: ["prize".into(), "token1".into(), "token2".into()].to_vec(),
+            slots: ["box1".into(), "box2".into(), "box3".into()].to_vec(),
+            premises: Vec::new(),
+            constraints: Vec::new(),
+        };
+        // Unrevealed: the prize is in box2 in 2 of the 6 equally likely worlds.
+        assert_eq!(
+            measure_filtered(&boxes, &pack, &[], "position_of(prize, box2)").expect("unfiltered"),
+            (2, 6)
+        );
+        // Twin: box3 is opened and empty; the surviving worlds halve the
+        // measure to 2 of 4, because the observation filters them.
+        assert_eq!(
+            measure_filtered(
+                &boxes,
+                &pack,
+                &["position_of(prize, box1)", "position_of(prize, box2)"],
+                "position_of(prize, box2)",
+            )
+            .expect("filtered"),
+            (2, 4)
+        );
+        let pack = normative_pack();
+        let undecided = deduction_problem(&[("option", &["switch"]), ("option", &["stay"])]);
+        let gap = normative_choice(&undecided, &pack, "agent", &["switch", "stay"])
+            .expect_err("no value premise");
+        assert_eq!(gap.kind(), "normative_gap", "{gap:?}");
+        assert!(matches!(next_for(&gap), NextStep::Question(_)), "{gap:?}");
+        let decided = deduction_problem(&[
+            ("option", &["switch"]),
+            ("option", &["stay"]),
+            ("prefers", &["agent", "switch"]),
+        ]);
+        assert_eq!(
+            normative_choice(&decided, &pack, "agent", &["switch", "stay"]).expect("chosen"),
+            "switch"
+        );
+        let conflicted = deduction_problem(&[
+            ("option", &["switch"]),
+            ("option", &["stay"]),
+            ("prefers", &["agent", "switch"]),
+            ("prefers", &["agent", "stay"]),
+        ]);
+        assert_eq!(
+            normative_choice(&conflicted, &pack, "agent", &["switch", "stay"])
+                .map_err(|d| d.kind()),
+            Err("divergence")
         );
     }
 

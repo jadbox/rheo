@@ -338,6 +338,88 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     "{id}"
                 );
             }
+            "epistemic" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let pack_text = std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                    .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let pack = DomainPack::parse(&pack_text).expect("epistemic pack parses");
+                let strings = |value: &Value| -> Vec<String> {
+                    value
+                        .as_array()
+                        .expect("string array")
+                        .iter()
+                        .map(|v| v.as_str().expect("string").to_string())
+                        .collect()
+                };
+                let atoms = |value: &Value| -> Vec<(String, Vec<String>)> {
+                    value
+                        .as_array()
+                        .expect("atoms")
+                        .iter()
+                        .map(|row| {
+                            let row = row.as_array().expect("atom row");
+                            (row[0].as_str().expect("pred").to_string(), strings(&row[1]))
+                        })
+                        .collect()
+                };
+                if let Some(evidence) = item.get("evidence") {
+                    let problem = AssignmentProblem {
+                        entities: strings(&item["entities"]),
+                        slots: strings(&item["slots"]),
+                        premises: atoms(&item["premises"]),
+                        constraints: atoms(&item["constraints"]),
+                    };
+                    let evidence: Vec<String> = strings(evidence);
+                    let evidence_refs: Vec<&str> = evidence.iter().map(|s| s.as_str()).collect();
+                    let query = item["query"].as_str().expect("query");
+                    let measured = rheo_reason::inquiry::measure_filtered(
+                        &problem,
+                        &pack,
+                        &evidence_refs,
+                        query,
+                    )
+                    .unwrap_or_else(|d| panic!("{id}: filtered measure failed: {d:?}"));
+                    let expected = (
+                        item["expected"]["favourable"].as_u64().expect("favourable") as usize,
+                        item["expected"]["total"].as_u64().expect("total") as usize,
+                    );
+                    assert_eq!(measured, expected, "{id}");
+                } else {
+                    let problem = AssignmentProblem {
+                        entities: Vec::new(),
+                        slots: Vec::new(),
+                        premises: atoms(&item["premises"]),
+                        constraints: Vec::new(),
+                    };
+                    let actor = item["actor"].as_str().expect("actor");
+                    let options = strings(&item["options"]);
+                    let option_refs: Vec<&str> = options.iter().map(|s| s.as_str()).collect();
+                    let outcome = rheo_reason::inquiry::normative_choice(
+                        &problem,
+                        &pack,
+                        actor,
+                        &option_refs,
+                    );
+                    let expected = &item["expected"];
+                    if let Some(choice) = expected["choice"].as_str() {
+                        assert_eq!(outcome.expect("stated choice"), choice, "{id}");
+                    } else {
+                        let disconnect = outcome.expect_err("no value premise");
+                        assert_eq!(
+                            disconnect.kind(),
+                            expected["kind"].as_str().expect("kind"),
+                            "{id}: {disconnect:?}"
+                        );
+                        assert!(
+                            matches!(
+                                rheo_reason::inquiry::next_for(&disconnect),
+                                rheo_reason::inquiry::NextStep::Question(_)
+                            ),
+                            "{id}: {disconnect:?}"
+                        );
+                    }
+                }
+            }
             "affordance" => {
                 let Some(lexicon) = lexicon.as_ref() else {
                     if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
@@ -422,6 +504,10 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     assert!(counts.get("measure").is_some_and(|n| *n >= 5), "{counts:?}");
     assert!(
         counts.get("deduction").is_some_and(|n| *n >= 7),
+        "{counts:?}"
+    );
+    assert!(
+        counts.get("epistemic").is_some_and(|n| *n >= 6),
         "{counts:?}"
     );
 }

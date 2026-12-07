@@ -1,0 +1,16 @@
+# domain-pack normative
+# hash 5316393c5b4ee7fa
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred chosen(entity, entity).
+pred option(entity).
+pred prefers(entity, entity).
+rule @src("pack:normative:3") chosen(?a, ?o) :- prefers(?a, ?o), option(?o).
