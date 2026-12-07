@@ -589,6 +589,33 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
 /// Prints the winner to stderr; the ranked list is diagnostic and only shown
 /// when `verbose` (`--explain`/`--why`). `top` limits how many candidates are
 /// shown (never the winner).
+/// The retrieval hint for a library guess: the question's content words
+/// without its interrogative frame (`what is the difference between …`,
+/// `how does … differ from …`). BM25 over the framed question can crown a
+/// book that merely relishes the frame's rhetoric (`difference between`)
+/// over the document that defines the content words; the frame carries no
+/// retrieval signal, so it is dropped before ranking.
+fn retrieval_hint(question: &str) -> String {
+    const FRAME: &[&str] = &[
+        "what", "is", "are", "was", "were", "the", "a", "an", "difference", "between", "how",
+        "does", "do", "differ", "differs", "different", "from", "to", "compare", "tell", "me",
+        "about", "define", "please", "say", "says", "and", "or", "of", "in", "on", "for", "with",
+    ];
+    let hint: Vec<String> = question
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_lowercase()
+        })
+        .filter(|word| !word.is_empty() && !FRAME.contains(&word.as_str()))
+        .collect();
+    if hint.is_empty() {
+        question.to_string()
+    } else {
+        hint.join(" ")
+    }
+}
+
 pub(crate) fn resolve_for_question(
     question: &str,
     top: usize,
@@ -597,7 +624,7 @@ pub(crate) fn resolve_for_question(
     quiet: bool,
 ) -> Result<(String, String), String> {
     convert_missing_folder_pdfs(cache_dir);
-    let outcome = lib::resolve_question(question, top)?;
+    let outcome = lib::resolve_question(&retrieval_hint(question), top)?;
     print_candidates(&outcome, verbose, quiet);
     Ok((
         outcome.winner_path.display().to_string(),
@@ -827,6 +854,23 @@ fn symlink_dir(_target: &Path, link: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retrieval_hint_drops_the_interrogative_frame() {
+        // The frame's rhetoric (`difference between`, the conjunction) can
+        // outrank the content words in BM25 length normalization and crown
+        // the wrong book; the guess ranks content words only.
+        assert_eq!(
+            retrieval_hint("What is the difference between the liver and the kidney?"),
+            "liver kidney"
+        );
+        assert_eq!(
+            retrieval_hint("how does dialysis differ from kidney transplant?"),
+            "dialysis kidney transplant"
+        );
+        assert_eq!(retrieval_hint("What is cancer?"), "cancer");
+        assert_eq!(retrieval_hint(""), "");
+    }
 
     #[test]
     fn sanitize_name_keeps_alnum_dash_underscore() {
