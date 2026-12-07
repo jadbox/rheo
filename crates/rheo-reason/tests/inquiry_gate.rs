@@ -301,6 +301,43 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     assert_eq!(total as u64, cost, "{id}");
                 }
             }
+            "deduction" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let pack_text = std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                    .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let pack = DomainPack::parse(&pack_text).expect("deduction pack parses");
+                let premises: Vec<(String, Vec<String>)> = item["premises"]
+                    .as_array()
+                    .expect("premises")
+                    .iter()
+                    .map(|row| {
+                        let row = row.as_array().expect("premise row");
+                        (
+                            row[0].as_str().expect("pred").to_string(),
+                            row[1]
+                                .as_array()
+                                .expect("premise args")
+                                .iter()
+                                .map(|arg| arg.as_str().expect("arg").to_string())
+                                .collect(),
+                        )
+                    })
+                    .collect();
+                let problem = AssignmentProblem {
+                    entities: Vec::new(),
+                    slots: Vec::new(),
+                    premises,
+                    constraints: Vec::new(),
+                };
+                let query = item["query"].as_str().expect("query");
+                let proven = rheo_reason::inquiry::entails(&problem, &pack, query)
+                    .unwrap_or_else(|d| panic!("{id}: entailment failed: {d:?}"));
+                assert_eq!(
+                    proven,
+                    item["expected"]["proven"].as_bool().expect("proven"),
+                    "{id}"
+                );
+            }
             "affordance" => {
                 let Some(lexicon) = lexicon.as_ref() else {
                     if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
@@ -383,4 +420,8 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         "{counts:?}"
     );
     assert!(counts.get("measure").is_some_and(|n| *n >= 5), "{counts:?}");
+    assert!(
+        counts.get("deduction").is_some_and(|n| *n >= 7),
+        "{counts:?}"
+    );
 }

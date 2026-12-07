@@ -1,0 +1,18 @@
+# domain-pack logic
+# hash 90977d7f57990f2f
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred conditional(entity, entity).
+pred has(entity, entity).
+pred holds(entity).
+rule @src("pack:logic:5") has(?x, ?p) :- is_a(?x, ?y), has(?y, ?p).
+rule @src("pack:logic:6") holds(?s) :- conditional(?c, ?s), holds(?c).
+rule @src("pack:logic:4") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).

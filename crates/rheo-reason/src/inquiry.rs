@@ -759,6 +759,33 @@ pub fn measure_assignments(
     Ok((favourable, survivors.len()))
 }
 
+/// Entailment over one world: the pack's rules plus the problem's premise
+/// facts, and whether the closure proves the (positive, ground) query.
+/// This is the Entail projection of the inquiry law — story-logic
+/// deductions are pack rules over premise facts, never a second prover.
+/// A fallacious argument (affirming the consequent) is simply not proven:
+/// no rule fires, so the answer flips with the premises, not with a label.
+pub fn entails(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    query: &str,
+) -> Result<bool, Disconnect> {
+    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("query does not parse: {error:?}"),
+    })?;
+    if atom.negated || atom.args.iter().any(|arg| arg.is_var()) {
+        return Err(Disconnect::OutOfBound {
+            detail: "entailment query must be a positive ground atom".into(),
+        });
+    }
+    let args: Vec<String> = atom.args.iter().map(|arg| arg.name().to_string()).collect();
+    let knowledge = assignment_knowledge(problem, pack, &Assignment::new())?;
+    Ok(matches!(
+        knowledge.answer(&crate::GroundAtom::new(atom.pred.clone(), args)),
+        crate::Answer::Proven { .. }
+    ))
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -1950,6 +1977,89 @@ mod tests {
         );
         assert_eq!(parse_similarity_question("Who was possessed?"), None);
         assert_eq!(parse_similarity_question("Why is the sky blue?"), None);
+    }
+
+    fn logic_pack() -> crate::domain_pack::DomainPack {
+        use crate::domain_pack::{DomainPack, PackParts, Relation, RuleDecl};
+        let rel = |name: &str, arity: usize, span: &str| Relation {
+            name: name.into(),
+            arity,
+            span: span.into(),
+        };
+        let relations = vec![
+            rel("has", 2, "pack:logic:1"),
+            rel("conditional", 2, "pack:logic:2"),
+            rel("holds", 1, "pack:logic:3"),
+        ];
+        let rule = |text: &str, span: &str| RuleDecl {
+            text: text.into(),
+            span: span.into(),
+            premise: String::new(),
+            conclusion: String::new(),
+        };
+        let rules = vec![
+            rule("is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z)", "pack:logic:4"),
+            rule("has(?x, ?p) :- is_a(?x, ?y), has(?y, ?p)", "pack:logic:5"),
+            rule(
+                "holds(?s) :- conditional(?c, ?s), holds(?c)",
+                "pack:logic:6",
+            ),
+        ];
+        DomainPack::compile_parts(
+            "logic",
+            &PackParts {
+                relations: &relations,
+                rules: &rules,
+                ..PackParts::default()
+            },
+        )
+        .expect("logic pack")
+    }
+
+    fn deduction_problem(premises: &[(&str, &[&str])]) -> AssignmentProblem {
+        AssignmentProblem {
+            entities: Vec::new(),
+            slots: Vec::new(),
+            premises: premises
+                .iter()
+                .map(|(pred, args)| {
+                    (
+                        pred.to_string(),
+                        args.iter().map(|a| a.to_string()).collect(),
+                    )
+                })
+                .collect(),
+            constraints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn entailment_follows_the_premises_and_the_fallacy_does_not_fire() {
+        let pack = logic_pack();
+        let chain =
+            deduction_problem(&[("is_a", &["socrates", "man"]), ("is_a", &["man", "mortal"])]);
+        assert!(entails(&chain, &pack, "is_a(socrates, mortal)").expect("chain"));
+        // Twin: drop the bridge premise and the conclusion no longer follows.
+        let broken = deduction_problem(&[("is_a", &["socrates", "man"])]);
+        assert!(!entails(&broken, &pack, "is_a(socrates, mortal)").expect("broken chain"));
+        let winged =
+            deduction_problem(&[("is_a", &["eagle", "bird"]), ("has", &["bird", "feathers"])]);
+        assert!(entails(&winged, &pack, "has(eagle, feathers)").expect("inheritance"));
+        let modus_ponens = deduction_problem(&[
+            ("conditional", &["tank_full", "pump_off"]),
+            ("holds", &["tank_full"]),
+        ]);
+        assert!(entails(&modus_ponens, &pack, "holds(pump_off)").expect("modus ponens"));
+        // Fallacy control: affirming the consequent proves nothing.
+        let fallacy = deduction_problem(&[
+            ("conditional", &["tank_full", "pump_off"]),
+            ("holds", &["pump_off"]),
+        ]);
+        assert!(!entails(&fallacy, &pack, "holds(tank_full)").expect("fallacy"));
+        assert_eq!(
+            entails(&chain, &pack, "is_a(?x, mortal)").map_err(|d| d.kind()),
+            Err("out_of_bound")
+        );
     }
 
     fn all_guards() -> crate::egraph::Guards {
