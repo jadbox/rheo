@@ -1027,10 +1027,21 @@ fn term_comparison_scope(
                 .find_map(|article| side.strip_prefix(article))
                 .unwrap_or(side)
                 .trim();
+            // Only a row that is about the side counts: term-headed (its
+            // entry) or term as clause subject. A fallback passage row
+            // labelled with the term can be a substring accident in an
+            // unrelated book (`liver` in `delivered`).
+            let folded_term = super::fold_separators(&super::fold_apostrophes(term));
+            let about_side = |sentence: &str| {
+                let lower = super::fold_separators(&super::fold_apostrophes(sentence));
+                lower.starts_with(&folded_term) || super::subject_clause(&lower, &folded_term)
+            };
             let mut found: Option<(usize, ScopeWitness)> = None;
             for (member_at, reply) in &fallbacks {
                 if let Verdict::Passages { rows, .. } = &reply.verdict
-                    && let Some(row) = rows.iter().find(|row| row.label == term)
+                    && let Some(row) = rows
+                        .iter()
+                        .find(|row| row.label == term && about_side(&row.sentence))
                 {
                     found = Some((
                         *member_at,

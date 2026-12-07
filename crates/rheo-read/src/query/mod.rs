@@ -1766,7 +1766,7 @@ fn contrast_cued(sentence: &str) -> bool {
         " on the other hand",
     ]
     .iter()
-    .any(|cue| lower.contains(cue))
+    .any(|cue| lower.contains(cue) || lower.starts_with(cue.trim_start()))
 }
 
 fn parallel_clauses(sentence: &str, left: &str, right: &str) -> bool {
@@ -1795,58 +1795,61 @@ fn headword_entry_row(document: &str, term: &str, label: &str) -> Option<Row> {
         return None;
     }
     for line_start_only in [true, false] {
-    for page in crate::reader::pages(document) {
-        let lines: Vec<&str> = page.text.lines().collect();
-        for (at, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            // Fold apostrophes/case as `fold_apostrophes` does, keeping a
-            // folded-byte -> original-byte map so the row quotes the source.
-            let mut folded = String::with_capacity(trimmed.len());
-            let mut map: Vec<(usize, usize)> = Vec::new();
-            for (oi, ch) in trimmed.char_indices() {
-                if matches!(ch, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}') {
-                    continue;
-                }
-                for lc in ch.to_lowercase() {
-                    map.push((folded.len(), oi));
-                    folded.push(lc);
-                }
-            }
-            for (pos, _) in folded.match_indices(&folded_term) {
-                let before_ok = pos == 0
-                    || !folded[..pos]
-                        .chars()
-                        .next_back()
-                        .is_some_and(|ch| ch.is_alphanumeric());
-                let after = folded[pos + folded_term.len()..].trim_start();
-                if !before_ok || !after.starts_with(['(', '[']) {
-                    continue;
-                }
-                if line_start_only && pos != 0 {
-                    continue;
-                }
-                let start_orig = map[pos].1;
-                let mut joined = trimmed[start_orig..].to_string();
-                for next in lines.iter().skip(at + 1).take(6) {
-                    if joined_sentence_end(&joined).is_some() {
-                        break;
+        for page in crate::reader::pages(document) {
+            let lines: Vec<&str> = page.text.lines().collect();
+            for (at, line) in lines.iter().enumerate() {
+                let trimmed = line.trim();
+                // Fold apostrophes/case as `fold_apostrophes` does, keeping a
+                // folded-byte -> original-byte map so the row quotes the source.
+                let mut folded = String::with_capacity(trimmed.len());
+                let mut map: Vec<(usize, usize)> = Vec::new();
+                for (oi, ch) in trimmed.char_indices() {
+                    if matches!(
+                        ch,
+                        '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}'
+                    ) {
+                        continue;
                     }
-                    joined.push(' ');
-                    joined.push_str(next.trim());
+                    for lc in ch.to_lowercase() {
+                        map.push((folded.len(), oi));
+                        folded.push(lc);
+                    }
                 }
-                let sentence = match joined_sentence_end(&joined) {
-                    Some(end) => joined[..end].to_string(),
-                    None => joined,
-                };
-                return Some(Row {
-                    label: label.to_string(),
-                    page: page.number,
-                    sentence: clean(&sentence),
-                    proof: None,
-                });
+                for (pos, _) in folded.match_indices(&folded_term) {
+                    let before_ok = pos == 0
+                        || !folded[..pos]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|ch| ch.is_alphanumeric());
+                    let after = folded[pos + folded_term.len()..].trim_start();
+                    if !before_ok || !after.starts_with(['(', '[']) {
+                        continue;
+                    }
+                    if line_start_only && pos != 0 {
+                        continue;
+                    }
+                    let start_orig = map[pos].1;
+                    let mut joined = trimmed[start_orig..].to_string();
+                    for next in lines.iter().skip(at + 1).take(6) {
+                        if joined_sentence_end(&joined).is_some() {
+                            break;
+                        }
+                        joined.push(' ');
+                        joined.push_str(next.trim());
+                    }
+                    let sentence = match joined_sentence_end(&joined) {
+                        Some(end) => joined[..end].to_string(),
+                        None => joined,
+                    };
+                    return Some(Row {
+                        label: label.to_string(),
+                        page: page.number,
+                        sentence: clean(&sentence),
+                        proof: None,
+                    });
+                }
             }
         }
-    }
     }
     None
 }
@@ -1863,10 +1866,7 @@ fn joined_sentence_end(text: &str) -> Option<usize> {
         // a capital letter preceded by space/start and followed by `.`.
         if *byte == b'.' {
             let before = text[..at].chars().next_back();
-            let before_before = text[..at]
-                .chars()
-                .rev()
-                .nth(1);
+            let before_before = text[..at].chars().rev().nth(1);
             if before.is_some_and(|ch| ch.is_uppercase())
                 && before_before.is_none_or(|ch| ch.is_whitespace() || matches!(ch, '(' | '['))
             {
@@ -1878,7 +1878,10 @@ fn joined_sentence_end(text: &str) -> Option<usize> {
             next += 1;
         }
         if next >= bytes.len()
-            || text[next..].chars().next().is_some_and(|ch| ch.is_uppercase())
+            || text[next..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_uppercase())
         {
             return Some(at + 1);
         }
