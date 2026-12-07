@@ -203,6 +203,45 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     strings(&item["expected"]["answers"]).into_iter().collect();
                 assert_eq!(answers, expected, "{id}");
             }
+            "measure" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let pack_text = std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                    .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let pack = DomainPack::parse(&pack_text).expect("measure pack parses");
+                let strings = |value: &Value| -> Vec<String> {
+                    value
+                        .as_array()
+                        .expect("string array")
+                        .iter()
+                        .map(|v| v.as_str().expect("string").to_string())
+                        .collect()
+                };
+                let atoms = |value: &Value| -> Vec<(String, Vec<String>)> {
+                    value
+                        .as_array()
+                        .expect("atoms")
+                        .iter()
+                        .map(|row| {
+                            let row = row.as_array().expect("atom row");
+                            (row[0].as_str().expect("pred").to_string(), strings(&row[1]))
+                        })
+                        .collect()
+                };
+                let problem = AssignmentProblem {
+                    entities: strings(&item["entities"]),
+                    slots: strings(&item["slots"]),
+                    premises: atoms(&item["premises"]),
+                    constraints: atoms(&item["constraints"]),
+                };
+                let query = item["query"].as_str().expect("query");
+                let measured = rheo_reason::inquiry::measure_assignments(&problem, &pack, query)
+                    .unwrap_or_else(|d| panic!("{id}: measure failed: {d:?}"));
+                let expected = (
+                    item["expected"]["favourable"].as_u64().expect("favourable") as usize,
+                    item["expected"]["total"].as_u64().expect("total") as usize,
+                );
+                assert_eq!(measured, expected, "{id}");
+            }
             "plan" => {
                 let pack_file = item["pack"].as_str().expect("pack");
                 let program_text =
@@ -343,4 +382,5 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         counts.get("affordance").is_some_and(|n| *n >= 40),
         "{counts:?}"
     );
+    assert!(counts.get("measure").is_some_and(|n| *n >= 5), "{counts:?}");
 }

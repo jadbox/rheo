@@ -726,6 +726,39 @@ pub fn projected_answers(
     Ok(answers)
 }
 
+/// The measure of a ground query over the surviving worlds: exact
+/// `(favourable, total)` counts, never a floating probability. A world is
+/// favourable when its own knowledge proves the query, so conditional
+/// measures (worlds ∩ evidence) are the same projection over a filtered
+/// survivor set. The host owns the arithmetic; the engine owns each world.
+pub fn measure_assignments(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    query: &str,
+) -> Result<(usize, usize), Disconnect> {
+    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("query does not parse: {error:?}"),
+    })?;
+    if atom.negated || atom.args.iter().any(|arg| arg.is_var()) {
+        return Err(Disconnect::OutOfBound {
+            detail: "measure query must be a positive ground atom".into(),
+        });
+    }
+    let args: Vec<String> = atom.args.iter().map(|arg| arg.name().to_string()).collect();
+    let survivors = assignments(problem, pack)?;
+    let mut favourable = 0usize;
+    for assignment in &survivors {
+        let knowledge = assignment_knowledge(problem, pack, assignment)?;
+        if matches!(
+            knowledge.answer(&crate::GroundAtom::new(atom.pred.clone(), args.clone())),
+            crate::Answer::Proven { .. }
+        ) {
+            favourable += 1;
+        }
+    }
+    Ok((favourable, survivors.len()))
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -1731,6 +1764,57 @@ mod tests {
         let flipped = projected_answers(&right_chain, &pack, "immediate_left_of(?x, alan)")
             .expect("twin projection");
         assert_eq!(flipped, vec!["bob".to_string()].into_iter().collect());
+    }
+
+    #[test]
+    fn measure_counts_favourable_worlds_exactly_and_the_twin_flips() {
+        let pack = orientation_pack();
+        let chain = circle_problem(false);
+        assert_eq!(
+            measure_assignments(&chain, &pack, "immediate_left_of(emily, alan)").expect("measure"),
+            (5, 5)
+        );
+        assert_eq!(
+            measure_assignments(&chain, &pack, "immediate_right_of(emily, alan)")
+                .expect("twin measure"),
+            (0, 5)
+        );
+        // Unconstrained 4-cycle: adjacency is 16 of 24 worlds; stating the
+        // left relation filters survivors to the 8 where adjacency holds.
+        let slots: Vec<String> = (0..4).map(|i| format!("s{i}")).collect();
+        let premises: Vec<(String, Vec<String>)> = slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                (
+                    "succ".into(),
+                    vec![slot.clone(), slots[(i + 1) % 4].clone()],
+                )
+            })
+            .collect();
+        let open = AssignmentProblem {
+            entities: ["a".into(), "b".into(), "c".into(), "d".into()].to_vec(),
+            slots: slots.clone(),
+            premises: premises.clone(),
+            constraints: Vec::new(),
+        };
+        assert_eq!(
+            measure_assignments(&open, &pack, "next_to(a, b)").expect("open measure"),
+            (16, 24)
+        );
+        let stated = AssignmentProblem {
+            constraints: vec![("immediate_left_of".into(), vec!["a".into(), "b".into()])],
+            ..open.clone()
+        };
+        assert_eq!(
+            measure_assignments(&stated, &pack, "next_to(a, b)").expect("stated measure"),
+            (8, 8)
+        );
+        // A variable query is out of bound for a measure, never averaged.
+        assert_eq!(
+            measure_assignments(&open, &pack, "next_to(?x, b)").map_err(|d| d.kind()),
+            Err("out_of_bound")
+        );
     }
 
     #[test]
