@@ -56,7 +56,10 @@ fn a_three_count_body_chains_to_one_fused_traversal() {
         .iter()
         .find(|fact| fact.name == "counts3")
         .expect("the three-count body is accepted");
-    let term = fact.fusion.as_ref().expect("a three-count run has a fusion site");
+    let term = fact
+        .fusion
+        .as_ref()
+        .expect("a three-count run has a fusion site");
     let mut graph = rheo_reason::egraph::EGraph::new();
     let root = graph.add(term);
     assert!(graph.saturate_fusion(fact.fusion_guards, 8) >= 2);
@@ -100,7 +103,9 @@ fn a_two_count_body_has_a_fusion_site_the_axiom_proves() {
     let mut raw = rheo_reason::egraph::EGraph::new();
     let raw_root = raw.add(&core);
     assert_eq!(raw.apply_banana_split(fact.fusion_guards), 0);
-    assert!(!matches!(raw.extract(raw_root).expect("extract").node, Node::App { ref op, .. } if op == "fused"));
+    assert!(
+        !matches!(raw.extract(raw_root).expect("extract").node, Node::App { ref op, .. } if op == "fused")
+    );
 }
 
 #[test]
@@ -181,7 +186,10 @@ fn a_predicate_and_value_pair_generalizes_to_one_fold() {
     assert_eq!(rheo_reason::anti_unify::apply(&g.term, &g.right), b);
     let term = format!("{:?}", g.term);
     assert!(term.contains("?0"), "{term}");
-    assert!(term.contains("?1"), "the value is the second parameter: {term}");
+    assert!(
+        term.contains("?1"),
+        "the value is the second parameter: {term}"
+    );
 }
 
 fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census::BodyFact {
@@ -233,7 +241,10 @@ fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
     assert!(receipt.restores, "{receipt:?}");
     assert_eq!(receipt.skeleton, "fold", "{receipt:?}");
     assert!(receipt.domain, "{receipt:?}");
-    assert!(receipt.params >= 1, "the predicate is a parameter: {receipt:?}");
+    assert!(
+        receipt.params >= 1,
+        "the predicate is a parameter: {receipt:?}"
+    );
     assert!(receipt.saved_lines > 0, "{receipt:?}");
     assert!(receipt.delta_r_dist_bps >= 0, "{receipt:?}");
     assert!(receipt.candidate, "{receipt:?}");
@@ -261,7 +272,10 @@ fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
         .expect("guard receipt");
     assert!(receipt.restores, "the guard LGG does restore: {receipt:?}");
     assert_eq!(receipt.skeleton, "seq", "{receipt:?}");
-    assert!(!receipt.domain, "a control skeleton is not a domain operation");
+    assert!(
+        !receipt.domain,
+        "a control skeleton is not a domain operation"
+    );
     assert!(!receipt.candidate, "{receipt:?}");
 }
 
@@ -291,8 +305,14 @@ fn a_projection_that_does_not_shrink_is_not_a_candidate() {
         .expect("fold receipt");
     assert!(receipt.restores, "{receipt:?}");
     assert_eq!(receipt.skeleton, "fold", "{receipt:?}");
-    assert!(receipt.saved_lines <= 0, "the projection does not shrink: {receipt:?}");
-    assert!(!receipt.candidate, "a non-shrinking projection is refused: {receipt:?}");
+    assert!(
+        receipt.saved_lines <= 0,
+        "the projection does not shrink: {receipt:?}"
+    );
+    assert!(
+        !receipt.candidate,
+        "a non-shrinking projection is refused: {receipt:?}"
+    );
 }
 
 #[test]
@@ -358,6 +378,119 @@ fn the_site_projection_lets_an_eclass_pair_restore() {
     assert_eq!(receipt.skeleton, "app", "{receipt:?}");
     assert_eq!(receipt.params, 1, "{receipt:?}");
     assert!(receipt.candidate, "{receipt:?}");
+}
+
+/// S12.6: the census receipt and the inquiry agree on every measured
+/// fixture — a Plan survivor exactly when `receipt.candidate`, and a named
+/// disconnect otherwise. The inquiry decides from the receipt's fields as
+/// data; it never re-measures.
+fn inquiry_evidence(
+    site: &str,
+    receipt: &rheo_rust::census::ReductionReceipt,
+) -> rheo_reason::inquiry::ReductionEvidence {
+    rheo_reason::inquiry::ReductionEvidence {
+        site: site.to_string(),
+        skeleton: receipt.skeleton.to_string(),
+        domain: receipt.domain,
+        restores: receipt.restores,
+        params: receipt.params,
+        group: receipt.group,
+        saved_lines: receipt.saved_lines,
+        delta_r_dist_bps: receipt.delta_r_dist_bps,
+    }
+}
+
+#[test]
+fn the_code_inquiry_agrees_with_every_measured_receipt() {
+    let cases: Vec<(&str, Vec<rheo_rust::census::BodyFact>, &str)> = vec![
+        (
+            "fold-candidate",
+            vec![
+                fact(
+                    "eu_total",
+                    "pub fn eu_total(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.region == \"EU\")\n        .map(|o| o.amount)\n        .sum()\n}\n",
+                    vec!["reduce"],
+                ),
+                fact(
+                    "big_total",
+                    "pub fn big_total(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.amount > 100)\n        .map(|o| o.amount)\n        .sum()\n}\n",
+                    vec!["reduce"],
+                ),
+            ],
+            "reduce",
+        ),
+        (
+            "no-shrink",
+            vec![
+                fact(
+                    "identifiers_of",
+                    "pub fn identifiers_of(toks: &[Token]) -> i64 {\n    toks.iter().filter(|t| t.is_id).map(|t| t.text).sum()\n}\n",
+                    vec!["reduce"],
+                ),
+                fact(
+                    "literals_of",
+                    "pub fn literals_of(toks: &[Token]) -> i64 {\n    toks.iter().filter(|t| t.is_literal).map(|t| t.text).sum()\n}\n",
+                    vec!["reduce"],
+                ),
+            ],
+            "reduce",
+        ),
+        (
+            "net-negative",
+            vec![
+                fact(
+                    "eu_amount",
+                    "pub fn eu_amount(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.region == \"EU\")\n        .map(|o| o.amount)\n        .sum()\n}\n",
+                    vec!["reduce"],
+                ),
+                fact(
+                    "big_value",
+                    "pub fn big_value(orders: &[Order]) -> i64 {\n    orders\n        .iter()\n        .filter(|o| o.amount > 100)\n        .map(|o| o.value)\n        .sum()\n}\n",
+                    vec!["reduce"],
+                ),
+            ],
+            "reduce",
+        ),
+        (
+            "guard-glue",
+            vec![
+                fact(
+                    "wood_pieces",
+                    "pub fn wood_pieces(&self) -> usize {\n    if self.wood_material == usize::MAX {\n        return 0;\n    }\n    self.wood_mesh(self.wood_material).len()\n}\n",
+                    vec!["retif", "return"],
+                ),
+                fact(
+                    "ceiling_triangles",
+                    "pub fn ceiling_triangles(&self) -> usize {\n    if self.ceiling_material == usize::MAX {\n        return 0;\n    }\n    self.ceiling_mesh(self.ceiling_material).iter().map(|p| p.triangles.len()).sum()\n}\n",
+                    vec!["retif", "return"],
+                ),
+            ],
+            "retif,return",
+        ),
+    ];
+    for (site, facts, sketch) in cases {
+        let clusters = rheo_rust::census::sketch_scan(&facts);
+        let receipt = clusters
+            .iter()
+            .find(|cluster| cluster.sketch == sketch)
+            .and_then(|cluster| cluster.receipt.as_ref())
+            .unwrap_or_else(|| panic!("{site}: receipt"));
+        let outcome =
+            rheo_reason::inquiry::reduction_code_inquiry(&inquiry_evidence(site, receipt));
+        let planned = matches!(outcome, rheo_reason::inquiry::CodeOutcome::Plan { .. });
+        assert_eq!(
+            planned, receipt.candidate,
+            "{site}: inquiry {outcome:?} vs receipt {receipt:?}"
+        );
+        if !planned {
+            let disconnect = outcome.disconnect().expect("named disconnect");
+            assert_eq!(
+                disconnect.kind(),
+                "missing_premise",
+                "{site}: {disconnect:?}"
+            );
+        }
+    }
 }
 
 #[test]

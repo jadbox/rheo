@@ -2071,8 +2071,12 @@ fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) 
         match (direction, item) {
             ("east", "alone") => "Cross alone to the far shore".into(),
             ("west", "alone") => "Return alone".into(),
-            ("east", "all") => "Take everyone across, each in a separate compartment".into(),
-            ("west", "all") => "Bring everyone back".into(),
+            ("east", "all") => {
+                "Cross in one trip with the wolf, the goat and the cabbage aboard, each in a separate compartment, so the wolf is never left alone with the goat nor the goat with the cabbage".into()
+            }
+            ("west", "all") => {
+                "Return in one trip with the wolf, the goat and the cabbage aboard, each in a separate compartment".into()
+            }
             ("east", item) => format!("Take the {item} across"),
             ("west", item) => format!("Bring the {item} back"),
             _ => action.to_string(),

@@ -971,6 +971,339 @@ pub fn parse_similarity_question(question: &str) -> Option<(String, String)> {
     None
 }
 
+/// S12.6 — code is the same finite-world law. A candidate realization is a
+/// world; discharged obligations, a restoring LGG, and oracles are its
+/// filters; `Catalog::optimal_plans` searches the worlds and `Plan::verify`
+/// checks the survivor. Inquiry only asks: a survivor is returned only when
+/// the existing verdict owner also passes (`Synthesis::certified` for the
+/// e-graph site, the census receipt's own gates for a compaction cluster,
+/// each component's derived/template realization for generation). Nothing
+/// here emits source and nothing here is a second optimizer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodeOutcome {
+    Plan {
+        plan: crate::plan::Plan,
+        receipt: String,
+    },
+    Disconnected(Disconnect),
+}
+
+impl CodeOutcome {
+    pub fn explain(&self) -> String {
+        match self {
+            Self::Plan { receipt, .. } => receipt.clone(),
+            Self::Disconnected(disconnect) => disconnect.explain(),
+        }
+    }
+
+    pub fn disconnect(&self) -> Option<&Disconnect> {
+        match self {
+            Self::Plan { .. } => None,
+            Self::Disconnected(disconnect) => Some(disconnect),
+        }
+    }
+}
+
+fn code_action(
+    name: &str,
+    requires: &[String],
+    creates: &[String],
+    cost: f64,
+    span: &str,
+) -> crate::plan::ActionDef {
+    crate::plan::ActionDef {
+        name: name.to_string(),
+        command: name.to_string(),
+        requires: requires.iter().cloned().collect(),
+        creates: creates.iter().cloned().collect(),
+        deletes: BTreeSet::new(),
+        cost,
+        consumes: BTreeMap::new(),
+        produces: BTreeMap::new(),
+        integer: true,
+        span: span.to_string(),
+    }
+}
+
+fn code_catalog(
+    actions: Vec<crate::plan::ActionDef>,
+    initial: BTreeSet<String>,
+    goal: &str,
+    goal_atoms: &[&str],
+) -> crate::plan::Catalog {
+    let mut goals = BTreeMap::new();
+    goals.insert(
+        goal.to_string(),
+        goal_atoms.iter().map(|atom| atom.to_string()).collect(),
+    );
+    crate::plan::Catalog {
+        actions,
+        initial,
+        goals,
+        observations: BTreeMap::new(),
+        probes: BTreeMap::new(),
+        supplies: BTreeMap::new(),
+        capacities: BTreeMap::new(),
+        demands: BTreeMap::new(),
+        forbidden: Vec::new(),
+    }
+}
+
+fn plan_names(plan: &crate::plan::Plan) -> String {
+    plan.steps
+        .iter()
+        .map(|step| step.action.as_str())
+        .collect::<Vec<_>>()
+        .join(" -> ")
+}
+
+/// The certified `sort_then_first -> argmin` site as Plan worlds: the
+/// sort-then-first realization and the argmin realization are the candidate
+/// worlds, the three site obligations are their filters, and the survivor
+/// must still pass `Synthesis::certified(EGraph)` with the same candidate
+/// term the host law emits. A failed obligation is the named missing
+/// premise, so a perturbed twin (unstable sort, impure key, observed order)
+/// flips the answer instead of inheriting it.
+pub fn sort_first_code_inquiry(
+    collection: &str,
+    key: &str,
+    guards: crate::egraph::Guards,
+) -> CodeOutcome {
+    let synthesis = crate::cegis::egraph_site(collection, key, guards);
+    let obligations = [
+        ("stable_sort", guards.stable_sort),
+        ("pure_key", guards.pure_key),
+        ("order_unobserved", guards.order_unobserved),
+    ];
+    let mut initial: BTreeSet<String> = ["site:sort_then_first".to_string()].into_iter().collect();
+    let mut requires: Vec<String> = vec!["site:sort_then_first".to_string()];
+    for (name, proved) in obligations {
+        if proved {
+            initial.insert(format!("proved:{name}"));
+        }
+        requires.push(format!("proved:{name}"));
+    }
+    let catalog = code_catalog(
+        vec![
+            code_action(
+                "certify_argmin",
+                &requires,
+                &["certified:argmin".to_string()],
+                1.0,
+                "inquiry:sort_then_first",
+            ),
+            code_action(
+                "keep_sort_then_first",
+                &["site:sort_then_first".to_string()],
+                &["realization:sort_then_first".to_string()],
+                9.0,
+                "inquiry:sort_then_first",
+            ),
+        ],
+        initial,
+        "argmin_certified",
+        &["certified:argmin"],
+    );
+    match catalog.optimal_plans("argmin_certified", 2, crate::plan::PlanObjective::Steps) {
+        Ok(plans) => {
+            let plan = plans.into_iter().next().expect("one optimal plan");
+            let term = crate::optimize::sort_then_first_term(collection, key);
+            match synthesis.certified(crate::cegis::Theory::EGraph) {
+                Ok(_) if synthesis.proposal.candidate == term => CodeOutcome::Plan {
+                    receipt: format!("{}; plan: {}", synthesis.receipt(), plan_names(&plan)),
+                    plan,
+                },
+                Ok(_) => CodeOutcome::Disconnected(Disconnect::Contradiction {
+                    left: synthesis.receipt(),
+                    right: "the inquiry candidate differs from the certified argmin term"
+                        .to_string(),
+                }),
+                Err(error) => CodeOutcome::Disconnected(Disconnect::Contradiction {
+                    left: synthesis.receipt(),
+                    right: error,
+                }),
+            }
+        }
+        Err(_) => {
+            let atom = obligations
+                .iter()
+                .find(|(_, proved)| !proved)
+                .map(|(name, _)| format!("obligation({name})"))
+                .unwrap_or_else(|| "a certified argmin realization".to_string());
+            CodeOutcome::Disconnected(Disconnect::MissingPremise { atom })
+        }
+    }
+}
+
+/// Caller-measured evidence for one compaction cluster (the census's
+/// `ReductionReceipt` fields, supplied as data). The engine decides the
+/// world; it does not re-measure lines or shapes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReductionEvidence {
+    pub site: String,
+    pub skeleton: String,
+    pub domain: bool,
+    pub restores: bool,
+    pub params: usize,
+    pub group: usize,
+    pub saved_lines: isize,
+    pub delta_r_dist_bps: i64,
+}
+
+/// One `ReductionReceipt`-candidate cluster as Plan worlds: abstracting the
+/// cluster is reachable only from a restoring LGG over a domain skeleton
+/// whose projection shrinks and whose distinction delta is non-negative.
+/// The objective prices distinctions (params), never lines alone, so a
+/// line-shrinking but net-negative abstraction (`ΔR_dist < 0`) refuses by
+/// name (rule 239).
+pub fn reduction_code_inquiry(evidence: &ReductionEvidence) -> CodeOutcome {
+    let gates: [(&str, bool, String); 4] = [
+        (
+            "lgg_restores",
+            evidence.restores,
+            "lgg_restores_all_members".to_string(),
+        ),
+        (
+            "domain_skeleton",
+            evidence.domain,
+            format!("domain_skeleton (measured {})", evidence.skeleton),
+        ),
+        (
+            "shrinks",
+            evidence.saved_lines > 0,
+            format!(
+                "projected_saving > 0 lines (measured {})",
+                evidence.saved_lines
+            ),
+        ),
+        (
+            "nonnegative_delta",
+            evidence.delta_r_dist_bps >= 0,
+            format!(
+                "delta_r_dist >= 0 bps (measured {})",
+                evidence.delta_r_dist_bps
+            ),
+        ),
+    ];
+    let mut initial: BTreeSet<String> = ["cluster".to_string()].into_iter().collect();
+    let mut requires: Vec<String> = vec!["cluster".to_string()];
+    for (atom, holds, _) in &gates {
+        if *holds {
+            initial.insert(atom.to_string());
+        }
+        requires.push(atom.to_string());
+    }
+    let catalog = code_catalog(
+        vec![code_action(
+            "abstract_cluster",
+            &requires,
+            &["abstracted".to_string()],
+            evidence.params as f64 + 1.0,
+            &format!("inquiry:reduction:{}", evidence.site),
+        )],
+        initial,
+        "abstracted",
+        &["abstracted"],
+    );
+    match catalog.optimal_plans("abstracted", 1, crate::plan::PlanObjective::Cost) {
+        Ok(plans) => {
+            let plan = plans.into_iter().next().expect("one optimal plan");
+            CodeOutcome::Plan {
+                receipt: format!(
+                    "{}: skeleton={} group={} params={} delta_r_dist={}bps saved_lines={}; plan: {}",
+                    evidence.site,
+                    evidence.skeleton,
+                    evidence.group,
+                    evidence.params,
+                    evidence.delta_r_dist_bps,
+                    evidence.saved_lines,
+                    plan_names(&plan),
+                ),
+                plan,
+            }
+        }
+        Err(_) => {
+            let atom = gates
+                .iter()
+                .find(|(_, holds, _)| !holds)
+                .map(|(_, _, missing)| missing.clone())
+                .unwrap_or_else(|| "an abstractable cluster".to_string());
+            CodeOutcome::Disconnected(Disconnect::MissingPremise { atom })
+        }
+    }
+}
+
+/// One `program_plan` request as Plan worlds: each component is an action
+/// that discharges its obligation (`derived`/`template` as declared), and
+/// assembly is reachable only when every component discharges. A missing
+/// component is therefore a generation gap naming the template row the
+/// assembly lacks — the abduced `Next` — never a silently dropped part.
+pub fn program_code_inquiry(request: &str) -> CodeOutcome {
+    let planned = match crate::program_plan::plan_program(request) {
+        Ok(plan) => plan,
+        Err(error) => {
+            return CodeOutcome::Disconnected(Disconnect::GenerationGap { detail: error });
+        }
+    };
+    let mut actions = Vec::new();
+    let mut discharged: Vec<String> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for component in &planned.components {
+        discharged.push(format!("discharged:{}", component.kind.label()));
+        match &component.realization {
+            crate::program_plan::Realization::Missing(reason) => {
+                missing.push(format!(
+                    "component {} discharges nothing: {}",
+                    component.kind.label(),
+                    reason
+                ));
+            }
+            _ => {
+                let atom = format!("discharged:{}", component.kind.label());
+                actions.push(code_action(
+                    &format!("component_{}", component.kind.label()),
+                    &[],
+                    &[atom],
+                    1.0,
+                    &format!("inquiry:program:{}", component.kind.label()),
+                ));
+            }
+        }
+    }
+    let depth = actions.len() + 1;
+    actions.push(code_action(
+        "assemble",
+        &discharged,
+        &["assembled".to_string()],
+        1.0,
+        "inquiry:program:assemble",
+    ));
+    let catalog = code_catalog(actions, BTreeSet::new(), "assembled", &["assembled"]);
+    match catalog.optimal_plans("assembled", depth, crate::plan::PlanObjective::Steps) {
+        Ok(plans) => {
+            let plan = plans.into_iter().next().expect("one optimal plan");
+            let (derived, templated, _) = planned.summary();
+            CodeOutcome::Plan {
+                receipt: format!(
+                    "{}: {} derived, {} template, 0 missing; plan: {}",
+                    planned.name,
+                    derived,
+                    templated,
+                    plan_names(&plan),
+                ),
+                plan,
+            }
+        }
+        Err(_) => {
+            let detail = missing
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "no assembly plan discharges every component".to_string());
+            CodeOutcome::Disconnected(Disconnect::GenerationGap { detail })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1533,5 +1866,175 @@ mod tests {
         );
         assert_eq!(parse_similarity_question("Who was possessed?"), None);
         assert_eq!(parse_similarity_question("Why is the sky blue?"), None);
+    }
+
+    fn all_guards() -> crate::egraph::Guards {
+        crate::egraph::Guards {
+            stable_sort: true,
+            pure_key: true,
+            order_unobserved: true,
+            pure_source: true,
+        }
+    }
+
+    #[test]
+    fn sort_first_code_inquiry_agrees_with_the_host_chain_and_the_twin_refuses() {
+        let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
+        let guards = crate::optimize::proven_guards(source).expect("site guards");
+        let outcome = sort_first_code_inquiry("candidates", "|(_, length)| *length", guards);
+        let CodeOutcome::Plan { plan, receipt } = &outcome else {
+            panic!("expected a certified argmin plan, got {outcome:?}");
+        };
+        assert_eq!(plan.steps.len(), 1, "{receipt}");
+        assert_eq!(plan.steps[0].action, "certify_argmin");
+        assert!(receipt.contains("argmin"), "{receipt}");
+        assert!(receipt.contains("grid 121"), "{receipt}");
+        // Agreement with the host chain on the same site: one rewrite to the
+        // min_by_key spelling, carrying an argmin certificate.
+        let (out, rewritten, certificate) =
+            crate::optimize::sort_then_first_certified(source, crate::optimize::rust_spell);
+        assert_eq!(rewritten, 1, "{out}");
+        assert!(out.contains("min_by_key"), "{out}");
+        let certificate = certificate.expect("host certificate");
+        assert!(certificate.receipt().contains("argmin"), "{certificate:?}");
+        // Perturbed twins: each failed obligation refuses by name.
+        for (guards, atom) in [
+            (
+                crate::egraph::Guards {
+                    stable_sort: false,
+                    ..all_guards()
+                },
+                "obligation(stable_sort)",
+            ),
+            (
+                crate::egraph::Guards {
+                    pure_key: false,
+                    ..all_guards()
+                },
+                "obligation(pure_key)",
+            ),
+            (
+                crate::egraph::Guards {
+                    order_unobserved: false,
+                    ..all_guards()
+                },
+                "obligation(order_unobserved)",
+            ),
+        ] {
+            let refused = sort_first_code_inquiry("candidates", "|(_, length)| *length", guards);
+            assert_eq!(
+                refused.disconnect(),
+                Some(&Disconnect::MissingPremise {
+                    atom: atom.to_string()
+                }),
+                "{refused:?}"
+            );
+            assert!(
+                matches!(
+                    next_for(refused.disconnect().expect("disconnect")),
+                    NextStep::Question(_)
+                ),
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reduction_code_inquiry_refuses_a_net_negative_abstraction() {
+        let candidate = ReductionEvidence {
+            site: "eu_total/big_total".into(),
+            skeleton: "fold".into(),
+            domain: true,
+            restores: true,
+            params: 1,
+            group: 2,
+            saved_lines: 4,
+            delta_r_dist_bps: 0,
+        };
+        let outcome = reduction_code_inquiry(&candidate);
+        assert!(matches!(outcome, CodeOutcome::Plan { .. }), "{outcome:?}");
+        assert!(
+            outcome.explain().contains("delta_r_dist=0bps"),
+            "{outcome:?}"
+        );
+        // Lines shrink but distinctions grow: refused by name (rule 239).
+        let net_negative = ReductionEvidence {
+            params: 2,
+            delta_r_dist_bps: -5000,
+            ..candidate.clone()
+        };
+        let refused = reduction_code_inquiry(&net_negative);
+        assert_eq!(
+            refused.disconnect(),
+            Some(&Disconnect::MissingPremise {
+                atom: "delta_r_dist >= 0 bps (measured -5000)".into()
+            }),
+            "{refused:?}"
+        );
+        let glue = ReductionEvidence {
+            skeleton: "seq".into(),
+            domain: false,
+            ..candidate.clone()
+        };
+        assert_eq!(
+            reduction_code_inquiry(&glue).disconnect().map(|d| d.kind()),
+            Some("missing_premise")
+        );
+        let no_shrink = ReductionEvidence {
+            saved_lines: 0,
+            ..candidate.clone()
+        };
+        let refused = reduction_code_inquiry(&no_shrink);
+        assert!(
+            matches!(refused.disconnect(), Some(Disconnect::MissingPremise { atom }) if atom.contains("projected_saving")),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn program_code_inquiry_assembles_or_names_the_missing_component() {
+        let snake = program_code_inquiry(
+            "a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls",
+        );
+        let CodeOutcome::Plan { plan, receipt } = &snake else {
+            panic!("expected an assembled plan, got {snake:?}");
+        };
+        assert!(
+            receipt.contains("5 derived, 3 template, 0 missing"),
+            "{receipt}"
+        );
+        assert_eq!(plan.steps.last().expect("assemble").action, "assemble");
+        // The game name selects nothing: the frobnicator assembles identically.
+        let frobnicator = program_code_inquiry(
+            "a 30x15 frobnicator that wraps, eats food, grows, keeps score, wasd controls",
+        );
+        let CodeOutcome::Plan { plan: other, .. } = &frobnicator else {
+            panic!("expected an assembled plan, got {frobnicator:?}");
+        };
+        let actions = |plan: &crate::plan::Plan| -> Vec<String> {
+            plan.steps.iter().map(|s| s.action.clone()).collect()
+        };
+        assert_eq!(actions(plan), actions(other));
+        // A missing component surfaces as the generation gap, with one Next.
+        let pong = program_code_inquiry(
+            "a 40x20 pong with two paddles, a bouncing ball, keeps score, arrows",
+        );
+        let disconnect = pong.disconnect().expect("generation gap");
+        assert_eq!(disconnect.kind(), "generation_gap");
+        assert!(
+            disconnect.explain().contains("motion")
+                && disconnect.explain().contains("reflect a velocity"),
+            "{disconnect:?}"
+        );
+        assert!(
+            matches!(next_for(disconnect), NextStep::Question(_)),
+            "{disconnect:?}"
+        );
+        // No grid is the same gap kind, named by the planner.
+        let gridless = program_code_inquiry("a snake that wraps");
+        assert_eq!(
+            gridless.disconnect().map(|d| d.kind()),
+            Some("generation_gap")
+        );
     }
 }
