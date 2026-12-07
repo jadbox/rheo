@@ -929,6 +929,111 @@ fn claim_key(claim: &crate::graph::ClaimRow) -> String {
         .join(" | ")
 }
 
+/// A term comparison over a scope: only documents attesting a contrast
+/// sentence (both terms in one sentence, the joint note `term_comparison`
+/// stamps) contribute witnesses; every other document is a clean negative.
+/// No joint sentence anywhere refuses by name rather than assembling
+/// per-side substring passages from irrelevant documents.
+fn term_comparison_scope(
+    question: &str,
+    lower: &str,
+    left: &str,
+    right: &str,
+    documents: &[ScopedDocument<'_>],
+    quantifier: Quantifier,
+    scope: &str,
+) -> ScopeReply {
+    let mut members = Vec::new();
+    let mut positives: Vec<ScopeWitness> = Vec::new();
+    let mut answer_term = None;
+    for document in documents {
+        if !document.indexed {
+            members.push(ScopeMember {
+                id: document.id.clone(),
+                status: MemberStatus::Unindexed,
+                pages: document.index.pages,
+                witnesses: Vec::new(),
+                reason: Some("not indexed".to_string()),
+            });
+            continue;
+        }
+        let field = crate::field::FieldReport::build(document.index, document.graph, document.text);
+        let joint = super::term_comparison(question, lower, Some(document.text), Some(&field))
+            .ok()
+            .filter(|reply| {
+                reply
+                    .notes
+                    .iter()
+                    .any(|note| note.starts_with("a contrast between"))
+            });
+        match joint {
+            Some(reply) => {
+                let witnesses = reply_witnesses(&document.id, &reply.verdict);
+                if witnesses.is_empty() {
+                    members.push(ScopeMember {
+                        id: document.id.clone(),
+                        status: MemberStatus::NoWitness,
+                        pages: document.index.pages,
+                        witnesses: Vec::new(),
+                        reason: Some("no attested contrast sentence".to_string()),
+                    });
+                } else {
+                    if answer_term.is_none()
+                        && let Verdict::Passages { term, .. } = &reply.verdict
+                    {
+                        answer_term = Some(term.clone());
+                    }
+                    positives.extend(witnesses.iter().cloned());
+                    members.push(ScopeMember {
+                        id: document.id.clone(),
+                        status: MemberStatus::Witness,
+                        pages: document.index.pages,
+                        witnesses,
+                        reason: None,
+                    });
+                }
+            }
+            None => members.push(ScopeMember {
+                id: document.id.clone(),
+                status: MemberStatus::NoWitness,
+                pages: document.index.pages,
+                witnesses: Vec::new(),
+                reason: Some("no attested contrast sentence".to_string()),
+            }),
+        }
+    }
+    let every_indexed_witnessed = members
+        .iter()
+        .all(|member| member.status == MemberStatus::Witness);
+    let verdict = if positives.is_empty() {
+        ScopeVerdict::Unknown {
+            reason: format!(
+                "no attested sentence compares `{left}` and `{right}` in any scoped document"
+            ),
+        }
+    } else if quantifier == Quantifier::All && !every_indexed_witnessed {
+        ScopeVerdict::Unknown {
+            reason: format!(
+                "no attested sentence compares `{left}` and `{right}` in every scoped document"
+            ),
+        }
+    } else {
+        ScopeVerdict::Exists {
+            witnesses: positives,
+        }
+    };
+    ScopeReply {
+        question: question.to_string(),
+        quantifier,
+        scope: scope.to_string(),
+        members,
+        verdict,
+        answer_kind: Some("passage"),
+        answer_term,
+        assumption: None,
+    }
+}
+
 /// Fold one question over the scope. The caller resolves the members; this
 /// never ranks, samples, or reads an ambient document.
 pub fn ask_scope(
@@ -953,13 +1058,21 @@ pub fn ask_scope(
         };
     }
     // A term comparison (`difference between the liver and the kidney`)
-    // is answered per document by the fold below, never as a comparison of
-    // the scope's documents themselves — however many books the scope holds.
-    if documents.len() >= 2
-        && is_document_comparison(question)
-        && super::comparison_terms(&question.to_lowercase()).is_none()
-    {
-        return compare_documents(question, documents, scope);
+    // is never a comparison of the scope's documents themselves — however
+    // many books the scope holds. Over a scope it aggregates only attested
+    // contrast sentences: the per-side fallback passages that answer for a
+    // single document match substrings (`liver` in `delivered`) in every
+    // irrelevant book, which is not evidence about either term.
+    if documents.len() >= 2 {
+        let lower = question.to_lowercase();
+        if is_document_comparison(question) && super::comparison_terms(&lower).is_none() {
+            return compare_documents(question, documents, scope);
+        }
+        if let Some((left, right)) = super::comparison_terms(&lower) {
+            return term_comparison_scope(
+                question, &lower, &left, &right, documents, quantifier, scope,
+            );
+        }
     }
 
     let mut members = Vec::new();

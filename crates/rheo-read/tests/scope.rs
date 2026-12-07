@@ -429,7 +429,7 @@ fn a_term_difference_is_not_a_document_comparison() {
     let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
         .expect("wordnet");
     let roster = roster();
-    let liver = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n";
+    let liver = "=== page 1 ===\nThe liver is a large gland in the abdomen. Unlike the kidney, the liver stores glycogen.\n";
     let kidney = "=== page 1 ===\nThe kidney is a bean shaped organ that filters blood.\n";
     let built = [
         build("organs.txt", liver, &roster, &wordnet),
@@ -460,8 +460,10 @@ fn a_term_difference_is_not_a_document_comparison() {
         !text.starts_with("comparison:"),
         "term question hijacked as document comparison: {text}"
     );
-    assert!(text.contains("large gland"), "{text}");
-    assert!(text.contains("filters blood"), "{text}");
+    assert!(text.contains("stores glycogen"), "{text}");
+    // The kidney-only document contributes no joint contrast sentence, so
+    // its per-side passage is not aggregated as evidence.
+    assert!(!text.contains("filters blood"), "{text}");
 
     // A genuine document comparison over a wide scope names two documents
     // and counts the rest; it never joins every id into one line.
