@@ -928,13 +928,33 @@ fn collect_subterms(term: &CoreIR, hot: bool, whole: bool, out: &mut Vec<(CoreIR
 /// application/fold inside it. A single `app` over atoms is a standard
 /// combinator call — the reusable function already exists (rule 131).
 fn compound_domain(term: &CoreIR) -> bool {
-    // A domain operation contains a fold somewhere. Quoted statement
+    // A domain operation contains a fold (or an engine transform op)
+    // somewhere. Quoted statement
     // clauses (`stmt.let(lit, code(lit))`) are the sentence reader's
     // fallback spelling of source text, not operations — a subterm made
     // only of those is prose about code, and folding it folds nothing.
     match &term.node {
         CoreNode::Fold(_) => true,
-        CoreNode::App { args, .. } => args.iter().any(compound_domain),
+        CoreNode::App { op, args } => {
+            // Engine transform ops are domain operations even over atoms;
+            // quoted reader ops (`stmt.*`, `code`, `for`, `cond`) are
+            // source spelling and never qualify on their own.
+            const ENGINE_OPS: [&str; 12] = [
+                "map",
+                "filter",
+                "filter_map",
+                "reduce",
+                "sum",
+                "count",
+                "product",
+                "any",
+                "all",
+                "argmin",
+                "first",
+                "join",
+            ];
+            ENGINE_OPS.contains(&op.as_str()) || args.iter().any(compound_domain)
+        }
         CoreNode::Let { value, body, .. } => compound_domain(value) || compound_domain(body),
         CoreNode::Branch { guard, then, other } => {
             compound_domain(guard) || compound_domain(then) || compound_domain(other)
@@ -1046,7 +1066,13 @@ pub fn subterm_scan(facts: &[BodyFact]) -> Vec<SubtermGroup> {
             candidate: restores && domain && params <= 2 && delta_r_dist_bps >= 0,
         });
     }
-    out.sort_by(|a, b| (b.candidate, b.hot, b.bodies).cmp(&(a.candidate, a.hot, a.bodies)));
+    out.sort_by_key(|g| {
+        (
+            std::cmp::Reverse(g.candidate),
+            std::cmp::Reverse(g.hot),
+            std::cmp::Reverse(g.bodies),
+        )
+    });
     out
 }
 

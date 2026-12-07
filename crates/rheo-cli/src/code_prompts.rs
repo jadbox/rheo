@@ -1104,19 +1104,43 @@ fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &s
 }
 
 /// The proposal, the refusal, and no write: `simplify <path>` is a preview.
+/// Edits rank by witness strength — certificate-bearing algorithmic
+/// rewrites first, law-witnessed line laws next, plain peephole proposals
+/// last — so a preview's signal is not buried under let-inlines.
 fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
     if report.edits.is_empty() {
         println!("{}: already canonical", file.display());
     } else {
+        let tier = |name: &str| -> usize {
+            if report
+                .certificates
+                .iter()
+                .any(|c| c.strip_prefix(name).is_some_and(|r| r.starts_with(':')))
+            {
+                0
+            } else if report.law_proven.iter().any(|n| n == name) {
+                1
+            } else {
+                2
+            }
+        };
+        let mut ranked: Vec<&rheo_host::update::OptimizeEdit> = report.edits.iter().collect();
+        ranked.sort_by_key(|edit| tier(&edit.name));
+        let tiers = (0..3)
+            .map(|t| ranked.iter().filter(|e| tier(&e.name) == t).count())
+            .collect::<Vec<_>>();
         println!(
-            "{}: {} rewrite{} proposed, {} refused",
+            "{}: {} rewrite{} proposed ({} certified, {} law-witnessed, {} peephole), {} refused",
             file.display(),
             report.edits.len(),
             if report.edits.len() == 1 { "" } else { "s" },
+            tiers[0],
+            tiers[1],
+            tiers[2],
             report.refused.len()
         );
         let source = fs::read_to_string(file).unwrap_or_default();
-        for edit in &report.edits {
+        for edit in ranked {
             let note = if edit.applies {
                 ""
             } else {

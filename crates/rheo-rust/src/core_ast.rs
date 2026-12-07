@@ -9,9 +9,9 @@
 //! mechanism. A body of any other shape refuses by name.
 
 use rheo_reason::adapter::{
-    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreLoop, CoreNode, Guard, GuardJoin,
-    GuardOp, JoinBody, JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape,
-    Theory, Tie, Transform, synthesize,
+    ArgTarget, Atom, Body, CegisCertificate, CoreIR, CoreLoop, CoreNode, Guard, GuardJoin, GuardOp,
+    JoinBody, JoinGuards, JoinShape, KeyOrder, MathShape, NoWinner, Reduction, Shape, Theory, Tie,
+    Transform, synthesize,
 };
 
 /// The neutral `Body` the tree states, before lowering.
@@ -87,7 +87,31 @@ pub fn lower_block_ast(source: &str, name: &str) -> Result<CoreIR, String> {
     }
     let mut has_control = false;
     let mut lowered = Vec::with_capacity(statements.len());
-    for stmt in statements {
+    let mut index = 0usize;
+    while index < statements.len() {
+        let stmt = statements[index];
+        // A fold head mid-block (let + loop) binds its accumulator as one
+        // structured subterm; the surrounding statements keep their own
+        // lowering. This is what makes proper-subterm folds visible to
+        // the census instead of quoted text.
+        if index + 1 < statements.len()
+            && let Some((body, acc)) = accumulator_parts(stmt, statements[index + 1], source)
+                .or_else(|| build_filter_map_parts(stmt, statements[index + 1], source))
+                .or_else(|| build_map_parts(stmt, statements[index + 1], source))
+        {
+            has_control = true;
+            lowered.push(CoreIR {
+                node: CoreNode::Let {
+                    name: acc,
+                    value: Box::new(body.lower()),
+                    body: Box::new(CoreIR::lit("()")),
+                },
+                span: None,
+            });
+            index += 2;
+            continue;
+        }
+        index += 1;
         if let Ok(ir) = lower_control_node(stmt, source) {
             has_control = true;
             lowered.push(ir);
@@ -103,7 +127,10 @@ pub fn lower_block_ast(source: &str, name: &str) -> Result<CoreIR, String> {
                         .unwrap_or_else(|_| CoreIR::lit(source[n.byte_range()].trim().to_string()))
                 })
                 .unwrap_or_else(|| CoreIR::lit("()"));
-            if matches!(val.node, CoreNode::Loop(_) | CoreNode::Branch { .. }) {
+            if matches!(
+                val.node,
+                CoreNode::Loop(_) | CoreNode::Branch { .. } | CoreNode::Fold(_)
+            ) {
                 has_control = true;
             }
             lowered.push(CoreIR {
@@ -1281,8 +1308,23 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
     if statements.len() != 3 {
         return None;
     }
-    let (acc, init) = let_binding(source, statements[0])?;
-    let (pattern, iter, inner) = loop_parts(source, expression(statements[1]))?;
+    let (body, acc) = accumulator_parts(statements[0], statements[1], source)?;
+    if tail(source, statements, 2)? != acc {
+        return None;
+    }
+    Some(body)
+}
+
+/// The accumulator head: `let mut acc = init; for x in xs { acc op= e }`
+/// with no tail check, so a larger block can bind the fold mid-sequence
+/// (the subterm projection). The caller owns where the value flows next.
+fn accumulator_parts(
+    first: tree_sitter::Node,
+    second: tree_sitter::Node,
+    source: &str,
+) -> Option<(Body, String)> {
+    let (acc, init) = let_binding(source, first)?;
+    let (pattern, iter, inner) = loop_parts(source, expression(second))?;
     if inner.len() != 1 {
         return None;
     }
@@ -1340,27 +1382,26 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
     if !identity(&init, want) {
         return None;
     }
-    let returned = tail(source, statements, 2)?;
-    if returned != acc {
-        return None;
-    }
     let map = (value != pattern).then(|| (pattern.clone(), value.clone()));
-    Some(Body::Reduce {
-        collection: iter.clone(),
-        reduction,
-        transform: Transform {
-            collection: iter,
-            filter: None,
-            map,
-            map_ref: false,
-            fallible: false,
-            copied: false,
-            cloned: false,
-            prefix: Vec::new(),
-            binders: None,
+    Some((
+        Body::Reduce {
+            collection: iter.clone(),
+            reduction,
+            transform: Transform {
+                collection: iter,
+                filter: None,
+                map,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some(init),
         },
-        identity: Some(init),
-    })
+        acc,
+    ))
 }
 
 /// The Some(binder) pattern of an if let.
@@ -1391,11 +1432,25 @@ fn build_filter_map(statements: &[tree_sitter::Node], source: &str) -> Option<Bo
     if statements.len() != 3 {
         return None;
     }
-    let (out, init) = let_binding(source, statements[0])?;
+    let (body, out) = build_filter_map_parts(statements[0], statements[1], source)?;
+    if text(source, statements[2]).trim() != out {
+        return None;
+    }
+    Some(body)
+}
+
+/// The nested filter-map head: the `let mut out` + outer `for` with no
+/// tail check, so a larger block can bind it mid-sequence.
+fn build_filter_map_parts(
+    first: tree_sitter::Node,
+    second: tree_sitter::Node,
+    source: &str,
+) -> Option<(Body, String)> {
+    let (out, init) = let_binding(source, first)?;
     if init != "Vec::new()" && !init.starts_with("Vec::with_capacity(") {
         return None;
     }
-    let outer = expression(statements[1]);
+    let outer = expression(second);
     if outer.kind() != "for_expression" {
         return None;
     }
@@ -1451,14 +1506,14 @@ fn build_filter_map(statements: &[tree_sitter::Node], source: &str) -> Option<Bo
     if arguments.len() != 1 || text(source, arguments[0]).trim() != binder {
         return None;
     }
-    if text(source, statements[2]).trim() != out {
-        return None;
-    }
-    Some(Body::FilterMap {
-        collection: format!("{pages}.flat_map(|{page}| {sentences})"),
-        param: sentence.to_string(),
-        value,
-    })
+    Some((
+        Body::FilterMap {
+            collection: format!("{pages}.flat_map(|{page}| {sentences})"),
+            param: sentence.to_string(),
+            value,
+        },
+        out,
+    ))
 }
 
 /// One tail `.into_iter()/.iter().min_by_key(|x| key)` expression is the
@@ -1559,11 +1614,25 @@ fn build_map(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
     if statements.len() != 3 {
         return None;
     }
-    let (out, init) = let_binding(source, statements[0])?;
+    let (body, out) = build_map_parts(statements[0], statements[1], source)?;
+    if tail(source, statements, 2)? != out {
+        return None;
+    }
+    Some(body)
+}
+
+/// The build head: `let mut out = Vec::new(); for x in xs { out.push(e) }`
+/// with no tail check, so a larger block can bind the transform mid-block.
+fn build_map_parts(
+    first: tree_sitter::Node,
+    second: tree_sitter::Node,
+    source: &str,
+) -> Option<(Body, String)> {
+    let (out, init) = let_binding(source, first)?;
     if init != "Vec::new()" && !init.starts_with("Vec::with_capacity(") {
         return None;
     }
-    let (pattern, iter, inner) = loop_parts(source, expression(statements[1]))?;
+    let (pattern, iter, inner) = loop_parts(source, expression(second))?;
     if inner.len() != 1 {
         return None;
     }
@@ -1590,21 +1659,21 @@ fn build_map(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
         return None;
     }
     let value = text(source, values[0]).trim().to_string();
-    if tail(source, statements, 2)? != out {
-        return None;
-    }
     let map = (value != pattern).then(|| (pattern.clone(), value.clone()));
-    Some(Body::Transform(Transform {
-        collection: iter,
-        filter: None,
-        map,
-        map_ref: false,
-        fallible: false,
-        copied: false,
-        cloned: false,
-        prefix: Vec::new(),
-        binders: None,
-    }))
+    Some((
+        Body::Transform(Transform {
+            collection: iter,
+            filter: None,
+            map,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        }),
+        out,
+    ))
 }
 
 #[cfg(test)]
@@ -1894,14 +1963,62 @@ mod control_ast_tests {
         assert!(matches!(while_ir.node, CoreNode::Loop(_)), "{while_ir:?}");
         assert!(while_ir.key().contains("while"), "{}", while_ir.key());
 
-        let match_src = "fn label(x: i32) -> &'static str { match x { 0 => \"zero\", _ => \"other\" } }";
+        let match_src =
+            "fn label(x: i32) -> &'static str { match x { 0 => \"zero\", _ => \"other\" } }";
         let match_ir = lower_control_ast(match_src, "label").expect("match");
-        assert!(matches!(match_ir.node, CoreNode::Branch { .. }), "{match_ir:?}");
+        assert!(
+            matches!(match_ir.node, CoreNode::Branch { .. }),
+            "{match_ir:?}"
+        );
         assert!(match_ir.key().contains("matches"), "{}", match_ir.key());
 
         let block_src = "fn count_pos(xs: &[i32]) -> usize { let mut n = 0; for x in xs { if *x > 0 { n += 1; } } n }";
         let block_ir = lower_block_ast(block_src, "count_pos").expect("block");
         assert!(matches!(block_ir.node, CoreNode::Seq(_)), "{block_ir:?}");
         assert!(block_ir.key().contains("for_in"), "{}", block_ir.key());
+    }
+
+    fn contains_fold(term: &CoreIR) -> bool {
+        match &term.node {
+            CoreNode::Fold(_) => true,
+            CoreNode::App { args, .. } => args.iter().any(contains_fold),
+            CoreNode::Let { value, body, .. } => contains_fold(value) || contains_fold(body),
+            CoreNode::Branch { guard, then, other } => {
+                contains_fold(guard) || contains_fold(then) || contains_fold(other)
+            }
+            CoreNode::Loop(loop_) => {
+                contains_fold(&loop_.header)
+                    || contains_fold(&loop_.body)
+                    || loop_.completion.as_deref().is_some_and(contains_fold)
+            }
+            CoreNode::Seq(terms) => terms.iter().any(contains_fold),
+            CoreNode::Law(law) => {
+                contains_fold(&law.body) || law.guard.as_deref().is_some_and(contains_fold)
+            }
+            CoreNode::Atom(_) => false,
+        }
+    }
+
+    #[test]
+    fn a_fold_head_mid_block_lowers_to_a_fold_subterm() {
+        // Prelude and tail statements surround the accumulator: the fold
+        // is a proper subterm of the block, not the whole body.
+        let src = "fn total(values: &[i64]) -> i64 { let scale = 2; let mut sum = 0; for v in values { sum += *v; } sum * scale }";
+        let ir = lower_block_ast(src, "total").expect("block");
+        assert!(matches!(ir.node, CoreNode::Seq(_)), "{ir:?}");
+        assert!(contains_fold(&ir), "{}", ir.key());
+        assert!(
+            ir.key().contains("\"sum\"") || ir.key().contains("fold("),
+            "{}",
+            ir.key()
+        );
+        let built = "fn doubled(values: &[i64]) -> Vec<i64> { let n = values.len(); let mut out = Vec::new(); for v in values { out.push(*v * 2); } out }";
+        let ir = lower_block_ast(built, "doubled").expect("build block");
+        assert!(ir.key().contains("\"map\""), "{}", ir.key());
+        // A non-identity accumulator refuses the fold head and stays a loop.
+        let wrong = "fn total(values: &[i64]) -> i64 { let scale = 2; let mut sum = 5; for v in values { sum += *v; } sum * scale }";
+        let ir = lower_block_ast(wrong, "total").expect("loop block");
+        assert!(!contains_fold(&ir), "{}", ir.key());
+        assert!(ir.key().contains("for_in"), "{}", ir.key());
     }
 }

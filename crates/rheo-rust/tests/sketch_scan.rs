@@ -507,7 +507,7 @@ fn a_repeated_fold_pair_is_a_subterm_candidate() {
     let groups = rheo_rust::census::subterm_scan(&facts);
     let candidate = groups
         .iter()
-        .find(|group| group.candidate)
+        .find(|group| group.candidate && group.skeleton == "fold")
         .unwrap_or_else(|| panic!("expected a subterm candidate, got {groups:?}"));
     assert_eq!(candidate.skeleton, "fold", "{candidate:?}");
     assert_eq!(candidate.params, 1, "{candidate:?}");

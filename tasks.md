@@ -65,7 +65,7 @@ The standing review laws live in [`AGENTS.md`](./AGENTS.md); the active design c
 
 ## Parked
 
-- **Subterm fold beyond the probe (measured 2026-12-07).** `op_coverage --subterm` landed: exactly one candidate (`any` fold ×5, refused on landing economics). The blocker is reader grain — the sentence reader quotes non-tail folds, the AST lens reads whole bodies only. Reactivate when the AST lens projects fold subterms inside larger bodies, then re-measure.
+- **Subterm fold beyond the probe (measured 2026-12-07, lens extended).** The AST lens now projects fold heads mid-block, and the scan finds three candidates (cross-artifact `any` ×5; two 2-body `plugin-lsp` filter/map pairs, ΔR=0) — all refused on landing economics (std combinators, one-line sites). Reactivate when a user product shows repeated domain subterms above the gates.
 
 - **The 25–50% essential-operation cut (0197)** — blocked on a user-named product with a redundant feature and a green suite (C7.519 survey: engine, `holonengine`, `clifford`, `dzoglang2d`, `axe`, and `implicatemodel` have none at the bar). Reactivate on that trigger, or on explicit authorization for the bounded `axe` Go package claim (outside the Rust adapter).
 
