@@ -158,6 +158,7 @@ Options:
   --state-dir DIR   PID and log directory (default: XDG state or ~/.local/state/rheo)
   --log FILE        start: service log file
   --pdf-script FILE PDF extraction script (default: checkout scripts/pdf-to-text.sh)
+  --knowledge-dir DIR  global library directory (alias of $RHEO_LIBRARY_DIR; default: XDG config)
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
   --reader NAME     answer prose questions from a library entry or text file
@@ -184,6 +185,10 @@ struct Options {
     root: PathBuf,
     state_dir: PathBuf,
     log: Option<PathBuf>,
+    /// `--knowledge-dir` / `$RHEO_KNOWLEDGE_DIR`: the global library root.
+    /// The library crate already honours `$RHEO_LIBRARY_DIR`; this names
+    /// the same directory from the service's own flag/env surface.
+    knowledge_dir: Option<PathBuf>,
     library: bool,
     pdf_script: PathBuf,
     reader: Option<String>,
@@ -199,6 +204,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         root: PathBuf::from("."),
         state_dir: default_state_dir(),
         log: None,
+        knowledge_dir: std::env::var_os("RHEO_KNOWLEDGE_DIR").map(PathBuf::from),
         library: true,
         pdf_script: default_pdf_script(),
         reader: None,
@@ -235,6 +241,13 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                     args.get(index + 1)
                         .ok_or_else(|| "`--log` requires a file".to_string())?,
                 ));
+                index += 2;
+            }
+            "--knowledge-dir" => {
+                options.knowledge_dir =
+                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
+                        "`--knowledge-dir` requires a directory".to_string()
+                    })?));
                 index += 2;
             }
             "--library" => {
@@ -476,6 +489,9 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     }
     for mcp in &options.mcp {
         command.arg("--mcp").arg(mcp);
+    }
+    if let Some(knowledge_dir) = &options.knowledge_dir {
+        command.arg("--knowledge-dir").arg(knowledge_dir);
     }
     if options.plain {
         command.arg("--plain");
@@ -812,6 +828,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         Err(error) if error == "help" => return Ok(ExitCode::SUCCESS),
         Err(error) => return Err(error),
     };
+    if let Some(knowledge_dir) = &options.knowledge_dir {
+        // SAFETY: set once at startup, before any thread reads the env.
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", knowledge_dir) };
+    }
     let root = canonical_root(&options.root)?;
     fs::create_dir_all(&options.state_dir)
         .map_err(|error| format!("{}: {error}", options.state_dir.display()))?;
@@ -5482,6 +5502,17 @@ mod tests {
         assert_eq!(parse_ss_pid(line, 8787), Some(4242));
         assert_eq!(parse_ss_pid(line, 8788), None);
         assert_eq!(parse_ss_pid("", 8787), None);
+    }
+
+    #[test]
+    fn knowledge_dir_names_the_library_root() {
+        let options = parse_options(
+            &["--knowledge-dir".to_string(), "/tmp/rheo-lib".to_string()],
+            false,
+        )
+        .expect("options");
+        assert_eq!(options.knowledge_dir, Some(PathBuf::from("/tmp/rheo-lib")));
+        assert!(parse_options(&["--knowledge-dir".to_string()], false).is_err());
     }
 
     #[test]
