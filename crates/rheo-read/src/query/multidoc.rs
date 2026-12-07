@@ -592,10 +592,15 @@ impl fmt::Display for ScopeReply {
                     writeln!(formatter, "  note: passages, not a definition")?;
                 }
                 for witness in shown.iter().take(MAX_TERM_WITNESSES) {
+                    let quote = if kind == "definition" {
+                        flat(&witness.sentence)
+                    } else {
+                        plugin_api::compact_quote(&witness.sentence)
+                    };
                     writeln!(
                         formatter,
                         "  - {} — {} p{} [{}]",
-                        plugin_api::compact_quote(&witness.sentence),
+                        quote,
                         witness.document,
                         witness.page,
                         witness.tier.label()

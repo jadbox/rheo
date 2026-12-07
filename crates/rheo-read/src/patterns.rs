@@ -565,6 +565,10 @@ fn cue_definition(
         &["what", "is", "called", "the"],
         &["what", "is", "called", "a"],
         &["what", "is", "called"],
+        &["will", "be", "called", "the"],
+        &["will", "be", "called", "an"],
+        &["will", "be", "called", "a"],
+        &["will", "be", "called"],
         &["is", "called", "the"],
         &["is", "called", "a"],
         &["is", "called"],
@@ -577,7 +581,50 @@ fn cue_definition(
                 .zip(*cue)
                 .all(|(token, word)| token == word))
         .then_some(cue.len())
-    })?;
+    });
+    let Some(start) = start else {
+        // Passive naming: `<definiens> is/will be called a/an/the <term>`.
+        let passive_cues: &[&[&str]] = &[
+            &["will", "be", "called", "the"],
+            &["will", "be", "called", "an"],
+            &["will", "be", "called", "a"],
+            &["is", "called", "the"],
+            &["is", "called", "an"],
+            &["is", "called", "a"],
+        ];
+        for cue in passive_cues {
+            if tokens.len() <= cue.len() + 1 {
+                continue;
+            }
+            if let Some(pos) = (1..tokens.len() - cue.len()).find(|&i| {
+                tokens[i..i + cue.len()]
+                    .iter()
+                    .zip(*cue)
+                    .all(|(token, word)| token == word)
+            }) {
+                let term = &tokens[pos + cue.len()..];
+                let definiens = &tokens[..pos];
+                if !term.is_empty() && term.len() <= 3 && !definiens.is_empty() {
+                    let subject = subject_phrase(term);
+                    let object = phrase(definiens, false);
+                    if !subject.is_empty() && !object.is_empty() {
+                        return Some(PatternParse {
+                            page,
+                            sentence: sentence.to_string(),
+                            clause: String::new(),
+                            pattern: "definition".to_string(),
+                            subject,
+                            verb: "is".to_string(),
+                            object,
+                            negative: false,
+                            roles: BTreeMap::new(),
+                        });
+                    }
+                }
+            }
+        }
+        return None;
+    };
     let determiner = tokens[start..]
         .iter()
         .enumerate()
