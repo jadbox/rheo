@@ -30,6 +30,8 @@ usage: pdf-to-text.sh [options] INPUT.pdf
 options:
   -o, --output FILE   Output text (default: INPUT.txt)
       --engine NAME   auto | text | tesseract | easyocr (default: auto)
+      --plain         use the plain pdftotext page text instead of the
+                      column-aware bbox extraction (default for text)
       --layout        emit layout lines (left/top/width/height/font) from the
                       text layer; used for document regions, not prose
       --first N       First PDF page, 1-based (default: 1)
@@ -44,6 +46,11 @@ options:
 
 notes:
   * auto uses the text layer when it has text, otherwise Tesseract.
+  * The text layer is extracted column-aware by default: pdftotext -bbox word
+    coordinates are split at each page's column gutter (left column fully,
+    then right; running heads stay at the top). Pages whose coordinates are
+    sparse fall back to the plain page text. --plain forces the old plain
+    extraction.
   * Tesseract at 300 DPI with psm 3 reads clean two-column book pages in
     column order; inspect a sample before a full-book run.
   * --layout needs a PDF text layer; it preserves each line's x/y and font
@@ -69,6 +76,7 @@ psm=3
 force_ocr=0
 keep=0
 layout=0
+plain=0
 work_dir=""
 
 while (($#)); do
@@ -119,6 +127,10 @@ while (($#)); do
             ;;
         --layout)
             layout=1
+            shift
+            ;;
+        --plain)
+            plain=1
             shift
             ;;
         --keep)
@@ -236,9 +248,13 @@ if [[ $engine == text ]] && ((!has_text)); then
 fi
 if ((layout)); then
     ((force_ocr)) && die "--layout conflicts with --force-ocr"
+    ((plain)) && die "--plain conflicts with --layout"
     [[ $engine == text ]] || die "--layout requires a PDF text layer (--engine text)"
     command -v pdftohtml >/dev/null || die "pdftohtml is missing: sudo pacman -S poppler"
     command -v python3 >/dev/null || die "python3 is required for --layout"
+fi
+if ((plain)) && [[ $engine != text ]]; then
+    die "--plain requires a PDF text layer (--engine text)"
 fi
 
 started=$SECONDS
@@ -247,6 +263,9 @@ case "$engine" in
         if ((layout)); then
             ((progress)) && printf '\rextracting layout pages %d..%d' "$first" "$last" >&2
             pdftohtml -xml -stdout -i -f "$first" -l "$last" "$input" >"$work/layout.xml" 2>/dev/null
+            if ! grep -q '<text ' "$work/layout.xml"; then
+                die "--layout found no positioned text: pdftohtml emitted no text elements although the PDF has a text layer (scanned image with an embedded OCR layer). Drop --layout for the column-aware text extraction."
+            fi
             cat >"$work/layout.py" <<'PY'
 import html
 import re
@@ -284,7 +303,7 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as source:
 PY
             python3 "$work/layout.py" "$work/layout.xml" >"$output"
             ((progress)) && printf '\rextracting layout pages %d..%d\n' "$first" "$last" >&2
-        else
+        elif ((plain)); then
             command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
             pdftotext -f "$first" -l "$last" "$input" - |
                 awk -v first="$first" -v total="$total" -v progress="$progress" \
@@ -299,6 +318,199 @@ PY
                         printf "\rextracting page %d/%d\n", total, total > "/dev/stderr"
                     }
                 }' >"$output"
+        else
+            # Column-aware extraction: pdftotext -bbox word coordinates,
+            # split at each page's column gutter. Pages with sparse
+            # coordinates fall back to the plain page text.
+            command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
+            command -v python3 >/dev/null || die "python3 is required for column-aware extraction (or use --plain)"
+            ((progress)) && printf '\rextracting pages %d..%d (columns)' "$first" "$last" >&2
+            pdftotext -bbox -f "$first" -l "$last" "$input" "$work/bbox.html"
+            pdftotext -f "$first" -l "$last" "$input" "$work/plain.txt"
+            cat >"$work/columns.py" <<'PYEOF'
+import bisect
+import html as H
+import re
+import sys
+
+WORD = re.compile(
+    r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>'
+)
+PAGE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)"')
+
+
+def median_height(words):
+    heights = sorted(w[3] - w[1] for w in words if w[3] > w[1])
+    return heights[len(heights) // 2] if heights else 1.0
+
+
+def cluster_lines(words, tol):
+    """Group words into lines by yMin proximity to the line's first (lowest)
+    word. Returns (y, [words]) pairs in y order; words sort by x later."""
+    if not words:
+        return []
+    ordered = sorted(words, key=lambda w: (w[1], w[0]))
+    lines = []
+    cur = [ordered[0]]
+    cur_y = ordered[0][1]
+    for w in ordered[1:]:
+        if w[1] - cur_y <= tol:
+            cur.append(w)
+        else:
+            lines.append((cur_y, cur))
+            cur = [w]
+            cur_y = w[1]
+    lines.append((cur_y, cur))
+    return lines
+
+
+def render(words, tol):
+    return [
+        (y, " ".join(w[4] for w in sorted(line, key=lambda w: w[0])))
+        for y, line in cluster_lines(words, tol)
+    ]
+
+
+def find_boundary(words, width):
+    """Return (boundary, gutter_lo, gutter_hi) for a two-column split, or None.
+
+    Among boundaries both sides of which hold a substantial share of the
+    page's words, prefer the widest free band (no word edges inside) with
+    near-zero crossings. Single-column and table pages keep y order.
+    """
+    n = len(words)
+    if n < 40 or width <= 0:
+        return None
+    lo_x = int(width * 0.15)
+    hi_x = int(width * 0.85)
+    if hi_x - lo_x < 10:
+        return None
+    size = int(width) + 2
+    diff = [0] * (size + 1)
+    ends = sorted(w[2] for w in words)
+    starts = sorted(w[0] for w in words)
+    for w in words:
+        a = max(int(w[0]) + 1, 0)
+        b = min(int(w[2]), size - 1)
+        if a <= b:
+            diff[a] += 1
+            if b + 1 <= size:
+                diff[b + 1] -= 1
+    max_cross = max(2, 0.01 * n)
+    best = None  # (-band_width, crossings, band_lo, band_hi)
+    cross = 0
+    for x in range(size):
+        cross += diff[x]
+        if x < lo_x or x > hi_x or cross > max_cross:
+            continue
+        left = bisect.bisect_right(ends, x)
+        right = n - bisect.bisect_left(starts, x) - cross
+        if left < 0.2 * n or right < 0.2 * n:
+            continue
+        band_lo = ends[left - 1] if left else 0.0
+        si = bisect.bisect_left(starts, x)
+        band_hi = starts[si] if si < n else width
+        key = (-(band_hi - band_lo), cross, band_lo, band_hi)
+        if best is None or key < best:
+            best = key
+    if best is None:
+        return None
+    neg_band, _cross, band_lo, band_hi = best
+    if -neg_band < 0.02 * width:
+        return None
+    return (band_lo + band_hi) / 2, band_lo, band_hi
+
+
+def page_lines(words, width):
+    med = median_height(words)
+    line_tol = 0.6 * med
+    found = find_boundary(words, width)
+    if found is None:
+        return [t for _, t in render(words, line_tol)]
+    boundary, band_lo, band_hi = found
+    near = 0.06 * width
+
+    def side(w):
+        return 0 if (w[0] + w[2]) / 2 < boundary else 1
+
+    # Full-width band clusters: whole-page y-clusters (loose tolerance, so a
+    # running head's staggered words still cluster) holding words on both
+    # sides plus a word at the gutter. Paired body lines share a y but
+    # never reach the gutter.
+    band_ids = set()
+    band_lines = []
+    for y, cluster in cluster_lines(words, 1.2 * med):
+        if len({side(w) for w in cluster}) != 2:
+            continue
+        at_gutter = any(
+            (w[0] < band_hi and w[2] > band_lo and abs((w[0] + w[2]) / 2 - boundary) <= near)
+            or w[0] < boundary < w[2]
+            for w in cluster
+        )
+        if not at_gutter:
+            continue
+        for w in cluster:
+            band_ids.add(id(w))
+        band_lines.append((y, " ".join(w[4] for w in sorted(cluster, key=lambda w: w[0]))))
+    rest = [w for w in words if id(w) not in band_ids]
+    left = render([w for w in rest if side(w) == 0], line_tol)
+    right = render([w for w in rest if side(w) == 1], line_tol)
+    ys = [w[1] for w in rest]
+    top = min(ys) if ys else 0.0
+    bottom = max(ys) if ys else 0.0
+    head = [t for y, t in band_lines if y <= top]
+    tail = [t for y, t in band_lines if y >= bottom]
+    mid = [(y, t) for y, t in band_lines if top < y < bottom]
+    merged = list(left)
+    for y, t in mid:
+        idx = next((i for i, (ly, _) in enumerate(merged) if ly > y), len(merged))
+        merged.insert(idx, (y, t))
+    return head + [t for _, t in merged] + [t for _, t in right] + tail
+
+
+def main():
+    bbox_path, plain_path, first = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    with open(plain_path, encoding="utf-8", errors="replace") as f:
+        plain_pages = f.read().split("\f")
+    with open(bbox_path, encoding="utf-8", errors="replace") as f:
+        bbox = f.read()
+    pages = []
+    current = None
+    for line in bbox.splitlines():
+        m = PAGE.search(line)
+        if m:
+            if current is not None:
+                pages.append(current)
+            current = [float(m.group(1)), []]
+            continue
+        if current is None:
+            continue
+        for a, b, c, d, t in WORD.findall(line):
+            text = H.unescape(t).strip()
+            if text:
+                current[1].append((float(a), float(b), float(c), float(d), text))
+    if current is not None:
+        pages.append(current)
+    out = []
+    for i, (width, words) in enumerate(pages):
+        page_no = first + i
+        plain = plain_pages[i] if i < len(plain_pages) else ""
+        plain_chars = len(re.sub(r"\s", "", plain))
+        word_chars = sum(len(w[4]) for w in words)
+        prefix = "\f" if i > 0 else ""
+        out.append(f"{prefix}=== page {page_no} ===")
+        if words and word_chars >= 0.8 * max(plain_chars, 1):
+            out.extend(page_lines(words, width))
+        else:
+            out.append(plain.strip("\n"))
+    sys.stdout.write("\n".join(out) + "\n")
+
+
+if __name__ == "__main__":
+    main()
+PYEOF
+            python3 "$work/columns.py" "$work/bbox.html" "$work/plain.txt" "$first" >"$output"
+            ((progress)) && printf '\rextracting pages %d..%d (columns)\n' "$first" "$last" >&2
         fi
         ;;
     tesseract | easyocr)
