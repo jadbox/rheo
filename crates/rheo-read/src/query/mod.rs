@@ -4553,6 +4553,31 @@ fn conditional_within(sentence: &str, term: &str, words: usize) -> bool {
 
 /// The best cue-bearing defining sentence. No word count; the heading and the
 /// singular agreement break ties.
+/// Whether `needle` occurs in `haystack` (both already folded) at
+/// parenthesis depth zero. Parenthesized occurrences are list items and
+/// asides, not subjects.
+fn term_outside_parens(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut depth = 0i32;
+    for (index, ch) in haystack.char_indices() {
+        if depth == 0 && haystack[index..].starts_with(needle) {
+            return true;
+        }
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                if depth > 0 {
+                    depth -= 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn definition_candidate(
     term: &str,
     document: &str,
@@ -4592,6 +4617,13 @@ fn definition_candidate(
                         && (sentence_lower.contains(".get")
                             || sentence_lower.contains("getcontext"))
                 });
+                // A term that occurs only inside parentheses is a list
+                // item or aside (`(from the placenta, cancer, urine, ...)`),
+                // never the subject a definition candidate needs.
+                let folded_search = fold_separators(&fold_apostrophes(search));
+                if !term_outside_parens(&sentence_lower, &folded_search) {
+                    continue;
+                }
                 let shape = match definition_shape(&sentence, search) {
                     Some(shape) => Some(shape),
                     None if api => Some(4),

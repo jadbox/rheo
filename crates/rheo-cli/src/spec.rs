@@ -8,6 +8,21 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// Whether the prompt is (or ends with, after joined positional document
+/// tokens) a definition question. `parse_common` concatenates positionals,
+/// so `ask <doc> "what is the treatment for migraine?"` arrives as one
+/// string whose definition cue sits mid-prompt.
+fn is_definition_prompt(prompt: &str) -> bool {
+    if rheo_read::query::definition_question(prompt).is_some() {
+        return true;
+    }
+    let lower = prompt.to_ascii_lowercase();
+    [" what is ", " what are ", " define "]
+        .iter()
+        .filter_map(|marker| lower.find(marker).map(|at| at + 1))
+        .any(|start| rheo_read::query::definition_question(&prompt[start..]).is_some())
+}
+
 pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let yes = args
         .iter()
@@ -30,6 +45,12 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
             .iter()
             .any(|prefix| lowered.starts_with(prefix))
     {
+        return Ok(None);
+    }
+    // A definition question is the reader's, not a spec prompt:
+    // `what is the treatment for migraine?` names a term, not a document,
+    // and must not be refused as a missing spec root.
+    if is_definition_prompt(&common.prompt) {
         return Ok(None);
     }
     // A code verb over a named file (`explain stats.go:top`) is the code
