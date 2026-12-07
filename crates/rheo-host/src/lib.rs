@@ -170,6 +170,19 @@ impl Host {
         self.library
     }
 
+    /// The prose text of a document: a text file read directly, a PDF
+    /// extracted through the conversion script (host-cache keyed by path,
+    /// size, and converter version).
+    pub fn document_text(&self, path: &str, refresh: bool) -> Result<String, String> {
+        documents::load_document_with(
+            path,
+            Some(&self.cache_dir),
+            &self.pdf_script,
+            refresh,
+            documents::DocProgress::Off,
+        )
+    }
+
     /// The layout view of a PDF: page and line markers with x/y/font metrics.
     pub fn layout_document(&self, path: &str, refresh: bool) -> Result<String, String> {
         documents::load_layout_document(path, Some(&self.cache_dir), &self.pdf_script, refresh)

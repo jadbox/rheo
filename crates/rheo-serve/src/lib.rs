@@ -2818,6 +2818,23 @@ impl Server {
         })
     }
 
+    /// Convert one library PDF to its text mirror on demand and return the
+    /// text. The mirror write is best-effort: the host cache already holds
+    /// the extraction, so a failed mirror write still answers this request
+    /// and the next library sync repairs the mirror.
+    fn convert_library_pdf(
+        &self,
+        doc: &rheo_library::entry::FolderDoc,
+    ) -> Result<String, String> {
+        let text = self.host.document_text(&doc.path.display().to_string(), false)?;
+        let mirror = rheo_library::text_mirror(&doc.relpath);
+        if let Some(parent) = mirror.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&mirror, &text);
+        Ok(text)
+    }
+
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
     /// fable from the source the request names — or, without a subject, from the
     /// first source that attests one. Retrieval, never generation.
@@ -2862,16 +2879,24 @@ impl Server {
                 if !rheo_host::form::attests(&name, &request.form) {
                     continue;
                 }
-                if !doc.is_text {
+                let text = if doc.is_text {
+                    std::fs::read_to_string(&doc.text_path)
+                        .map_err(|error| format!("{}: {error}", doc.text_path.display()))?
+                } else {
                     // The source attests the form but its converted text is
                     // missing or stale (a converter-version change under a
-                    // running service looks exactly like this). Name it
-                    // with the remedy instead of reporting no attestation.
-                    unreadable.push(doc.relpath.clone());
-                    continue;
-                }
-                let text = std::fs::read_to_string(&doc.text_path)
-                    .map_err(|error| format!("{}: {error}", doc.text_path.display()))?;
+                    // running service looks exactly like this). Convert on
+                    // demand — the rare path, since mirrors are normally
+                    // fresh — and only name the source as unreadable when
+                    // conversion itself fails.
+                    match self.convert_library_pdf(doc) {
+                        Ok(text) => text,
+                        Err(_) => {
+                            unreadable.push(doc.relpath.clone());
+                            continue;
+                        }
+                    }
+                };
                 let topic: Vec<String> = request
                     .subject
                     .iter()
@@ -7009,6 +7034,54 @@ mod tests {
         assert!(error.contains("converted text is missing"), "{error}");
         assert!(error.contains("poems-test.pdf"), "{error}");
         assert!(error.contains("rheo ls --index"), "{error}");
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_form_attested_by_an_unconverted_source_converts_on_demand() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-form-convert-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        let books = dir.join("books");
+        fs::create_dir_all(&library_dir).unwrap();
+        fs::create_dir_all(&books).unwrap();
+        fs::write(books.join("poems-test.pdf"), b"%PDF-junk").unwrap();
+        std::os::unix::fs::symlink(&books, library_dir.join("books")).unwrap();
+        // A fake converter: whatever the input, it writes one poem page.
+        let script = dir.join("pdf.sh");
+        fs::write(
+            &script,
+            "#!/usr/bin/env bash\nout=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in --output) out=$2; shift 2;; *) shift;; esac; done\ncat > \"$out\" <<'EOF'\n=== page 1 ===\nThe Parrot and the Grocer\n\nThere was once a grocer who owned a handsome green parrot. The parrot spoke most eloquently and kept watch over the shop all day.\nEOF\n",
+        )
+        .unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: script,
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let answer = service.form_answer("Tell me a poem.").expect("converted poem");
+        assert!(answer.contains("Parrot and the Grocer"), "{answer}");
+        assert!(answer.contains("green parrot"), "{answer}");
+        let mirror = rheo_library::text_mirror("books/poems-test.pdf");
+        assert!(mirror.is_file(), "mirror written at {}", mirror.display());
+        assert!(
+            fs::read_to_string(&mirror).is_ok_and(|text| text.contains("Parrot")),
+            "mirror holds the converted text"
+        );
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
     }
