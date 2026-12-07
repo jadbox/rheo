@@ -104,3 +104,154 @@ impl BookLaw {
         Ok(out)
     }
 }
+
+/// Extract a single domain-neutral `BookLaw` from a clean algebraic equation
+/// line (`lhs = rhs`, e.g. `F = m * a`, `scalar = a1 * b1 + a2 * b2`,
+/// `profit = revenue - cost`). Refuses prose sentences, comparisons (`==`/`<=`),
+/// constant-only assignments (`x = 5`), and self-referential updates.
+pub fn extract_equation_law(source_doc: &str, page: usize, line: &str) -> Option<BookLaw> {
+    let trimmed = line.trim().trim_end_matches(['.', ',', ';']);
+    if trimmed.contains("==")
+        || trimmed.contains("!=")
+        || trimmed.contains("<=")
+        || trimmed.contains(">=")
+    {
+        return None;
+    }
+    let (lhs_raw, rhs_raw) = trimmed.split_once('=')?;
+    if rhs_raw.contains('=') {
+        return None;
+    }
+    let lhs = lhs_raw.trim();
+    if !is_ident(lhs) {
+        return None;
+    }
+    let rhs = rhs_raw.trim();
+    let (vars, has_op) = parse_arithmetic_rhs(rhs)?;
+    if !has_op || vars.is_empty() || vars.iter().any(|v| v == lhs) {
+        return None;
+    }
+    let fn_name = format!("compute_{}", lhs.to_ascii_lowercase());
+    Some(BookLaw {
+        name: fn_name,
+        source_doc: source_doc.to_string(),
+        page,
+        quote: trimmed.to_string(),
+        params: vars.into_iter().map(|v| (v, "f64".to_string())).collect(),
+        return_type: "f64".to_string(),
+        bindings: vec![(lhs.to_string(), rhs.to_string())],
+        result_expr: lhs.to_string(),
+        assertions: Vec::new(),
+    })
+}
+
+/// Walk any plain-text book (split on form-feed `\x0c` pages) and extract
+/// every clean algebraic equation into a cited `BookLaw`.
+pub fn extract_laws_from_text(source_doc: &str, text: &str) -> Vec<BookLaw> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (idx, page_text) in text.split('\x0c').enumerate() {
+        let page = idx + 1;
+        for line in page_text.lines() {
+            if let Some(law) = extract_equation_law(source_doc, page, line)
+                && seen.insert((law.name.clone(), law.quote.clone()))
+            {
+                out.push(law);
+            }
+        }
+    }
+    out
+}
+
+fn is_ident(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Validate that `rhs` is a pure arithmetic expression over ASCII identifiers,
+/// numbers, `+ - * /`, and balanced parentheses (no adjacent identifiers, so
+/// prose sentences are rejected). Returns `(ordered_unique_vars, has_operator)`.
+fn parse_arithmetic_rhs(rhs: &str) -> Option<(Vec<String>, bool)> {
+    let bytes = rhs.as_bytes();
+    let mut i = 0;
+    let mut vars = Vec::new();
+    let mut has_op = false;
+    let mut depth = 0i32;
+    let mut expect_value = true;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b'(' {
+            if !expect_value {
+                return None;
+            }
+            depth += 1;
+            i += 1;
+            continue;
+        }
+        if b == b')' {
+            if expect_value || depth == 0 {
+                return None;
+            }
+            depth -= 1;
+            i += 1;
+            continue;
+        }
+        if matches!(b, b'+' | b'-' | b'*' | b'/') {
+            if expect_value {
+                // Allow unary minus before a value.
+                if b != b'-' {
+                    return None;
+                }
+            } else {
+                has_op = true;
+                expect_value = true;
+            }
+            i += 1;
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            if !expect_value {
+                return None;
+            }
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &rhs[start..i];
+            if !vars.iter().any(|v| v == ident) {
+                vars.push(ident.to_string());
+            }
+            expect_value = false;
+            continue;
+        }
+        if b.is_ascii_digit() {
+            if !expect_value {
+                return None;
+            }
+            let mut dots = 0;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                if bytes[i] == b'.' {
+                    dots += 1;
+                    if dots > 1 {
+                        return None;
+                    }
+                }
+                i += 1;
+            }
+            expect_value = false;
+            continue;
+        }
+        return None;
+    }
+
+    if depth != 0 || expect_value {
+        return None;
+    }
+    Some((vars, has_op))
+}

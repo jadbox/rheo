@@ -2,7 +2,7 @@
 //! across two distinct domains (Clifford algebra and Calculus) with zero
 //! domain-specific logic in the engine.
 
-use rheo_reason::compose::BookLaw;
+use rheo_reason::compose::{BookLaw, extract_laws_from_text};
 use rheo_reason::core_ir::Node;
 use std::process::Command;
 
@@ -117,4 +117,51 @@ fn a_book_law_without_provenance_refuses() {
         assertions: Vec::new(),
     };
     assert!(uncited.emit_rust().is_err());
+}
+
+#[test]
+fn extracts_and_compiles_equations_across_stem_domains_and_rejects_prose() {
+    let book = "\
+Newton's second law states:
+F = m * a
+Kinetic energy is given by:
+E = 0.5 * m * v * v
+\x0c
+In 2D Clifford algebra:
+scalar = a1 * b1 + a2 * b2
+bivector = a1 * b2 - a2 * b1
+In economics:
+profit = revenue - cost
+This sentence has an = sign in prose words.
+x = 5
+x = x + 1
+a == b
+";
+    let laws = extract_laws_from_text("stem-textbook.txt", book);
+    let names: Vec<&str> = laws.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "compute_f",
+            "compute_e",
+            "compute_scalar",
+            "compute_bivector",
+            "compute_profit"
+        ],
+        "{names:?}"
+    );
+    assert_eq!(laws[0].page, 1);
+    assert_eq!(laws[2].page, 2);
+
+    // Emit every extracted law into one Rust module, compile, and run tests!
+    let mut module = String::new();
+    for law in &laws {
+        assert!(matches!(law.lower().node, Node::Law(_)));
+        module.push_str(&law.emit_rust().expect("emit"));
+        module.push('\n');
+    }
+    module.push_str(
+        "#[cfg(test)]\nmod check {\n    use super::*;\n    #[test]\n    fn all_laws_compute() {\n        assert_eq!(compute_f(2.0, 3.0), 6.0);\n        assert_eq!(compute_e(2.0, 4.0), 16.0);\n        assert_eq!(compute_scalar(1.0, 1.0, 0.0, 0.0), 1.0);\n        assert_eq!(compute_bivector(1.0, 1.0, 0.0, 0.0), 1.0);\n        assert_eq!(compute_profit(100.0, 65.0), 35.0);\n    }\n}\n",
+    );
+    compile_and_test("stem-extracted", &module);
 }
