@@ -1638,10 +1638,11 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
     if needle.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
-    for page in crate::reader::pages(document) {
+    let pages = crate::reader::pages(document);
+    let found = scan_pages_parallel(&pages, |page| {
+        let mut found = Vec::new();
         if page.number < scope.start || page.number > scope.end {
-            continue;
+            return found;
         }
         for sentence in crate::reader::sentences(&page.text) {
             let lower = fold_separators(&fold_apostrophes(&sentence));
@@ -1652,7 +1653,8 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
             let tier = u8::from(subject_clause(&lower, &needle));
             found.push((page.number, sentence, words, tier));
         }
-    }
+        found
+    });
     rank_passages(term, found)
 }
 
@@ -1670,10 +1672,11 @@ fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Ro
         return Vec::new();
     }
     let needle = fold_separators(&fold_apostrophes(term));
-    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
-    for page in crate::reader::pages(document) {
+    let pages = crate::reader::pages(document);
+    let found = scan_pages_parallel(&pages, |page| {
+        let mut found = Vec::new();
         if page.number < scope.start || page.number > scope.end {
-            continue;
+            return found;
         }
         for sentence in crate::reader::sentences(&page.text) {
             let lower = fold_separators(&fold_apostrophes(&sentence));
@@ -1684,7 +1687,8 @@ fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Ro
             let tier = u8::from(subject_clause(&lower, &needle));
             found.push((page.number, sentence, words, tier));
         }
-    }
+        found
+    });
     rank_passages(term, found)
 }
 
@@ -2463,6 +2467,43 @@ fn fold_separators(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Run a per-page scan over `pages`, concatenating chunk results in page
+/// order. A page scan is independent of every other page, so the merged
+/// `found` vec is identical at any thread count (same cap as the rest of
+/// the reader); the caller ranks afterwards exactly as before.
+fn scan_pages_parallel<F>(pages: &[crate::reader::Page], scan: F) -> Vec<(usize, String, usize, u8)>
+where
+    F: Fn(&crate::reader::Page) -> Vec<(usize, String, usize, u8)> + Sync,
+{
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || pages.len() < 8 {
+        let mut found = Vec::new();
+        for page in pages {
+            found.extend(scan(page));
+        }
+        return found;
+    }
+    let chunk = pages.len().div_ceil(threads);
+    let mut chunks: Vec<Vec<(usize, String, usize, u8)>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for piece in pages.chunks(chunk) {
+            let scan = &scan;
+            handles.push(scope.spawn(move || {
+                let mut found = Vec::new();
+                for page in piece {
+                    found.extend(scan(page));
+                }
+                found
+            }));
+        }
+        for handle in handles {
+            chunks.push(handle.join().expect("passage scan worker"));
+        }
+    });
+    chunks.into_iter().flatten().collect()
+}
+
 fn passages(document: &str, term: &str) -> Vec<Row> {
     let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
@@ -2478,8 +2519,9 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     };
     // A contents page or an index line contains the term but is not a passage.
     // Prefer prose: at least six words, few numeric tokens, no `Contents`.
-    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
-    for page in crate::reader::pages(document) {
+    let pages = crate::reader::pages(document);
+    let found = scan_pages_parallel(&pages, |page| {
+        let mut found = Vec::new();
         for sentence in crate::reader::sentences(&page.text) {
             let prose = prose_part(&sentence);
             let folded = fold_separators(&fold_apostrophes(&prose));
@@ -2500,7 +2542,8 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
             let tier = u8::from(subject_clause(&lower, &needle));
             found.push((page.number, sentence, words, tier));
         }
-    }
+        found
+    });
     rank_passages(term, found)
 }
 
@@ -4567,11 +4610,7 @@ fn term_outside_parens(haystack: &str, needle: &str) -> bool {
         }
         match ch {
             '(' => depth += 1,
-            ')' => {
-                if depth > 0 {
-                    depth -= 1;
-                }
-            }
+            ')' if depth > 0 => depth -= 1,
             _ => {}
         }
     }
@@ -4603,14 +4642,78 @@ fn definition_candidate(
         )
     });
     let singular_question = !term.ends_with('s');
+    let pages = crate::reader::pages(document);
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || pages.len() < 8 {
+        return definition_candidate_pages(
+            &pages,
+            term,
+            &terms,
+            &required,
+            &possessor_head,
+            &possessive,
+            singular_question,
+            field,
+        )
+        .map(|(_, _, candidate)| candidate);
+    }
+    // Pages score independently; chunk bests merge with the same
+    // comparator the sequential scan uses (score, then lowest page), so
+    // the winner is identical at any thread count.
+    let chunk = pages.len().div_ceil(threads);
+    let mut chunk_bests: Vec<Option<(i32, usize, Definition)>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for piece in pages.chunks(chunk) {
+            let (terms_ref, required_ref, head_ref, possessive_ref) =
+                (&terms, &required, &possessor_head, &possessive);
+            handles.push(scope.spawn(move || {
+                definition_candidate_pages(
+                    piece,
+                    term,
+                    terms_ref,
+                    required_ref,
+                    head_ref,
+                    possessive_ref,
+                    singular_question,
+                    field,
+                )
+            }));
+        }
+        for handle in handles {
+            chunk_bests.push(handle.join().expect("definition candidate worker"));
+        }
+    });
     let mut best: Option<(i32, usize, Definition)> = None;
-    for page in crate::reader::pages(document) {
+    for candidate in chunk_bests.into_iter().flatten() {
+        if best.as_ref().is_none_or(|(best_score, best_page, _)| {
+            candidate.0 > *best_score || (candidate.0 == *best_score && candidate.1 < *best_page)
+        }) {
+            best = Some(candidate);
+        }
+    }
+    best.map(|(_, _, candidate)| candidate)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn definition_candidate_pages(
+    pages: &[crate::reader::Page],
+    term: &str,
+    terms: &[String],
+    required: &[String],
+    possessor_head: &Option<String>,
+    possessive: &Option<(String, String)>,
+    singular_question: bool,
+    field: &crate::field::FieldReport,
+) -> Option<(i32, usize, Definition)> {
+    let mut best: Option<(i32, usize, Definition)> = None;
+    for page in pages {
         for sentence in definition_sentences(&page.text) {
             let sentence_lower = fold_separators(&fold_apostrophes(&sentence));
             if !required.iter().all(|word| sentence_lower.contains(word)) {
                 continue;
             }
-            for search in &terms {
+            for search in terms {
                 let api = possessive.as_ref().is_some_and(|(possessor, head)| {
                     sentence_lower.contains(possessor)
                         && sentence_lower.contains(head)
@@ -4709,7 +4812,7 @@ fn definition_candidate(
             }
         }
     }
-    best.map(|(_, _, candidate)| candidate)
+    best
 }
 
 fn evidence_rows_from_known(view: &EntityView) -> Vec<Row> {

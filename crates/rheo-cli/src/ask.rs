@@ -1963,6 +1963,14 @@ fn resolve_essence_document(options: &Options, raw_phrase: &str) -> Option<PathB
             return Some(path);
         }
     }
+    // An explicit document is the scope: when the caller named a file (and
+    // it did not come from a library guess), a phrase naming some other
+    // library document does not hijack the ask. The library fallback also
+    // syncs the whole library ledger, which every `what is X` concept
+    // question would otherwise pay before reaching the reader.
+    if explicit.is_file() && options.library_entry.is_none() {
+        return None;
+    }
     if let Ok(outcome) = rheo_library::resolve_question(stemmed, 3)
         && outcome.winner_path.is_file()
         && Path::new(&outcome.winner_relpath)
@@ -4887,6 +4895,13 @@ fn autocorrect_questions(options: &mut Options) {
     if options.questions.is_empty() || !Path::new(&options.document).is_file() {
         return;
     }
+    if options
+        .questions
+        .iter()
+        .all(|question| correction_candidates(question).is_empty())
+    {
+        return;
+    }
     let Ok(text) = load_document_with_progress(
         &options.document,
         options.cache_dir.as_deref(),
@@ -4895,12 +4910,44 @@ fn autocorrect_questions(options: &mut Options) {
     ) else {
         return;
     };
+    // Only first-letter/length neighbours of a correctable word can be the
+    // word itself or its one-edit replacement, so the vocabulary is built
+    // from those tokens alone; a question with no correctable word never
+    // loads the document.
+    let candidates: Vec<String> = options
+        .questions
+        .iter()
+        .flat_map(|question| correction_candidates(question))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let wanted: BTreeSet<(char, usize)> = candidates
+        .iter()
+        .filter_map(|word| {
+            let first = word.chars().next()?;
+            let length = word.chars().count();
+            Some([
+                (first, length),
+                (first, length.saturating_sub(1)),
+                (first, length + 1),
+            ])
+        })
+        .flatten()
+        .collect();
     let pages = parse_pages(&text);
     let mut vocabulary = BTreeSet::new();
     for page in &pages {
-        for token in tokens(&page.text) {
-            if token.chars().count() >= 3 && token.chars().all(char::is_alphabetic) {
-                vocabulary.insert(token);
+        for token in normalize(&page.text).split_whitespace() {
+            let length = token.chars().count();
+            if length >= 3
+                && token.chars().all(char::is_alphabetic)
+                && token
+                    .chars()
+                    .next()
+                    .is_some_and(|first| wanted.contains(&(first, length)))
+            {
+                vocabulary.insert(token.to_string());
             }
         }
     }
@@ -4918,19 +4965,10 @@ fn autocorrect_questions(options: &mut Options) {
     }
 }
 
-fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(String, String)>) {
-    let mut out = String::with_capacity(question.len());
-    let mut corrections = Vec::new();
-    let chars: Vec<(usize, char)> = question.char_indices().collect();
-    let mut index = 0usize;
-    // The first word is the command or imperative (`describe`, `compact`,
-    // `explain`). Correcting it turns a request into a third-person statement;
-    // a typo there is better left for the user to see than silently rewritten.
-    let mut first_word = true;
-    // A polar question's words are grammar-sensitive: `does the document
-    // contradict itself?` must not become `contradicts`. A silent rewrite
-    // there can invert the question, so the question is left as asked.
-    let leading_auxiliary = question
+/// Whether the question's first token is an auxiliary (`does`, `is`, ...),
+/// which makes its words grammar-sensitive for autocorrect.
+fn leading_auxiliary(question: &str) -> bool {
+    question
         .split(|ch: char| !ch.is_alphabetic())
         .next()
         .is_some_and(|word| {
@@ -4952,7 +4990,55 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
                     | "was"
                     | "were"
             )
-        });
+        })
+}
+
+/// The words `autocorrect` would consider rewriting, by its own eligibility
+/// rules minus the vocabulary-membership test (which needs the document).
+/// A question with no such word needs no vocabulary at all.
+fn correction_candidates(question: &str) -> Vec<String> {
+    let auxiliary = leading_auxiliary(question);
+    let mut candidates = Vec::new();
+    let mut first_word = true;
+    let chars: Vec<char> = question.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if !chars[index].is_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < chars.len() && chars[index].is_alphabetic() {
+            index += 1;
+        }
+        let word: String = chars[start..index].iter().collect();
+        let lower = word.to_lowercase();
+        if !first_word
+            && !auxiliary
+            && word == lower
+            && lower.chars().count() >= 5
+            && !rheo_simplify::is_protected_intent_word(&lower)
+        {
+            candidates.push(lower);
+        }
+        first_word = false;
+    }
+    candidates
+}
+
+fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(String, String)>) {
+    let mut out = String::with_capacity(question.len());
+    let mut corrections = Vec::new();
+    let chars: Vec<(usize, char)> = question.char_indices().collect();
+    let mut index = 0usize;
+    // The first word is the command or imperative (`describe`, `compact`,
+    // `explain`). Correcting it turns a request into a third-person statement;
+    // a typo there is better left for the user to see than silently rewritten.
+    let mut first_word = true;
+    // A polar question's words are grammar-sensitive: `does the document
+    // contradict itself?` must not become `contradicts`. A silent rewrite
+    // there can invert the question, so the question is left as asked.
+    let leading_auxiliary = leading_auxiliary(question);
     while index < chars.len() {
         let (start, ch) = chars[index];
         if !ch.is_alphabetic() {

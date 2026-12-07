@@ -83,8 +83,12 @@ pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut space = true;
     for ch in text.chars() {
-        let ch = if ch == '’' { '\'' } else { ch };
-        if ch.is_alphanumeric() || ch == '\'' {
+        // Apostrophes are spelling, not distinction (`can'cer` is `cancer`):
+        // drop them on both sides of every comparison through here.
+        if ch == '\'' || ch == '’' {
+            continue;
+        }
+        if ch.is_alphanumeric() {
             for lower in ch.to_lowercase() {
                 out.push(lower);
             }
