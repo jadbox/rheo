@@ -53,13 +53,16 @@ fn span(diagnostic: &Diagnostic, root: &Path) -> Option<(PathBuf, Range)> {
     ))
 }
 
-/// Run `cargo check --message-format=json` in the workspace sandbox.
+/// Run `cargo check --tests --message-format=json` in the workspace
+/// sandbox. `--tests` matters: an edit that removes or renames an item
+/// its tests import must fail verification (and revert), not ship a
+/// lib that checks clean while the test target no longer compiles.
 pub fn cargo_check(root: &Path, sandbox: SandboxPolicy) -> Result<CheckResult, String> {
     if !plugin_bash::command_on_path("cargo") {
         return Err("cargo is not on PATH; cannot verify the edit".to_string());
     }
     let step = Step {
-        command: "cargo check --message-format=json".to_string(),
+        command: "cargo check --tests --message-format=json".to_string(),
         basis: None,
         checks: Vec::new(),
     };

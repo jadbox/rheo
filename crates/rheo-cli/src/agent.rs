@@ -670,9 +670,22 @@ fn run_plan(
         }
     }
 
+    // Existing tests are part of verification: an edit that compiles but
+    // breaks the crate's own tests reverts (see below), unless the user
+    // named their own test command, whose failure keeps the old contract.
+    let auto_test = request.test.is_none()
+        && request.verify
+        && execution.verified
+        && crate_has_tests(&verify_root(request, root));
     let behavior: Option<BehaviorOutcome> = if request.verify
         && execution.verified
-        && let Some(command) = request.test.as_deref()
+        // `--lib --tests` skips doctests: rustdoc cannot create its temp
+        // directory inside the read-only sandbox, and the compile gate
+        // (`cargo check --tests`) already judged lib+integration targets.
+        && let Some(command) = request
+            .test
+            .as_deref()
+            .or(auto_test.then_some("cargo test --lib --tests"))
     {
         let mut host = CliHost::new(root, request.sandbox);
         match host.run_command(command) {
@@ -706,6 +719,15 @@ fn run_plan(
         None
     };
 
+    if auto_test
+        && behavior.as_ref().is_some_and(|outcome| !outcome.ok)
+        && let Some(backup) = &backup
+    {
+        backup.restore(root)?;
+        println!("reverted: the edit broke existing tests");
+        execution.verified = false;
+        execution.exit = 1;
+    }
     if let Some(backup) = &mut backup {
         backup.finish(root)?;
     }
@@ -1132,6 +1154,37 @@ impl VerifyOutcome {
 }
 
 const MAX_REPAIR_ROUNDS: u32 = 2;
+
+/// Whether the crate at `root` carries tests an edit must not break:
+/// an integration `tests/` file, or a `#[test]` anywhere under `src/`.
+fn crate_has_tests(root: &Path) -> bool {
+    fn walk(dir: &Path, depth: usize) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == "target" {
+                continue;
+            }
+            if path.is_dir() {
+                if walk(&path, depth - 1) {
+                    return true;
+                }
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && std::fs::read_to_string(&path).is_ok_and(|text| text.contains("#[test]"))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    walk(&root.join("tests"), 2) || walk(&root.join("src"), 4)
+}
 
 /// The directory whose `cargo check` judges the edited file: the crate that
 /// owns the request's target, or the request root when it names no file.
