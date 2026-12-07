@@ -6079,10 +6079,12 @@ fn compact_prose_inner(
                 if !text.is_empty() {
                     text.push('\u{c}');
                 }
+                // The reading render double-spaces paragraphs, like every
+                // other prose response surface.
                 text.push_str(&format!(
                     "=== page {} ===\n{}\n",
                     page.number,
-                    paragraphs.join("\n\n")
+                    paragraphs.join("\n\n\n")
                 ));
             }
         }

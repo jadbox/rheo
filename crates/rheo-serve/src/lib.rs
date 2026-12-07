@@ -2835,6 +2835,17 @@ impl Server {
         Ok(text)
     }
 
+    /// Prose paragraphs for a Markdown renderer: one blank line between
+    /// them. (An `&nbsp;` spacer line was measured twice over: as its own
+    /// paragraph it stacked two paragraph margins — triple-spaced; at the
+    /// head of the next paragraph it still added a full extra line beyond
+    /// the renderer's own paragraph gap. The plain break is the spacing.)
+    /// The host body carries real blank lines (`\n\n\n`); this surface
+    /// normalizes them. Plain-text surfaces keep the blank lines themselves.
+    fn markdown_paragraphs(body: &str) -> String {
+        body.replace("\n\n\n", "\n\n")
+    }
+
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
     /// fable from the source the request names — or, without a subject, from the
     /// first source that attests one. Retrieval, never generation.
@@ -2911,7 +2922,7 @@ impl Server {
                 if matched.is_empty() && !rheo_host::form::prose(&body) {
                     continue;
                 }
-                let answer = format!("{title}\n\n{body}");
+                let answer = format!("{title}\n\n{}", Self::markdown_paragraphs(&body));
                 if !matched.is_empty() {
                     return Ok(answer);
                 }
@@ -7084,6 +7095,20 @@ mod tests {
         );
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_paragraphs_double_space_with_an_nbsp_line() {
+        // One blank line between paragraphs; no spacer token (measured
+        // over-spaced twice in LibreChat: own-paragraph, then head-of-next).
+        assert_eq!(
+            Server::markdown_paragraphs("First paragraph.\n\n\nSecond paragraph."),
+            "First paragraph.\n\nSecond paragraph."
+        );
+        assert_eq!(
+            Server::markdown_paragraphs("One paragraph only."),
+            "One paragraph only."
+        );
     }
 
 }
