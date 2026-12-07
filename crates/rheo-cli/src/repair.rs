@@ -269,24 +269,7 @@ fn diagnostic_value(diagnostic: &Diagnostic, range: Range) -> Value {
     Value::object(fields)
 }
 
-fn range_value(range: Range) -> Value {
-    Value::object(vec![
-        (
-            "start",
-            Value::object(vec![
-                ("line", Value::number(range.start.line)),
-                ("character", Value::number(range.start.character)),
-            ]),
-        ),
-        (
-            "end",
-            Value::object(vec![
-                ("line", Value::number(range.end.line)),
-                ("character", Value::number(range.end.character)),
-            ]),
-        ),
-    ])
-}
+use plugin_lsp::range_value;
 
 fn is_applicable(suggestion: &Suggestion) -> bool {
     match suggestion.applicability.as_deref() {

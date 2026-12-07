@@ -1205,7 +1205,7 @@ fn classify(value: Value) -> Option<Message> {
     }
 }
 
-fn range_value(range: Range) -> Value {
+pub fn range_value(range: Range) -> Value {
     Value::object(vec![
         (
             "start",

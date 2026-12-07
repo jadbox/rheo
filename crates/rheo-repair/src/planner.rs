@@ -249,7 +249,7 @@ fn restore_initial(initial: &BTreeMap<PathBuf, Option<Vec<u8>>>) -> Result<(), S
     restore(Path::new(""), &originals)
 }
 
-fn digest_output(output: &std::process::Output) -> String {
+pub fn digest_output(output: &std::process::Output) -> String {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&output.status.code().unwrap_or(-1).to_le_bytes());
     bytes.extend_from_slice(&output.stdout);

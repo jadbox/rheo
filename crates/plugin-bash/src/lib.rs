@@ -304,15 +304,7 @@ fn append_output(buffer: &mut String, bytes: &[u8]) {
 }
 
 /// Short, single-line description of a check for the approval report.
-pub fn compact_quote(quote: &str) -> String {
-    let trimmed = quote.split_whitespace().collect::<Vec<_>>().join(" ");
-    if trimmed.chars().count() <= 80 {
-        trimmed
-    } else {
-        let prefix: String = trimmed.chars().take(77).collect();
-        format!("{prefix}…")
-    }
-}
+pub use plugin_api::compact_quote;
 
 /// Split a prompt into action clauses, using the bash verb vocabulary for
 /// `and` boundaries. The host uses `plugin_api::split_clauses` with every

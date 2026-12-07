@@ -12,14 +12,7 @@ use rheo_reason::evidence::{
 use rheo_reason::syntax::Span;
 use std::path::Path;
 
-pub(crate) fn digest_output(output: &std::process::Output) -> String {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&output.status.code().unwrap_or(-1).to_le_bytes());
-    bytes.extend_from_slice(&output.stdout);
-    bytes.push(0);
-    bytes.extend_from_slice(&output.stderr);
-    format!("{:016x}", fnv1a64(&bytes))
-}
+pub(crate) use rheo_repair::planner::digest_output;
 
 pub(crate) fn digest_file(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;

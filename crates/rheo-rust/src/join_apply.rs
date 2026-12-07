@@ -328,11 +328,4 @@ pub fn apply_join_first(source: &str, only: Option<&str>) -> Option<JoinApply> {
 }
 
 /// FNV-1a over the original source: the red-before commitment.
-fn fnv(text: &str) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in text.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
+use rheo_reason::adapter::fnv_str as fnv;

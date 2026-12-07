@@ -104,6 +104,11 @@ pub const SKIP_DIRS: &[&str] = &[
     "archive",
 ];
 
+/// FNV-1a 64-bit hash over a UTF-8 string.
+pub fn fnv_str(text: &str) -> u64 {
+    crate::canonical::fnv1a64(text.as_bytes())
+}
+
 /// Collapse runs of whitespace into single spaces.
 pub fn collapse_whitespace(text: &str) -> String {
     crate::block::collapse_whitespace(text)

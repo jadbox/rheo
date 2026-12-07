@@ -7,6 +7,7 @@
 
 mod api;
 mod client;
+pub use client::range_value;
 pub mod compact;
 pub mod constants;
 pub mod json;
