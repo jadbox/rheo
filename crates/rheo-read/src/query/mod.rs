@@ -1382,6 +1382,11 @@ fn profile_cue(lower: &str) -> bool {
         "could this be",
         "should be considered",
         "be considered for",
+        "most likely indicate",
+        "likely indicate",
+        "likely indicates",
+        "what could this be",
+        "what might this be",
     ]
     .iter()
     .any(|cue| lower.contains(cue))
@@ -2316,7 +2321,7 @@ fn profile_match(
     if features.is_empty() {
         return Ok(Reply::unknown(
             question,
-            "no finding in the profile is attested in any definition in this document",
+            "no feature in the profile is attested in any definition in this document",
         ));
     }
     struct Scored {
@@ -2400,7 +2405,7 @@ fn profile_match(
         return Ok(Reply::unknown(
             question,
             format!(
-                "no attested candidate matches at least {threshold} distinct profile findings in this document; attested findings: {}",
+                "no attested candidate matches at least {threshold} distinct profile features in this document; attested features: {}",
                 features.join(", ")
             ),
         ));
@@ -2417,7 +2422,7 @@ fn profile_match(
         .iter()
         .map(|scored| Row {
             label: format!(
-                "{} — findings: {}",
+                "{} — features: {}",
                 scored.display,
                 scored.matched.join(", ")
             ),
@@ -2442,7 +2447,7 @@ fn profile_match(
             .push("further candidates tie at the cut and are not listed".to_string());
     }
     reply.notes.push(
-        "ranked by distinct attested findings, rarer findings first; an attested match in this document is not a conclusion about the profiled subject"
+        "ranked by distinct attested profile features, rarer features first; attestation in this document is not a conclusion about the profiled subject"
             .to_string(),
     );
     Ok(reply)
@@ -7113,13 +7118,13 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("pneumonia"), "{rendered}");
         assert!(
-            rendered.contains("findings: fever, cough, chest pain"),
+            rendered.contains("features: fever, cough, chest pain"),
             "{rendered}"
         );
         assert!(
             rendered.find("pneumonia").expect("pneumonia row")
                 < rendered.find("bronchitis").expect("bronchitis row"),
-            "pneumonia (3 findings) must rank above bronchitis (2): {rendered}"
+            "pneumonia (3 features) must rank above bronchitis (2): {rendered}"
         );
         // A negated finding is not a finding.
         let negated = reply_with_text(
@@ -7133,7 +7138,7 @@ mod tests {
         .expect("negated profile");
         let rendered = negated.to_string();
         assert!(
-            rendered.contains("findings: cough, chest pain"),
+            rendered.contains("features: cough, chest pain"),
             "{rendered}"
         );
         // Findings attested nowhere refuse by name.
@@ -7149,7 +7154,7 @@ mod tests {
         assert!(
             alien
                 .to_string()
-                .contains("no finding in the profile is attested"),
+                .contains("no feature in the profile is attested"),
             "{alien}"
         );
     }
