@@ -289,14 +289,7 @@ fn normalized(text: &str, span: TextSpan) -> String {
     text[span.start..span.end].to_string()
 }
 
-fn fnv(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
+use rheo_effect::fnv1a64 as fnv;
 
 #[cfg(test)]
 mod tests {

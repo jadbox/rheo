@@ -256,7 +256,8 @@ impl Source {
 
 /// The extractor and the reader both use FNV-1a; this keeps the certificate
 /// hash stable without pulling the engine into the plugin protocol.
-fn fnv1a64(bytes: &[u8]) -> u64 {
+/// FNV-1a 64-bit hash over raw bytes. One definition shared across crates.
+pub fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for byte in bytes {
         hash ^= u64::from(*byte);

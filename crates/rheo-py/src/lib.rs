@@ -1536,42 +1536,7 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
 /// bracket, or a quoted string is data, and a backslash escapes the next
 /// character.
 fn split_with_managers(text: &str) -> Vec<&str> {
-    let bytes = text.as_bytes();
-    let mut parts = Vec::new();
-    let mut start = 0usize;
-    let mut index = 0usize;
-    let mut depth = 0i32;
-    let mut quote: Option<u8> = None;
-    let mut escaped = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if let Some(close) = quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == close {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-        match byte {
-            b'"' | b'\'' => quote = Some(byte),
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth -= 1,
-            b',' if depth == 0 => {
-                parts.push(&text[start..index]);
-                index += 1;
-                start = index;
-                continue;
-            }
-            _ => {}
-        }
-        index += 1;
-    }
-    parts.push(&text[start..]);
-    parts
+    rheo_reason::adapter::split_commas(text, false)
 }
 
 /// The text inside the one pair of parentheses that wraps the whole header,

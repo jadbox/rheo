@@ -104,6 +104,12 @@ pub const SKIP_DIRS: &[&str] = &[
     "archive",
 ];
 
+/// Split on top-level commas outside quotes and brackets (and optionally
+/// backtick fences). Thin adapter utility shared with `rheo-py`.
+pub fn split_commas(text: &str, backticks: bool) -> Vec<&str> {
+    crate::sequence::split_commas(text, backticks)
+}
+
 /// Whether a directory name is outside the project's own source. A dot
 /// directory (`.git`, `.venv`) is skipped by the same rule.
 pub fn skipped_dir(name: &str) -> bool {

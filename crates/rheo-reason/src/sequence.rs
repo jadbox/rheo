@@ -1503,7 +1503,10 @@ fn with_bindings(header: &str) -> Option<Vec<(String, String)>> {
 
 /// Split a scope header at top-level commas. A comma inside a fence, a quoted
 /// string, or a bracketed call is data; a backslash escapes the next character.
-fn split_managers(text: &str) -> Vec<&str> {
+/// Split on top-level commas outside quotes and brackets; when `backticks` is
+/// true, backtick runs are skipped as fences too. Shared by `sequence` and the
+/// Python adapter (`split_with_managers`).
+pub(crate) fn split_commas(text: &str, backticks: bool) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut start = 0usize;
@@ -1525,7 +1528,7 @@ fn split_managers(text: &str) -> Vec<&str> {
             continue;
         }
         match byte {
-            b'`' => {
+            b'`' if backticks => {
                 let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
                 let mut end = index + run;
                 while end < bytes.len() {
@@ -1563,6 +1566,10 @@ fn split_managers(text: &str) -> Vec<&str> {
     }
     parts.push(&text[start..]);
     parts
+}
+
+fn split_managers(text: &str) -> Vec<&str> {
+    split_commas(text, true)
 }
 
 /// Split on `;` at the top level, outside fences and brackets. A value may
