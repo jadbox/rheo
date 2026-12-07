@@ -292,7 +292,7 @@ pub fn reply_with_plugins(
             };
             if matches!(verdict, Verdict::Unknown(_))
                 && let Some(document) = document
-                && let Some(reply) = definition_passages(&text, document)
+                && let Some(reply) = definition_passages(&text, document, Some(wordnet))
             {
                 return Ok(reply.at(answer_scope));
             }
@@ -2504,6 +2504,33 @@ where
     chunks.into_iter().flatten().collect()
 }
 
+/// The first page (in document order) whose scan matches, as a parallel
+/// search: chunks report their first match and the earliest chunk with one
+/// wins, which is exactly the sequential first match at any thread count.
+fn first_match_parallel<T, F>(pages: &[crate::reader::Page], scan: F) -> Option<T>
+where
+    T: Send,
+    F: Fn(&crate::reader::Page) -> Option<T> + Sync,
+{
+    let threads = rheo_effect::max_threads();
+    if threads <= 1 || pages.len() < 8 {
+        return pages.iter().find_map(&scan);
+    }
+    let chunk = pages.len().div_ceil(threads);
+    let mut chunks: Vec<Option<T>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for piece in pages.chunks(chunk) {
+            let scan = &scan;
+            handles.push(scope.spawn(move || piece.iter().find_map(scan)));
+        }
+        for handle in handles {
+            chunks.push(handle.join().expect("first-match scan worker"));
+        }
+    });
+    chunks.into_iter().flatten().next()
+}
+
 fn passages(document: &str, term: &str) -> Vec<Row> {
     let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
@@ -2531,6 +2558,13 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
                 folded
             };
             if !lower.contains(&needle) {
+                continue;
+            }
+            // A term that occurs only inside parentheses is a list item or
+            // aside in this sentence (`(from the placenta, cancer, urine …)`),
+            // never the passage's subject: the same law the definition
+            // candidate applies, here at the passage scan.
+            if !term_outside_parens(&lower, &needle) {
                 continue;
             }
             // A running head that is exactly the term is a labelled passage,
@@ -3790,7 +3824,11 @@ fn definition_term(question: &str) -> String {
 
 /// No definition claim, but the document says something: show the passages.
 /// Occurrence is not a definition and is labelled as such.
-fn definition_passages(question: &str, document: &str) -> Option<Reply> {
+fn definition_passages(
+    question: &str,
+    document: &str,
+    wordnet: Option<&crate::wordnet::WordNet>,
+) -> Option<Reply> {
     let term = definition_term(question);
     let requirements = definition_requirements(&term);
     // A compound is defined under its head (`process philosophy` -> `philosophy`)
@@ -3830,6 +3868,22 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
                     .all(|requirement| lower.contains(requirement))
             });
         }
+        // The head-word fallback (`lung cancer` -> `cancer`) is only
+        // constrained by the category requirement, which the candidate
+        // satisfies by itself — a vacuous gate. When the modifier is an
+        // ordinary noun, the sentence must name it too; a name modifier
+        // (`rheo philosophy`) restricts nothing, and the head passage in
+        // this document is already about the named thing.
+        if candidate != term
+            && let [modifier, head] = term.split_whitespace().collect::<Vec<_>>()[..]
+            && head == candidate
+            && wordnet.is_some_and(|wordnet| wordnet.is_noun(modifier))
+        {
+            let modifier = fold_apostrophes(modifier);
+            found.retain(|row| {
+                fold_separators(&fold_apostrophes(&row.sentence)).contains(&modifier)
+            });
+        }
         if found.is_empty() {
             continue;
         }
@@ -3858,8 +3912,12 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     }
     // A single-word term is cited where it is the subject (`Rheo performs …`),
     // not in the longest block that happens to contain it. A multi-word phrase
-    // keeps the page ranking.
-    if !cited.contains(' ')
+    // keeps the page ranking. A degraded citation (a part of the asked term)
+    // keeps its ranked, requirement-filtered passages: the first subject
+    // sentence in the document says nothing about the modifier that was
+    // degraded away.
+    if cited == term
+        && !cited.contains(' ')
         && let Some((page, sentence)) = term_subject_sentence(document, &cited)
     {
         // A defining sentence can introduce a count or a definite description
@@ -3952,21 +4010,27 @@ fn term_subject_sentence(document: &str, term: &str) -> Option<(usize, String)> 
     if needle.is_empty() || needle.contains(' ') {
         return None;
     }
-    for page in crate::reader::pages(document) {
+    let pages = crate::reader::pages(document);
+    first_match_parallel(&pages, |page| {
         for sentence in crate::reader::sentences(&page.text) {
             let lower = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
             let leads = sentence.lines().find_map(|line| {
                 let line = line.trim();
                 (!line.is_empty() && !line.starts_with('#')).then_some(line)
             });
+            // A line that merely begins with the term is not its subject
+            // clause: `Cancer of the` + the next column's lines begins with
+            // the term but predicates nothing about it. The ranking tier's
+            // own test — a verb right after the first mention — decides.
             if leads.is_some_and(|line| line.to_lowercase().starts_with(&needle))
+                && subject_clause(&lower, &needle)
                 && is_prose_passage(&sentence, &lower)
             {
                 return Some((page.number, sentence));
             }
         }
-    }
-    None
+        None
+    })
 }
 
 /// A colon lead-in that names the term announces the block that follows
@@ -3996,15 +4060,16 @@ fn naming_definition(document: &str, term: &str) -> Option<(usize, String)> {
     if needle.is_empty() {
         return None;
     }
-    for page in crate::reader::pages(document) {
+    let pages = crate::reader::pages(document);
+    first_match_parallel(&pages, |page| {
         for sentence in crate::reader::sentences(&page.text) {
             let folded = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
             if folded.contains(&needle) && definitional_sentence(&sentence, term) {
                 return Some((page.number, sentence));
             }
         }
-    }
-    None
+        None
+    })
 }
 
 fn definitional_sentence(sentence: &str, term: &str) -> bool {
@@ -6014,7 +6079,8 @@ mod tests {
             The partitions are the whole philosophy:\n\n\
             - Compaction is not summarization.\n\
             - Unparsed is not dead.\n";
-        let reply = definition_passages("what is rheo philosophy?", document)
+        let wordnet = entry_wordnet();
+        let reply = definition_passages("what is rheo philosophy?", document, wordnet.as_ref())
             .expect("the head is attested");
         let rendered = reply.to_string();
         assert!(rendered.contains("passages: philosophy"), "{rendered}");
@@ -6024,7 +6090,39 @@ mod tests {
             "{rendered}"
         );
         // A term with no attested part still refuses.
-        assert!(definition_passages("what is the capital of France?", document).is_none());
+        assert!(
+            definition_passages("what is the capital of France?", document, wordnet.as_ref())
+                .is_none()
+        );
+        // A head passage that never names an ordinary-noun modifier is not
+        // evidence for the compound: `Cancer is …` does not answer
+        // `lung cancer`, and no other part is attested, so it refuses.
+        let cancer_doc = "=== page 1 ===\nCancer is a malignant growth of tissue.\n";
+        if let Some(wordnet) = &wordnet {
+            assert!(wordnet.is_noun("lung"));
+            assert!(
+                definition_passages("what is lung cancer?", cancer_doc, Some(wordnet)).is_none(),
+                "a generic head passage must not answer a noun-modified compound"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subject_sentence_must_predicate_about_the_term() {
+        // A column-spliced fragment begins with the term (`Cancer of the`
+        // + the next column's lines) but predicates nothing about it; the
+        // genuine subject clause later in the document is the citation.
+        let document = "=== page 1 ===\n\
+            Butter's cancer (but'urz kan'sur). Cancer of the\n\
+            flap operation for closing a defect in the lip; (2)\n\
+            an operation for entropion.\n\n\
+            Cancer is a malignant growth of tissue.\n";
+        let (page, sentence) = term_subject_sentence(document, "cancer").expect("a subject clause");
+        assert_eq!(page, 1);
+        assert!(
+            sentence.starts_with("Cancer is a malignant growth"),
+            "{sentence}"
+        );
     }
 }
 
