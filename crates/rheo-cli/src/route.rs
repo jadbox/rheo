@@ -80,6 +80,9 @@ pub(crate) struct Common {
     pub session: Option<String>,
     pub symptom: Option<String>,
     pub json: bool,
+    /// Write consent (`--yes`/`-y`/`--write`): consumed here so it never
+    /// becomes a phantom question for the ask-one loop.
+    pub yes: bool,
     pub sandbox: SandboxPolicy,
     pub lsp: Option<String>,
     pub sarif: Option<String>,
@@ -122,6 +125,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut session = None;
     let mut symptom = None;
     let mut json = false;
+    let mut yes = false;
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
     let mut sarif = None;
@@ -151,12 +155,21 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
             "--trace" => trace = Some(value(args, &mut index, "--trace", "a file")?),
             "--sarif" => sarif = Some(value(args, &mut index, "--sarif", "a file or -")?),
             "-p" | "--question" => {
-                prompts.push(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`-p` requires a prompt".to_string())?
-                        .clone(),
-                );
-                index += 2;
+                // `-p --yes "…"`: a following flag is not the prompt.
+                // Defer to the flag loop; the question token after the
+                // flag arrives as a positional and joins the prompt.
+                match args.get(index + 1) {
+                    Some(next) if next.starts_with('-') && next.len() > 1 => {
+                        index += 1;
+                    }
+                    Some(next) => {
+                        prompts.push(next.clone());
+                        index += 2;
+                    }
+                    None => {
+                        return Err("`-p` requires a prompt".to_string());
+                    }
+                }
             }
             "--timeout" => {
                 let value = args
@@ -193,6 +206,10 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
             }
             "--json" => {
                 json = true;
+                index += 1;
+            }
+            "--yes" | "-y" | "--write" => {
+                yes = true;
                 index += 1;
             }
             "--allow-unsandboxed" => {
@@ -234,6 +251,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         session,
         symptom,
         json,
+        yes,
         sandbox,
         lsp,
         sarif,

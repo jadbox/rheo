@@ -423,12 +423,13 @@ pub fn recognizes_clause(clause: &str) -> bool {
     if lower.starts_with("list ") {
         // "list files in bash" is a how-to question about the shell, not
         // an action clause; "list files in this directory" is an action.
-        let words: Vec<&str> = lower.split_whitespace().collect();
-        let context_shell = words.windows(2).any(|window| {
-            window[0] == "in"
-                && ["bash", "sh", "zsh", "fish", "shell", "powershell"]
-                    .contains(&window[1].trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-        });
+        let context_shell = ["bash", "sh", "zsh", "fish", "shell", "powershell"]
+            .iter()
+            .any(|lang| {
+                lower
+                    .trim_end_matches(['.', '?', '!'])
+                    .ends_with(&format!(" in {lang}"))
+            });
         return !context_shell && (lower.contains("file") || lower.contains("director"));
     }
     strip_cd_clause(clause, &lower).is_some()

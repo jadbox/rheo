@@ -8,10 +8,10 @@
 use crate::ask;
 use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
 use crate::route;
-use rheo_effect::Intent;
 use plugin_api::{
     CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
+use rheo_effect::Intent;
 use rheo_reason::json::Json;
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
@@ -251,7 +251,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     };
     let root = common.root;
     let mut document = None;
-    let mut yes = false;
+    let mut yes = common.yes;
     let mut cache_dir = None;
     let mut refresh = false;
     let mut top = 5usize;
@@ -274,10 +274,20 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 index += 1;
             }
             "--document" => {
-                document = Some(route::value(&common.rest, &mut index, "--document", "a file")?)
+                document = Some(route::value(
+                    &common.rest,
+                    &mut index,
+                    "--document",
+                    "a file",
+                )?)
             }
             "--cache-dir" => {
-                cache_dir = Some(route::value(&common.rest, &mut index, "--cache-dir", "a path")?)
+                cache_dir = Some(route::value(
+                    &common.rest,
+                    &mut index,
+                    "--cache-dir",
+                    "a path",
+                )?)
             }
             "--top" => {
                 let value = common
@@ -292,7 +302,14 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 }
                 index += 2;
             }
-            "--test" => test = Some(route::value(&common.rest, &mut index, "--test", "a command")?),
+            "--test" => {
+                test = Some(route::value(
+                    &common.rest,
+                    &mut index,
+                    "--test",
+                    "a command",
+                )?)
+            }
             "--agent" => {
                 return Err("`--agent` was removed; action prompts are detected \
                      automatically (see `rheo ask --help`)"
