@@ -2842,11 +2842,9 @@ impl Server {
                 .any(|doc| names_source(&doc.relpath, &request.subject))
         });
         let mut fallback: Option<String> = None;
+        let mut unreadable: Vec<String> = Vec::new();
         for entry in entries {
             for doc in &entry.docs {
-                if !doc.is_text {
-                    continue;
-                }
                 let name = doc.relpath.to_ascii_lowercase();
                 let matched: Vec<String> = request
                     .subject
@@ -2862,6 +2860,14 @@ impl Server {
                     continue;
                 }
                 if !rheo_host::form::attests(&name, &request.form) {
+                    continue;
+                }
+                if !doc.is_text {
+                    // The source attests the form but its converted text is
+                    // missing or stale (a converter-version change under a
+                    // running service looks exactly like this). Name it
+                    // with the remedy instead of reporting no attestation.
+                    unreadable.push(doc.relpath.clone());
                     continue;
                 }
                 let text = std::fs::read_to_string(&doc.text_path)
@@ -2889,6 +2895,13 @@ impl Server {
         }
         if let Some(answer) = fallback {
             return Ok(answer);
+        }
+        if !unreadable.is_empty() {
+            return Err(format!(
+                "`{}` is attested by {} but their converted text is missing or stale; run `rheo ls --index` to convert the library",
+                request.form,
+                unreadable.join(", ")
+            ));
         }
         Err(format!(
             "no source attests `{}`{}",
@@ -6962,4 +6975,42 @@ mod tests {
             ExitCode::SUCCESS
         );
     }
+    #[test]
+    fn a_form_attested_only_by_unconverted_sources_names_the_remedy() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("rheo-form-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let library_dir = dir.join("library");
+        let books = dir.join("books");
+        fs::create_dir_all(&library_dir).unwrap();
+        fs::create_dir_all(&books).unwrap();
+        // A poems PDF with no converted-text mirror: the source attests the
+        // form by name but cannot be read.
+        fs::write(books.join("poems-test.pdf"), b"%PDF-junk").unwrap();
+        std::os::unix::fs::symlink(&books, library_dir.join("books")).unwrap();
+        unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let error = service.form_answer("Tell me a poem.").expect_err("poem form");
+        assert!(error.contains("converted text is missing"), "{error}");
+        assert!(error.contains("poems-test.pdf"), "{error}");
+        assert!(error.contains("rheo ls --index"), "{error}");
+        unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }
