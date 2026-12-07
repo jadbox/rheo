@@ -375,6 +375,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
                 | "negative_definition"
                 | "particular_definition"
                 | "particular_negative"
+                | "dictionary_definition"
                 | "rule"
         ) {
             admitted_sentences.insert(key.clone());
@@ -398,6 +399,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
                 | "negative_definition"
                 | "particular_definition"
                 | "particular_negative"
+                | "dictionary_definition"
                 | "rule"
         );
         let key = (parse.page, parse.sentence.clone());

@@ -713,9 +713,57 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
     let text = &full[base..end];
     let mut start = 0usize;
     let mut index = 0usize;
+    // Bracket depth in the current span. A terminator inside brackets is
+    // not a sentence end (`[G. hyper, over ... breathing.]`), nor is the
+    // period of a dictionary POS abbreviation or a bare-period headword:
+    // those belong to one entry sentence.
+    let mut stack: Vec<(char, usize)> = Vec::new();
     while index < text.len() {
         let ch = text[index..].chars().next().expect("char at index");
+        match ch {
+            '(' | '[' => stack.push((ch, index)),
+            ')' if stack.last().is_some_and(|(open, _)| *open == '(') => {
+                stack.pop();
+            }
+            ']' if stack.last().is_some_and(|(open, _)| *open == '[') => {
+                stack.pop();
+            }
+            ')' | ']' => {}
+            _ => {}
+        }
         if matches!(ch, '.' | '!' | '?') {
+            let before = &text[start..index];
+            let paren_at = stack.iter().find(|(open, _)| *open == '(').map(|(_, at)| *at);
+            let bracket_at = stack.iter().find(|(open, _)| *open == '[').map(|(_, at)| *at);
+            // Entry brackets open right after the headword (and any
+            // pronunciation group), before any finite verb: a bracket deep
+            // in a prose sentence is editorial matter, not an etymology.
+            let entry_bracket = bracket_at.is_some_and(|at| {
+                let prefix = &text[start..at];
+                prefix.split_whitespace().count() <= 6
+                    && !crate::patterns::span_has_finite_verb(prefix)
+            });
+            let suppressed = entry_bracket
+                || paren_at.is_some_and(|at| {
+                    crate::patterns::dictionary_head_only(&text[start..at])
+                })
+                || before
+                    .split_whitespace()
+                    .last()
+                    .is_some_and(|token| {
+                        let entry_head = before
+                            .find('(')
+                            .is_some_and(|at| crate::patterns::dictionary_head_only(&before[..at]))
+                            || crate::patterns::dictionary_head_only(before);
+                        entry_head
+                            && crate::patterns::DICTIONARY_POS
+                                .contains(&token.to_ascii_lowercase().as_str())
+                    });
+
+            if suppressed {
+                index += ch.len_utf8();
+                continue;
+            }
             let mut close = index + ch.len_utf8();
             while let Some(next) = text[close..].chars().next() {
                 if matches!(next, '"' | '\'' | ')' | ']') {
@@ -728,6 +776,7 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
             if next.is_none() || next.is_some_and(char::is_whitespace) {
                 push_trimmed_span(out, full, base + start, base + close);
                 start = close;
+                stack.clear();
                 // A **clause** aside after a terminal (`(We know this is false)`)
                 // is its own passage. A citation (`(Bohm, 1980)`) or a label
                 // (`(FALSE Premise)`) is not: it has no auxiliary, so the
@@ -754,6 +803,7 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
                     let aside_end = aside_start + paren + 1;
                     push_trimmed_span(out, full, base + aside_start, base + aside_end);
                     start = aside_end;
+                    stack.clear();
                     index = start;
                     continue;
                 }
@@ -1104,4 +1154,30 @@ mod tests {
         assert_eq!(metrics.candidate_precision, 1.0);
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn dictionary_entry_periods_do_not_split_the_entry() {
+        // Periods inside brackets, a POS abbreviation, and a bare-period
+        // headword belong to one entry sentence.
+        // The bare-period head (`hyperplas'tic.`) splits: keeping it
+        // attached moved gold span-cut figures, so it is a named boundary
+        // (the patterns arm still reads the shape whole when presented).
+        let text = "hyperpnea, hyperpnoea (hi-purp-ne'ah) [G. hyper, overmuch, + pnoe, breathing.] A condition in which the respiration is deeper. abdomen (ab-dom-in) n. A part of the body. hyperplas'tic. Relating to hyperplasia. The system is stable.";
+        let spans = sentence_spans(text);
+        let sentences: Vec<&str> = spans
+            .iter()
+            .map(|(start, end)| &text[*start..*end])
+            .collect();
+        assert_eq!(
+            sentences,
+            vec![
+                "hyperpnea, hyperpnoea (hi-purp-ne'ah) [G. hyper, overmuch, + pnoe, breathing.] A condition in which the respiration is deeper.",
+                "abdomen (ab-dom-in) n. A part of the body.",
+                "hyperplas'tic.",
+                "Relating to hyperplasia.",
+                "The system is stable.",
+            ],
+            "{sentences:?}"
+        );
+    }
+
 }

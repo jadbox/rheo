@@ -4796,19 +4796,27 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
             .as_ref()
             .is_some_and(|(name, category)| compound_claim(claim, name, category))
     };
+    // The definiendum is the head of the subject phrase, not any phrase
+    // that happens to contain the term. A dictionary entry's fragment is
+    // the same answer under its own pattern, so both folds merge here.
+    let keep = |claim: &crate::graph::ClaimRow| {
+        (definiendum(&claim.subject, term) || exact(claim))
+            && kind_predicate(&claim.object)
+            && !purpose_predicate(&claim.object)
+    };
     let definition = requirement::Requirement {
         pattern: Some("definition".to_string()),
         ..Default::default()
     };
+    let dictionary = requirement::Requirement {
+        pattern: Some("dictionary_definition".to_string()),
+        ..Default::default()
+    };
     let mut claims = requirement::fold_claims(graph, &definition)
         .into_iter()
-        .filter(|claim| {
-            // The definiendum is the head of the subject phrase, not any
-            // phrase that happens to contain the term.
-            (definiendum(&claim.subject, term) || exact(claim))
-                && kind_predicate(&claim.object)
-                && !purpose_predicate(&claim.object)
-        })
+        .filter(|claim| keep(claim))
+        .chain(requirement::fold_claims(graph, &dictionary))
+        .filter(|claim| keep(claim))
         .collect::<Vec<_>>();
     // Exact-subject definitions outrank head-containing ones, then page:
     // passage frequency alone put a property sentence over the definition.

@@ -1098,6 +1098,21 @@ A cue definition **with a definiens** (`we call X Y`) is a claim-level definitio
 0-cell. The term-basis *projection* still reports `derives_claims: false`; the
 claim-level cue lives in the graph, not in the projection.
 
+A **dictionary entry** is a definition claim under its own pattern
+(`dictionary_definition`): a headword (or comma list of headwords) followed
+by balanced pronunciation/etymology groups and/or one closed-class POS
+abbreviation, then a verbless fragment, states `headword is fragment`.
+Stress marks are stripped from the headword subject (`hyperten'sion` ->
+`hypertension`); no fuzzy matching is admitted, so an OCR-garbled headword
+degrades to labelled passages. At least one entry marker (group, POS token,
+all-caps head, or bare-period head) is required, and a finite fragment or a
+`see ...` cross-reference refuses the shape. The pattern is admitted for
+answers but never seeds a class chain: the fragment is a description, not a
+kind term. Segmentation suppresses a terminator only inside an
+entry-shaped prefix (headword/pronunciation before the bracket, no finite
+verb before it); a bare-period headword alone splits and degrades to
+passages, a named boundary.
+
 **A condensation is a reading render, not a byte dump.** It joins only the kept
 sentences, heals a hyphen at a wrap, collapses the page's layout, and drops a
 navigation page (contents, list of figures) as a named `navigation` class. The
@@ -4772,7 +4787,13 @@ low-ink band; a spanning title is a thin crossing, not a wall. When the prose
 reader cannot witness a yes/no question, `rheo-read --term` quotes the last
 content word where it occurs, with its region and page; it says the term
 occurs, never that the person knows it. A document without layout evidence
-abstains. The view is a quoted section, not an inferred fact.
+abstains. The view is a quoted section, not an inferred fact. The prose text
+pipeline extracts a text layer **column-aware** by default: `pdftotext -bbox`
+word coordinates split at each page's widest low-crossing gutter (left
+column fully, then right; full-width lines keep their vertical rank), with a
+per-page fallback to the plain extraction when coordinates are sparse.
+Converter changes version the extraction caches, so stale plain extractions
+regenerate instead of being served forever.
 
 ## 12. Provenance and certificates
 

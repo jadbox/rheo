@@ -69,6 +69,9 @@ fn parse_sentence_with(
     verbs: &BTreeSet<String>,
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
+    if let Some(parses) = dictionary_definitions(sentence, page, verbs, nouns) {
+        return parses;
+    }
     let clauses = split_clauses(sentence, verbs);
     if clauses.len() > 1 {
         return clauses
@@ -77,6 +80,365 @@ fn parse_sentence_with(
             .collect();
     }
     parse_clause(sentence, sentence, page, verbs, nouns)
+}
+
+/// Closed part-of-speech abbreviations that may follow a dictionary
+/// headword (`abdomen (ab-dom-in) n. ...`). A table, not a branch: the
+/// segmentation suppression in `reader.rs` reads the same rows.
+pub(crate) const DICTIONARY_POS: &[&str] = &[
+    "n", "adj", "v", "adv", "abbr", "pl", "sing", "pref", "suff", "num", "pron", "prep",
+    "conj", "interj",
+];
+
+/// Whether a span is only a dictionary headword list (`hyperplas'tic`,
+/// `hyperpnea, hyperpnoea`): the segmentation tier that keeps a bare-period
+/// head attached to its entry instead of splitting it off as its own span.
+pub(crate) fn dictionary_head_only(span: &str) -> bool {
+    let tokens = tokenize(span);
+    if tokens.is_empty() || tokens.len() > 3 {
+        return false;
+    }
+    // A list marker (`2.`) is not a headword.
+    if !tokens.iter().all(|token| token.chars().any(|c| c.is_alphabetic())) {
+        return false;
+    }
+    if is_determiner(&tokens[0]) || is_pronoun(&tokens[0]) || particular_subject(&tokens) {
+        return false;
+    }
+    tokens
+        .iter()
+        .all(|token| !is_auxiliary(token) && !is_copula_token(token) && !is_clause_marker(token))
+}
+
+/// Whether a span prefix already carries a finite verb (copula or
+/// auxiliary): segmentation uses it to tell an entry's bracketed etymology
+/// (after the headword, before any verb) from editorial brackets deep in a
+/// prose sentence.
+pub(crate) fn span_has_finite_verb(span: &str) -> bool {
+    tokenize(span)
+        .iter()
+        .any(|token| is_copula_token(token) || is_auxiliary(token))
+}
+
+/// A stem check for inflected verb forms against the lemma set: regular
+/// `-ing`/`-ed`/`-s` inflection tries the lemma and its `+e`/`y` rewrites.
+fn verb_stem_in(token: &str, verbs: &BTreeSet<String>) -> bool {
+    if verbs.contains(token) {
+        return true;
+    }
+    let mut stems: Vec<String> = Vec::new();
+    if let Some(base) = token.strip_suffix("ing") {
+        stems.push(base.to_string());
+        stems.push(format!("{base}e"));
+    }
+    if let Some(base) = token.strip_suffix("ied") {
+        stems.push(format!("{base}y"));
+    } else if let Some(base) = token.strip_suffix("ed") {
+        stems.push(base.to_string());
+        stems.push(format!("{base}e"));
+    }
+    if let Some(base) = token.strip_suffix("ies") {
+        stems.push(format!("{base}y"));
+    } else if let Some(base) = token.strip_suffix("es") {
+        stems.push(base.to_string());
+    }
+    if let Some(base) = token.strip_suffix('s') {
+        stems.push(base.to_string());
+    }
+    stems.iter().any(|stem| verbs.contains(stem))
+}
+
+/// A dictionary entry reads as a definition claim: `headword (pronunciation)
+/// [etymology] pos. Fragment.` states `headword is Fragment`. The pattern is
+/// `dictionary_definition`, not `definition`: the fragment is a
+/// genus-differentia description, not a kind term, so it must never seed a
+/// class chain. The arm works on the raw sentence (original case, brackets
+/// intact) because tokenization drops exactly the evidence that marks an
+/// entry. At least one marker is required — a bracket group, a POS token, an
+/// all-caps head, or a bare-period head — and the fragment must be verbless:
+/// a finite fragment is prose, not an entry.
+fn dictionary_definitions(
+    sentence: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Option<Vec<PatternParse>> {
+    let text = sentence.trim().trim_end_matches(['.', '!', '?']);
+    if text.is_empty() {
+        return None;
+    }
+    // Surface tokens with byte offsets (whitespace split).
+    let mut tokens: Vec<(usize, usize, &str)> = Vec::new();
+    let mut i = 0usize;
+    while i < text.len() {
+        let ch = text[i..].chars().next()?;
+        if ch.is_whitespace() {
+            i += ch.len_utf8();
+            continue;
+        }
+        let start = i;
+        while i < text.len() {
+            let ch = text[i..].chars().next()?;
+            if ch.is_whitespace() {
+                break;
+            }
+            i += ch.len_utf8();
+        }
+        tokens.push((start, i, &text[start..i]));
+    }
+    if tokens.is_empty() {
+        return None;
+    }
+    let is_pos = |surface: &str| -> Option<String> {
+        if !surface.ends_with('.') {
+            return None;
+        }
+        let lower = surface.trim_end_matches('.').to_ascii_lowercase();
+        DICTIONARY_POS.contains(&lower.as_str()).then_some(lower)
+    };
+    // Heads: comma-separated parts until a bracket group, a POS token, or a
+    // bare-period head end.
+    let mut head_parts: Vec<String> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    let mut pos_token: Option<String> = None;
+    let mut bare_period = false;
+    let mut idx = 0usize;
+    // An all-caps first token is the whole head (`ABG arterial blood gas.`):
+    // the rest of the sentence is the fragment, not more head words.
+    let caps_head = tokens.first().is_some_and(|(_, _, surface)| {
+        surface.len() >= 2 && surface.chars().all(|c| c.is_ascii_uppercase())
+    });
+    if caps_head {
+        head_parts.push(tokens[0].2.trim_end_matches(',').to_string());
+        idx = 1;
+    }
+    while !caps_head && idx < tokens.len() {
+        let surface = tokens[idx].2;
+        if surface.starts_with('(') || surface.starts_with('[') {
+            break;
+        }
+        if let Some(pos) = is_pos(surface) {
+            if current.is_empty() {
+                return None;
+            }
+            pos_token = Some(pos);
+            idx += 1;
+            break;
+        }
+        if surface.ends_with('.') {
+            bare_period = true;
+            let word = surface.trim_end_matches('.');
+            if !word.is_empty() {
+                current.push(word);
+            }
+            idx += 1;
+            break;
+        }
+        let comma = surface.ends_with(',');
+        let word = surface.trim_end_matches([',', ';', ':']);
+        if !word.is_empty() {
+            current.push(word);
+        }
+        idx += 1;
+        if comma {
+            if current.is_empty() || head_parts.len() >= 3 {
+                return None;
+            }
+            head_parts.push(current.join(" "));
+            current.clear();
+        }
+    }
+    if !current.is_empty() {
+        head_parts.push(current.join(" "));
+    }
+    if head_parts.is_empty() || head_parts.len() > 3 {
+        return None;
+    }
+    // Bracket groups: balanced `(...)` pronunciation or `[...]` etymology.
+    // A parenthesized year/citation `(1960)` is not a pronunciation group.
+    let mut groups = 0usize;
+    while idx < tokens.len() && pos_token.is_none() && !bare_period {
+        let (start, _, surface) = tokens[idx];
+        let open = surface.chars().next()?;
+        if open != '(' && open != '[' {
+            break;
+        }
+        let mut stack: Vec<char> = Vec::new();
+        let mut j = start;
+        let content_start = start + open.len_utf8();
+        let mut content_end = None;
+        while j < text.len() {
+            let ch = text[j..].chars().next()?;
+            match ch {
+                '(' | '[' => stack.push(ch),
+                ')' | ']' => {
+                    let want = if ch == ')' { '(' } else { '[' };
+                    if stack.last() != Some(&want) {
+                        return None;
+                    }
+                    stack.pop();
+                    j += ch.len_utf8();
+                    if stack.is_empty() {
+                        content_end = Some(j - ch.len_utf8());
+                        break;
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            j += ch.len_utf8();
+        }
+        let content_end = content_end?;
+        let content = &text[content_start..content_end];
+        let marked = if open == '(' {
+            content
+                .chars()
+                .any(|c| c.is_lowercase() || c == '\'' || c == '’')
+        } else {
+            content.chars().any(|c| c.is_alphabetic())
+        };
+        if !marked {
+            return None;
+        }
+        groups += 1;
+        if groups > 3 {
+            return None;
+        }
+        if text[j..].starts_with('.') {
+            j += 1;
+        }
+        while idx < tokens.len() && tokens[idx].0 < j {
+            idx += 1;
+        }
+        if idx < tokens.len() {
+            let next = tokens[idx].2;
+            if let Some(pos) = is_pos(next) {
+                pos_token = Some(pos);
+                idx += 1;
+                break;
+            }
+            if next.starts_with('(') || next.starts_with('[') {
+                continue;
+            }
+        }
+        break;
+    }
+    // Head validation.
+    for part in &head_parts {
+        let words = tokenize(part);
+        if words.is_empty() || words.len() > 3 {
+            return None;
+        }
+        if is_determiner(&words[0]) || is_pronoun(&words[0]) || particular_subject(&words) {
+            return None;
+        }
+        if words.iter().any(|word| {
+            is_auxiliary(word) || is_copula_token(word) || is_clause_marker(word)
+        }) {
+            return None;
+        }
+        if !part
+            .split_whitespace()
+            .all(|word| word.chars().all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-')))
+        {
+            return None;
+        }
+    }
+    let all_caps = head_parts.iter().all(|part| {
+        let mut words = part.split_whitespace();
+        matches!(words.next(), Some(word) if word.len() >= 2 && word.chars().all(|c| c.is_ascii_uppercase()))
+            && words.next().is_none()
+    });
+    if groups == 0 && pos_token.is_none() && !bare_period && !all_caps {
+        return None;
+    }
+    // The fragment: the rest of the sentence, which must be a verbless
+    // noun phrase (a participle opener with a prepositional continuation
+    // is the dictionary shape: `Marked by ...`, `Relating to ...`).
+    let frag_start = tokens.get(idx).map(|(start, _, _)| *start).unwrap_or(text.len());
+    let fragment = text[frag_start..].trim();
+    if fragment.is_empty() {
+        return None;
+    }
+    let fragment = fragment.replace("-\n", "").replace("-\r\n", "");
+    let ftokens = tokenize(&fragment);
+    if ftokens.is_empty() {
+        return None;
+    }
+    let first = ftokens[0].as_str();
+    if matches!(
+        first,
+        "see" | "syn" | "synonym" | "cf" | "compare" | "note" | "and" | "but" | "or"
+    ) || is_copula_token(first)
+        || is_auxiliary(first)
+    {
+        return None;
+    }
+    let class_verb = |token: &str| {
+        (verbs.contains(token) || verb_stem_in(token, verbs))
+            && !nouns.is_some_and(|wordnet| wordnet.is_noun(token))
+    };
+    if class_verb(first) {
+        let participle = first.ends_with("ing") || is_past_participle(first, verbs);
+        let next_ok = ftokens.get(1).is_some_and(|token| is_preposition(token));
+        if !participle || !next_ok {
+            return None;
+        }
+    }
+    for token in &ftokens[1..] {
+        if is_clause_marker(token) {
+            break;
+        }
+        if is_auxiliary(token) || is_copula_token(token) {
+            return None;
+        }
+        if class_verb(token) && !token.ends_with("ing") && !is_past_participle(token, verbs) {
+            return None;
+        }
+    }
+    let object = phrase(&ftokens, false);
+    if object.is_empty() {
+        return None;
+    }
+    let mut roles = BTreeMap::new();
+    if let Some(pos) = &pos_token {
+        roles.insert("pos".to_string(), pos.clone());
+    }
+    Some(
+        head_parts
+            .iter()
+            .map(|part| PatternParse {
+                page,
+                sentence: sentence.to_string(),
+                clause: sentence.to_string(),
+                pattern: "dictionary_definition".to_string(),
+                subject: dictionary_subject(part),
+                verb: "is".to_string(),
+                object: object.clone(),
+                negative: false,
+                roles: roles.clone(),
+            })
+            .collect(),
+    )
+}
+
+/// A headword's subject form: stress marks removed (`hyperten'sion` ->
+/// `hypertension`), lowercased. A possessive keeps its mark (`Barrett's`).
+fn dictionary_subject(part: &str) -> String {
+    part.split_whitespace()
+        .map(|word| {
+            let possessive = word.ends_with("'s") || word.ends_with("s'") || word.ends_with("’s") || word.ends_with("s’");
+            if possessive {
+                word.to_lowercase()
+            } else {
+                word.chars()
+                    .filter(|c| *c != '\'' && *c != '’')
+                    .collect::<String>()
+                    .to_lowercase()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A trailing parenthetical is an aside (`four right angles (90 degrees)`), not
@@ -2495,4 +2857,107 @@ mod tests {
             "{clauses:?}"
         );
     }
+    #[test]
+    fn a_dictionary_entry_is_a_definition_claim() {
+        let cases: &[(&str, &[&str], &str)] = &[
+            (
+                "hyperpnea, hyperpnoea (hi-purp-ne'ah) [G. hyper, overmuch, + pnoe, breathing.] A condition in which the respiration is deeper and more rapid than normal.",
+                &["hyperpnea", "hyperpnoea"],
+                "condition in which the respiration is deeper and more rapid than normal",
+            ),
+            (
+                "hyperten'sion [G. hyper, over, + L. tendere, to stretch.] Supertension.",
+                &["hypertension"],
+                "supertension",
+            ),
+            (
+                "abdomen (ab-dom-in) n. A part of the body between the thorax and the pelvis.",
+                &["abdomen"],
+                "part of the body between the thorax and the pelvis",
+            ),
+            (
+                "hyperplas'tic. Relating to hyperplasia.",
+                &["hyperplastic"],
+                "relating to hyperplasia",
+            ),
+            ("ABG arterial blood gas.", &["abg"], "arterial blood gas"),
+        ];
+        for (sentence, subjects, object) in cases {
+            let parses = parse_sentence(sentence, 1, &verbs());
+            let entries: Vec<&PatternParse> = parses
+                .iter()
+                .filter(|parse| parse.pattern == "dictionary_definition")
+                .collect();
+            assert_eq!(
+                entries.len(),
+                subjects.len(),
+                "{sentence}: {parses:?}"
+            );
+            for (entry, subject) in entries.iter().zip(subjects.iter()) {
+                assert_eq!(entry.subject, *subject, "{sentence}");
+                assert_eq!(entry.object, *object, "{sentence}");
+                assert_eq!(entry.verb, "is", "{sentence}");
+                assert!(!entry.negative, "{sentence}");
+                assert!(!entry.object.contains('[') && !entry.object.contains('('), "{sentence}");
+            }
+        }
+        let abdomen = parse_sentence(
+            "abdomen (ab-dom-in) n. A part of the body.",
+            1,
+            &verbs(),
+        );
+        let entry = abdomen
+            .iter()
+            .find(|parse| parse.pattern == "dictionary_definition")
+            .expect("abdomen entry");
+        assert_eq!(entry.roles.get("pos").map(String::as_str), Some("n"));
+    }
+
+    #[test]
+    fn a_finite_or_cross_reference_fragment_is_not_a_dictionary_entry() {
+        let v = verbs();
+        for sentence in [
+            "Introduction [something] The system is stable.",
+            "effusion [G. effusio.] See ascites.",
+            "foo [G. bar. A fragment here.",
+            "It (it) n. A thing.",
+            "Some (som) n. A thing.",
+            "Smith (1960) studied fossils.",
+        ] {
+            let parses = parse_sentence(sentence, 1, &v);
+            assert!(
+                !parses
+                    .iter()
+                    .any(|parse| parse.pattern == "dictionary_definition"),
+                "{sentence}: {parses:?}"
+            );
+        }
+        // A bracketed normal sentence is not an entry either: no marker
+        // survives the finite-fragment guard.
+        let prose = parse_sentence("The result (see Fig. 2) shows a rise.", 1, &v);
+        assert!(
+            !prose
+                .iter()
+                .any(|parse| parse.pattern == "dictionary_definition"),
+            "{prose:?}"
+        );
+    }
+
+    #[test]
+    fn a_copular_definition_still_parses_as_a_definition() {
+        let parses = parse_sentence("A dog is a mammal.", 1, &verbs());
+        assert!(
+            parses
+                .iter()
+                .any(|parse| parse.pattern == "definition" && parse.subject.contains("dog")),
+            "{parses:?}"
+        );
+        assert!(
+            !parses
+                .iter()
+                .any(|parse| parse.pattern == "dictionary_definition"),
+            "{parses:?}"
+        );
+    }
+
 }
