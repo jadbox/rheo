@@ -494,6 +494,48 @@ fn the_code_inquiry_agrees_with_every_measured_receipt() {
 }
 
 #[test]
+fn a_repeated_fold_pair_is_a_subterm_candidate() {
+    // The sentence reader builds a Fold only when the chain is the whole
+    // tail; a fold buried under a let/tail is quoted source text. So the
+    // fold pair here is whole-body, differing only in the mapped value.
+    let a = "pub fn total_a(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.region == \"EU\").map(|o| o.amount).sum()\n}\n";
+    let b = "pub fn total_b(orders: &[Order]) -> i64 {\n    orders.iter().filter(|o| o.region == \"EU\").map(|o| o.value).sum()\n}\n";
+    let facts = vec![
+        fact("total_a", a, vec!["reduce"]),
+        fact("total_b", b, vec!["reduce"]),
+    ];
+    let groups = rheo_rust::census::subterm_scan(&facts);
+    let candidate = groups
+        .iter()
+        .find(|group| group.candidate)
+        .unwrap_or_else(|| panic!("expected a subterm candidate, got {groups:?}"));
+    assert_eq!(candidate.skeleton, "fold", "{candidate:?}");
+    assert_eq!(candidate.params, 1, "{candidate:?}");
+    assert!(candidate.restores, "{candidate:?}");
+    assert!(candidate.whole, "whole-body fold pair: {candidate:?}");
+
+    // Quoted statement clauses are the sentence reader's fallback spelling,
+    // not operations: no candidate may come from them.
+    let glue = vec![
+        fact(
+            "g_a",
+            "pub fn g_a(xs: &[i64]) -> i64 {\n    let y = xs.len();\n    y as i64\n}\n",
+            vec!["bind", "return"],
+        ),
+        fact(
+            "g_b",
+            "pub fn g_b(xs: &[i64]) -> i64 {\n    let z = xs.is_empty();\n    if z { 0 } else { 1 }\n}\n",
+            vec!["bind", "return"],
+        ),
+    ];
+    let groups = rheo_rust::census::subterm_scan(&glue);
+    assert!(
+        groups.iter().all(|group| !group.candidate),
+        "glue subterms are not candidates: {groups:?}"
+    );
+}
+
+#[test]
 fn the_workspace_sketch_scan_reports_its_clusters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let facts = rheo_rust::census::bodies(&root);

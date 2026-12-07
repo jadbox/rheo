@@ -9,7 +9,7 @@
 //! The harness is adapter syntax (file and function slicing) plus the shared
 //! reader; the classification is the engine's `Body::operation()`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
@@ -450,10 +450,8 @@ pub fn workspace_duplicate_groups(facts: &[BodyFact]) -> Vec<WorkspaceDuplicateG
     let mut out: Vec<WorkspaceDuplicateGroup> = groups
         .into_iter()
         .filter_map(|((key, ret), members)| {
-            let mut artifacts: Vec<String> = members
-                .iter()
-                .map(|fact| artifact_of(&fact.file))
-                .collect();
+            let mut artifacts: Vec<String> =
+                members.iter().map(|fact| artifact_of(&fact.file)).collect();
             artifacts.sort();
             artifacts.dedup();
             if artifacts.len() < 2 {
@@ -571,8 +569,7 @@ pub fn cascade_sites(facts: &[BodyFact]) -> Vec<CascadeSite> {
         let Some(core) = &fact.cascade else {
             continue;
         };
-        let Ok(certificate) =
-            rheo_reason::adapter::synthesize_cascade(core, Default::default())
+        let Ok(certificate) = rheo_reason::adapter::synthesize_cascade(core, Default::default())
         else {
             continue;
         };
@@ -586,9 +583,7 @@ pub fn cascade_sites(facts: &[BodyFact]) -> Vec<CascadeSite> {
             });
         }
     }
-    out.sort_by(|a, b| {
-        (b.checks_before - b.checks_after).cmp(&(a.checks_before - a.checks_after))
-    });
+    out.sort_by_key(|c| std::cmp::Reverse(c.checks_before as i64 - c.checks_after as i64));
     out
 }
 
@@ -688,10 +683,7 @@ fn egraph_canonical(term: &CoreIR, guards: Guards) -> CoreIR {
 /// source lines, and the site obligations it proves.
 type ReceiptEntry<'a> = (&'a CoreIR, usize, Guards);
 
-fn and_guards(
-    a: Guards,
-    b: Guards,
-) -> Guards {
+fn and_guards(a: Guards, b: Guards) -> Guards {
     Guards {
         stable_sort: a.stable_sort && b.stable_sort,
         pure_key: a.pure_key && b.pure_key,
@@ -781,6 +773,281 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
         delta_r_dist_bps,
         candidate: restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0,
     })
+}
+
+/// One repeated-subterm group: the Non-Cartesian fold's unit is a repeated
+/// operation wherever it sits, not the whole body containing it. A group
+/// is a candidate under the same gates as a reduction receipt (restores,
+/// domain skeleton, at most two parameters, non-negative distinction
+/// delta); `hot` marks subterms under a loop/fold, which qualify at a
+/// lower size floor because they execute per element.
+#[derive(Clone, Debug)]
+pub struct SubtermGroup {
+    /// The generalized subterm's root skeleton (`fold`/`app`/control…).
+    pub skeleton: &'static str,
+    /// The shared shape signature (truncated for display).
+    pub signature: String,
+    /// Distinct bodies containing the subterm.
+    pub bodies: usize,
+    /// `file:name` of each containing body, sorted.
+    pub occurrences: Vec<String>,
+    /// The most metavariables any sampled pair needed.
+    pub params: usize,
+    /// Every sampled pair's specializations restore the canonical forms.
+    pub restores: bool,
+    /// The shared skeleton is a domain operation, not glue.
+    pub domain: bool,
+    /// At least one occurrence sits under a loop/fold.
+    pub hot: bool,
+    /// At least one occurrence is the whole body.
+    pub whole: bool,
+    /// Artifacts the occurrences span (workspace-wide grouping).
+    pub artifacts: Vec<String>,
+    /// `((bodies - 1) - params) * 10_000 / bodies`.
+    pub delta_r_dist_bps: i64,
+    pub candidate: bool,
+}
+
+fn subterm_size(term: &CoreIR) -> usize {
+    1 + match &term.node {
+        CoreNode::Atom(_) => 0,
+        CoreNode::App { args, .. } => args.iter().map(subterm_size).sum(),
+        CoreNode::Let { value, body, .. } => subterm_size(value) + subterm_size(body),
+        CoreNode::Branch { guard, then, other } => {
+            subterm_size(guard) + subterm_size(then) + subterm_size(other)
+        }
+        CoreNode::Fold(fold) => {
+            fold.init.as_deref().map_or(0, subterm_size)
+                + subterm_size(&fold.source)
+                + fold.params.iter().map(subterm_size).sum::<usize>()
+                + fold.guard.as_deref().map_or(0, subterm_size)
+        }
+        CoreNode::Loop(loop_) => {
+            subterm_size(&loop_.header)
+                + subterm_size(&loop_.body)
+                + loop_.completion.as_deref().map_or(0, subterm_size)
+        }
+        CoreNode::Seq(terms) => terms.iter().map(subterm_size).sum(),
+        CoreNode::Law(law) => {
+            law.guard.as_deref().map_or(0, subterm_size) + subterm_size(&law.body)
+        }
+    }
+}
+
+/// The shape signature: structure and operation names kept, atom payloads
+/// (literals, names, places) abstracted to their kind.
+fn subterm_signature(term: &CoreIR) -> String {
+    let sig = subterm_signature;
+    match &term.node {
+        CoreNode::Atom(atom) => match atom {
+            rheo_reason::adapter::Atom::Lit(_) => "lit".to_string(),
+            rheo_reason::adapter::Atom::Var(_) => "var".to_string(),
+            rheo_reason::adapter::Atom::Place(_) => "place".to_string(),
+        },
+        CoreNode::App { op, args } => format!(
+            "app:{op}({})",
+            args.iter().map(sig).collect::<Vec<_>>().join(",")
+        ),
+        CoreNode::Let { value, body, .. } => format!("let({},{})", sig(value), sig(body)),
+        CoreNode::Branch { guard, then, other } => {
+            format!("branch({},{},{})", sig(guard), sig(then), sig(other))
+        }
+        CoreNode::Fold(fold) => format!(
+            "fold:{}({}{}{}{})",
+            fold.step,
+            fold.init.as_deref().map_or(String::new(), sig),
+            sig(&fold.source),
+            fold.params.iter().map(sig).collect::<Vec<_>>().join(","),
+            fold.guard.as_deref().map_or(String::new(), sig),
+        ),
+        CoreNode::Loop(loop_) => format!(
+            "loop({},{},{})",
+            sig(&loop_.header),
+            sig(&loop_.body),
+            loop_.completion.as_deref().map_or(String::new(), sig),
+        ),
+        CoreNode::Seq(terms) => format!(
+            "seq({})",
+            terms.iter().map(sig).collect::<Vec<_>>().join(",")
+        ),
+        CoreNode::Law(law) => format!(
+            "law({}{})",
+            law.guard.as_deref().map_or(String::new(), sig),
+            sig(&law.body)
+        ),
+    }
+}
+
+fn collect_subterms(term: &CoreIR, hot: bool, whole: bool, out: &mut Vec<(CoreIR, bool, bool)>) {
+    let floor = if hot { 3 } else { 5 };
+    if subterm_size(term) >= floor {
+        out.push((term.clone(), hot, whole));
+    }
+    let child_hot = hot || matches!(term.node, CoreNode::Fold(_) | CoreNode::Loop(_));
+    let mut walk = |child: &CoreIR| collect_subterms(child, child_hot, false, out);
+    match &term.node {
+        CoreNode::Atom(_) => {}
+        CoreNode::App { args, .. } => args.iter().for_each(&mut walk),
+        CoreNode::Let { value, body, .. } => {
+            walk(value);
+            walk(body);
+        }
+        CoreNode::Branch { guard, then, other } => {
+            walk(guard);
+            walk(then);
+            walk(other);
+        }
+        CoreNode::Fold(fold) => {
+            if let Some(init) = &fold.init {
+                walk(init);
+            }
+            walk(&fold.source);
+            fold.params.iter().for_each(&mut walk);
+            if let Some(guard) = &fold.guard {
+                walk(guard);
+            }
+        }
+        CoreNode::Loop(loop_) => {
+            walk(&loop_.header);
+            walk(&loop_.body);
+            if let Some(done) = &loop_.completion {
+                walk(done);
+            }
+        }
+        CoreNode::Seq(terms) => terms.iter().for_each(&mut walk),
+        CoreNode::Law(law) => {
+            if let Some(guard) = &law.guard {
+                walk(guard);
+            }
+            walk(&law.body);
+        }
+    }
+}
+
+/// A domain operation, not a bare call: a fold, or an application with an
+/// application/fold inside it. A single `app` over atoms is a standard
+/// combinator call — the reusable function already exists (rule 131).
+fn compound_domain(term: &CoreIR) -> bool {
+    // A domain operation contains a fold somewhere. Quoted statement
+    // clauses (`stmt.let(lit, code(lit))`) are the sentence reader's
+    // fallback spelling of source text, not operations — a subterm made
+    // only of those is prose about code, and folding it folds nothing.
+    match &term.node {
+        CoreNode::Fold(_) => true,
+        CoreNode::App { args, .. } => args.iter().any(compound_domain),
+        CoreNode::Let { value, body, .. } => compound_domain(value) || compound_domain(body),
+        CoreNode::Branch { guard, then, other } => {
+            compound_domain(guard) || compound_domain(then) || compound_domain(other)
+        }
+        CoreNode::Loop(loop_) => {
+            compound_domain(&loop_.header)
+                || compound_domain(&loop_.body)
+                || loop_.completion.as_deref().is_some_and(compound_domain)
+        }
+        CoreNode::Seq(terms) => terms.iter().any(compound_domain),
+        CoreNode::Law(law) => {
+            compound_domain(&law.body) || law.guard.as_deref().is_some_and(compound_domain)
+        }
+        CoreNode::Atom(_) => false,
+    }
+}
+
+/// The subterm fold scan: repeated `CoreIR` subterms across bodies,
+/// grouped workspace-wide by shape signature and declared return.
+/// Deterministic: occurrences sort by file/name, pairs sample the first
+/// eight distinct bodies. A group is reported, never rewritten — the
+/// receipt ranks; a landing measures the real delta (rule 227).
+pub fn subterm_scan(facts: &[BodyFact]) -> Vec<SubtermGroup> {
+    type Occurrence = (usize, CoreIR, bool, bool, Guards);
+    let mut groups: BTreeMap<(String, String), Vec<Occurrence>> = BTreeMap::new();
+    for (index, fact) in facts.iter().enumerate() {
+        let Some(core) = &fact.core else {
+            continue;
+        };
+        let mut mined = Vec::new();
+        collect_subterms(core, false, true, &mut mined);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for (term, hot, whole) in mined {
+            let signature = subterm_signature(&term);
+            if seen.insert(signature.clone()) {
+                let key = (signature, fact.ret.clone().unwrap_or_default());
+                groups
+                    .entry(key)
+                    .or_default()
+                    .push((index, term, hot, whole, fact.guards));
+            }
+        }
+    }
+    let mut out: Vec<SubtermGroup> = Vec::new();
+    for ((signature, _), mut occurrences) in groups {
+        let mut bodies_seen: BTreeSet<usize> = BTreeSet::new();
+        occurrences.retain(|(index, ..)| bodies_seen.insert(*index));
+        if occurrences.len() < 2 {
+            continue;
+        }
+        occurrences.sort_by(|a, b| {
+            let fa = &facts[a.0];
+            let fb = &facts[b.0];
+            (fa.file.clone(), fa.name.clone()).cmp(&(fb.file.clone(), fb.name.clone()))
+        });
+        let bodies = occurrences.len();
+        let hot = occurrences.iter().any(|(_, _, hot, _, _)| *hot);
+        let whole = occurrences.iter().any(|(_, _, _, whole, _)| *whole);
+        let mut artifacts: Vec<String> = occurrences
+            .iter()
+            .map(|(index, ..)| artifact_of(&facts[*index].file))
+            .collect();
+        artifacts.sort();
+        artifacts.dedup();
+        let sampled: Vec<&Occurrence> = occurrences.iter().take(8).collect();
+        let mut params = 0usize;
+        let mut restores = true;
+        let mut skeleton: Option<&'static str> = None;
+        for (left_pos, left) in sampled.iter().enumerate() {
+            for right in sampled.iter().skip(left_pos + 1) {
+                let guards = and_guards(left.4, right.4);
+                let canonical = |term: &CoreIR| egraph_canonical(term, guards);
+                let Some(generalization) = generalize_with(&left.1, &right.1, &canonical) else {
+                    restores = false;
+                    continue;
+                };
+                params = params.max(generalization.left.0.len());
+                skeleton.get_or_insert_with(|| skeleton_kind(&generalization.term));
+                if apply_lgg(&generalization.term, &generalization.left) != canonical(&left.1)
+                    || apply_lgg(&generalization.term, &generalization.right) != canonical(&right.1)
+                {
+                    restores = false;
+                }
+            }
+        }
+        let Some(skeleton) = skeleton else {
+            continue;
+        };
+        let domain = compound_domain(&sampled[0].1);
+        let delta_r_dist_bps = ((bodies as i64 - 1) - params as i64) * 10_000 / bodies as i64;
+        out.push(SubtermGroup {
+            skeleton,
+            signature: signature.chars().take(160).collect(),
+            bodies,
+            occurrences: occurrences
+                .iter()
+                .map(|(index, ..)| {
+                    let fact = &facts[*index];
+                    format!("{}:{}", fact.file.display(), fact.name)
+                })
+                .collect(),
+            params,
+            restores,
+            domain,
+            hot,
+            whole,
+            artifacts,
+            delta_r_dist_bps,
+            candidate: restores && domain && params <= 2 && delta_r_dist_bps >= 0,
+        });
+    }
+    out.sort_by(|a, b| (b.candidate, b.hot, b.bodies).cmp(&(a.candidate, a.hot, a.bodies)));
+    out
 }
 
 fn skeleton_kind(term: &CoreIR) -> &'static str {

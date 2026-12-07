@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use rheo_rust::census::{Class, bodies, bodies_ast, duplicate_groups, sketch_scan, summarize};
+use rheo_rust::census::{
+    Class, bodies, bodies_ast, duplicate_groups, sketch_scan, subterm_scan, summarize,
+};
 
 fn main() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -22,6 +24,7 @@ fn main() {
     let mut dups = false;
     let mut ast = false;
     let mut sketch = false;
+    let mut subterm = false;
     for arg in std::env::args().skip(1) {
         if let Some(spec) = arg.strip_prefix("--root=") {
             if let Some((name, path)) = spec.split_once('=') {
@@ -37,6 +40,8 @@ fn main() {
             ast = true;
         } else if arg == "--sketch" {
             sketch = true;
+        } else if arg == "--subterm" {
+            subterm = true;
         }
     }
     if !explicit.is_empty() {
@@ -106,6 +111,31 @@ fn main() {
                     cluster.sketch,
                     receipt,
                     names.join(", ")
+                );
+            }
+        }
+        if subterm {
+            for group in subterm_scan(&facts).iter().take(20) {
+                println!(
+                    "subterm\t{}\tbodies={} params={} restores={} domain={} hot={} whole={} dr={} candidate={} artifacts={} sig={} :: {}",
+                    group.skeleton,
+                    group.bodies,
+                    group.params,
+                    group.restores,
+                    group.domain,
+                    group.hot,
+                    group.whole,
+                    group.delta_r_dist_bps,
+                    group.candidate,
+                    group.artifacts.join(","),
+                    group.signature,
+                    group
+                        .occurrences
+                        .iter()
+                        .take(3)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 );
             }
         }
