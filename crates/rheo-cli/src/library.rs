@@ -357,6 +357,14 @@ pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
         let total = stat.map_or(0, |stat| stat.total);
         let pages = stat.map_or(0, |stat| stat.pages);
         let source = stat.map_or("", |stat| stat.source.as_str());
+        let pending_note = if indexed < total {
+            format!(
+                " — {} pending conversion (no text mirror yet; convert with `rheo add <folder>`)",
+                total - indexed
+            )
+        } else {
+            String::new()
+        };
         let source = if source.is_empty() {
             String::new()
         } else {
@@ -368,7 +376,7 @@ pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
             }
             lib::EntryKind::Folder => {
                 println!(
-                    "  {}/  (folder, {} docs, {pages} pages, {} bytes)  [index {indexed}/{total}]{source}",
+                    "  {}/  (folder, {} docs, {pages} pages, {} bytes)  [index {indexed}/{total}]{pending_note}{source}",
                     entry.name,
                     entry.docs.len(),
                     entry.bytes
@@ -376,7 +384,7 @@ pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
             }
             lib::EntryKind::File => {
                 println!(
-                    "  {}  ({pages} pages, {} bytes)  [index {indexed}/{total}]{source}",
+                    "  {}  ({pages} pages, {} bytes)  [index {indexed}/{total}]{pending_note}{source}",
                     entry.name, entry.bytes
                 );
             }
@@ -773,9 +781,15 @@ fn print_sync(outcome: &lib::SyncOutcome) {
         "incremental"
     };
     println!(
-        "index: {mode} — {} embedded, {} reused, {} removed",
-        outcome.embedded, outcome.reused, outcome.removed
+        "index: {mode} — {} embedded, {} reused, {} removed, {} pending",
+        outcome.embedded, outcome.reused, outcome.removed, outcome.pending
     );
+    if outcome.pending > 0 {
+        println!(
+            "index: {} document(s) have no converted text yet and are not searchable;              convert them with `rheo add <folder>` (or wait for the running conversion)",
+            outcome.pending
+        );
+    }
 }
 
 fn sanitize_name(raw: &str) -> String {

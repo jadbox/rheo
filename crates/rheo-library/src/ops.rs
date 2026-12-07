@@ -174,19 +174,26 @@ fn sync_loaded(
                 &embedder,
                 &config,
             );
-            outcome.embedded += 1;
+            if record.is_searchable() {
+                outcome.embedded += 1;
+            } else {
+                outcome.pending += 1;
+            }
             next.insert(doc.relpath.clone(), record);
             // Progress + incremental saves: a first sync over a large
             // library outlasts casual timeouts, and a kill must not lose
             // the embeddings already computed.
-            if outcome.embedded % 10 == 0 {
-                eprintln!(
-                    "indexing library: {}/{} documents",
-                    outcome.embedded,
-                    docs.len()
-                );
+            let processed = outcome.embedded + outcome.pending;
+            if processed % 10 == 0 {
+                eprintln!("indexing library: {processed}/{} documents", docs.len());
+                // Merge over the previous records (for documents still
+                // present) so a kill or a concurrent writer can never
+                // shrink the saved index below its previous state.
                 let mut snapshot = ledger.clone();
-                snapshot.records = next.clone();
+                snapshot
+                    .records
+                    .retain(|relpath, _| docs.iter().any(|doc| &doc.relpath == relpath));
+                snapshot.records.extend(next.iter().map(|(k, v)| (k.clone(), v.clone())));
                 snapshot.config = config.clone();
                 ledger::save_default(&snapshot)?;
             }
@@ -226,17 +233,22 @@ fn sync_loaded(
             {
                 record.source = old.source.clone();
             }
+            let searchable = record.is_searchable();
             ledger.records.insert(doc.relpath.clone(), record);
-            outcome.embedded += 1;
-            if outcome.embedded == 1 {
+            if searchable {
+                outcome.embedded += 1;
+            } else {
+                outcome.pending += 1;
+            }
+            let processed = outcome.embedded + outcome.pending;
+            if processed == 1 {
                 eprintln!("indexing library: embedding changed documents…");
             }
             // Same contract as the full pass: progress every 10, and a
             // periodic save so a kill keeps embeddings computed so far.
-            if outcome.embedded % 10 == 0 {
+            if processed % 10 == 0 {
                 eprintln!(
-                    "indexing library: {}/{} changed documents",
-                    outcome.embedded,
+                    "indexing library: {processed}/{} changed documents",
                     changed.len()
                 );
                 ledger::save_default(&ledger)?;
@@ -253,7 +265,7 @@ fn sync_loaded(
     // The ledger file is corpus-sized; rewriting it when nothing changed
     // is the single largest cost of a stat-only sync. Save only on change
     // (a full pass always saves: it refits the embedder config).
-    let dirty = full || outcome.embedded > 0 || outcome.removed > 0;
+    let dirty = full || outcome.embedded > 0 || outcome.pending > 0 || outcome.removed > 0;
     if dirty {
         ledger::save_default(&ledger)?;
     }
