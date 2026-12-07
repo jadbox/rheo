@@ -139,7 +139,19 @@ fn classify(question: &str) -> Request {
         // A die/coin token that names a space but fails its bounds is ours and
         // malformed: refuse by name instead of handing the sentence to the
         // document reader (`roll 0d6` once loaded a book and refused there).
-        if let Some(token) = tokens.iter().find(|token| space::names_space(token)) {
+        // A bare dimension like `2d`/`3d` without a roll/probability cue is
+        // geometry, not a dice space.
+        let has_cue = tokens.iter().any(|token| {
+            matches!(
+                token.as_str(),
+                "roll" | "rolls" | "rolled" | "rolling" | "dice" | "die" | "probability"
+                    | "chance" | "odds" | "likelihood" | "flip" | "coin"
+            )
+        });
+        if let Some(token) = tokens
+            .iter()
+            .find(|token| space::names_space(token) && (!token.ends_with('d') || has_cue))
+        {
             return Request::Refused(format!(
                 "`{token}` is not a roll space: `NdM` needs 1-64 dice and 2-1000000 sides"
             ));

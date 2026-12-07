@@ -2437,7 +2437,9 @@ impl Server {
                 Err(error) => format!("refused: {error}"),
             })));
         }
-        if plugin_bash::recognizes(&rheo_host::clean_action_prompt(user.trim())) {
+        if (!rheo_build::code_request(user) || plugin_bash::writes_named_file(user))
+            && plugin_bash::recognizes(&rheo_host::clean_action_prompt(user.trim()))
+        {
             if rheo_host::reflect::wants_json(user) {
                 return Some(match self.plan_bash(user.trim()) {
                     Ok(value) => Ok(value),

@@ -26,6 +26,7 @@ pub mod code_phrase;
 pub mod code_source;
 pub mod compaction;
 pub mod complex;
+pub mod compose;
 pub mod context;
 pub mod contract;
 pub mod contract_py;
