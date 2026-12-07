@@ -1,0 +1,27 @@
+# domain-pack relational
+# hash cbe6dc5362bf6bff
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred brother_of(entity, entity).
+pred clear_height(entity, entity).
+pred distinct(entity, entity).
+pred female(entity).
+pred greater(entity, entity).
+pred hurdle_height(entity, entity).
+pred level(entity, entity).
+pred male(entity).
+pred passes(entity, entity).
+pred sibling_of(entity, entity).
+pred sister_of(entity, entity).
+rule @src("pack:relational:12") brother_of(?a, ?b) :- sibling_of(?a, ?b), male(?a), distinct(?a, ?b).
+rule @src("pack:relational:13") distinct(?y, ?x) :- distinct(?x, ?y).
+rule @src("pack:relational:14") passes(?a, ?h) :- clear_height(?a, ?v), hurdle_height(?h, ?w), greater(?v, ?w).
+rule @src("pack:relational:11") sister_of(?a, ?b) :- sibling_of(?a, ?b), female(?a), distinct(?a, ?b).

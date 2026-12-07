@@ -549,6 +549,108 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     );
                 }
             }
+            "relational" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let pack_text = std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                    .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let pack = DomainPack::parse(&pack_text).expect("relational pack parses");
+                let atoms = |value: &Value| -> Vec<(String, Vec<String>)> {
+                    value
+                        .as_array()
+                        .expect("atoms")
+                        .iter()
+                        .map(|row| {
+                            let row = row.as_array().expect("atom row");
+                            (
+                                row[0].as_str().expect("pred").to_string(),
+                                row[1]
+                                    .as_array()
+                                    .expect("atom args")
+                                    .iter()
+                                    .map(|arg| arg.as_str().expect("arg").to_string())
+                                    .collect(),
+                            )
+                        })
+                        .collect()
+                };
+                let problem = |premises: Vec<(String, Vec<String>)>| AssignmentProblem {
+                    entities: Vec::new(),
+                    slots: Vec::new(),
+                    premises,
+                    constraints: Vec::new(),
+                };
+                let query = item["query"].as_str().expect("query");
+                let expected = &item["expected"];
+                if let Some(frames) = item.get("frames") {
+                    let rows: Vec<(
+                        rheo_reason::inquiry::Assumption,
+                        std::collections::BTreeSet<String>,
+                    )> = frames
+                        .as_array()
+                        .expect("frames")
+                        .iter()
+                        .map(|frame| {
+                            let answers = rheo_reason::inquiry::deduction_answers(
+                                &problem(atoms(&frame["premises"])),
+                                &pack,
+                                query,
+                            )
+                            .unwrap_or_else(|d| panic!("{id}: frame answers failed: {d:?}"));
+                            (
+                                rheo_reason::inquiry::Assumption {
+                                    label: frame["label"].as_str().expect("label").into(),
+                                    span: frame["span"].as_str().expect("span").into(),
+                                },
+                                answers,
+                            )
+                        })
+                        .collect();
+                    let indexed = rheo_reason::inquiry::index_by_assumption(rows)
+                        .unwrap_or_else(|| panic!("{id}: no frames"));
+                    let rheo_reason::inquiry::Indexed::Conditional(rows) = indexed else {
+                        panic!("{id}: expected conditional frames, got {indexed:?}");
+                    };
+                    for (label, want) in expected["per_frame"].as_object().expect("per_frame") {
+                        let row = rows
+                            .iter()
+                            .find(|(a, _)| &a.label == label)
+                            .unwrap_or_else(|| panic!("{id}: no row for {label}"));
+                        let want: std::collections::BTreeSet<String> = want
+                            .as_array()
+                            .expect("answers")
+                            .iter()
+                            .map(|a| a.as_str().expect("answer").to_string())
+                            .collect();
+                        assert_eq!(row.1, want, "{id}/{label}");
+                    }
+                } else if let Some(answers) = expected.get("answers") {
+                    let found = rheo_reason::inquiry::deduction_answers(
+                        &problem(atoms(&item["premises"])),
+                        &pack,
+                        query,
+                    )
+                    .unwrap_or_else(|d| panic!("{id}: answers failed: {d:?}"));
+                    let want: std::collections::BTreeSet<String> = answers
+                        .as_array()
+                        .expect("answers")
+                        .iter()
+                        .map(|a| a.as_str().expect("answer").to_string())
+                        .collect();
+                    assert_eq!(found, want, "{id}");
+                } else {
+                    let proven = rheo_reason::inquiry::entails(
+                        &problem(atoms(&item["premises"])),
+                        &pack,
+                        query,
+                    )
+                    .unwrap_or_else(|d| panic!("{id}: entailment failed: {d:?}"));
+                    assert_eq!(
+                        proven,
+                        expected["proven"].as_bool().expect("proven"),
+                        "{id}"
+                    );
+                }
+            }
             "affordance" => {
                 let Some(lexicon) = lexicon.as_ref() else {
                     if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
@@ -644,4 +746,8 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         "{counts:?}"
     );
     assert!(counts.get("science").is_some_and(|n| *n >= 9), "{counts:?}");
+    assert!(
+        counts.get("relational").is_some_and(|n| *n >= 6),
+        "{counts:?}"
+    );
 }

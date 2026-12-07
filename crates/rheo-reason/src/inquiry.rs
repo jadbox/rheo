@@ -1045,6 +1045,49 @@ pub fn required_return_speed(
     Ok(Some(rheo_math::exact::format_exact(&(d / time_back))))
 }
 
+/// The answers a variable query takes in one premise world: the pack's
+/// rules plus the premise facts, projected on the query's variable. This
+/// is the Entail projection with a variable — relational counting (the
+/// distinct sisters of Mary) is distinct answers, never a guessed count.
+pub fn deduction_answers(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    query: &str,
+) -> Result<std::collections::BTreeSet<String>, Disconnect> {
+    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("query does not parse: {error:?}"),
+    })?;
+    if atom.negated {
+        return Err(Disconnect::OutOfBound {
+            detail: "answer query must be positive".into(),
+        });
+    }
+    let variable = atom
+        .args
+        .iter()
+        .find_map(|arg| match arg {
+            crate::Term::Var(name) => Some(name.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| Disconnect::OutOfBound {
+            detail: "answer query has no variable to project (use entails for a ground query)"
+                .into(),
+        })?;
+    let knowledge = assignment_knowledge(problem, pack, &Assignment::new())?;
+    let mut answers = std::collections::BTreeSet::new();
+    for matched in knowledge
+        .query(&atom)
+        .map_err(|error| Disconnect::OutOfBound {
+            detail: format!("query evaluation failed: {error:?}"),
+        })?
+    {
+        if let Some(value) = matched.binding.get(&variable) {
+            answers.insert(value.clone());
+        }
+    }
+    Ok(answers)
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -2502,6 +2545,115 @@ mod tests {
         assert_eq!(
             required_return_speed("60", "30", "90").expect("past-impossible return"),
             None
+        );
+    }
+
+    fn relational_pack() -> crate::domain_pack::DomainPack {
+        use crate::domain_pack::{DomainPack, PackParts, Relation, RuleDecl};
+        let rel = |name: &str, arity: usize, span: &str| Relation {
+            name: name.into(),
+            arity,
+            span: span.into(),
+        };
+        let relations = vec![
+            rel("sister_of", 2, "pack:relational:0"),
+            rel("brother_of", 2, "pack:relational:1"),
+            rel("sibling_of", 2, "pack:relational:2"),
+            rel("female", 1, "pack:relational:3"),
+            rel("male", 1, "pack:relational:4"),
+            rel("distinct", 2, "pack:relational:5"),
+            rel("level", 2, "pack:relational:6"),
+            rel("clear_height", 2, "pack:relational:7"),
+            rel("hurdle_height", 2, "pack:relational:8"),
+            rel("greater", 2, "pack:relational:9"),
+            rel("passes", 2, "pack:relational:10"),
+        ];
+        let rule = |text: &str, span: &str| RuleDecl {
+            text: text.into(),
+            span: span.into(),
+            premise: String::new(),
+            conclusion: String::new(),
+        };
+        let rules = vec![
+            rule(
+                "sister_of(?a, ?b) :- sibling_of(?a, ?b), female(?a), distinct(?a, ?b)",
+                "pack:relational:11",
+            ),
+            rule(
+                "brother_of(?a, ?b) :- sibling_of(?a, ?b), male(?a), distinct(?a, ?b)",
+                "pack:relational:12",
+            ),
+            rule("distinct(?y, ?x) :- distinct(?x, ?y)", "pack:relational:13"),
+            rule(
+                "passes(?a, ?h) :- clear_height(?a, ?v), hurdle_height(?h, ?w), greater(?v, ?w)",
+                "pack:relational:14",
+            ),
+        ];
+        DomainPack::compile_parts(
+            "relational",
+            &PackParts {
+                relations: &relations,
+                rules: &rules,
+                ..PackParts::default()
+            },
+        )
+        .expect("relational pack")
+    }
+
+    fn sibling_group(people: &[&str], female: &[&str], reflexive_self: bool) -> AssignmentProblem {
+        let mut premises: Vec<(String, Vec<String>)> = Vec::new();
+        for person in female {
+            premises.push(("female".into(), vec![person.to_string()]));
+        }
+        for a in people {
+            for b in people {
+                premises.push(("sibling_of".into(), vec![a.to_string(), b.to_string()]));
+                if a != b || reflexive_self {
+                    premises.push(("distinct".into(), vec![a.to_string(), b.to_string()]));
+                }
+            }
+        }
+        AssignmentProblem {
+            entities: Vec::new(),
+            slots: Vec::new(),
+            premises,
+            constraints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn self_inclusion_is_excluded_only_by_the_distinctness_premise() {
+        let pack = relational_pack();
+        let people = ["mary", "ann", "beth", "cara"];
+        let group = sibling_group(&people, &people, false);
+        let sisters = deduction_answers(&group, &pack, "sister_of(?x, mary)").expect("sisters");
+        assert_eq!(
+            sisters,
+            ["ann".to_string(), "beth".to_string(), "cara".to_string()]
+                .into_iter()
+                .collect()
+        );
+        // Twin: assert distinctness reflexively and Mary becomes her own sister.
+        let sloppy = sibling_group(&people, &people, true);
+        let counted = deduction_answers(&sloppy, &pack, "sister_of(?x, mary)").expect("twin");
+        assert!(counted.contains("mary"), "{counted:?}");
+        assert_eq!(counted.len(), 4);
+        // Hurdle inequality is exact order, stated as a premise.
+        let clears = deduction_problem(&[
+            ("clear_height", &["athlete", "m115"]),
+            ("hurdle_height", &["hurdle", "m110"]),
+            ("greater", &["m115", "m110"]),
+        ]);
+        assert!(entails(&clears, &pack, "passes(athlete, hurdle)").expect("hurdle"));
+        let short = deduction_problem(&[
+            ("clear_height", &["athlete", "m105"]),
+            ("hurdle_height", &["hurdle", "m110"]),
+            ("greater", &["m110", "m105"]),
+        ]);
+        assert!(!entails(&short, &pack, "passes(athlete, hurdle)").expect("twin hurdle"));
+        assert_eq!(
+            deduction_answers(&group, &pack, "sister_of(mary, mary)").map_err(|d| d.kind()),
+            Err("out_of_bound")
         );
     }
 
