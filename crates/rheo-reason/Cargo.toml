@@ -17,7 +17,7 @@ rheo-rust = { path = "../rheo-rust" }
 [dependencies]
 # One algebra, read-only. The graphics engine owns this crate; this project
 # consumes it by path and never modifies it.
-rheo-algebra = { path = "../../../dzog3d/crates/rheo-algebra", default-features = false }
+rheo-algebra = { path = "../../../rheo-algebra", default-features = false }
 # Exact rational arithmetic only: the `lp` feature is off, so the engine never
 # links good_lp. The math theory's guard bounds are exact.
 rheo-math = { path = "../rheo-math", default-features = false }
