@@ -2495,6 +2495,33 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         }
         return Ok(output.exit);
     }
+    // How-to command help: "how do I list files in bash by date modified?"
+    // is answered by inspecting the command's own --help (attested flags
+    // only), never by executing it and never by guessing a flag.
+    if let Some((cmd, modifier)) = plugin_bash::how_to_command(options.question())
+        && let Some((source, matched)) = rheo_host::cmd_help::lookup_command_flags(&cmd, &modifier)
+        && !matched.is_empty()
+    {
+        let flags: Vec<String> = matched.iter().map(|(flag, _)| flag.clone()).collect();
+        let quote = matched[0].1.trim();
+        let detail = format!(
+            "{} {} — attested in `{source}`: {quote}",
+            cmd,
+            flags.join(" ")
+        );
+        if options.json {
+            let row = plugin_api::Json::object(vec![
+                ("label", plugin_api::Json::string("answer")),
+                ("detail", plugin_api::Json::string(detail)),
+            ]);
+            let envelope =
+                rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+            println!("{}", envelope.render());
+        } else {
+            println!("{detail}");
+        }
+        return Ok(0);
+    }
     // Essence: "Summarize/Essence of/Brief me on/Tell me about/Explain X"
     // (and "What is X?" when X names a document) condenses that document.
     // An unresolved phrase falls through to the routes below.

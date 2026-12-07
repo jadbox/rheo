@@ -357,12 +357,20 @@ fn value_choices(text: &str) -> Vec<String> {
 /// Small suffix stem so `created` matches `creation` and `sorted` matches `sort`.
 fn stem(token: &str) -> String {
     let mut stem = token.to_ascii_lowercase();
-    for suffix in ["ly", "ing", "ion", "ed", "es", "s", "e"] {
+    for suffix in ["ication", "ly", "ing", "ion", "ed", "es", "s", "e"] {
         if stem.len() > suffix.len() + 2
             && let Some(stripped) = stem.strip_suffix(suffix)
         {
             stem = stripped.to_string();
         }
+    }
+    // `modified`/`modification` and `classified`/`classification` must
+    // meet: the -ed form stems to `…ifi` (append `c`), the -ication form
+    // stems to the bare root (restore `ic`).
+    if stem.ends_with("ifi") {
+        stem.push('c');
+    } else if token.to_ascii_lowercase().ends_with("ication") && !stem.ends_with("ic") {
+        stem.push_str("ic");
     }
     stem
 }
@@ -410,11 +418,14 @@ fn cross_flags(text: &str) -> Vec<String> {
 /// that choice, and any cross-reference in the description (`--sort=time`) is
 /// added. No command-specific table is involved.
 pub fn match_options_dynamic(doc: &HelpDoc, query: &str, limit: usize) -> Vec<(String, String)> {
-    let q_stems: Vec<String> = content_tokens(query)
+    let mut q_stems: Vec<String> = content_tokens(query)
         .into_iter()
         .filter(|token| token != &doc.command)
         .map(|token| stem(&token))
         .collect();
+    if q_stems.contains(&stem("date")) && !q_stems.contains(&stem("time")) {
+        q_stems.push(stem("time"));
+    }
     if q_stems.is_empty() {
         return Vec::new();
     }
@@ -518,6 +529,8 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
         text: String,
         order: usize,
         covers: BTreeSet<usize>,
+        /// Direct stem hits; synonym-only covers weigh half in the greedy pick.
+        direct: BTreeSet<usize>,
     }
     let mut candidates: Vec<Candidate> = Vec::new();
     for (order, opt) in doc.options.iter().enumerate() {
@@ -528,13 +541,29 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
             .filter(|s| s.len() >= 2)
             .map(stem)
             .collect();
-        let covers: BTreeSet<usize> = q
+        // The date->time synonym must not let a WORD-hint option claim a
+        // word it only mentions in passing (`--time`'s long text would
+        // otherwise swallow "by date modified" whole and hide `-t`).
+        let word_hint = matches!(opt.value_hint.as_deref(), Some("WORD" | "WHEN" | "STYLE"));
+        let direct: BTreeSet<usize> = q
             .iter()
             .enumerate()
             .filter(|(_, (raw, stemmed))| {
                 opt_stems.contains(stemmed) || (raw == "hidden" && opt_stems.contains("all"))
             })
             .map(|(index, _)| index)
+            .collect();
+        let covers: BTreeSet<usize> = direct
+            .union(
+                &q.iter()
+                    .enumerate()
+                    .filter(|(_, (raw, _))| {
+                        !word_hint && *raw == "date" && opt_stems.contains(&stem("time"))
+                    })
+                    .map(|(index, _)| index)
+                    .collect::<BTreeSet<_>>(),
+            )
+            .copied()
             .collect();
         if covers.is_empty() {
             continue;
@@ -563,6 +592,7 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
                         text: opt.text.clone(),
                         order,
                         covers,
+                        direct: direct.clone(),
                     });
                 }
                 // A documented choice with no matching word is not a candidate.
@@ -588,6 +618,7 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
                 text: opt.text.clone(),
                 order,
                 covers,
+                direct,
             });
         }
     }
@@ -600,7 +631,9 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
             .enumerate()
             .filter(|(index, _)| !chosen.contains(index))
             .filter_map(|(index, candidate)| {
-                let gain = candidate.covers.difference(&covered).count();
+                let direct_gain = candidate.direct.difference(&covered).count();
+                let gain =
+                    direct_gain * 2 + candidate.covers.difference(&covered).count() - direct_gain;
                 (gain > 0).then_some((index, gain))
             })
             .max_by(|(a_index, a_gain), (b_index, b_gain)| {
@@ -615,6 +648,12 @@ pub fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
                         candidates[*a_index]
                             .name_hit
                             .cmp(&candidates[*b_index].name_hit)
+                    })
+                    .then_with(|| {
+                        candidates[*b_index]
+                            .flag
+                            .len()
+                            .cmp(&candidates[*a_index].flag.len())
                     })
                     .then_with(|| candidates[*a_index].named.cmp(&candidates[*b_index].named))
                     .then_with(|| candidates[*b_index].order.cmp(&candidates[*a_index].order))
@@ -845,10 +884,17 @@ fn resolve_modifier(cmd: &str, doc: &HelpDoc, modifier: &str) -> Option<Vec<(Str
 
 fn resolve_flags(doc: &HelpDoc, modifier: &str) -> Option<Vec<(String, String)>> {
     let strict = match_options(doc, modifier);
+    let dynamic = match_options_dynamic(doc, modifier, 5);
+    // A documented choice value (`--sort=time` matched on its own choice
+    // list) is stronger evidence than prose-word overlap, whose greedy
+    // cover happily claims the intent for a verbose neighbouring option
+    // (`--time`/`-c` for "by date modified"). Prefer the choice match.
+    if dynamic.iter().any(|(flag, _)| flag.starts_with("--sort=")) {
+        return Some(dynamic);
+    }
     if !strict.is_empty() {
         return Some(strict);
     }
-    let dynamic = match_options_dynamic(doc, modifier, 5);
     (!dynamic.is_empty()).then_some(dynamic)
 }
 
@@ -889,6 +935,21 @@ mod tests {
             dynamic.iter().any(|(flag, _)| flag == "--sort=time"),
             "{dynamic:?}"
         );
+    }
+
+    #[test]
+    fn date_modified_matches_the_sort_by_modification_option() {
+        assert_eq!(stem("modified"), stem("modification"));
+        assert_eq!(stem("classified"), stem("classification"));
+        let raw = "Options:\n      --sort=WORD            sort by WORD instead of name:\n                               none (-U), size (-S), time (-t), name\n  -t                         sort by modification time instead of name\n";
+        let doc = HelpDoc {
+            command: "ls".to_string(),
+            source: "ls --help".to_string(),
+            options: parse_options(raw),
+            subcommands: Vec::new(),
+        };
+        let matched = match_options(&doc, "by date modified");
+        assert!(matched.iter().any(|(flag, _)| flag == "-t"), "{matched:?}");
     }
 
     #[test]

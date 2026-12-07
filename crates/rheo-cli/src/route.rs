@@ -98,7 +98,12 @@ pub(crate) struct Common {
 /// The value of a flag that takes one argument: the next token, with the
 /// flag's own error, and the two-step index advance. One template, one row
 /// per flag (the arm inversion).
-pub(crate) fn value(args: &[String], index: &mut usize, flag: &str, what: &str) -> Result<String, String> {
+pub(crate) fn value(
+    args: &[String],
+    index: &mut usize,
+    flag: &str,
+    what: &str,
+) -> Result<String, String> {
     let value = args
         .get(*index + 1)
         .ok_or_else(|| format!("`{flag}` requires {what}"))?
@@ -513,6 +518,11 @@ pub(crate) fn classify(prompt: &str) -> Request {
     if authors_code(&routed) {
         return Request::Construct { prompt };
     }
+    // A how-to about a command is a question the help inspector answers,
+    // not an action to execute (`how do I list files … by date modified?`).
+    if plugin_bash::how_to_command(&prompt).is_some() {
+        return Request::Question { prompt };
+    }
     if plugin_bash::recognizes(&routed) || plugin_lsp::detects(&routed) {
         return Request::Action { prompt };
     }
@@ -811,9 +821,6 @@ mod tests {
             classify(&prompt).intent(),
             rheo_serve::shared_intent(&prompt)
         );
-        assert_eq!(
-            classify(&prompt).intent(),
-            rheo_effect::Intent::Question
-        );
+        assert_eq!(classify(&prompt).intent(), rheo_effect::Intent::Question);
     }
 }

@@ -423,13 +423,12 @@ pub fn recognizes_clause(clause: &str) -> bool {
     if lower.starts_with("list ") {
         // "list files in bash" is a how-to question about the shell, not
         // an action clause; "list files in this directory" is an action.
-        let context_shell = ["bash", "sh", "zsh", "fish", "shell", "powershell"]
-            .iter()
-            .any(|lang| {
-                lower
-                    .trim_end_matches(['.', '?', '!'])
-                    .ends_with(&format!(" in {lang}"))
-            });
+        let words: Vec<&str> = lower.split_whitespace().collect();
+        let context_shell = words.windows(2).any(|window| {
+            window[0] == "in"
+                && ["bash", "sh", "zsh", "fish", "shell", "powershell"]
+                    .contains(&window[1].trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+        });
         return !context_shell && (lower.contains("file") || lower.contains("director"));
     }
     strip_cd_clause(clause, &lower).is_some()
@@ -440,6 +439,68 @@ pub fn recognizes_clause(clause: &str) -> bool {
         || strip_replace_clause(clause).is_some()
         || strip_file_clause(clause, &lower).is_some()
         || code_request(&lower)
+}
+
+/// A how-to question about a command ("how do I list files in bash by
+/// date modified?"): the command and its modifier phrase, with the
+/// shell context and object nouns stripped, for `--help` inspection.
+/// The reader owns plain how-tos; this is only the flag-bearing shape.
+pub fn how_to_command(prompt: &str) -> Option<(String, String)> {
+    let lower = prompt.trim().to_ascii_lowercase();
+    let rest = ["how do i ", "how can i ", "how would i ", "how to "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix))?;
+    if let Some(after) = rest
+        .strip_prefix("run ")
+        .or_else(|| rest.strip_prefix("execute "))
+    {
+        let mut parts = after.splitn(2, char::is_whitespace);
+        let cmd = parts.next()?.trim();
+        let modifier = parts
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_end_matches(['.', '?', '!']);
+        if cmd.is_empty() || modifier.is_empty() {
+            return None;
+        }
+        return Some((cmd.to_string(), modifier.to_string()));
+    }
+    if rest.starts_with("list ") && (rest.contains("file") || rest.contains("director")) {
+        let modifier = rest["list ".len()..]
+            .split_whitespace()
+            .filter(|word| {
+                !matches!(
+                    word.trim_matches(|c: char| !c.is_ascii_alphanumeric()),
+                    "the"
+                        | "file"
+                        | "files"
+                        | "folder"
+                        | "folders"
+                        | "directory"
+                        | "directories"
+                        | "dir"
+                        | "contents"
+                        | "entries"
+                        | "in"
+                        | "bash"
+                        | "sh"
+                        | "zsh"
+                        | "fish"
+                        | "shell"
+                        | "powershell"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_end_matches(['.', '?', '!'])
+            .to_string();
+        if modifier.is_empty() {
+            return None;
+        }
+        return Some(("ls".to_string(), modifier));
+    }
+    None
 }
 
 /// Whether a clause asks for a code artifact. A `make a <phrase>` construction
