@@ -264,6 +264,13 @@ impl Reply {
                     // verdict term is the fallback label only when a row
                     // carries none.
                     rows.retain(|row| {
+                        // A proof-carrying row is a source-attested claim
+                        // (its citation is the proof), not a mere mention
+                        // to re-check: entry-span sentences routinely name
+                        // their subject by abbreviation or not at all.
+                        if row.proof.is_some() {
+                            return true;
+                        }
                         let label = if row.label.is_empty() {
                             term.as_str()
                         } else {

@@ -322,6 +322,7 @@ pub fn reply_with_plugins(
             }
         }
         Shape::Comparison => term_comparison(&text, &lower, document, field.as_ref()),
+        Shape::ProfileMatch => profile_match(question, graph, document),
     }?;
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
@@ -565,6 +566,7 @@ enum Shape {
     Aggregate,
     Intersection,
     Comparison,
+    ProfileMatch,
 }
 
 /// The subject a wh-question asks about, when the grammar names one.
@@ -814,6 +816,12 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     // `how is X different to Y?` compares two terms; it is not an event kind.
     if comparison_terms(lower).is_some() {
         return Shape::Comparison;
+    }
+    // A profile question (`what diseases does this person most likely
+    // have?`) matches findings against attested definitions; it is not an
+    // event kind to extract.
+    if profile_cue(lower) {
+        return Shape::ProfileMatch;
     }
     if lower.contains(" first") {
         return Shape::First;
@@ -1331,6 +1339,7 @@ pub enum ReaderShape {
     Polar,
     Comparison,
     Definition,
+    ProfileMatch,
 }
 
 /// Whether the question is a document-level consistency question. The CLI uses
@@ -1350,6 +1359,34 @@ pub fn is_term_comparison(question: &str) -> bool {
     comparison_terms(&question.to_lowercase()).is_some()
 }
 
+/// Whether the question asks which diseases/conditions a described profile
+/// most likely indicates. The cue is the likelihood/differential frame,
+/// never a finding: which findings count is settled by attestation in the
+/// document, so the same shape serves any domain with definitions.
+pub fn is_profile_match_question(question: &str) -> bool {
+    profile_cue(&question.to_lowercase())
+}
+
+fn profile_cue(lower: &str) -> bool {
+    [
+        "most likely have",
+        "likely to have",
+        "likely has",
+        "differential",
+        "which diseases",
+        "what diseases",
+        "which conditions",
+        "what conditions",
+        "diseases could",
+        "conditions could",
+        "could this be",
+        "should be considered",
+        "be considered for",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
 pub fn reader_shape(question: &str) -> Option<ReaderShape> {
     let lower = question.trim().to_lowercase();
     if consistency_question(&lower).is_some() {
@@ -1365,6 +1402,9 @@ pub fn reader_shape(question: &str) -> Option<ReaderShape> {
     }
     if does_question(&lower).is_some() {
         return Some(ReaderShape::Polar);
+    }
+    if is_profile_match_question(question) {
+        return Some(ReaderShape::ProfileMatch);
     }
     if comparison_terms(&lower).is_some() {
         return Some(ReaderShape::Comparison);
@@ -2033,6 +2073,617 @@ fn term_comparison(
 
 /// `is X Y?` / `are X Y?`: the words after the copula, with the
 /// subject/predicate boundary undecided. The document resolves it.
+/// Rank attested candidates for a described profile: the entities whose
+/// own defining sentences attest the most distinct profile findings.
+/// Form, not magnitude — a finding repeated in five entries is one finding
+/// per candidate, and a tie is reported as a tie, never broken by fiat.
+/// Below two attested findings (or one, when the profile attests only one)
+/// nothing is listed: a single co-occurrence is a mention, not a match.
+/// Entry spans from dictionary headword claims: each headword claim's
+/// sentence opens its span, which runs to the next headword claim's
+/// sentence (capped). Claims arrive in document order, so a forward scan
+/// locates each headword sentence once.
+struct ProfileCandidate {
+    display: String,
+    // (page, raw sentence, folded sentence)
+    evidence: Vec<(usize, String, String)>,
+}
+
+fn entry_spans(
+    document: &str,
+    graph: &crate::graph::GraphReport,
+) -> BTreeMap<String, ProfileCandidate> {
+    #[derive(Clone)]
+    struct SpanCand {
+        display: String,
+        evidence: Vec<(usize, String, String)>,
+    }
+    let mut sentences: Vec<(usize, String, String)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let folded = fold_separators(&fold_apostrophes(&sentence));
+            sentences.push((page.number, sentence, folded));
+        }
+    }
+    // Locate each headword on its own page: its sentence opens with the
+    // headword itself. Exact claim-sentence matching drifts when the
+    // claim's cleaned sentence differs from the reader's segmentation by
+    // a wrapper or a hyphen, silently merging neighbouring entries into
+    // one span — the failure that let unrelated entries win profiles.
+    let is_headword_start = |folded: &str| -> bool {
+        let mut parts = folded.splitn(2, ' ');
+        let first = parts.next().unwrap_or("");
+        let rest = parts.next().unwrap_or("").trim_start();
+        first.len() >= 2
+            && first.chars().all(|ch| ch.is_alphanumeric())
+            && rest.starts_with(['(', '['])
+    };
+    let mut heads: Vec<(usize, &crate::graph::ClaimRow)> = Vec::new();
+    let mut cursor = 0usize;
+    for claim in graph
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted" && claim.pattern == "dictionary_definition")
+    {
+        let key = fold_separators(&fold_apostrophes(&claim.subject))
+            .trim()
+            .trim_start_matches("the ")
+            .trim()
+            .to_string();
+        if key.is_empty() {
+            continue;
+        }
+        let folded_claim = fold_separators(&fold_apostrophes(&claim.sentence));
+        let on_page = |entry: &(usize, String, String)| entry.0 == claim.page;
+        let at = sentences[cursor..]
+            .iter()
+            .position(|entry| {
+                on_page(entry)
+                    && (entry.2.starts_with(&key)
+                        && entry.2[key.len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(|ch| !ch.is_alphanumeric()))
+            })
+            .or_else(|| {
+                sentences[cursor..]
+                    .iter()
+                    .position(|entry| on_page(entry) && entry.2 == folded_claim)
+            })
+            .map(|offset| cursor + offset);
+        if let Some(at) = at {
+            heads.push((at, claim));
+            cursor = at + 1;
+        }
+    }
+    let mut spans: BTreeMap<String, SpanCand> = BTreeMap::new();
+    for (i, (at, claim)) in heads.iter().enumerate() {
+        let mut end = heads
+            .get(i + 1)
+            .map(|(next, _)| *next)
+            .unwrap_or(sentences.len());
+        // A headword-shaped sentence whose claim was not located still
+        // ends this span; without the stop, one missed headword merges
+        // every following entry into this candidate's evidence.
+        for (offset, entry) in sentences[*at + 1..end].iter().enumerate() {
+            if is_headword_start(&entry.2) {
+                end = *at + 1 + offset;
+                break;
+            }
+        }
+        let key = fold_separators(&fold_apostrophes(&claim.subject))
+            .trim()
+            .trim_start_matches("the ")
+            .trim()
+            .to_string();
+        if key.is_empty()
+            || key.split_whitespace().count() > 4
+            || !claim
+                .subject
+                .trim_start()
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic())
+            || key.split_whitespace().next_back().is_some_and(|last| {
+                matches!(
+                    last,
+                    "in" | "of"
+                        | "to"
+                        | "for"
+                        | "with"
+                        | "by"
+                        | "and"
+                        | "or"
+                        | "a"
+                        | "an"
+                        | "the"
+                        | "on"
+                        | "at"
+                        | "from"
+                        | "into"
+                )
+            })
+        {
+            continue;
+        }
+        let entry = spans.entry(key).or_insert_with(|| SpanCand {
+            display: claim.subject.clone(),
+            evidence: Vec::new(),
+        });
+        entry.evidence.extend(sentences[*at..end].iter().cloned());
+    }
+    spans
+        .into_iter()
+        .map(|(key, span)| {
+            (
+                key,
+                ProfileCandidate {
+                    display: span.display,
+                    evidence: span.evidence,
+                },
+            )
+        })
+        .collect()
+}
+
+fn profile_match(
+    question: &str,
+    graph: &crate::graph::GraphReport,
+    document: Option<&str>,
+) -> Result<Reply, String> {
+    let mut by_subject: BTreeMap<String, ProfileCandidate> = BTreeMap::new();
+    for claim in &graph.claims {
+        if claim.status != "admitted"
+            || !matches!(
+                claim.pattern.as_str(),
+                "definition" | "dictionary_definition"
+            )
+        {
+            continue;
+        }
+        let key = fold_separators(&fold_apostrophes(&claim.subject))
+            .trim()
+            .trim_start_matches("the ")
+            .trim()
+            .to_string();
+        if key.is_empty()
+            || key.split_whitespace().count() > 4
+            || !claim
+                .subject
+                .trim_start()
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic())
+            || key.split_whitespace().next_back().is_some_and(|last| {
+                matches!(
+                    last,
+                    "in" | "of"
+                        | "to"
+                        | "for"
+                        | "with"
+                        | "by"
+                        | "and"
+                        | "or"
+                        | "a"
+                        | "an"
+                        | "the"
+                        | "on"
+                        | "at"
+                        | "from"
+                        | "into"
+                )
+            })
+        {
+            continue;
+        }
+        let folded = fold_separators(&fold_apostrophes(&claim.sentence));
+        by_subject
+            .entry(key)
+            .or_insert_with(|| ProfileCandidate {
+                display: claim.subject.clone(),
+                evidence: Vec::new(),
+            })
+            .evidence
+            .push((claim.page, claim.sentence.clone(), folded));
+    }
+    // A dictionary definition claim is only the entry's first fragment;
+    // the findings live in the entry body that follows it. When the
+    // document text is at hand, evidence is the whole entry span (from
+    // this headword's sentence to the next headword's), which is also
+    // what a reader of the book would read as the entry.
+    if let Some(document) = document {
+        let spans = entry_spans(document, graph);
+        if !spans.is_empty() {
+            by_subject = spans;
+        }
+    }
+    if by_subject.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            "no attested definitions in this document to match a profile against",
+        ));
+    }
+    let folded_evidence: Vec<String> = by_subject
+        .values()
+        .flat_map(|candidate| {
+            candidate
+                .evidence
+                .iter()
+                .map(|(_, _, folded)| folded.clone())
+        })
+        .collect();
+    let features = profile_features(&profile_text(question), &folded_evidence);
+    if features.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            "no finding in the profile is attested in any definition in this document",
+        ));
+    }
+    struct Scored {
+        display: String,
+        matched: Vec<String>,
+        page: usize,
+        sentence: String,
+    }
+    let mut scored: Vec<Scored> = Vec::new();
+    let mut attested: BTreeSet<String> = BTreeSet::new();
+    for candidate in by_subject.values() {
+        // Co-attestation: a candidate's findings must meet in one attested
+        // sentence. Unioning matches across a long entry span would let
+        // unrelated sentences accumulate a score no sentence asserts.
+        let mut best: Option<(Vec<String>, usize, String)> = None;
+        for (page, raw, folded) in &candidate.evidence {
+            let hits: Vec<String> = features
+                .iter()
+                .filter(|feature| contains_feature(folded, feature))
+                .cloned()
+                .collect();
+            if hits.is_empty() {
+                continue;
+            }
+            let better = match &best {
+                None => true,
+                Some((best_hits, best_page, _)) => {
+                    hits.len() > best_hits.len()
+                        || (hits.len() == best_hits.len() && *page < *best_page)
+                }
+            };
+            if better {
+                best = Some((hits, *page, raw.clone()));
+            }
+        }
+        if let Some((matched, page, sentence)) = best {
+            attested.extend(matched.iter().cloned());
+            scored.push(Scored {
+                display: candidate.display.clone(),
+                matched,
+                page,
+                sentence,
+            });
+        }
+    }
+    let threshold = if attested.len() >= 2 { 2 } else { 1 };
+    // Specificity: a finding attested for few candidates discriminates
+    // more than one attested almost everywhere (`fever` vs `chest pain`).
+    // Ranking is by distinct findings first, then the sum of per-finding
+    // specificity over matched findings, then name — never by raw counts
+    // of mentions.
+    let mut df: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for scored in &scored {
+        for feature in &scored.matched {
+            *df.entry(feature.clone()).or_default() += 1;
+        }
+    }
+    let specificity = |scored: &Scored| -> f64 {
+        scored
+            .matched
+            .iter()
+            .map(|feature| 1.0 / df[feature.as_str()] as f64)
+            .sum()
+    };
+    let mut eligible: Vec<Scored> = scored
+        .into_iter()
+        .filter(|scored| scored.matched.len() >= threshold)
+        .collect();
+    eligible.sort_by(|a, b| {
+        b.matched
+            .len()
+            .cmp(&a.matched.len())
+            .then_with(|| {
+                specificity(b)
+                    .partial_cmp(&specificity(a))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.display.cmp(&b.display))
+    });
+    if eligible.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            format!(
+                "no attested candidate matches at least {threshold} distinct profile findings in this document; attested findings: {}",
+                features.join(", ")
+            ),
+        ));
+    }
+    let requested = requested_count(question);
+    let listed: Vec<Scored> = eligible.drain(..requested.min(eligible.len())).collect();
+    let tied_at_cut = listed.last().is_some_and(|last| {
+        eligible.iter().any(|next| {
+            next.matched.len() == last.matched.len()
+                && (specificity(next) - specificity(last)).abs() < 1e-9
+        })
+    });
+    let rows = listed
+        .iter()
+        .map(|scored| Row {
+            label: scored.display.clone(),
+            page: scored.page,
+            sentence: clean(&scored.sentence),
+            proof: Some(rheo_reason::reader_cert::source_proof(
+                scored.page,
+                &scored.sentence,
+            )),
+        })
+        .collect();
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: "profile matches".to_string(),
+            rows,
+        },
+    );
+    for scored in &listed {
+        reply.notes.push(format!(
+            "{}: attested findings {} ({})",
+            scored.display,
+            scored.matched.join(", "),
+            scored.matched.len()
+        ));
+    }
+    if tied_at_cut {
+        reply
+            .notes
+            .push("further candidates tie at the cut and are not listed".to_string());
+    }
+    reply.notes.push(
+        "ranked by distinct attested findings, rarer findings first; an attested match in this document is not a conclusion about the profiled subject"
+            .to_string(),
+    );
+    Ok(reply)
+}
+
+/// The profile text: every sentence but a final interrogative one.
+fn profile_text(question: &str) -> String {
+    let sentences = crate::reader::sentences(question);
+    if sentences.len() >= 2 {
+        let last = sentences.last().expect("two or more sentences");
+        let last_lower = last.trim().to_lowercase();
+        if last.trim_end().ends_with('?')
+            || last_lower.starts_with("what ")
+            || last_lower.starts_with("which ")
+        {
+            return sentences[..sentences.len() - 1].join(" ");
+        }
+    }
+    question.to_string()
+}
+
+/// Profile findings attested somewhere in the candidate evidence: maximal
+/// non-overlapping n-grams (longest first) whose folded phrase occurs in an
+/// attested sentence. A negated finding (`no fever`) is not a finding.
+fn profile_features(profile: &str, folded_evidence: &[String]) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "of",
+        "to",
+        "in",
+        "on",
+        "for",
+        "with",
+        "has",
+        "have",
+        "had",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "patient",
+        "person",
+        "man",
+        "woman",
+        "male",
+        "female",
+        "old",
+        "young",
+        "presents",
+        "presenting",
+        "presented",
+        "complains",
+        "complaint",
+        "history",
+        "day",
+        "days",
+        "week",
+        "weeks",
+        "year",
+        "years",
+        "month",
+        "months",
+        "most",
+        "likely",
+        "diseases",
+        "disease",
+        "condition",
+        "conditions",
+        "what",
+        "which",
+        "two",
+        "three",
+        "four",
+        "five",
+        "one",
+        "considered",
+        "consider",
+        "symptoms",
+        "symptom",
+        "this",
+        "that",
+        "these",
+        "those",
+        "it",
+        "its",
+        "he",
+        "she",
+        "they",
+        "his",
+        "her",
+        "their",
+        "only",
+        "also",
+        "very",
+        "much",
+        "more",
+        "after",
+        "before",
+        "since",
+        "when",
+        "while",
+        "but",
+        "however",
+        "yet",
+        "still",
+        "just",
+        "even",
+        "should",
+        "could",
+        "would",
+        "shall",
+        "will",
+        "diagnosis",
+        "differential",
+        "cause",
+        "causes",
+        "make",
+        "makes",
+        "get",
+        "gets",
+    ];
+    const NEGATED: &[&str] = &[
+        "no", "not", "without", "denies", "denied", "absent", "never",
+    ];
+    let tokens: Vec<String> = profile
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_lowercase())
+        .collect();
+    let content = |token: &str| {
+        token.len() >= 3 && token.chars().all(|ch| ch.is_alphabetic()) && !STOP.contains(&token)
+    };
+    let mut candidates: Vec<(usize, usize)> = Vec::new(); // (start, len)
+    for len in [3usize, 2, 1] {
+        if tokens.len() < len {
+            continue;
+        }
+        for start in 0..=tokens.len() - len {
+            if start > 0 && NEGATED.contains(&tokens[start - 1].as_str()) {
+                continue;
+            }
+            // The phrase must stand on content words at both edges:
+            // `fever and` / `should be` are frame fragments, not findings.
+            // A conjunction inside the span is the profile's enumeration
+            // (`fever, cough and chest pain`), not one finding.
+            if !content(&tokens[start])
+                || !content(&tokens[start + len - 1])
+                || tokens[start..start + len]
+                    .iter()
+                    .any(|token| matches!(token.as_str(), "and" | "or"))
+            {
+                continue;
+            }
+            let phrase = tokens[start..start + len].join(" ");
+            if folded_evidence
+                .iter()
+                .any(|sentence| contains_feature(sentence, &phrase))
+            {
+                candidates.push((start, len));
+            }
+        }
+    }
+    candidates.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut accepted: Vec<(usize, usize)> = Vec::new();
+    for span in candidates {
+        let overlaps = accepted
+            .iter()
+            .any(|(at, len)| span.0 < at + len && *at < span.0 + span.1);
+        if !overlaps {
+            accepted.push(span);
+        }
+    }
+    accepted.sort();
+    accepted
+        .into_iter()
+        .map(|(start, len)| tokens[start..start + len].join(" "))
+        .collect()
+}
+
+/// Whether `phrase` occurs in a folded sentence as a whole word/phrase (a
+/// trailing plural `s` is allowed), not negated by the word before it.
+fn contains_feature(folded_sentence: &str, phrase: &str) -> bool {
+    const NEGATED: &[&str] = &[
+        "no", "not", "without", "denies", "denied", "absent", "never",
+    ];
+    for (pos, _) in folded_sentence.match_indices(phrase) {
+        let before_ok = pos == 0
+            || !folded_sentence[..pos]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_alphanumeric());
+        let after = &folded_sentence[pos + phrase.len()..];
+        let after_ok = after.is_empty()
+            || !after.chars().next().is_some_and(|ch| ch.is_alphanumeric())
+            || (after.starts_with('s')
+                && after[1..]
+                    .chars()
+                    .next()
+                    .is_none_or(|ch| !ch.is_alphanumeric()));
+        let before_word = folded_sentence[..pos]
+            .split_whitespace()
+            .next_back()
+            .unwrap_or("");
+        if before_ok && after_ok && !NEGATED.contains(&before_word) {
+            return true;
+        }
+    }
+    false
+}
+
+fn requested_count(question: &str) -> usize {
+    for token in question
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+    {
+        let count = match token {
+            "one" | "1" => Some(1),
+            "two" | "2" => Some(2),
+            "three" | "3" => Some(3),
+            "four" | "4" => Some(4),
+            "five" | "5" => Some(5),
+            _ => None,
+        };
+        if let Some(count) = count {
+            return count;
+        }
+    }
+    2
+}
+
 fn copula_terms(lower: &str) -> Option<Vec<String>> {
     let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
     let rest = question
@@ -6438,6 +7089,73 @@ mod tests {
                 "a generic head passage must not answer a noun-modified compound"
             );
         }
+    }
+
+    #[test]
+    fn a_profile_ranks_candidates_by_co_attested_findings() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let document = "=== page 1 ===\n\
+            pneumonia (nu-mo'ni-a) [G. pneuma, lung.] Inflammation of the lungs.\n\
+            Lobar pneumonia is marked by fever, cough and chest pain.\n\
+            bronchitis (brong-ki'tis) [G. bronkhos, windpipe.] Inflammation of the bronchial tubes.\n\
+            Bronchitis causes cough and fever.\n\
+            measles (me'zlz) [G. morbillus.] An acute infectious disease.\n\
+            Measles is marked by rash and fever.\n";
+        let index = crate::index::build(document, None);
+        let graph = crate::graph::build(document, &index, &wordnet);
+        let reply = reply_with_text(
+            "A patient has fever, cough and chest pain. What two diseases does this person most likely have?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(document),
+        )
+        .expect("profile reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("pneumonia"), "{rendered}");
+        assert!(
+            rendered.contains("attested findings fever, cough, chest pain (3)"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.find("pneumonia").expect("pneumonia row")
+                < rendered.find("bronchitis").expect("bronchitis row"),
+            "pneumonia (3 findings) must rank above bronchitis (2): {rendered}"
+        );
+        // A negated finding is not a finding.
+        let negated = reply_with_text(
+            "A patient has no fever, but has cough and chest pain. What two diseases does this person most likely have?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(document),
+        )
+        .expect("negated profile");
+        let rendered = negated.to_string();
+        assert!(
+            rendered.contains("attested findings cough, chest pain (2)"),
+            "{rendered}"
+        );
+        // Findings attested nowhere refuse by name.
+        let alien = reply_with_text(
+            "A patient has frobnicate and zymurgy. What two diseases does this person most likely have?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(document),
+        )
+        .expect("alien profile");
+        assert!(
+            alien
+                .to_string()
+                .contains("no finding in the profile is attested"),
+            "{alien}"
+        );
     }
 
     #[test]

@@ -9,11 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Whether the prompt is (or ends with, after joined positional document
-/// tokens) a definition question. `parse_common` concatenates positionals,
-/// so `ask <doc> "what is the treatment for migraine?"` arrives as one
-/// string whose definition cue sits mid-prompt.
+/// tokens) a definition question or a profile-match question (which
+/// diseases a described profile most likely indicates). `parse_common`
+/// concatenates positionals, so `ask <doc> "what is the treatment for
+/// migraine?"` arrives as one string whose cue sits mid-prompt; neither
+/// shape names a spec document, so the spec route stands down for both.
 fn is_definition_prompt(prompt: &str) -> bool {
-    if rheo_read::query::definition_question(prompt).is_some() {
+    if rheo_read::query::definition_question(prompt).is_some()
+        || rheo_read::query::is_profile_match_question(prompt)
+    {
         return true;
     }
     let lower = prompt.to_ascii_lowercase();
@@ -41,9 +45,16 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     // guarded update path owns.
     let lowered = common.prompt.trim().to_lowercase();
     if lowered.starts_with("build ")
-        || ["update function ", "change function ", "modify function ", "update the function ", "change the function ", "modify the function "]
-            .iter()
-            .any(|prefix| lowered.starts_with(prefix))
+        || [
+            "update function ",
+            "change function ",
+            "modify function ",
+            "update the function ",
+            "change the function ",
+            "modify the function ",
+        ]
+        .iter()
+        .any(|prefix| lowered.starts_with(prefix))
     {
         return Ok(None);
     }
