@@ -324,12 +324,6 @@ fn directory_size(dir: &Path) -> u64 {
     total
 }
 
-/// Bump when `scripts/pdf-to-text.sh`'s text extraction changes: cache
-/// entries embed the version, so a converter change re-extracts once
-/// instead of serving stale plain extraction forever. (v2: column-aware
-/// `-bbox` extraction replaces interleaved plain `pdftotext`.) Mirrors
-/// `rheo_library::entry::CONVERT_VERSION`.
-const PDF_TEXT_VERSION: u64 = 2;
 
 fn file_key(path: &Path) -> Result<u64, String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -337,7 +331,10 @@ fn file_key(path: &Path) -> Result<u64, String> {
         .canonicalize()
         .map_err(|error| format!("{}: {error}", path.display()))?;
     canonical.hash(&mut hasher);
-    PDF_TEXT_VERSION.hash(&mut hasher);
+    // Converter version: a text-extraction change re-extracts once
+    // instead of serving stale plain extraction forever (v2: column-aware
+    // `-bbox` extraction). One definition, with the library mirrors.
+    rheo_library::entry::CONVERT_VERSION.hash(&mut hasher);
     // Path plus size, not mtime: OCR is expensive and `touch` must not re-run
     // it. An in-place replacement of the same size is the price; `--refresh`
     // is the escape hatch.
