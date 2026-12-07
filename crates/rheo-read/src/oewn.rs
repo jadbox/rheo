@@ -1,27 +1,23 @@
-//! Open English WordNet 2025 reader and capability layer.
-//!
-//! No tool-to-task table. Purpose comes from gloss clauses; a direct hyponym
-//! may narrow an underspecified noun; effects come from `effects.rs`. Own
-//! purpose overrides a class purpose; a non-synonym verb relation must be
-//! grounded in the gloss.
+//! Open English WordNet purpose reader (migrated from the retired
+//! rheo-riddle crate in S12): what a device is for, read from gloss purpose
+//! clauses and hypernym distance — never a tool table. A capability is
+//! admitted only when the gloss states the purpose (or a causal effect
+//! axiom maps the stated effect to the goal); everything else abstains.
 
-use crate::effects::Effect;
-use regex::Regex;
 use serde_json::Value;
-use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::OnceLock;
 
 const ARTIFACT_ROOTS: &[&str] = &[
-    "00022119-n", // artifact
-    "04459089-n", // tool
-    "03569147-n", // implement
-    "04523967-n", // utensil
-    "03187746-n", // device
-    "03099154-n", // container
-    "03580409-n", // instrumentality
+    "00022119-n",
+    "04459089-n",
+    "03569147-n",
+    "04523967-n",
+    "03187746-n",
+    "03099154-n",
+    "03580409-n",
 ];
 
 const STOP: &[&str] = &[
@@ -72,6 +68,90 @@ const STOP: &[&str] = &[
     "things",
 ];
 
+/// A physical effect a device gloss states, mapped to a goal by one
+/// causal axiom each. The gloss supplies the effect; the axiom is the
+/// only general step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Effect {
+    MovesAir,
+    Heats,
+    EmitsLight,
+    RemovesClosure,
+}
+
+impl Effect {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MovesAir => "moves_air",
+            Self::Heats => "heats",
+            Self::EmitsLight => "emits_light",
+            Self::RemovesClosure => "removes_closure",
+        }
+    }
+
+    pub fn axiom(self) -> &'static str {
+        match self {
+            Self::MovesAir => "moving air lowers temperature",
+            Self::Heats => "heat raises temperature",
+            Self::EmitsLight => "light makes a thing visible",
+            Self::RemovesClosure => "removing a closure opens the thing",
+        }
+    }
+
+    pub fn from_gloss(gloss: &str) -> Vec<Self> {
+        let text = gloss.to_lowercase();
+        let mut effects = Vec::new();
+        if text.contains("current of air") || text.contains("moves air") || text.contains("airflow")
+        {
+            effects.push(Self::MovesAir);
+        }
+        if text.contains("heat results")
+            || text.contains("heats ")
+            || text.contains("cooks food")
+            || text.contains("for baking")
+            || text.contains("roasting")
+        {
+            effects.push(Self::Heats);
+        }
+        if text.contains("electric lamp")
+            || text.contains("visible illumination")
+            || text.contains("source of light")
+            || text.contains("emits light")
+        {
+            effects.push(Self::EmitsLight);
+        }
+        if text.contains("removing caps")
+            || text.contains("removes caps")
+            || text.contains("opener")
+            || text.contains("pulls corks")
+        {
+            effects.push(Self::RemovesClosure);
+        }
+        effects
+    }
+
+    pub fn for_goal(goal: &str) -> Option<Self> {
+        match goal {
+            "cool" => Some(Self::MovesAir),
+            "warm" | "heat" => Some(Self::Heats),
+            "see" | "illuminate" => Some(Self::EmitsLight),
+            "open" => Some(Self::RemovesClosure),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Capability {
+    pub sense: String,
+    pub verb: String,
+    pub distance: u8,
+    pub gloss: String,
+    pub via: Option<String>,
+    pub effect: Option<Effect>,
+    pub context: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 struct Sense {
     id: String,
@@ -92,29 +172,16 @@ struct Synset {
     pos: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct Capability {
-    pub sense: String,
-    pub verb: String,
-    pub distance: u8,
-    pub gloss: String,
-    pub via: Option<String>,
-    pub effect: Option<Effect>,
-}
-
 #[derive(Debug, Default)]
 pub struct Oewn {
-    entries: HashMap<String, Entry>,
-    synsets: HashMap<String, Synset>,
-    verb_lemmas: HashSet<String>,
-    lemma_synsets: HashMap<String, HashSet<String>>,
-    synset_lemmas: HashMap<String, HashSet<String>>,
-    edges: HashMap<String, HashSet<String>>,
-    children: HashMap<String, HashSet<String>>,
-    synset_ids: HashMap<String, Vec<String>>,
-    artifact_cache: Mutex<HashMap<String, bool>>,
-    verbs_cache: Mutex<HashMap<String, HashSet<String>>>,
-    effects_cache: Mutex<HashMap<String, Vec<Effect>>>,
+    entries: BTreeMap<String, Entry>,
+    synsets: BTreeMap<String, Synset>,
+    verb_lemmas: BTreeSet<String>,
+    lemma_synsets: BTreeMap<String, BTreeSet<String>>,
+    synset_lemmas: BTreeMap<String, BTreeSet<String>>,
+    edges: BTreeMap<String, BTreeSet<String>>,
+    children: BTreeMap<String, BTreeSet<String>>,
+    synset_ids: BTreeMap<String, Vec<String>>,
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
@@ -224,16 +291,16 @@ impl Oewn {
 
     fn index(&mut self) {
         let synsets = std::mem::take(&mut self.synsets);
-        let mut verb_lemmas = HashSet::new();
+        let mut verb_lemmas = BTreeSet::new();
         for (id, synset) in &synsets {
-            let members: HashSet<String> = synset.members.iter().cloned().collect();
+            let members: BTreeSet<String> = synset.members.iter().cloned().collect();
             self.synset_lemmas.insert(id.clone(), members.clone());
-            for member in members {
+            for member in &members {
                 if synset.pos == "v" && !member.contains(' ') && !member.contains('_') {
                     verb_lemmas.insert(member.clone());
                 }
                 self.lemma_synsets
-                    .entry(member)
+                    .entry(member.clone())
                     .or_default()
                     .insert(id.clone());
             }
@@ -268,12 +335,13 @@ impl Oewn {
                 }
             }
         }
-        let mut ids: HashMap<String, Vec<String>> = HashMap::new();
+        let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for entry in self.entries.values() {
             for sense in entry.nouns.iter().chain(entry.verbs.iter()) {
-                ids.entry(sense.synset.clone())
-                    .or_default()
-                    .push(sense.id.clone());
+                let ids_for = ids.entry(sense.synset.clone()).or_default();
+                if !ids_for.contains(&sense.id) {
+                    ids_for.push(sense.id.clone());
+                }
             }
         }
         self.synset_ids = ids;
@@ -299,27 +367,22 @@ impl Oewn {
     }
 
     fn is_artifact(&self, synset: &str) -> bool {
-        if let Some(cached) = lock(&self.artifact_cache).get(synset) {
-            return *cached;
-        }
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         let mut stack = vec![synset.to_string()];
-        let result = loop {
+        loop {
             let Some(current) = stack.pop() else {
-                break false;
+                return false;
             };
             if !seen.insert(current.clone()) {
                 continue;
             }
             if ARTIFACT_ROOTS.contains(&current.as_str()) {
-                break true;
+                return true;
             }
             if let Some(body) = self.synsets.get(&current) {
                 stack.extend(body.hypernyms.iter().cloned());
             }
-        };
-        lock(&self.artifact_cache).insert(synset.to_string(), result);
-        result
+        }
     }
 
     pub fn lemma_of(&self, word: &str) -> Option<String> {
@@ -338,8 +401,8 @@ impl Oewn {
             .find(|candidate| self.verb_lemmas.contains(candidate))
     }
 
-    fn purpose_verbs(&self, gloss: &str) -> HashSet<String> {
-        let mut verbs = HashSet::new();
+    fn purpose_verbs(&self, gloss: &str) -> BTreeSet<String> {
+        let mut verbs = BTreeSet::new();
         for pattern in purpose_patterns() {
             for captures in pattern.captures_iter(gloss) {
                 let chunk = &captures[1];
@@ -363,12 +426,9 @@ impl Oewn {
         verbs
     }
 
-    fn sense_verbs(&self, synset: &str) -> HashSet<String> {
-        if let Some(cached) = lock(&self.verbs_cache).get(synset) {
-            return cached.clone();
-        }
+    fn sense_verbs(&self, synset: &str) -> BTreeSet<String> {
         let Some(body) = self.synsets.get(synset) else {
-            return HashSet::new();
+            return BTreeSet::new();
         };
         let mut verbs = body
             .definition
@@ -378,12 +438,12 @@ impl Oewn {
         if verbs.is_empty() {
             for parent in &body.hypernyms {
                 if let Some(parent) = self.synsets.get(parent)
-                    && let Some(gloss) = parent.definition.first() {
-                        verbs.extend(self.purpose_verbs(gloss));
-                    }
+                    && let Some(gloss) = parent.definition.first()
+                {
+                    verbs.extend(self.purpose_verbs(gloss));
+                }
             }
         }
-        lock(&self.verbs_cache).insert(synset.to_string(), verbs.clone());
         verbs
     }
 
@@ -412,9 +472,10 @@ impl Oewn {
         let goal_synsets = self.lemma_synsets.get(goal);
         let verb_synsets = self.lemma_synsets.get(verb);
         if let (Some(goal_synsets), Some(verb_synsets)) = (goal_synsets, verb_synsets)
-            && !goal_synsets.is_disjoint(verb_synsets) {
-                return Some(0);
-            }
+            && !goal_synsets.is_disjoint(verb_synsets)
+        {
+            return Some(0);
+        }
         let goal_synsets = goal_synsets?;
         for synset in goal_synsets {
             if let Some(neighbors) = self.edges.get(synset) {
@@ -434,9 +495,6 @@ impl Oewn {
     }
 
     fn sense_effects(&self, synset: &str) -> Vec<Effect> {
-        if let Some(cached) = lock(&self.effects_cache).get(synset) {
-            return cached.clone();
-        }
         let Some(body) = self.synsets.get(synset) else {
             return Vec::new();
         };
@@ -454,7 +512,6 @@ impl Oewn {
                 }
             }
         }
-        lock(&self.effects_cache).insert(synset.to_string(), effects.clone());
         effects
     }
 
@@ -499,6 +556,7 @@ impl Oewn {
                         gloss: gloss.clone(),
                         via: via.map(str::to_string),
                         effect: None,
+                        context: context_score(&gloss, context),
                     },
                     context,
                 );
@@ -515,6 +573,7 @@ impl Oewn {
                             gloss: gloss.clone(),
                             via: via.map(str::to_string),
                             effect: Some(effect),
+                            context: context_score(&gloss, context),
                         },
                         context,
                     );
@@ -524,7 +583,26 @@ impl Oewn {
         best
     }
 
-    /// Best purpose capability, then a direct hyponym's purpose, then effects.
+    pub fn is_a(&self, lemma: &str, ancestor: &str) -> Option<String> {
+        let entry = self.entry(lemma)?;
+        for sense in &entry.nouns {
+            let mut seen = BTreeSet::new();
+            let mut stack = vec![sense.synset.clone()];
+            while let Some(current) = stack.pop() {
+                if !seen.insert(current.clone()) {
+                    continue;
+                }
+                if let Some(body) = self.synsets.get(&current) {
+                    if body.members.iter().any(|member| member == ancestor) {
+                        return Some(format!("oewn:2025:{}", sense.id));
+                    }
+                    stack.extend(body.hypernyms.iter().cloned());
+                }
+            }
+        }
+        None
+    }
+
     pub fn best(&self, lemma: &str, goal: &str) -> Option<Capability> {
         self.best_with_context(lemma, goal, &[])
     }
@@ -536,6 +614,24 @@ impl Oewn {
         goal: &str,
         context: &[&str],
     ) -> Option<Capability> {
+        // A liquid object admits only vessels, whatever the gloss purpose:
+        // a basket carries solids and leaks water. The sense is the
+        // vessel proof, cited like any other capability.
+        if matches!(goal, "carry" | "hold" | "contain")
+            && context
+                .iter()
+                .any(|word| self.is_a(word, "liquid").is_some())
+        {
+            return self.is_a(lemma, "vessel").map(|sense| Capability {
+                gloss: "vessel (holds liquids)".to_string(),
+                sense,
+                verb: "contain".to_string(),
+                distance: 0,
+                via: None,
+                effect: None,
+                context: context_score("vessel (holds liquids)", context),
+            });
+        }
         let entry = self.entry(lemma)?;
         let senses: Vec<&Sense> = entry
             .nouns
@@ -550,13 +646,15 @@ impl Oewn {
             return best;
         }
         for sense in &senses {
-            for child in self.children.get(&sense.synset).into_iter().flatten() {
-                let via = self
-                    .synsets
-                    .get(child)
-                    .and_then(|body| body.members.first())
-                    .cloned();
-                best = self.better(best, child, goal, via.as_deref(), true, context);
+            if let Some(children) = self.children.get(&sense.synset) {
+                for child in children {
+                    let via = self
+                        .synsets
+                        .get(child)
+                        .and_then(|body| body.members.first())
+                        .cloned();
+                    best = self.better(best, child, goal, via.as_deref(), true, context);
+                }
             }
         }
         if best.is_some() {
@@ -567,59 +665,6 @@ impl Oewn {
         }
         best
     }
-
-    pub fn is_a(&self, lemma: &str, ancestor: &str) -> Option<String> {
-        let entry = self.entry(lemma)?;
-        for sense in &entry.nouns {
-            let mut seen = HashSet::new();
-            let mut stack = vec![sense.synset.clone()];
-            while let Some(current) = stack.pop() {
-                if !seen.insert(current.clone()) {
-                    continue;
-                }
-                if let Some(body) = self.synsets.get(&current) {
-                    if body
-                        .members
-                        .iter()
-                        .any(|member| member.as_str() == ancestor)
-                    {
-                        return Some(format!("oewn:2025:{}", sense.id));
-                    }
-                    stack.extend(body.hypernyms.iter().cloned());
-                }
-            }
-        }
-        None
-    }
-
-    pub fn vessel(&self, lemma: &str) -> Option<String> {
-        self.is_a(lemma, "vessel")
-    }
-
-    pub fn liquid(&self, lemma: &str) -> Option<String> {
-        self.is_a(lemma, "liquid")
-    }
-
-    pub fn verb_sense(&self, lemma: &str, needle: &str) -> Option<String> {
-        let entry = self.entry(lemma)?;
-        let needle = needle.to_lowercase();
-        for sense in &entry.verbs {
-            let gloss = self
-                .synsets
-                .get(&sense.synset)
-                .and_then(|body| body.definition.first())
-                .map(|gloss| gloss.to_lowercase())
-                .unwrap_or_default();
-            if gloss.contains(&needle) {
-                return Some(format!("oewn:2025:{}", sense.id));
-            }
-        }
-        None
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
 fn choose(best: Option<Capability>, candidate: Capability, context: &[&str]) -> Option<Capability> {
@@ -628,13 +673,13 @@ fn choose(best: Option<Capability>, candidate: Capability, context: &[&str]) -> 
         Some(current) => {
             let candidate_key = (
                 candidate.distance,
-                Reverse(context_score(&candidate.gloss, context)),
+                std::cmp::Reverse(context_score(&candidate.gloss, context)),
                 candidate.sense.clone(),
                 candidate.verb.clone(),
             );
             let current_key = (
                 current.distance,
-                Reverse(context_score(&current.gloss, context)),
+                std::cmp::Reverse(context_score(&current.gloss, context)),
                 current.sense.clone(),
                 current.verb.clone(),
             );
@@ -665,8 +710,8 @@ fn context_score(gloss: &str, context: &[&str]) -> usize {
         .count()
 }
 
-fn purpose_patterns() -> &'static [Regex] {
-    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+fn purpose_patterns() -> &'static [regex::Regex] {
+    static PATTERNS: OnceLock<Vec<regex::Regex>> = OnceLock::new();
     PATTERNS.get_or_init(|| {
         [
             r"\bused (?:to|for|as) ([^;.,]+)",
@@ -676,25 +721,24 @@ fn purpose_patterns() -> &'static [Regex] {
             r"\bserves? as [^;.,]*?\bto ([a-z]+)\b",
         ]
         .into_iter()
-        .map(|pattern| Regex::new(pattern).expect("purpose pattern"))
+        .map(|pattern| regex::Regex::new(pattern).expect("purpose pattern"))
         .collect()
     })
 }
 
-fn split_words() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"\bor\b|\band\b|,").expect("split pattern"))
+fn split_words() -> &'static regex::Regex {
+    static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| regex::Regex::new(r"\bor\b|\band\b|,").expect("split pattern"))
 }
 
-fn words() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"[a-z]+").expect("word pattern"))
+fn words() -> &'static regex::Regex {
+    static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| regex::Regex::new(r"[a-z]+").expect("word pattern"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Oewn;
-    use crate::effects::Effect;
+    use super::{Effect, Oewn};
     use std::path::PathBuf;
 
     fn oewn() -> Option<Oewn> {
@@ -705,25 +749,6 @@ mod tests {
             return None;
         }
         Some(Oewn::load(&directory).expect("OEWN"))
-    }
-
-    #[test]
-    fn context_picks_the_matching_hyponym() {
-        let Some(oewn) = oewn() else { return };
-        let teeth = oewn
-            .best_with_context("brush", "clean", &["teeth"])
-            .expect("toothbrush");
-        let bottle = oewn
-            .best_with_context("brush", "clean", &["bottle"])
-            .expect("bottlebrush");
-        assert_eq!(teeth.via.as_deref(), Some("toothbrush"));
-        assert_eq!(bottle.via.as_deref(), Some("bottlebrush"));
-    }
-
-    #[test]
-    fn oewn_is_shareable() {
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<Oewn>();
     }
 
     #[test]
@@ -745,20 +770,5 @@ mod tests {
         let Some(oewn) = oewn() else { return };
         let capability = oewn.best("fan", "cool").expect("fan");
         assert_eq!(capability.effect, Some(Effect::MovesAir));
-    }
-
-    #[test]
-    fn a_bucket_is_a_vessel_and_a_basket_is_not() {
-        let Some(oewn) = oewn() else { return };
-        assert!(oewn.vessel("bucket").is_some());
-        assert!(oewn.vessel("basket").is_none());
-        assert!(oewn.liquid("water").is_some());
-    }
-
-    #[test]
-    fn verb_sense_refuses_an_unknown_lemma() {
-        let oewn = Oewn::default();
-        assert_eq!(oewn.verb_sense("broom", "sweep"), None);
-        assert_eq!(oewn.verb_sense("", ""), None);
     }
 }

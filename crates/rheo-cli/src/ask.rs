@@ -1642,6 +1642,15 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         timeout: common.timeout,
         prose_doc_path,
     };
+    // S12: a recognised prompt-only inquiry is not a code-workspace query;
+    // fall through to ask_one, which answers it through the inquiry route.
+    if rheo_reason::inquiry::parse_similarity_question(&prompt).is_some()
+        || rheo_reason::inquiry::parse_choice_question(&prompt).is_some()
+        || rheo_reason::inquiry::parse_circle_question(&prompt).is_some()
+        || rheo_reason::inquiry::parse_river_question(&prompt).is_some()
+    {
+        return Ok(None);
+    }
     rheo_simplify::execute(&req, &CliProseRunner, &CliEditApplier)
 }
 
@@ -2062,7 +2071,7 @@ fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) 
         match (direction, item) {
             ("east", "alone") => "Cross alone to the far shore".into(),
             ("west", "alone") => "Return alone".into(),
-            ("east", "all") => "Take everyone across".into(),
+            ("east", "all") => "Take everyone across, each in a separate compartment".into(),
             ("west", "all") => "Bring everyone back".into(),
             ("east", item) => format!("Take the {item} across"),
             ("west", item) => format!("Bring the {item} back"),
@@ -2099,6 +2108,123 @@ fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) 
                     "missing_premise",
                     &explain,
                     rheo_effect::Next::question("Rephrase the crossing or add a source"),
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+            }
+            Some(1)
+        }
+    }
+}
+
+/// S12 tool choice: gloss-purpose affordances from the OEWN lexicon,
+/// decided by the engine. Falls through (None) when no option is a known
+/// noun, so unrelated prompts still reach the library.
+fn answer_affordance(
+    options: &Options,
+    question: &rheo_reason::inquiry::ChoiceQuestion,
+) -> Option<u8> {
+    let (wordnet_dir, _) = find_lexicons()?;
+    let oewn_dir = wordnet_dir
+        .ancestors()
+        .map(|ancestor| ancestor.join("oewn-2025"))
+        .find(|candidate| candidate.is_dir())?;
+    if !oewn_dir.is_dir() {
+        return None;
+    }
+    let lexicon = rheo_read::oewn::Oewn::load(&oewn_dir).ok()?;
+    if question
+        .options
+        .iter()
+        .all(|option| !lexicon.has_noun(option))
+    {
+        return None;
+    }
+    let mut goal_words = question.goal_phrase.split_whitespace();
+    let goal_verb = goal_words.next()?.to_string();
+    let context: Vec<&str> = goal_words
+        .filter(|w| {
+            !matches!(
+                *w,
+                "a" | "an"
+                    | "the"
+                    | "into"
+                    | "to"
+                    | "for"
+                    | "in"
+                    | "on"
+                    | "at"
+                    | "of"
+                    | "with"
+                    | "and"
+                    | "or"
+            )
+        })
+        .collect();
+    let affordances: Vec<rheo_reason::inquiry::Affordance> = question
+        .options
+        .iter()
+        .filter_map(|option| {
+            lexicon
+                .best_with_context(option, &goal_verb, &context)
+                .map(|capability| rheo_reason::inquiry::Affordance {
+                    option: option.clone(),
+                    verb: capability.verb,
+                    distance: capability.distance,
+                    context: capability.context,
+                    span: capability.sense,
+                })
+        })
+        .collect();
+    let outcome =
+        rheo_reason::inquiry::choose_by_affordance(&goal_verb, &question.options, &affordances);
+    let explain = outcome.explain();
+    match outcome {
+        rheo_reason::inquiry::ChoiceOutcome::Admissible { action, .. } => {
+            let spans: Vec<String> = affordances
+                .iter()
+                .filter(|a| a.option == action)
+                .map(|a| a.span.clone())
+                .collect();
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(explain)),
+                    (
+                        "spans",
+                        plugin_api::Json::array(
+                            spans
+                                .iter()
+                                .map(|s| plugin_api::Json::string(s.clone()))
+                                .collect(),
+                        ),
+                    ),
+                ]);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{explain}");
+                if !spans.is_empty() {
+                    println!("spans: {}", spans.join(", "));
+                }
+            }
+            Some(0)
+        }
+        rheo_reason::inquiry::ChoiceOutcome::Disconnected(disconnect) => {
+            let next = match rheo_reason::inquiry::next_for(&disconnect) {
+                rheo_reason::inquiry::NextStep::Lookup(step) => rheo_effect::Next::question(step),
+                rheo_reason::inquiry::NextStep::Probe(step) => rheo_effect::Next::command(step),
+                rheo_reason::inquiry::NextStep::Question(step) => rheo_effect::Next::question(step),
+            };
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    disconnect.kind(),
+                    &explain,
+                    next,
                 );
                 println!("{}", envelope.render());
             } else {
@@ -2150,6 +2276,12 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     if options.library_entry.is_some()
         && let Some(choice) = rheo_reason::inquiry::parse_choice_question(options.question())
         && let Some(code) = answer_choice(options, &choice)
+    {
+        return Ok(code);
+    }
+    if options.library_entry.is_some()
+        && let Some(choice) = rheo_reason::inquiry::parse_choice_question(options.question())
+        && let Some(code) = answer_affordance(options, &choice)
     {
         return Ok(code);
     }

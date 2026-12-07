@@ -19,6 +19,10 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     let pack_text =
         std::fs::read_to_string(root.join("corpora/packs/motion.rhl")).expect("motion pack");
     let pack = DomainPack::parse(&pack_text).expect("pack parses and hash verifies");
+    let oewn_dir = root.join("training/lexicons/oewn-2025");
+    let lexicon = oewn_dir
+        .is_dir()
+        .then(|| rheo_read::oewn::Oewn::load(&oewn_dir).expect("OEWN loads"));
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut total = 0usize;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
@@ -258,6 +262,71 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     assert_eq!(total as u64, cost, "{id}");
                 }
             }
+            "affordance" => {
+                let Some(lexicon) = lexicon.as_ref() else {
+                    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+                        panic!("{id}: OEWN lexicon absent under RHEO_REQUIRE_INPUTS");
+                    }
+                    eprintln!("skip {id}: OEWN absent");
+                    continue;
+                };
+                let question =
+                    parse_choice_question(text_q).unwrap_or_else(|| panic!("{id}: choice form"));
+                let mut words = question.goal_phrase.split_whitespace();
+                let goal_verb = words.next().expect("goal verb").to_string();
+                let context: Vec<&str> = words
+                    .filter(|w| {
+                        !matches!(
+                            *w,
+                            "a" | "an"
+                                | "the"
+                                | "into"
+                                | "to"
+                                | "for"
+                                | "in"
+                                | "on"
+                                | "at"
+                                | "of"
+                                | "with"
+                                | "and"
+                                | "or"
+                        )
+                    })
+                    .collect();
+                let affordances: Vec<rheo_reason::inquiry::Affordance> = question
+                    .options
+                    .iter()
+                    .filter_map(|option| {
+                        lexicon
+                            .best_with_context(option, &goal_verb, &context)
+                            .map(|capability| rheo_reason::inquiry::Affordance {
+                                option: option.clone(),
+                                verb: capability.verb,
+                                distance: capability.distance,
+                                context: capability.context,
+                                span: capability.sense,
+                            })
+                    })
+                    .collect();
+                let outcome = rheo_reason::inquiry::choose_by_affordance(
+                    &goal_verb,
+                    &question.options,
+                    &affordances,
+                );
+                let expected = &item["expected"];
+                if let Some(action) = expected["action"].as_str() {
+                    assert!(
+                        matches!(&outcome, rheo_reason::inquiry::ChoiceOutcome::Admissible{ action: found, .. } if found == &action.replace('_', " ")),
+                        "{id}: expected {action}, got {outcome:?}"
+                    );
+                } else {
+                    assert_eq!(
+                        outcome.disconnect().map(|d| d.kind()),
+                        Some(expected["kind"].as_str().expect("kind")),
+                        "{id}: {outcome:?}"
+                    );
+                }
+            }
             other => panic!("{id}: unknown family {other}"),
         }
     }
@@ -270,4 +339,8 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     assert!(counts.get("indexed").is_some_and(|n| *n >= 2), "{counts:?}");
     assert!(counts.get("assign").is_some_and(|n| *n >= 3), "{counts:?}");
     assert!(counts.get("plan").is_some_and(|n| *n >= 2), "{counts:?}");
+    assert!(
+        counts.get("affordance").is_some_and(|n| *n >= 40),
+        "{counts:?}"
+    );
 }

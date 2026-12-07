@@ -102,10 +102,7 @@ pub fn shared_shape(prompt: &str) -> Option<rheo_tool::plan::Shape> {
 
 /// The service's projection of a Phase 10 prompt onto the shared spec/root
 /// resolution. The CLI calls the same `rheo_effect::request::resolve_spec`.
-pub fn shared_spec(
-    prompt: &str,
-    root: &std::path::Path,
-) -> rheo_effect::request::SpecResolution {
+pub fn shared_spec(prompt: &str, root: &std::path::Path) -> rheo_effect::request::SpecResolution {
     rheo_effect::request::resolve_spec(prompt, root)
 }
 
@@ -1608,6 +1605,12 @@ impl Server {
                 )));
             }
         }
+        if documents.is_empty()
+            && !user.contains('@')
+            && let Some(intent) = self.inquiry_answer(&user)
+        {
+            return Ok(intent);
+        }
         if let Some(intent) = self.spec_answer(&user) {
             return Ok(intent);
         }
@@ -1858,9 +1861,7 @@ impl Server {
         if allow_tools
             && looks_like_question(&user)
             && self.reader.is_none()
-            && !(documents.is_empty()
-                && target.is_none()
-                && self.library_scope(question).is_some())
+            && !(documents.is_empty() && target.is_none() && self.library_scope(question).is_some())
             && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
@@ -2869,6 +2870,61 @@ impl Server {
     /// Phase 10.5: a document spec prompt runs the one CLI changelog and
     /// passes its envelope through. The CLI owns the laws; the service is the
     /// second surface, not a second implementation.
+    /// S12 prompt-only inquiries (similarity, choice, circle, river) are
+    /// answered by the CLI binary itself, exactly like spec prompts: one
+    /// implementation, identical envelopes on both surfaces. Unrecognised
+    /// prompts fall through to the reader/library paths below.
+    fn inquiry_answer(&self, user: &str) -> Option<Intent> {
+        use rheo_reason::inquiry;
+        let recognised = inquiry::parse_similarity_question(user).is_some()
+            || inquiry::parse_choice_question(user).is_some()
+            || inquiry::parse_circle_question(user).is_some()
+            || inquiry::parse_river_question(user).is_some();
+        if !recognised {
+            return None;
+        }
+        let binary = rheo_binary()?;
+        let output = Command::new(binary)
+            .arg("ask")
+            .arg("--json")
+            .arg(user)
+            .output()
+            .ok()?;
+        let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+        // Chat content is rendered text, not the wire envelope: the CLI's
+        // --json envelope is the machine form (MCP/direct clients), and
+        // the rows' detail fields are its human rendering.
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+            for row in rows {
+                let text = row.get("detail").and_then(Value::as_str).unwrap_or("");
+                if !text.is_empty() {
+                    lines.push(text.to_string());
+                }
+                let pack = row.get("pack").and_then(Value::as_str).unwrap_or("");
+                if !pack.is_empty() {
+                    lines.push(format!("basis: pack {pack}"));
+                }
+                if let Some(spans) = row.get("spans").and_then(Value::as_array)
+                    && !spans.is_empty()
+                {
+                    let spans: Vec<&str> = spans.iter().filter_map(Value::as_str).collect();
+                    lines.push(format!("spans: {}", spans.join(", ")));
+                }
+            }
+        }
+        if lines.is_empty() {
+            let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
+            if !reason.is_empty() {
+                lines.push(reason.to_string());
+            }
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        Some(Intent::Observed(lines.join("\n")))
+    }
+
     fn spec_answer(&self, user: &str) -> Option<Intent> {
         let root = self.host.root();
         let rheo_effect::request::SpecResolution::Resolved(request) =
@@ -5600,7 +5656,10 @@ mod tests {
         let content = reply["choices"][0]["message"]["content"]
             .as_str()
             .expect("content");
-        assert!(content.contains("revises the previous artifact"), "{content}");
+        assert!(
+            content.contains("revises the previous artifact"),
+            "{content}"
+        );
         assert!(!content.contains("no attested event kind"), "{content}");
         let _ = fs::remove_dir_all(dir);
     }

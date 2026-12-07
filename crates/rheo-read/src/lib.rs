@@ -32,4 +32,5 @@ pub mod states;
 mod ledger;
 pub mod structure;
 pub mod verbnet;
+pub mod oewn;
 pub mod wordnet;

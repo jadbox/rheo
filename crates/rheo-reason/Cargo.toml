@@ -8,6 +8,7 @@ authors = ["Jonathan Dunlap <https://www.linkedin.com/in/jonathandunlap/>"]
 description = "Exact, provenance-native reasoning over a discourse complex."
 
 [dev-dependencies]
+rheo-read = { path = "../rheo-read" }
 serde_json = "1"
 # The integration tests that exercise a compiled law install the Rust oracle;
 # the library itself never names it.

@@ -4205,7 +4205,7 @@ review rules for every change.
 > **Do not run `cargo fmt --all` here.** It follows the `rheo-algebra` path
 > dependency into `../dzog3d` and tries to parse that workspace's in-progress
 > files. Format this workspace by name:
-> `cargo fmt -p rheo-reason -p rheo-effect -p rheo-py -p rheo-host -p rheo-serve -p rheo-build -p rheo-cli -p rheo-read -p plugin-api -p plugin-formalities -p plugin-bash -p plugin-calc -p plugin-lp -p plugin-lsp -p personality-plugin -p world-plugin -p rheo-math -p rheo-library -p rheo-riddle -p rheo-repair -p rheo-probability`.
+> `cargo fmt -p rheo-reason -p rheo-effect -p rheo-py -p rheo-host -p rheo-serve -p rheo-build -p rheo-cli -p rheo-read -p plugin-api -p plugin-formalities -p plugin-bash -p plugin-calc -p plugin-lp -p plugin-lsp -p personality-plugin -p world-plugin -p rheo-math -p rheo-library -p rheo-repair -p rheo-probability`.
 
 ## Documentation: the whitepaper is the source of truth
 

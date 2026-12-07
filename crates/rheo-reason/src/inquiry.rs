@@ -357,9 +357,16 @@ pub fn parse_choice_question(text: &str) -> Option<ChoiceQuestion> {
     let goal_phrase = segments.iter().find_map(|segment| {
         ["i want to ", "i need to ", "i have to ", "i must "]
             .iter()
-            .find_map(|prefix| segment.strip_prefix(prefix))
+            .find_map(|prefix| segment.split_once(prefix).map(|(_, rest)| rest))
             .map(str::trim)
-            .filter(|phrase| plausible_term(phrase))
+            .filter(|phrase| {
+                let words: Vec<&str> = phrase.split_whitespace().collect();
+                !words.is_empty()
+                    && words.len() <= 6
+                    && words
+                        .iter()
+                        .all(|word| word.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
+            })
     })?;
     let choice_segment = segments
         .iter()
@@ -717,6 +724,82 @@ pub fn projected_answers(
         }
     }
     Ok(answers)
+}
+
+/// One option's admitted capability for a goal verb, with the lexicon span
+/// that admits it. Distance is the gloss-purpose distance the lexicon
+/// adapter measured; the engine chooses, the adapter only reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Affordance {
+    pub option: String,
+    pub verb: String,
+    pub distance: u8,
+    pub context: usize,
+    pub span: String,
+}
+
+/// Decide a tool choice from admitted affordances: the unique option at
+/// the smallest distance wins, a tie is a divergence, and no affordance
+/// for any option is the named missing premise.
+pub fn choose_by_affordance(
+    goal: &str,
+    options: &[String],
+    affordances: &[Affordance],
+) -> ChoiceOutcome {
+    let mut best_for: std::collections::BTreeMap<String, &Affordance> =
+        std::collections::BTreeMap::new();
+    for affordance in affordances {
+        let slot = best_for
+            .entry(affordance.option.clone())
+            .or_insert(affordance);
+        if affordance.distance < slot.distance {
+            *slot = affordance;
+        }
+    }
+    let best_key = best_for
+        .values()
+        .map(|a| (a.distance, std::cmp::Reverse(a.context)))
+        .min();
+    let Some(best_key) = best_key else {
+        return ChoiceOutcome::Disconnected(Disconnect::MissingPremise {
+            atom: format!("affords(?tool, {goal})"),
+        });
+    };
+    let min_distance = best_key.0;
+    let winners: Vec<String> = options
+        .iter()
+        .filter(|option| {
+            best_for
+                .get(*option)
+                .is_some_and(|a| (a.distance, std::cmp::Reverse(a.context)) == best_key)
+        })
+        .cloned()
+        .collect();
+    if winners.len() > 1 {
+        return ChoiceOutcome::Disconnected(Disconnect::Divergence {
+            detail: format!(
+                "{} tie for {goal} at distance {min_distance}; the question states no criterion to choose among them.",
+                winners.join(" and ")
+            ),
+        });
+    }
+    let action = winners.into_iter().next().expect("one winner");
+    let eliminated: Vec<(String, String)> = options
+        .iter()
+        .filter(|option| *option != &action)
+        .map(|option| {
+            let reason = match best_for.get(option) {
+                Some(a) => format!("affords {} only at distance {}", a.verb, a.distance),
+                None => format!("no admitted purpose for {goal}"),
+            };
+            (option.clone(), reason)
+        })
+        .collect();
+    ChoiceOutcome::Admissible {
+        goal: goal.to_string(),
+        action,
+        eliminated,
+    }
 }
 
 /// A bound circle-arrangement question: the assignment problem its
@@ -1343,6 +1426,56 @@ mod tests {
                 .map_err(|d| d.kind()),
             Err("missing_premise")
         );
+    }
+
+    #[test]
+    fn affordance_choice_picks_the_unique_nearest_and_names_ties() {
+        let affordances = vec![
+            Affordance {
+                option: "knife".into(),
+                verb: "cut".into(),
+                distance: 0,
+                context: 0,
+                span: "oewn:knife".into(),
+            },
+            Affordance {
+                option: "saw".into(),
+                verb: "cut".into(),
+                distance: 1,
+                context: 0,
+                span: "oewn:saw".into(),
+            },
+        ];
+        let outcome = choose_by_affordance(
+            "cut",
+            &["knife".into(), "spoon".into(), "saw".into()],
+            &affordances,
+        );
+        assert!(
+            matches!(&outcome, ChoiceOutcome::Admissible { action, .. } if action == "knife"),
+            "{outcome:?}"
+        );
+        let tied = vec![
+            Affordance {
+                option: "bottle opener".into(),
+                verb: "open".into(),
+                distance: 0,
+                context: 0,
+                span: "oewn:opener".into(),
+            },
+            Affordance {
+                option: "corkscrew".into(),
+                verb: "open".into(),
+                distance: 0,
+                context: 0,
+                span: "oewn:corkscrew".into(),
+            },
+        ];
+        let outcome =
+            choose_by_affordance("open", &["bottle opener".into(), "corkscrew".into()], &tied);
+        assert_eq!(outcome.disconnect().map(|d| d.kind()), Some("divergence"));
+        let none = choose_by_affordance("cut", &["spoon".into()], &[]);
+        assert_eq!(none.disconnect().map(|d| d.kind()), Some("missing_premise"));
     }
 
     #[test]
