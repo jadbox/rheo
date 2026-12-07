@@ -291,7 +291,7 @@ pub fn prose(body: &str) -> bool {
     body.lines().any(|line| {
         let line = line
             .trim_end()
-            .trim_end_matches(|ch| matches!(ch, '”' | '’' | '"' | '\'' | ')' | ']'));
+            .trim_end_matches(['”', '’', '"', '\'', ')', ']']);
         line.split_whitespace().count() >= 4
             && line
                 .chars()
