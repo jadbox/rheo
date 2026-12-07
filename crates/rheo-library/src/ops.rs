@@ -193,7 +193,9 @@ fn sync_loaded(
                 snapshot
                     .records
                     .retain(|relpath, _| docs.iter().any(|doc| &doc.relpath == relpath));
-                snapshot.records.extend(next.iter().map(|(k, v)| (k.clone(), v.clone())));
+                snapshot
+                    .records
+                    .extend(next.iter().map(|(k, v)| (k.clone(), v.clone())));
                 snapshot.config = config.clone();
                 ledger::save_default(&snapshot)?;
             }
@@ -360,6 +362,62 @@ pub struct AskOutcome {
 }
 
 /// Stat-sync the ledger, rank every searchable record, and return the winner.
+/// The retrieval hint for a library guess: the question's content words
+/// without its interrogative frame (`what is the difference between …`,
+/// `how does … differ from …`). BM25 over the framed question can crown a
+/// book that merely relishes the frame's rhetoric over the document that
+/// defines the content words; the frame carries no retrieval signal.
+pub fn retrieval_hint(question: &str) -> String {
+    const FRAME: &[&str] = &[
+        "what",
+        "is",
+        "are",
+        "was",
+        "were",
+        "the",
+        "a",
+        "an",
+        "difference",
+        "between",
+        "how",
+        "does",
+        "do",
+        "differ",
+        "differs",
+        "different",
+        "from",
+        "to",
+        "compare",
+        "tell",
+        "me",
+        "about",
+        "define",
+        "please",
+        "say",
+        "says",
+        "and",
+        "or",
+        "of",
+        "in",
+        "on",
+        "for",
+        "with",
+    ];
+    let hint: Vec<String> = question
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_lowercase()
+        })
+        .filter(|word| !word.is_empty() && !FRAME.contains(&word.as_str()))
+        .collect();
+    if hint.is_empty() {
+        question.to_string()
+    } else {
+        hint.join(" ")
+    }
+}
+
 pub fn resolve_question(question: &str, top: usize) -> Result<AskOutcome, String> {
     let (outcome, ledger) = sync_loaded(None, false)?;
     let config = ledger.config.clone();
@@ -508,6 +566,19 @@ pub fn resolve_relpath(relpath: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retrieval_hint_drops_the_interrogative_frame() {
+        assert_eq!(
+            retrieval_hint("What is the difference between the liver and the kidney?"),
+            "liver kidney"
+        );
+        assert_eq!(
+            retrieval_hint("how does dialysis differ from kidney transplant?"),
+            "dialysis kidney transplant"
+        );
+        assert_eq!(retrieval_hint(""), "");
+    }
 
     #[test]
     fn avgdl_drift_is_relative_and_bounded() {

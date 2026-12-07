@@ -582,6 +582,13 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     Ok(outcome.winner_path.display().to_string())
 }
 
+/// The retrieval hint for a library guess: the question's content words
+/// without its interrogative frame. Delegates to the library crate, which
+/// owns the ranking the hint feeds.
+fn retrieval_hint(question: &str) -> String {
+    lib::retrieval_hint(question)
+}
+
 /// Choose the best matching library document for a question.
 ///
 /// New or stale PDFs in linked folders are converted first, so a document
@@ -589,33 +596,6 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
 /// Prints the winner to stderr; the ranked list is diagnostic and only shown
 /// when `verbose` (`--explain`/`--why`). `top` limits how many candidates are
 /// shown (never the winner).
-/// The retrieval hint for a library guess: the question's content words
-/// without its interrogative frame (`what is the difference between …`,
-/// `how does … differ from …`). BM25 over the framed question can crown a
-/// book that merely relishes the frame's rhetoric (`difference between`)
-/// over the document that defines the content words; the frame carries no
-/// retrieval signal, so it is dropped before ranking.
-fn retrieval_hint(question: &str) -> String {
-    const FRAME: &[&str] = &[
-        "what", "is", "are", "was", "were", "the", "a", "an", "difference", "between", "how",
-        "does", "do", "differ", "differs", "different", "from", "to", "compare", "tell", "me",
-        "about", "define", "please", "say", "says", "and", "or", "of", "in", "on", "for", "with",
-    ];
-    let hint: Vec<String> = question
-        .split_whitespace()
-        .map(|word| {
-            word.trim_matches(|ch: char| !ch.is_alphanumeric())
-                .to_lowercase()
-        })
-        .filter(|word| !word.is_empty() && !FRAME.contains(&word.as_str()))
-        .collect();
-    if hint.is_empty() {
-        question.to_string()
-    } else {
-        hint.join(" ")
-    }
-}
-
 pub(crate) fn resolve_for_question(
     question: &str,
     top: usize,

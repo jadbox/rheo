@@ -1966,6 +1966,32 @@ impl Server {
                 }
             });
         }
+        // A term comparison over the configured scope would fold every
+        // book; the ranked library entry answers it as one document.
+        if documents.is_empty()
+            && target.is_none()
+            && let Some(scope) = self.term_comparison_scope(question)
+        {
+            let source = scope.path.to_string_lossy().to_string();
+            return match self.reader_answer(
+                &source,
+                question,
+                documents,
+                None,
+                json,
+                Some(&scope.entry),
+            ) {
+                Ok(answer) => {
+                    let named = if json {
+                        answer
+                    } else {
+                        format!("source: library {}\n{answer}", scope.entry)
+                    };
+                    Ok(Intent::Observed(named))
+                }
+                Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
+            };
+        }
         if let Some(reader) = self.reader.as_deref() {
             let answer =
                 self.reader_answer(reader, question, documents, target.as_deref(), json, None);
@@ -2822,11 +2848,10 @@ impl Server {
     /// text. The mirror write is best-effort: the host cache already holds
     /// the extraction, so a failed mirror write still answers this request
     /// and the next library sync repairs the mirror.
-    fn convert_library_pdf(
-        &self,
-        doc: &rheo_library::entry::FolderDoc,
-    ) -> Result<String, String> {
-        let text = self.host.document_text(&doc.path.display().to_string(), false)?;
+    fn convert_library_pdf(&self, doc: &rheo_library::entry::FolderDoc) -> Result<String, String> {
+        let text = self
+            .host
+            .document_text(&doc.path.display().to_string(), false)?;
         let mirror = rheo_library::text_mirror(&doc.relpath);
         if let Some(parent) = mirror.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -5059,6 +5084,13 @@ fn apply_save_choice(outcome: SimplifyOutcome, choice: &str) -> Result<String, S
     Ok(out)
 }
 
+/// Whether the reader classifies the question as a term comparison (two
+/// terms, not two documents): the shape that routes to one guessed document
+/// instead of folding over a configured scope.
+fn routes_as_term_comparison(question: &str) -> bool {
+    rheo_read::query::is_term_comparison(question)
+}
+
 impl Server {
     fn simplify_for_chat(
         &self,
@@ -5280,7 +5312,24 @@ impl Server {
         if self.reader.is_some() || !self.host.library_enabled() {
             return None;
         }
-        rheo_library::resolve_question(question, 5)
+        rheo_library::resolve_question(&rheo_library::retrieval_hint(question), 5)
+            .ok()
+            .map(|outcome| LibraryScope {
+                entry: outcome.winner_relpath,
+                path: outcome.winner_path,
+            })
+    }
+
+    /// A term comparison (`difference between the liver and the kidney`)
+    /// names two terms, not documents: the ranked library entry is the
+    /// document, even when a reader scope is configured. Folding it over
+    /// every configured book answers a document-comparison question nobody
+    /// asked, at scope-fold cost.
+    fn term_comparison_scope(&self, question: &str) -> Option<LibraryScope> {
+        if !self.host.library_enabled() || !routes_as_term_comparison(question) {
+            return None;
+        }
+        rheo_library::resolve_question(&rheo_library::retrieval_hint(question), 5)
             .ok()
             .map(|outcome| LibraryScope {
                 entry: outcome.winner_relpath,
@@ -5501,6 +5550,26 @@ mod tests {
 
     /// Serialize the two tests that set the process-global library directory.
     static LIBRARY_ENV: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn term_comparisons_route_to_one_document() {
+        for question in [
+            "difference between the liver and the kidney",
+            "What is the difference between the liver and the kidney?",
+            "how do pneumonia and bronchitis differ?",
+            "compare the symptoms of pneumonia and bronchitis",
+            "pneumonia vs bronchitis",
+        ] {
+            assert!(routes_as_term_comparison(question), "{question}");
+        }
+        for question in [
+            "what is cancer?",
+            "what does the kidney do?",
+            "How do these documents differ?",
+        ] {
+            assert!(!routes_as_term_comparison(question), "{question}");
+        }
+    }
 
     #[test]
     fn profile_questions_answer_before_any_document() {
@@ -7041,7 +7110,9 @@ mod tests {
             mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
-        let error = service.form_answer("Tell me a poem.").expect_err("poem form");
+        let error = service
+            .form_answer("Tell me a poem.")
+            .expect_err("poem form");
         assert!(error.contains("converted text is missing"), "{error}");
         assert!(error.contains("poems-test.pdf"), "{error}");
         assert!(error.contains("rheo ls --index"), "{error}");
@@ -7084,7 +7155,9 @@ mod tests {
             mcp: Mutex::new(Registry::new()),
             counter: AtomicU64::new(1),
         };
-        let answer = service.form_answer("Tell me a poem.").expect("converted poem");
+        let answer = service
+            .form_answer("Tell me a poem.")
+            .expect("converted poem");
         assert!(answer.contains("Parrot and the Grocer"), "{answer}");
         assert!(answer.contains("green parrot"), "{answer}");
         let mirror = rheo_library::text_mirror("books/poems-test.pdf");
@@ -7110,5 +7183,4 @@ mod tests {
             "One paragraph only."
         );
     }
-
 }

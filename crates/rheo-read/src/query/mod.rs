@@ -1340,6 +1340,16 @@ pub fn is_consistency_question(question: &str) -> bool {
 }
 
 /// The reader-owned shape of a question, if any.
+/// Whether the question compares two terms (`difference between X and Y`,
+/// `how do X and Y differ`, `X vs Y`) — the shape answerable from one
+/// document's entries, as opposed to a comparison of documents themselves.
+/// `reader_shape` alone misses the `what is the difference…` register
+/// (definition wins there), so routers that must not fold a whole scope
+/// over a term question ask this directly.
+pub fn is_term_comparison(question: &str) -> bool {
+    comparison_terms(&question.to_lowercase()).is_some()
+}
+
 pub fn reader_shape(question: &str) -> Option<ReaderShape> {
     let lower = question.trim().to_lowercase();
     if consistency_question(&lower).is_some() {

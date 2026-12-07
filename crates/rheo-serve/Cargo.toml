@@ -23,6 +23,7 @@ personality-plugin = { path = "../personality-plugin" }
 rheo-build = { path = "../rheo-build" }
 rheo-host = { path = "../rheo-host" }
 rheo-library = { path = "../rheo-library" }
+rheo-read = { path = "../rheo-read" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-simplify = { path = "../rheo-simplify" }
 serde_json = "1"
