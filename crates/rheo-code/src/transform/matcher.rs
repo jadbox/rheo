@@ -102,9 +102,7 @@ fn word_end(text: &str, end: usize) -> bool {
         .is_none_or(|ch| !word_char(ch))
 }
 
-fn word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}
+use rheo_effect::is_word_char as word_char;
 
 pub fn span_of(text: &str, start: usize, end: usize) -> TextSpan {
     let prefix = &text[..start];

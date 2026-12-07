@@ -266,8 +266,18 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn normalized(text: &str) -> String {
+/// Collapse runs of ASCII/Unicode whitespace into single spaces.
+pub fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether a character is a word/identifier character (`alphanumeric` or `_`).
+pub fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn normalized(text: &str) -> String {
+    collapse_whitespace(text)
 }
 
 #[cfg(test)]

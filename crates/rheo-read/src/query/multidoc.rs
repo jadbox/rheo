@@ -369,9 +369,7 @@ fn witness_json(witness: &ScopeWitness) -> serde_json::Value {
     })
 }
 
-fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+use rheo_effect::collapse_whitespace as flat;
 
 fn canonical(value: &serde_json::Value) -> String {
     serde_json::to_string(value).unwrap_or_default()

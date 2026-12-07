@@ -464,9 +464,7 @@ fn arrow_binder(source: &str, closure: Node) -> Option<String> {
     simple(name).then(|| name.to_string())
 }
 
-fn normalize(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+use rheo_reason::adapter::collapse_whitespace as normalize;
 
 fn identity_tokens(text: &str) -> Vec<&str> {
     text.split(|ch: char| !ch.is_alphanumeric() && ch != '_' && ch != '$')

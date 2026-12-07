@@ -138,9 +138,7 @@ fn replace_identifier(line: &str, old: &str, new: &str) -> String {
     out
 }
 
-fn is_ident_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}
+use plugin_api::is_word_char as is_ident_char;
 
 fn merge_symbols(
     base: &str,

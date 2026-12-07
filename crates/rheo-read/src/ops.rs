@@ -27,9 +27,7 @@ use std::path::{Path, PathBuf};
 // Shared word-boundary helpers
 // ---------------------------------------------------------------------------
 
-fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}
+use rheo_effect::is_word_char;
 
 /// Case-insensitive word-boundary search.
 pub fn contains_word_ci(haystack: &str, needle: &str) -> bool {

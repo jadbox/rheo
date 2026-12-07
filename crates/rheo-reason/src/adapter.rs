@@ -104,6 +104,11 @@ pub const SKIP_DIRS: &[&str] = &[
     "archive",
 ];
 
+/// Collapse runs of whitespace into single spaces.
+pub fn collapse_whitespace(text: &str) -> String {
+    crate::block::collapse_whitespace(text)
+}
+
 /// Split on top-level commas outside quotes and brackets (and optionally
 /// backtick fences). Thin adapter utility shared with `rheo-py`.
 pub fn split_commas(text: &str, backticks: bool) -> Vec<&str> {

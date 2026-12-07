@@ -1050,9 +1050,7 @@ fn quote_on_page(pages: &[Page], number: usize, quote: &str) -> bool {
     quote_reason(pages, number, quote).is_none()
 }
 
-fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+use rheo_effect::collapse_whitespace;
 
 /// Run pre-ledger plugins (math first) before any document resolution.
 pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {

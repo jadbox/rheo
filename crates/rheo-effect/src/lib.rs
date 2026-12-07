@@ -8,7 +8,7 @@
 //! A volatile effect is carried as its spec and rendered source, never frozen
 //! as a value (a clock artifact states `now()`, not a timestamp).
 
-pub use plugin_api::{Json, fnv1a64};
+pub use plugin_api::{Json, collapse_whitespace, fnv1a64, is_word_char};
 
 pub mod request;
 pub mod response;
