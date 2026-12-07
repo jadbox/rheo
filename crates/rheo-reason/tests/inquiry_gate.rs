@@ -5,8 +5,8 @@
 
 use rheo_reason::domain_pack::DomainPack;
 use rheo_reason::inquiry::{
-    KindFact, Similarity, admissible_choice, common_kinds, parse_choice_question,
-    parse_similarity_question,
+    AssignmentProblem, Assumption, Indexed, KindFact, Similarity, admissible_choice, common_kinds,
+    parse_choice_question, parse_similarity_question, projected_answers, similarity_indexed,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -92,6 +92,113 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     );
                 }
             }
+            "indexed" => {
+                let (left, right) = parse_similarity_question(text_q)
+                    .unwrap_or_else(|| panic!("{id}: similarity form"));
+                let frames: Vec<(Assumption, Vec<KindFact>)> = item["frames"]
+                    .as_array()
+                    .expect("frames")
+                    .iter()
+                    .map(|frame| {
+                        (
+                            Assumption {
+                                label: frame["label"].as_str().expect("label").into(),
+                                span: frame["span"].as_str().expect("span").into(),
+                            },
+                            frame["facts"]
+                                .as_array()
+                                .expect("frame facts")
+                                .iter()
+                                .map(|row| {
+                                    let row = row.as_array().expect("fact row");
+                                    KindFact::new(
+                                        row[0].as_str().expect("term"),
+                                        row[1].as_str().expect("kind"),
+                                        row[2].as_str().expect("span"),
+                                    )
+                                })
+                                .collect(),
+                        )
+                    })
+                    .collect();
+                let max_distance = item["max_distance"].as_u64().expect("max_distance") as usize;
+                let outcome = similarity_indexed(&left, &right, frames, max_distance)
+                    .unwrap_or_else(|| panic!("{id}: no frames"));
+                let expected = &item["expected"];
+                match expected["kind"].as_str().expect("expected kind") {
+                    "unconditional" => {
+                        let common = expected["common"].as_str().expect("common");
+                        assert!(
+                            matches!(&outcome, Indexed::Unconditional(Similarity::Shared{ common: found, .. }) if found.iter().any(|c| c == common)),
+                            "{id}: expected unconditional {common}, got {outcome:?}"
+                        );
+                    }
+                    "conditional" => {
+                        let Indexed::Conditional(rows) = outcome else {
+                            panic!("{id}: expected conditional, got {outcome:?}");
+                        };
+                        for (label, want) in expected["per_frame"].as_object().expect("per_frame") {
+                            let row = rows
+                                .iter()
+                                .find(|(a, _)| &a.label == label)
+                                .unwrap_or_else(|| panic!("{id}: no row for {label}"));
+                            let want = want.as_str().expect("per-frame expectation");
+                            if let Some(common) = want.strip_prefix("shared:") {
+                                assert!(
+                                    matches!(&row.1, Similarity::Shared{ common: found, .. } if found.iter().any(|c| c == common)),
+                                    "{id}/{label}: expected shared {common}, got {:?}",
+                                    row.1
+                                );
+                            } else {
+                                assert_eq!(
+                                    row.1.disconnect().map(|d| d.kind()),
+                                    Some(want),
+                                    "{id}/{label}: {:?}",
+                                    row.1
+                                );
+                            }
+                        }
+                    }
+                    other => panic!("{id}: unknown indexed expectation {other}"),
+                }
+            }
+            "assign" => {
+                let pack_file = item["pack"].as_str().expect("pack");
+                let pack_text = std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                    .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                let pack = DomainPack::parse(&pack_text).expect("assign pack parses");
+                let strings = |value: &Value| -> Vec<String> {
+                    value
+                        .as_array()
+                        .expect("string array")
+                        .iter()
+                        .map(|v| v.as_str().expect("string").to_string())
+                        .collect()
+                };
+                let atoms = |value: &Value| -> Vec<(String, Vec<String>)> {
+                    value
+                        .as_array()
+                        .expect("atoms")
+                        .iter()
+                        .map(|row| {
+                            let row = row.as_array().expect("atom row");
+                            (row[0].as_str().expect("pred").to_string(), strings(&row[1]))
+                        })
+                        .collect()
+                };
+                let problem = AssignmentProblem {
+                    entities: strings(&item["entities"]),
+                    slots: strings(&item["slots"]),
+                    premises: atoms(&item["premises"]),
+                    constraints: atoms(&item["constraints"]),
+                };
+                let query = item["query"].as_str().expect("query");
+                let answers = projected_answers(&problem, &pack, query)
+                    .unwrap_or_else(|d| panic!("{id}: projection failed: {d:?}"));
+                let expected: std::collections::BTreeSet<String> =
+                    strings(&item["expected"]["answers"]).into_iter().collect();
+                assert_eq!(answers, expected, "{id}");
+            }
             other => panic!("{id}: unknown family {other}"),
         }
     }
@@ -101,4 +208,6 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         "{counts:?}"
     );
     assert!(counts.get("choice").is_some_and(|n| *n >= 3), "{counts:?}");
+    assert!(counts.get("indexed").is_some_and(|n| *n >= 2), "{counts:?}");
+    assert!(counts.get("assign").is_some_and(|n| *n >= 3), "{counts:?}");
 }

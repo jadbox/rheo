@@ -1,0 +1,21 @@
+# domain-pack orientation
+# hash 6f00c5df38e17a7e
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred immediate_left_of(entity, entity).
+pred immediate_right_of(entity, entity).
+pred next_to(entity, entity).
+pred position_of(entity, entity).
+pred succ(entity, entity).
+rule @src("pack:orientation:1") immediate_left_of(?x, ?y) :- position_of(?x, ?a), position_of(?y, ?b), succ(?b, ?a).
+rule @src("pack:orientation:2") immediate_right_of(?x, ?y) :- immediate_left_of(?y, ?x).
+rule @src("pack:orientation:3") next_to(?x, ?y) :- immediate_left_of(?x, ?y).
+rule @src("pack:orientation:4") next_to(?x, ?y) :- immediate_left_of(?y, ?x).

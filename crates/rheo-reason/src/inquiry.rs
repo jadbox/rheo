@@ -470,6 +470,255 @@ pub fn admissible_choice(
     }
 }
 
+/// One declared observer choice: a frame/pack (id + hash), an actor filter,
+/// an objective — whatever assumption tuple the caller enumerates. The
+/// span cites where the assumption is admitted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assumption {
+    pub label: String,
+    pub span: String,
+}
+
+/// Outcomes grouped by assumption: unconditional when every declared
+/// assumption agrees, conditional rows when they do not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Indexed<T> {
+    Unconditional(T),
+    Conditional(Vec<(Assumption, T)>),
+}
+
+/// Group per-assumption outcomes. Input order never changes the result:
+/// rows are sorted by assumption label and span, and duplicated
+/// assumptions keep their first outcome in that order.
+pub fn index_by_assumption<T: Clone + PartialEq>(rows: Vec<(Assumption, T)>) -> Option<Indexed<T>> {
+    let mut rows = rows;
+    rows.sort_by(|a, b| {
+        a.0.label
+            .cmp(&b.0.label)
+            .then_with(|| a.0.span.cmp(&b.0.span))
+    });
+    rows.dedup_by(|next, kept| next.0.label == kept.0.label && next.0.span == kept.0.span);
+    match rows.split_first() {
+        None => None,
+        Some(((_, first), rest)) if rest.iter().all(|(_, outcome)| outcome == first) => {
+            Some(Indexed::Unconditional(first.clone()))
+        }
+        Some(_) => Some(Indexed::Conditional(rows)),
+    }
+}
+
+/// A similarity inquiry evaluated under several declared frames at once:
+/// each frame supplies its own kind facts. Agreement across frames is an
+/// unconditional answer; disagreement is reported per frame, never picked.
+pub fn similarity_indexed(
+    left: &str,
+    right: &str,
+    frames: Vec<(Assumption, Vec<KindFact>)>,
+    max_distance: usize,
+) -> Option<Indexed<Similarity>> {
+    let rows: Vec<(Assumption, Similarity)> = frames
+        .into_iter()
+        .map(|(assumption, facts)| (assumption, common_kinds(left, right, &facts, max_distance)))
+        .collect();
+    index_by_assumption(rows)
+}
+
+/// The one typed step a disconnect asks for (S11 clarification loop core):
+/// exactly one premise, classified for the surface that renders it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NextStep {
+    Lookup(String),
+    Probe(String),
+    Question(String),
+}
+
+pub fn next_for(disconnect: &Disconnect) -> NextStep {
+    match disconnect {
+        Disconnect::MissingPremise { atom } => {
+            NextStep::Question(format!("Supply the missing premise: {atom}"))
+        }
+        Disconnect::UnboundTerm { term } => {
+            NextStep::Lookup(format!("an admitted kind for {term}"))
+        }
+        Disconnect::Presupposition { .. } => NextStep::Question(
+            "State the intended shared property, or the sense in which the two are alike"
+                .to_string(),
+        ),
+        Disconnect::Divergence { .. } => NextStep::Question(
+            "State the criterion that chooses among the surviving assumptions".to_string(),
+        ),
+        Disconnect::Contradiction { .. } => NextStep::Probe(
+            "Re-examine the two contradicting spans; one of them must be retracted or scoped"
+                .to_string(),
+        ),
+        Disconnect::OutOfBound { detail } | Disconnect::NormativeGap { detail } => {
+            NextStep::Question(detail.clone())
+        }
+        Disconnect::GenerationGap { detail } => NextStep::Question(detail.clone()),
+    }
+}
+
+/// A finite assignment problem: entities onto slots, premise facts, and
+/// constraint atoms a surviving assignment must prove under the pack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignmentProblem {
+    pub entities: Vec<String>,
+    pub slots: Vec<String>,
+    pub premises: Vec<(String, Vec<String>)>,
+    pub constraints: Vec<(String, Vec<String>)>,
+}
+
+/// One surviving assignment: entity -> slot.
+pub type Assignment = std::collections::BTreeMap<String, String>;
+
+fn fact_line(pred: &str, args: &[String], span: &str) -> String {
+    let render = |arg: &str| -> String {
+        if !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            arg.to_string()
+        } else {
+            format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
+        }
+    };
+    let args = args
+        .iter()
+        .map(|arg| render(arg))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("fact @src(\"{span}\") {pred}({args}).")
+}
+
+fn assignment_knowledge(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    assignment: &Assignment,
+) -> Result<crate::Knowledge, Disconnect> {
+    let mut text = pack.body.clone();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for (pred, args) in &problem.premises {
+        text.push_str(&fact_line(pred, args, "inquiry:premise"));
+        text.push('\n');
+    }
+    for (entity, slot) in assignment {
+        text.push_str(&fact_line(
+            "position_of",
+            &[entity.clone(), slot.clone()],
+            "inquiry:assignment",
+        ));
+        text.push('\n');
+    }
+    let program = crate::parse_program(&text).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("assignment program does not parse: {error:?}"),
+    })?;
+    crate::evaluate(&program).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("assignment evaluation failed: {error:?}"),
+    })
+}
+
+/// Every assignment of entities to slots (a bijection) whose knowledge
+/// proves all constraints under the pack. Enumeration is host-side and
+/// bounded: more than 7 entities, or an entity/slot count mismatch, is an
+/// out-of-bound disconnect, never a truncated search.
+pub fn assignments(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+) -> Result<Vec<Assignment>, Disconnect> {
+    if problem.entities.len() != problem.slots.len() {
+        return Err(Disconnect::OutOfBound {
+            detail: format!(
+                "{} entities cannot biject onto {} slots",
+                problem.entities.len(),
+                problem.slots.len()
+            ),
+        });
+    }
+    if problem.entities.len() > 7 {
+        return Err(Disconnect::OutOfBound {
+            detail: format!(
+                "{} entities exceed the assignment bound of 7",
+                problem.entities.len()
+            ),
+        });
+    }
+    fn permutations(items: &[String]) -> Vec<Vec<String>> {
+        if items.len() <= 1 {
+            return vec![items.to_vec()];
+        }
+        let mut out = Vec::new();
+        for (index, head) in items.iter().enumerate() {
+            let mut rest: Vec<String> = items.to_vec();
+            rest.remove(index);
+            for mut tail in permutations(&rest) {
+                let mut row = vec![head.clone()];
+                row.append(&mut tail);
+                out.push(row);
+            }
+        }
+        out
+    }
+    let mut survivors = Vec::new();
+    for slots in permutations(&problem.slots) {
+        let assignment: Assignment = problem.entities.iter().cloned().zip(slots).collect();
+        let knowledge = assignment_knowledge(problem, pack, &assignment)?;
+        let satisfied = problem.constraints.iter().all(|(pred, args)| {
+            matches!(
+                knowledge.answer(&crate::GroundAtom::new(pred.clone(), args.clone())),
+                crate::Answer::Proven { .. }
+            )
+        });
+        if satisfied {
+            survivors.push(assignment);
+        }
+    }
+    Ok(survivors)
+}
+
+/// The answers a query takes across every surviving assignment: the
+/// intersection projection. No survivors is a missing-premise disconnect
+/// naming the constraints no world can jointly prove.
+pub fn projected_answers(
+    problem: &AssignmentProblem,
+    pack: &crate::domain_pack::DomainPack,
+    query: &str,
+) -> Result<std::collections::BTreeSet<String>, Disconnect> {
+    let survivors = assignments(problem, pack)?;
+    if survivors.is_empty() {
+        return Err(Disconnect::MissingPremise {
+            atom: "a world proving every constraint jointly".into(),
+        });
+    }
+    let atom = crate::parse_atom(query).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("query does not parse: {error:?}"),
+    })?;
+    let variable = atom
+        .args
+        .iter()
+        .find_map(|arg| match arg {
+            crate::Term::Var(name) => Some(name.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| Disconnect::OutOfBound {
+            detail: "query has no variable to project".into(),
+        })?;
+    let mut answers = std::collections::BTreeSet::new();
+    for (index, assignment) in survivors.iter().enumerate() {
+        let knowledge = assignment_knowledge(problem, pack, assignment)?;
+        let _ = index;
+        for matched in knowledge
+            .query(&atom)
+            .map_err(|error| Disconnect::OutOfBound {
+                detail: format!("query evaluation failed: {error:?}"),
+            })?
+        {
+            if let Some(value) = matched.binding.get(&variable) {
+                answers.insert(value.clone());
+            }
+        }
+    }
+    Ok(answers)
+}
+
 /// Read a similarity question into its two terms. Recognised surface forms
 /// only; anything else is None and another route may read it.
 pub fn parse_similarity_question(question: &str) -> Option<(String, String)> {
@@ -755,6 +1004,220 @@ mod tests {
                 .disconnect()
                 .map(|d| d.kind()),
             Some("divergence")
+        );
+    }
+
+    fn assumption(label: &str) -> Assumption {
+        Assumption {
+            label: label.into(),
+            span: format!("pack:{label}"),
+        }
+    }
+
+    #[test]
+    fn twin_frames_disagree_conditionally_and_agree_unconditionally() {
+        let plain = facts();
+        let mut with_black = facts();
+        with_black.push(KindFact::new(
+            "raven",
+            "black thing",
+            "test:raven->black thing",
+        ));
+        with_black.push(KindFact::new(
+            "writing desk",
+            "black thing",
+            "test:writing desk->black thing",
+        ));
+        let frames = vec![
+            (assumption("ornithology"), plain.clone()),
+            (assumption("colour"), with_black),
+        ];
+        let indexed =
+            similarity_indexed("raven", "writing desk", frames, 6).expect("declared frames");
+        match indexed {
+            Indexed::Conditional(rows) => {
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[0].0.label, "colour");
+                assert!(matches!(rows[0].1, Similarity::Shared { .. }));
+                assert_eq!(rows[1].0.label, "ornithology");
+                assert_eq!(
+                    rows[1].1.disconnect().map(|d| d.kind()),
+                    Some("presupposition")
+                );
+            }
+            other => panic!("expected conditional rows, got {other:?}"),
+        }
+        let agreed = similarity_indexed(
+            "raven",
+            "crow",
+            vec![
+                (assumption("frame-b"), facts()),
+                (assumption("frame-a"), facts()),
+            ],
+            6,
+        )
+        .expect("declared frames");
+        assert!(matches!(
+            agreed,
+            Indexed::Unconditional(Similarity::Shared { .. })
+        ));
+    }
+
+    #[test]
+    fn answering_the_next_step_unbinds_without_flipping_proofs() {
+        let before = common_kinds("raven", "quokka", &facts(), 6);
+        let disconnect = before.disconnect().expect("unbound");
+        assert_eq!(
+            next_for(disconnect),
+            NextStep::Lookup("an admitted kind for quokka".into())
+        );
+        let mut answered = facts();
+        answered.push(KindFact::new("quokka", "animal", "user:answer"));
+        let after = common_kinds("raven", "quokka", &answered, 6);
+        assert!(matches!(after, Similarity::Shared { .. }), "{after:?}");
+        let proven_before = common_kinds("raven", "crow", &facts(), 6);
+        let mut also_answered = facts();
+        also_answered.push(KindFact::new("quokka", "animal", "user:answer"));
+        assert_eq!(
+            common_kinds("raven", "crow", &also_answered, 6),
+            proven_before
+        );
+    }
+
+    fn orientation_pack() -> crate::domain_pack::DomainPack {
+        use crate::domain_pack::{DomainPack, PackParts, Relation, RuleDecl};
+        let rel = |name: &str| Relation {
+            name: name.into(),
+            arity: 2,
+            span: "pack:orientation:0".into(),
+        };
+        let relations = vec![
+            rel("position_of"),
+            rel("succ"),
+            rel("immediate_left_of"),
+            rel("immediate_right_of"),
+            rel("next_to"),
+        ];
+        let rule = |text: &str, span: &str| RuleDecl {
+            text: text.into(),
+            span: span.into(),
+            premise: String::new(),
+            conclusion: String::new(),
+        };
+        let rules = vec![
+            rule(
+                "immediate_left_of(?x, ?y) :- position_of(?x, ?a), position_of(?y, ?b), succ(?b, ?a)",
+                "pack:orientation:1",
+            ),
+            rule(
+                "immediate_right_of(?x, ?y) :- immediate_left_of(?y, ?x)",
+                "pack:orientation:2",
+            ),
+            rule(
+                "next_to(?x, ?y) :- immediate_left_of(?x, ?y)",
+                "pack:orientation:3",
+            ),
+            rule(
+                "next_to(?x, ?y) :- immediate_left_of(?y, ?x)",
+                "pack:orientation:4",
+            ),
+        ];
+        DomainPack::compile_parts(
+            "orientation-test",
+            &PackParts {
+                relations: &relations,
+                rules: &rules,
+                ..PackParts::default()
+            },
+        )
+        .expect("orientation pack")
+    }
+
+    fn circle_problem(right: bool) -> AssignmentProblem {
+        let slots: Vec<String> = (0..5).map(|i| format!("s{i}")).collect();
+        let premises: Vec<(String, Vec<String>)> = slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                (
+                    "succ".into(),
+                    vec![slot.clone(), slots[(i + 1) % slots.len()].clone()],
+                )
+            })
+            .collect();
+        let pred = if right {
+            "immediate_right_of"
+        } else {
+            "immediate_left_of"
+        };
+        // The chain atoms are constraints to prove, not premise facts:
+        // asserting them would satisfy every assignment trivially.
+        let constraints: Vec<(String, Vec<String>)> = [
+            ("alan", "bob"),
+            ("bob", "colin"),
+            ("colin", "dave"),
+            ("dave", "emily"),
+        ]
+        .iter()
+        .map(|(a, b)| (pred.into(), vec![a.to_string(), b.to_string()]))
+        .collect();
+        AssignmentProblem {
+            entities: ["alan", "bob", "colin", "dave", "emily"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            slots,
+            premises,
+            constraints,
+        }
+    }
+
+    #[test]
+    fn circle_assignment_projects_both_neighbours_and_the_twin_flips() {
+        let pack = orientation_pack();
+        let left_chain = circle_problem(false);
+        let survivors = assignments(&left_chain, &pack).expect("assignments");
+        assert_eq!(survivors.len(), 5, "rotations of one cycle: {survivors:?}");
+        let right_of_alan = projected_answers(&left_chain, &pack, "immediate_right_of(?x, alan)")
+            .expect("projection");
+        assert_eq!(right_of_alan, vec!["bob".to_string()].into_iter().collect());
+        let left_of_alan = projected_answers(&left_chain, &pack, "immediate_left_of(?x, alan)")
+            .expect("projection");
+        assert_eq!(
+            left_of_alan,
+            vec!["emily".to_string()].into_iter().collect()
+        );
+        let right_chain = circle_problem(true);
+        let flipped = projected_answers(&right_chain, &pack, "immediate_left_of(?x, alan)")
+            .expect("twin projection");
+        assert_eq!(flipped, vec!["bob".to_string()].into_iter().collect());
+    }
+
+    #[test]
+    fn assignment_bounds_and_empty_survivors_are_disconnects() {
+        let pack = orientation_pack();
+        let mut big = circle_problem(false);
+        big.entities = (0..8).map(|i| format!("e{i}")).collect();
+        big.slots = (0..8).map(|i| format!("s{i}")).collect();
+        assert_eq!(
+            assignments(&big, &pack).map_err(|d| d.kind()),
+            Err("out_of_bound")
+        );
+        let mut impossible = circle_problem(false);
+        impossible.constraints = vec![
+            (
+                "immediate_left_of".into(),
+                vec!["alan".into(), "bob".into()],
+            ),
+            (
+                "immediate_left_of".into(),
+                vec!["bob".into(), "alan".into()],
+            ),
+        ];
+        assert_eq!(
+            projected_answers(&impossible, &pack, "immediate_right_of(?x, alan)")
+                .map_err(|d| d.kind()),
+            Err("missing_premise")
         );
     }
 
