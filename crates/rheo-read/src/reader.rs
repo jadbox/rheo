@@ -739,13 +739,39 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
             // pronunciation group), before any finite verb: a bracket deep
             // in a prose sentence is editorial matter, not an etymology.
             let entry_bracket = bracket_at.is_some_and(|at| {
-                let prefix = &text[start..at];
-                prefix.split_whitespace().count() <= 6
-                    && !crate::patterns::span_has_finite_verb(prefix)
+                // Bounded by bracket length: an unclosed bracket (a dropped
+                // `]` in OCR) must not suppress splits for the rest of the
+                // page. Etymology/pronunciation brackets are short.
+                index - at <= 200
+                    && text[start..at].split_whitespace().count() <= 6
+                    && !crate::patterns::span_has_finite_verb(&text[start..at])
             });
-            let suppressed = entry_bracket
+            // An enumeration marker inside an entry (`... [G. ...] 1. Sense
+            // one`) is list furniture, not a sentence end. The bracket
+            // requirement keeps prose enumerations (`Figure 1. Shows`)
+            // splitting as before.
+            let enumeration = before
+                .split_whitespace()
+                .last()
+                .is_some_and(|token| {
+                    token.len() == 1
+                        && token.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                        // A token hard against `(` is an equation reference
+                        // (`(4.1) ...`), not a sense enumeration.
+                        && !before[..before.len() - 1].ends_with('(')
+                        // A sense marker follows the headword's bracket
+                        // group (or opens the span); a stray one-letter
+                        // fragment after other words (`OY h?`) is not one.
+                        && match before[..before.len() - 1].trim_end().chars().last() {
+                            None => true,
+                            Some(']') | Some(')') => true,
+                            Some(_) => false,
+                        }
+                })
+                && before.contains(['(', '[']);
+            let suppressed = entry_bracket || enumeration
                 || paren_at.is_some_and(|at| {
-                    crate::patterns::dictionary_head_only(&text[start..at])
+                    index - at <= 200 && crate::patterns::dictionary_head_only(&text[start..at])
                 })
                 || before
                     .split_whitespace()
@@ -836,6 +862,17 @@ pub(crate) fn tokenize(text: &str) -> Vec<String> {
 /// that write without spaces still yield units, so a CJK sentence is not one
 /// token. Case is preserved; `tokenize` is the lowercase view.
 pub(crate) fn split_words(text: &str) -> Vec<String> {
+    // A hyphen at a line end is a wrap, not a word boundary: `organ-\nisms`
+    // is the word `organisms`. Joining here (the same convention as the
+    // support check's normalize) keeps tokenize-built phrases matchable
+    // against their source sentences.
+    let joined;
+    let text = if text.contains("-\n") {
+        joined = text.replace("-\r\n", "").replace("-\n", "");
+        &joined
+    } else {
+        text
+    };
     text.unicode_words()
         .map(|word| word.replace('’', "'"))
         .collect()
@@ -1061,6 +1098,12 @@ mod tests {
             sentences[1].contains("checks for") && sentences[1].contains("N exceeding"),
             "the wrap is not a title boundary: {sentences:?}"
         );
+    }
+
+    #[test]
+    fn words_join_line_break_hyphenation() {
+        assert_eq!(split_words("organ-\nisms"), vec!["organisms"]);
+        assert_eq!(split_words("pus-forming"), vec!["pus", "forming"]);
     }
 
     #[test]

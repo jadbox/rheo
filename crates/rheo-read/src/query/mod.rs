@@ -3525,7 +3525,9 @@ fn compound_claim(claim: &crate::graph::ClaimRow, name: &str, category: &str) ->
 }
 
 fn compound_parts(subject: &str, object: &str, name: &str, category: &str) -> bool {
-    subject_name(subject) == name && head_is(object, category)
+    (subject_name(subject) == name
+        || strip_apostrophes(&subject_name(subject)) == strip_apostrophes(name))
+        && head_is(object, category)
 }
 
 fn head_is(object: &str, category: &str) -> bool {
@@ -3718,6 +3720,12 @@ fn subject_name(subject: &str) -> String {
         .to_string()
 }
 
+/// Apostrophes are stress/possessive spelling, not distinction: a headword
+/// subject and the queried term match with them removed as well as exact.
+fn strip_apostrophes(text: &str) -> String {
+    text.chars().filter(|c| *c != '\'' && *c != '’').collect()
+}
+
 fn definiendum(subject: &str, term: &str) -> bool {
     let subject = subject.trim().to_lowercase();
     let subject = ["the ", "a ", "an "]
@@ -3725,6 +3733,7 @@ fn definiendum(subject: &str, term: &str) -> bool {
         .find_map(|article| subject.strip_prefix(article))
         .unwrap_or(&subject);
     subject == term
+        || strip_apostrophes(subject) == strip_apostrophes(term)
         || subject == format!("{term}s")
         || subject == format!("{term}es")
         || subject.ends_with(&format!(" {term}"))
@@ -4023,12 +4032,17 @@ fn definition_requirements(term: &str) -> Vec<String> {
     {
         out.push(category.to_string());
     }
-    if let Some((possessor, _)) = lower.split_once("'s ")
+    // The possessor split must run on the unfolded term: folding removes
+    // the apostrophe the pattern looks for, which silently dropped the
+    // possessor requirement and let any head-word sentence score as a
+    // definition (`parkinson's disease` matched by a generic `disease`
+    // sentence). The head is folded only for the contains-check below.
+    if let Some((possessor, _)) = term.to_lowercase().split_once("'s ")
         && let Some(head) = possessor.split_whitespace().last()
         && head.len() > 2
         && !stopword(head)
     {
-        out.push(head.to_string());
+        out.push(fold_apostrophes(head));
     }
     for marker in [
         " that is ",
@@ -4702,9 +4716,12 @@ fn add_definition_candidate(
             if !claims.iter().any(|claim| {
                 claim.page == candidate.page && same_sentence(&claim.sentence, &candidate.sentence)
             }) {
-                // Insert in sorted position (exact subject, then page),
-                // not blindly first: a candidate about a subtype must not
-                // outrank the term's own definition.
+                // Insert after every exact-subject claim, not merely in
+                // page order: an attested graph claim outranks a raw-score
+                // candidate even when the candidate's page is earlier
+                // (a garbled early mention must not shadow the term's own
+                // definition). With no exact claim the candidate still
+                // leads, as before.
                 let exact = |subject: &str| {
                     let subject = subject.trim().to_lowercase();
                     let subject = ["the ", "a ", "an "]
@@ -4715,7 +4732,7 @@ fn add_definition_candidate(
                 };
                 let pos = claims
                     .iter()
-                    .position(|claim| !exact(&claim.subject) || claim.page > candidate.page)
+                    .position(|claim| !exact(&claim.subject))
                     .unwrap_or(claims.len());
                 claims.insert(pos, candidate);
             }
@@ -4762,6 +4779,36 @@ fn definition_evidence(rows: Vec<Row>) -> Vec<Row> {
                 && !trimmed.starts_with("``")
         })
         .collect()
+}
+
+/// A head-only entity match is sound only when the term's preceding
+/// modifiers are accounted for: generic closed-class words (`the`, `of`,
+/// possessive pronouns) or tokens the entity's own surfaces carry. A
+/// specific modifier matched by nothing (`parkinson's` in `parkinson's
+/// disease` against the generic `disease` entity) refuses the Known
+/// fallback, so the specific entry is found as labelled passages instead
+/// of a generic entity's mentions answering for it.
+fn modifiers_accounted(
+    entity: &crate::index::Entity,
+    term_tokens: &[String],
+    position: usize,
+) -> bool {
+    const GENERIC: &[&str] = &[
+        "the", "a", "an", "this", "that", "these", "those", "of", "its", "his", "her", "their",
+        "my", "your", "our",
+    ];
+    let surfaces: Vec<Vec<String>> = std::iter::once(&entity.display)
+        .chain(entity.aliases.iter())
+        .map(|surface| tokenize(surface))
+        .collect();
+    term_tokens[..position].iter().all(|token| {
+        GENERIC.contains(&token.as_str())
+            || surfaces.iter().any(|surface| {
+                surface
+                    .iter()
+                    .any(|word| strip_apostrophes(word) == strip_apostrophes(token))
+            })
+    })
 }
 
 fn entity_covers_head(
@@ -4882,6 +4929,7 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         if let Ok(Some((id, position))) = clause::entity_match(&term_tokens, &aliases(index))
             && let Some(entity) = index.admitted().find(|entity| entity.id == id)
             && entity_covers_head(entity, &term_tokens, position)
+            && modifiers_accounted(entity, &term_tokens, position)
         {
             return Verdict::Known(entity_view(entity));
         }
@@ -5330,7 +5378,8 @@ fn proof_rows(selected: &[&AdmittedEvent]) -> Vec<Row> {
 }
 
 fn clean(sentence: &str) -> String {
-    sentence.replace(['\t', '\n'], " ")
+    // One flattening law (wrap-hyphen join included): the ledger's clean.
+    crate::ledger::clean(sentence)
 }
 
 #[cfg(test)]

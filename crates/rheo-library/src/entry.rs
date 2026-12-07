@@ -87,13 +87,14 @@ fn doc_relpath(entry_name: &str, walk_rel: &Path) -> String {
 
 /// Bump when `scripts/pdf-to-text.sh`'s text extraction changes: mirrors
 /// embed the version, so a converter change regenerates every mirror once
-/// instead of serving stale plain extraction forever. (v2: column-aware
-/// `-bbox` extraction replaces interleaved plain `pdftotext`.)
-pub const CONVERT_VERSION: u64 = 2;
+/// instead of serving stale plain extraction forever. (v2: column-aware `-bbox` extraction; v3: dense-page gutter
+/// threshold lowered so ragged-edge pages split instead of falling
+/// back to interleaved plain text.)
+pub const CONVERT_VERSION: u64 = 3;
 
 /// Where the converted text for a folder PDF is cached.
 ///
-/// Keyed by library-relative path (`notes/book.pdf` -> `text/notes/book.pdf.v2.txt`)
+/// Keyed by library-relative path (`notes/book.pdf` -> `text/notes/book.pdf.v3.txt`)
 /// so a mirror can never collide with a real sibling text file.
 pub fn text_mirror(relpath: &str) -> PathBuf {
     crate::dir::text_dir().join(format!("{relpath}.v{CONVERT_VERSION}.txt"))

@@ -5,9 +5,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-/// Flatten tabs and newlines so a value stays one TSV field.
+/// Flatten tabs and newlines so a value stays one TSV field. A hyphen at
+/// a line end is a wrap, not a word boundary (`organ-\nisms` is one word):
+/// join it before flattening, the same convention as `split_words` and
+/// the support normalize, so a cleaned sentence still contains the words
+/// its claims were tokenized from.
 pub(crate) fn clean(text: &str) -> String {
-    text.replace(['\t', '\n'], " ")
+    text.replace("-\r\n", "")
+        .replace("-\n", "")
+        .replace(['\t', '\n'], " ")
 }
 
 /// Escape a value for a quoted JSON/TSV cell.
@@ -130,6 +136,14 @@ pub(crate) fn slug(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{decode_cell, encode_cell};
+
+    #[test]
+    fn clean_joins_a_wrap_hyphen_before_flattening() {
+        assert_eq!(
+            super::clean("pathogenic organ-\nisms, or their\ttoxins\n"),
+            "pathogenic organisms, or their toxins "
+        );
+    }
 
     #[test]
     fn a_tab_and_a_newline_survive_one_tsv_round_trip() {

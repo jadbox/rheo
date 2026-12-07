@@ -1254,13 +1254,13 @@ fn global_library_folder_add_ask_and_rm_keeps_contents() {
     let link = lib.join("notes");
     let meta = fs::symlink_metadata(&link).expect("folder link");
     assert!(meta.file_type().is_symlink(), "folder must be a symlink");
-    let mirror = dir.join("text/notes/guide.pdf.v2.txt");
+    let mirror = dir.join("text/notes/guide.pdf.v3.txt");
     assert!(
         mirror.is_file(),
         "guide.pdf must be converted to a text mirror"
     );
     assert!(
-        !dir.join("text/notes/manual.pdf.v2.txt").exists(),
+        !dir.join("text/notes/manual.pdf.v3.txt").exists(),
         "a PDF with a sibling text file must not be converted"
     );
 

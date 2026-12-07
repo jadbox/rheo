@@ -99,7 +99,11 @@ def find_boundary(words, width):
     if best is None:
         return None
     neg_band, _cross, band_lo, band_hi = best
-    if -neg_band < 0.02 * width:
+    # The empty band at a true gutter can be a point or two wide on dense
+    # pages (ragged column edges from both sides meet there); zero/near-zero
+    # crossings with both sides carrying a fifth of the words is the real
+    # evidence, width only has to separate the columns at some x.
+    if -neg_band < max(1.5, 0.004 * width):
         return None
     return (band_lo + band_hi) / 2, band_lo, band_hi
 
@@ -118,19 +122,21 @@ def page_lines(words, width):
 
     # Full-width band clusters: whole-page y-clusters (loose tolerance, so a
     # running head's staggered words still cluster) holding words on both
-    # sides plus a word at the gutter. Paired body lines share a y but
-    # never reach the gutter.
+    # sides with a word actually crossing the boundary (the folio numeral
+    # sits in the gutter; a spanning title crosses it somewhere). Paired
+    # body lines share a y but no word crosses a gutter boundary placed
+    # in the widest empty band, so they stay column lines. (A ragged
+    # column-edge word can still cross on dense pages; that merges one
+    # paired line, a bounded local garble, not a page interleave.)
+    def spans_gutter(cluster):
+        return any(w[0] < boundary < w[2] for w in cluster)
+
     band_ids = set()
     band_lines = []
     for y, cluster in cluster_lines(words, 1.2 * med):
         if len({side(w) for w in cluster}) != 2:
             continue
-        at_gutter = any(
-            (w[0] < band_hi and w[2] > band_lo and abs((w[0] + w[2]) / 2 - boundary) <= near)
-            or w[0] < boundary < w[2]
-            for w in cluster
-        )
-        if not at_gutter:
+        if not spans_gutter(cluster):
             continue
         for w in cluster:
             band_ids.add(id(w))

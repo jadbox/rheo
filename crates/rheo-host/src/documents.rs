@@ -333,7 +333,7 @@ fn file_key(path: &Path) -> Result<u64, String> {
     canonical.hash(&mut hasher);
     // Converter version: a text-extraction change re-extracts once
     // instead of serving stale plain extraction forever (v2: column-aware
-    // `-bbox` extraction). One definition, with the library mirrors.
+    // `-bbox` extraction; v3 dense-page gutter). One definition, with the library mirrors.
     rheo_library::entry::CONVERT_VERSION.hash(&mut hasher);
     // Path plus size, not mtime: OCR is expensive and `touch` must not re-run
     // it. An in-place replacement of the same size is the price; `--refresh`

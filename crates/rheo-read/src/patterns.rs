@@ -388,6 +388,28 @@ fn dictionary_definitions(
     if fragment.is_empty() {
         return None;
     }
+    // A punctuated enumeration marker opens some senses (`1. Inflammation
+    // of the lungs`, `(i) autointoxication`): it is list furniture, not
+    // part of the definiens.
+    let fragment = {
+        let trimmed = fragment.trim();
+        match trimmed.split_once(char::is_whitespace) {
+            Some((first, rest))
+                if (first.ends_with('.') || first.ends_with(')'))
+                    && {
+                        let core = first.trim_matches(|c| c == '(' || c == ')' || c == '.');
+                        !core.is_empty()
+                            && core.len() <= 2
+                            && (core.chars().all(|c| c.is_ascii_digit())
+                                || (core.chars().count() == 1
+                                    && core.chars().next().is_some_and(|c| c.is_ascii_alphabetic())))
+                    } =>
+            {
+                rest.trim()
+            }
+            _ => trimmed,
+        }
+    };
     let fragment = fragment.replace("-\n", "").replace("-\r\n", "");
     let ftokens = tokenize(&fragment);
     if ftokens.is_empty() {
@@ -425,7 +447,9 @@ fn dictionary_definitions(
         }
     }
     let object = phrase(&ftokens, false);
-    if object.is_empty() {
+    // A one-character object is an enumeration remnant or a split initial,
+    // never a definiens (`pneumonia ... i.` -> object `i`).
+    if object.chars().count() < 2 {
         return None;
     }
     let mut roles = BTreeMap::new();
@@ -455,14 +479,24 @@ fn dictionary_definitions(
 fn dictionary_subject(part: &str) -> String {
     part.split_whitespace()
         .map(|word| {
-            let possessive = word.ends_with("'s") || word.ends_with("s'") || word.ends_with("’s") || word.ends_with("s’");
+            // Stress marks sit mid-word (`hyperten'sion` -> `hypertension`,
+            // `Par'kinson's` -> `parkinson's`); only a trailing possessive
+            // `'s` is distinction-bearing and survives.
+            let (base, possessive) = match word
+                .strip_suffix("'s")
+                .or_else(|| word.strip_suffix("’s"))
+            {
+                Some(base) => (base, true),
+                None => (word, false),
+            };
+            let cleaned: String = base
+                .chars()
+                .filter(|c| *c != '\'' && *c != '’')
+                .collect();
             if possessive {
-                word.to_lowercase()
+                format!("{cleaned}'s").to_lowercase()
             } else {
-                word.chars()
-                    .filter(|c| *c != '\'' && *c != '’')
-                    .collect::<String>()
-                    .to_lowercase()
+                cleaned.to_lowercase()
             }
         })
         .collect::<Vec<_>>()
@@ -2909,6 +2943,11 @@ mod tests {
                 "relating to hyperplasia",
             ),
             ("ABG arterial blood gas.", &["abg"], "arterial blood gas"),
+            (
+                "pneumonia (nu-mo'nJ-ah) [G. pneumdn, lung.] i. Inflammation of the lungs, pneumonitis.",
+                &["pneumonia"],
+                "inflammation of the lungs pneumonitis",
+            ),
         ];
         for (sentence, subjects, object) in cases {
             let parses = parse_sentence(sentence, 1, &verbs());
@@ -2960,6 +2999,18 @@ mod tests {
                 "{sentence}: {parses:?}"
             );
         }
+        // A one-letter fragment is an enumeration remnant, never a definiens.
+        let remnant = parse_sentence(
+            "pneumonia (nu-mo'nJ-ah) [G. pneumdn, lung.] i.",
+            1,
+            &v,
+        );
+        assert!(
+            !remnant
+                .iter()
+                .any(|parse| parse.pattern == "dictionary_definition"),
+            "{remnant:?}"
+        );
         // A bracketed normal sentence is not an entry either: no marker
         // survives the finite-fragment guard.
         let prose = parse_sentence("The result (see Fig. 2) shows a rise.", 1, &v);
