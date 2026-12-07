@@ -885,6 +885,11 @@ impl fmt::Display for Reply {
             writeln!(formatter, "source: {source}")?;
         }
         write!(formatter, "{}", self.verdict)?;
+        // A blank line before the notes: in markdown renderings (the chat
+        // surface) a note glued to the last row reads as part of that row.
+        if !self.notes.is_empty() {
+            writeln!(formatter)?;
+        }
         for note in &self.notes {
             writeln!(formatter, "note: {note}")?;
         }

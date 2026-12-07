@@ -608,6 +608,7 @@ impl fmt::Display for ScopeReply {
                     )?,
                 }
                 if kind == "passages" && super::asks_definition(&self.question) {
+                    writeln!(formatter)?;
                     writeln!(formatter, "  note: passages, not a definition")?;
                 }
                 for witness in shown.iter().take(MAX_TERM_WITNESSES) {
@@ -635,6 +636,7 @@ impl fmt::Display for ScopeReply {
                 if kind == "definition" {
                     let mentions = witnesses.len() - shown.len();
                     if mentions > 0 {
+                        writeln!(formatter)?;
                         writeln!(formatter, "  note: {mentions} passages also mention it")?;
                     }
                 }
