@@ -3505,6 +3505,47 @@ where
     chunks.into_iter().flatten().next()
 }
 
+/// Folded sentences of one document, cached process-locally by document
+/// hash: a definition query scans the same sentences once per candidate
+/// term, and re-segmenting + re-folding the whole text per candidate was
+/// the dominant cost of large-document and scope queries. Entries are
+/// `(page, sentence, folded, folded_lowercase)`; bounded (cleared past
+/// eight documents — a scope fold touches its documents in turn, and the
+/// cache only needs the current working set warm).
+fn folded_sentences(
+    document: &str,
+) -> std::sync::Arc<Vec<(usize, String, String, String)>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<
+        Mutex<HashMap<u64, Arc<Vec<(usize, String, String, String)>>>>,
+    > = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = crate::index::document_hash(document);
+    {
+        let guard = cache.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(hit) = guard.get(&key) {
+            return hit.clone();
+        }
+    }
+    let pages = crate::reader::pages(document);
+    let mut built: Vec<(usize, String, String, String)> = Vec::new();
+    for page in &pages {
+        for sentence in crate::reader::sentences(&page.text) {
+            let folded = fold_separators(&fold_apostrophes(&prose_part(&sentence)));
+            let lower = folded.to_lowercase();
+            built.push((page.number, sentence, folded, lower));
+        }
+    }
+    let arc = Arc::new(built);
+    let mut guard = cache.lock().unwrap_or_else(|err| err.into_inner());
+    if guard.len() >= 8 {
+        guard.clear();
+    }
+    guard.insert(key, arc.clone());
+    arc
+}
+
 fn passages(document: &str, term: &str) -> Vec<Row> {
     let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
@@ -3520,38 +3561,30 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     };
     // A contents page or an index line contains the term but is not a passage.
     // Prefer prose: at least six words, few numeric tokens, no `Contents`.
-    let pages = crate::reader::pages(document);
-    let found = scan_pages_parallel(&pages, |page| {
-        let mut found = Vec::new();
-        for sentence in crate::reader::sentences(&page.text) {
-            let prose = prose_part(&sentence);
-            let folded = fold_separators(&fold_apostrophes(&prose));
-            let lower = if single {
-                folded.to_lowercase()
-            } else {
-                folded
-            };
-            if !lower.contains(&needle) {
-                continue;
-            }
-            // A term that occurs only inside parentheses is a list item or
-            // aside in this sentence (`(from the placenta, cancer, urine …)`),
-            // never the passage's subject: the same law the definition
-            // candidate applies, here at the passage scan.
-            if !term_outside_parens(&lower, &needle) {
-                continue;
-            }
-            // A running head that is exactly the term is a labelled passage,
-            // not a definition; the reply's note says so.
-            if !is_prose_passage(&sentence, &lower) && !heading_names(&sentence, &needle, single) {
-                continue;
-            }
-            let words = sentence.split_whitespace().count();
-            let tier = u8::from(subject_clause(&lower, &needle));
-            found.push((page.number, sentence, words, tier));
+    // Sentences come from the per-document folded cache (segmentation and
+    // folding happen once, not once per candidate term).
+    let mut found = Vec::new();
+    for (page_number, sentence, folded, folded_lower) in folded_sentences(document).iter() {
+        let lower: &str = if single { folded_lower } else { folded };
+        if !lower.contains(&needle) {
+            continue;
         }
-        found
-    });
+        // A term that occurs only inside parentheses is a list item or
+        // aside in this sentence (`(from the placenta, cancer, urine …)`),
+        // never the passage's subject: the same law the definition
+        // candidate applies, here at the passage scan.
+        if !term_outside_parens(lower, &needle) {
+            continue;
+        }
+        // A running head that is exactly the term is a labelled passage,
+        // not a definition; the reply's note says so.
+        if !is_prose_passage(sentence, lower) && !heading_names(sentence, &needle, single) {
+            continue;
+        }
+        let words = sentence.split_whitespace().count();
+        let tier = u8::from(subject_clause(lower, &needle));
+        found.push((*page_number, sentence.clone(), words, tier));
+    }
     rank_passages(term, found)
 }
 

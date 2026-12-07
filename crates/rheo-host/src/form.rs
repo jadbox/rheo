@@ -202,9 +202,37 @@ pub fn titles(text: &str) -> Vec<String> {
 /// an answer: return `None`, so the caller can abstain.
 pub fn select(text: &str, subject: &[String]) -> Option<(String, String)> {
     let titles = titles(text);
+    let lines: Vec<&str> = text.lines().collect();
+    // Heading positions computed once: a per-title `position` scan makes
+    // selection quadratic in lines x titles (a Title-Case scan of a long
+    // book yields thousands of candidate titles).
+    let wanted: std::collections::BTreeSet<&str> =
+        titles.iter().map(String::as_str).collect();
+    let mut starts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if wanted.contains(trimmed) && !starts.contains_key(trimmed) {
+            starts.insert(trimmed, index);
+        }
+    }
+    let at = |title: &str| -> Option<(String, String)> {
+        let start = *starts.get(title)?;
+        story_from(&lines, start, title)
+    };
+    if subject.is_empty() {
+        // Every score is 0 and the strict-greater keep-first rule makes
+        // the first title with a body the winner; overlap scoring over
+        // every body would only recompute zeros.
+        for title in &titles {
+            if let Some(found) = at(title) {
+                return Some(found);
+            }
+        }
+        return None;
+    }
     let mut best: Option<(usize, String)> = None;
     for title in titles {
-        let Some((_, body)) = story(text, &title) else {
+        let Some((_, body)) = at(&title) else {
             continue;
         };
         let score = 2 * overlap(&title, subject) + overlap(&body, subject);
@@ -216,10 +244,10 @@ pub fn select(text: &str, subject: &[String]) -> Option<(String, String)> {
         }
     }
     let (score, title) = best?;
-    if score == 0 && !subject.is_empty() {
+    if score == 0 {
         return None;
     }
-    story(text, &title)
+    at(&title)
 }
 
 fn overlap(text: &str, subject: &[String]) -> usize {
@@ -307,6 +335,10 @@ pub fn prose(body: &str) -> bool {
 pub fn story(text: &str, title: &str) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.iter().position(|line| line.trim() == title)?;
+    story_from(&lines, start, title)
+}
+
+fn story_from(lines: &[&str], start: usize, title: &str) -> Option<(String, String)> {
     let mut body = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(start + 1) {
         let trimmed = line.trim();

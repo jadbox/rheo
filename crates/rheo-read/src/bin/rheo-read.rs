@@ -2434,11 +2434,11 @@ fn build_scope_documents(
     let cache_dir = cache
         .map(PathBuf::from)
         .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
-    let mut built = Vec::new();
-    let mut hits = 0usize;
-    let mut misses = 0usize;
-    for path in paths {
-        let text = std::fs::read_to_string(&path).ok();
+    // Ledger loads are independent per document; parallelize over paths
+    // and keep the result in path order (the fold's determinism depends
+    // on it, not on completion order).
+    let load_one = |path: &Path| -> (String, String, index::IndexReport, graph::GraphReport, bool, bool) {
+        let text = std::fs::read_to_string(path).ok();
         let indexed = text.is_some();
         let text = text.unwrap_or_default();
         let (index, graph, hit) = if indexed {
@@ -2448,12 +2448,40 @@ fn build_scope_documents(
             let graph = graph::build("", &index, wordnet);
             (index, graph, false)
         };
+        (path.display().to_string(), text, index, graph, indexed, hit)
+    };
+    let threads = rheo_effect::max_threads();
+    let mut loaded: Vec<(String, String, index::IndexReport, graph::GraphReport, bool, bool)> =
+        Vec::with_capacity(paths.len());
+    if threads <= 1 || paths.len() < 8 {
+        for path in &paths {
+            loaded.push(load_one(path));
+        }
+    } else {
+        let chunk = paths.len().div_ceil(threads);
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for piece in paths.chunks(chunk) {
+                let load_one = &load_one;
+                handles.push(scope.spawn(move || {
+                    piece.iter().map(|path| load_one(path)).collect::<Vec<_>>()
+                }));
+            }
+            for handle in handles {
+                loaded.extend(handle.join().expect("scope ledger worker"));
+            }
+        });
+    }
+    let mut built = Vec::new();
+    let mut hits = 0usize;
+    let mut misses = 0usize;
+    for (id, text, index, graph, indexed, hit) in loaded {
         if hit {
             hits += 1;
         } else {
             misses += 1;
         }
-        built.push((path.display().to_string(), text, index, graph, indexed));
+        built.push((id, text, index, graph, indexed));
     }
     eprintln!(
         "scope: {} documents (cache {hits} hits, {misses} misses)",

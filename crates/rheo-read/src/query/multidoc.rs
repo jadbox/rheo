@@ -1235,17 +1235,38 @@ pub fn ask_scope(
     let mut answer_kind = None;
     let mut answer_term = None;
 
-    for document in documents {
-        if !document.indexed {
-            members.push(ScopeMember {
+    // Per-document outcomes are independent (each query reads one book's
+    // index/graph/text), so the fold parallelizes over documents and is
+    // then folded in document order: members, first-wins kind/term, and
+    // the first unknown reason are identical at any thread count.
+    struct DocOutcome {
+        member: ScopeMember,
+        witnesses: Vec<ScopeWitness>,
+        kind: Option<&'static str>,
+        term: Option<String>,
+        unknown: Option<String>,
+    }
+    let doc_outcome = |document: &ScopedDocument<'_>| -> DocOutcome {
+        let no_witness = |status, reason: String| DocOutcome {
+            member: ScopeMember {
                 id: document.id.clone(),
-                status: MemberStatus::Unindexed,
+                status,
                 pages: document.index.pages,
                 witnesses: Vec::new(),
-                reason: Some("not indexed".to_string()),
-            });
-            unknown.get_or_insert_with(|| format!("`{}` is not indexed", document.id));
-            continue;
+                reason: Some(reason),
+            },
+            witnesses: Vec::new(),
+            kind: None,
+            term: None,
+            unknown: None,
+        };
+        if !document.indexed {
+            let mut outcome = no_witness(
+                MemberStatus::Unindexed,
+                "not indexed".to_string(),
+            );
+            outcome.unknown = Some(format!("`{}` is not indexed", document.id));
+            return outcome;
         }
         match reply_with_text(
             question,
@@ -1256,105 +1277,106 @@ pub fn ask_scope(
             Some(document.text),
         ) {
             Ok(reply) => match &reply.verdict {
-                Verdict::Unknown(reason) => {
-                    members.push(ScopeMember {
-                        id: document.id.clone(),
-                        status: MemberStatus::NoWitness,
-                        pages: document.index.pages,
-                        witnesses: Vec::new(),
-                        reason: Some(reason.clone()),
-                    });
-                }
+                Verdict::Unknown(reason) => no_witness(MemberStatus::NoWitness, reason.clone()),
                 Verdict::Refused(reason) if is_local_absence(reason) => {
-                    members.push(ScopeMember {
-                        id: document.id.clone(),
-                        status: MemberStatus::NoWitness,
-                        pages: document.index.pages,
-                        witnesses: Vec::new(),
-                        reason: Some(reason.clone()),
-                    });
+                    no_witness(MemberStatus::NoWitness, reason.clone())
                 }
                 Verdict::Refused(reason) => {
-                    members.push(ScopeMember {
-                        id: document.id.clone(),
-                        status: MemberStatus::Malformed,
-                        pages: document.index.pages,
-                        witnesses: Vec::new(),
-                        reason: Some(reason.clone()),
-                    });
-                    unknown.get_or_insert_with(|| {
-                        format!("`{}` refuses the question: {reason}", document.id)
-                    });
+                    let mut outcome = no_witness(MemberStatus::Malformed, reason.clone());
+                    outcome.unknown =
+                        Some(format!("`{}` refuses the question: {reason}", document.id));
+                    outcome
                 }
                 verdict => {
                     let witnesses = reply_witnesses(&document.id, verdict);
                     if witnesses.is_empty() {
-                        members.push(ScopeMember {
-                            id: document.id.clone(),
-                            status: MemberStatus::Malformed,
-                            pages: document.index.pages,
-                            witnesses: Vec::new(),
-                            reason: Some("the answer is not a per-document witness".to_string()),
-                        });
-                        unknown.get_or_insert_with(|| {
-                            format!("`{}` has no per-document witness", document.id)
-                        });
+                        let mut outcome = no_witness(
+                            MemberStatus::Malformed,
+                            "the answer is not a per-document witness".to_string(),
+                        );
+                        outcome.unknown =
+                            Some(format!("`{}` has no per-document witness", document.id));
+                        outcome
                     } else {
-                        if answer_kind.is_none() {
-                            answer_kind = match &reply.verdict {
-                                Verdict::Definition { .. } => Some("definition"),
-                                Verdict::Passages { .. } => Some("passage"),
-                                Verdict::Entities { .. } => Some("mention"),
-                                Verdict::Witness(_) | Verdict::Witnesses(_) => Some("witness"),
-                                Verdict::Known(_) => Some("mention"),
-                                Verdict::Measurement { .. } => Some("measurement"),
-                                Verdict::First { .. } => Some("first"),
-                                Verdict::Count { .. } => Some("count"),
-                                Verdict::Threshold { .. } => Some("threshold"),
-                                _ => None,
-                            };
-                        }
-                        if answer_term.is_none() {
-                            answer_term = match &reply.verdict {
-                                Verdict::Definition { term, .. }
-                                | Verdict::Passages { term, .. } => Some(term.clone()),
-                                Verdict::Entities { rows, .. } => {
-                                    rows.first().map(|row| row.label.clone())
-                                }
-                                Verdict::Known(view) => Some(view.label.clone()),
-                                _ => None,
-                            };
-                        }
-                        positives.extend(witnesses.iter().cloned());
-                        members.push(ScopeMember {
-                            id: document.id.clone(),
-                            status: MemberStatus::Witness,
-                            pages: document.index.pages,
+                        let kind = match &reply.verdict {
+                            Verdict::Definition { .. } => Some("definition"),
+                            Verdict::Passages { .. } => Some("passage"),
+                            Verdict::Entities { .. } => Some("mention"),
+                            Verdict::Witness(_) | Verdict::Witnesses(_) => Some("witness"),
+                            Verdict::Known(_) => Some("mention"),
+                            Verdict::Measurement { .. } => Some("measurement"),
+                            Verdict::First { .. } => Some("first"),
+                            Verdict::Count { .. } => Some("count"),
+                            Verdict::Threshold { .. } => Some("threshold"),
+                            _ => None,
+                        };
+                        let term = match &reply.verdict {
+                            Verdict::Definition { term, .. }
+                            | Verdict::Passages { term, .. } => Some(term.clone()),
+                            Verdict::Entities { rows, .. } => {
+                                rows.first().map(|row| row.label.clone())
+                            }
+                            Verdict::Known(view) => Some(view.label.clone()),
+                            _ => None,
+                        };
+                        DocOutcome {
+                            member: ScopeMember {
+                                id: document.id.clone(),
+                                status: MemberStatus::Witness,
+                                pages: document.index.pages,
+                                witnesses: witnesses.clone(),
+                                reason: None,
+                            },
                             witnesses,
-                            reason: None,
-                        });
+                            kind,
+                            term,
+                            unknown: None,
+                        }
                     }
                 }
             },
             Err(reason) if is_local_absence(&reason) => {
-                members.push(ScopeMember {
-                    id: document.id.clone(),
-                    status: MemberStatus::NoWitness,
-                    pages: document.index.pages,
-                    witnesses: Vec::new(),
-                    reason: Some(reason),
-                });
+                no_witness(MemberStatus::NoWitness, reason)
             }
             Err(reason) => {
-                members.push(ScopeMember {
-                    id: document.id.clone(),
-                    status: MemberStatus::Malformed,
-                    pages: document.index.pages,
-                    witnesses: Vec::new(),
-                    reason: Some(reason.clone()),
-                });
-                unknown.get_or_insert_with(|| format!("`{}`: {reason}", document.id));
+                let mut outcome = no_witness(MemberStatus::Malformed, reason.clone());
+                outcome.unknown = Some(format!("`{}`: {reason}", document.id));
+                outcome
             }
+        }
+    };
+    let threads = rheo_effect::max_threads();
+    let mut outcomes: Vec<DocOutcome> = Vec::with_capacity(documents.len());
+    if threads <= 1 || documents.len() < 8 {
+        for document in documents {
+            outcomes.push(doc_outcome(document));
+        }
+    } else {
+        let chunk = documents.len().div_ceil(threads);
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for piece in documents.chunks(chunk) {
+                let doc_outcome = &doc_outcome;
+                handles.push(scope.spawn(move || {
+                    piece.iter().map(doc_outcome).collect::<Vec<_>>()
+                }));
+            }
+            for handle in handles {
+                outcomes.extend(handle.join().expect("scope fold worker"));
+            }
+        });
+    }
+    for outcome in outcomes {
+        if answer_kind.is_none() {
+            answer_kind = outcome.kind;
+        }
+        if answer_term.is_none() {
+            answer_term = outcome.term.clone();
+        }
+        positives.extend(outcome.witnesses.iter().cloned());
+        members.push(outcome.member);
+        if unknown.is_none() {
+            unknown = outcome.unknown.clone();
         }
     }
 

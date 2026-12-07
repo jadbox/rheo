@@ -15,7 +15,7 @@ pub mod response;
 
 /// The global cap on CPU parallelism for reader work (index/graph builds,
 /// ledger loads). `RHEO_MAX_THREADS` overrides it; unset or unparsable
-/// means 4, and the result never exceeds the machine's parallelism (and is
+/// means 8, and the result never exceeds the machine's parallelism (and is
 /// never 0: 1 is the sequential path). Read once per process.
 pub fn max_threads() -> usize {
     static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -23,7 +23,7 @@ pub fn max_threads() -> usize {
         let want = std::env::var("RHEO_MAX_THREADS")
             .ok()
             .and_then(|value| value.trim().parse::<usize>().ok())
-            .unwrap_or(4);
+            .unwrap_or(8);
         let available = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(1);

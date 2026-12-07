@@ -1202,6 +1202,12 @@ impl Server {
     }
 
     fn chat(&self, request: &Request) -> Reply {
+        let chat_t0 = std::time::Instant::now();
+        let chat_mark = |stage: &str, t0: &std::time::Instant| {
+            if std::env::var_os("RHEO_PROFILE").is_some() {
+                eprintln!("profile chat {stage}: {:?}", t0.elapsed());
+            }
+        };
         let body: Value = match serde_json::from_slice(&request.body) {
             Ok(value) => value,
             Err(error) => return json_error(400, &format!("invalid JSON: {error}")),
@@ -1249,6 +1255,7 @@ impl Server {
                 eprintln!("chat msg[{i}] role={role} {shape}");
             }
         }
+        chat_mark("parsed", &chat_t0);
         let session = session_id(&body);
         let mut documents = match self.documents(raw_messages) {
             Ok(documents) => documents,
@@ -1301,6 +1308,7 @@ impl Server {
                 save_last_documents(&self.host, &documents);
             }
         }
+        chat_mark("documents", &chat_t0);
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
         let mut catalog =
@@ -1469,6 +1477,7 @@ impl Server {
             .get("plain")
             .and_then(Value::as_bool)
             .unwrap_or(self.plain);
+        chat_mark("intent_done", &chat_t0);
         let reflect = !plain && !json_answer;
         let completion = match intent {
             // Constructed prose: rheo's own wording, so the writing book may
@@ -1508,6 +1517,12 @@ impl Server {
         documents: &[Document],
         json: bool,
     ) -> Result<Intent, String> {
+        let intent_t0 = std::time::Instant::now();
+        let profile_mark = |stage: &str, t0: &std::time::Instant| {
+            if std::env::var_os("RHEO_PROFILE").is_some() {
+                eprintln!("profile intent {stage}: {:?}", t0.elapsed());
+            }
+        };
         let prompt = last_user_content(messages).unwrap_or_default();
         // A tool result answers the turn that requested it. A newer user
         // message is a new turn, so an old tool result is not its answer.
@@ -1799,6 +1814,7 @@ impl Server {
         // A deterministic pragmatic turn is answered exactly as the CLI
         // answers it: calculation, unit conversion, and a code-file audit.
         // Everything else still falls to the exact-only boundary below.
+        profile_mark("pragmatic", &intent_t0);
         if let Some(outcome) = self.pragmatic(&user) {
             return Ok(match outcome {
                 Ok(text) => Intent::Observed(text),
@@ -1831,6 +1847,7 @@ impl Server {
                 rheo_host::improve::improve(&sentence).to_string(),
             ));
         }
+        profile_mark("simplify", &intent_t0);
         if let Some(outcome) = self.simplify_for_chat(&user, system_program.as_deref(), documents) {
             let outcome = outcome?;
             if let Some(saved_text) = outcome.try_explicit_save(&user)? {
@@ -1858,6 +1875,7 @@ impl Server {
                 }
             }
         }
+        profile_mark("direct_query", &intent_t0);
         if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
             let value = value?;
             if value.get("status").and_then(Value::as_str) == Some("unknown")
@@ -1906,6 +1924,7 @@ impl Server {
                 arguments: research_arguments(&name, &user),
             });
         }
+        profile_mark("before_form", &intent_t0);
         // A form request ("tell me a Rumi poem") retrieves an attested form —
         // a story, a fable — from the source, rather than querying for a
         // relation. Retrieval, never generation.
@@ -2878,7 +2897,11 @@ impl Server {
     fn form_answer(&self, prompt: &str) -> Result<String, String> {
         let request =
             rheo_host::form::request(prompt).ok_or_else(|| "not a form request".to_string())?;
+        let profile_t0 = std::time::Instant::now();
         let entries = rheo_library::enumerate().map_err(|error| format!("library: {error}"))?;
+        if std::env::var_os("RHEO_PROFILE").is_some() {
+            eprintln!("profile form_answer enumerate: {:?}", profile_t0.elapsed());
+        }
         // A subject word may name a source (`Rumi`) or the instance's own
         // words (`parrot`). Resolve the source first; the rest selects the
         // instance.
@@ -2916,6 +2939,13 @@ impl Server {
                 if !rheo_host::form::attests(&name, &request.form) {
                     continue;
                 }
+                // A fallback already found cannot be displaced by a later
+                // source the request does not name (`get_or_insert` below);
+                // only a named source can still win, and it returns at once.
+                // Scanning the rest is the expensive part of this loop.
+                if fallback.is_some() && matched.is_empty() {
+                    continue;
+                }
                 let text = if doc.is_text {
                     std::fs::read_to_string(&doc.text_path)
                         .map_err(|error| format!("{}: {error}", doc.text_path.display()))?
@@ -2940,6 +2970,9 @@ impl Server {
                     .filter(|word| !matched.contains(word))
                     .cloned()
                     .collect();
+                if std::env::var_os("RHEO_PROFILE").is_some() {
+                    eprintln!("profile form_answer doc {}: {:?}", doc.relpath, profile_t0.elapsed());
+                }
                 let Some((title, body)) = rheo_host::form::select(&text, &topic) else {
                     continue;
                 };
