@@ -1,0 +1,22 @@
+# domain-pack science
+# hash d1a364b30b2e6b3e
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred gained(entity, entity).
+pred greater(entity, entity).
+pred heavier(entity, entity).
+pred mass(entity, entity).
+pred same_mass(entity, entity).
+pred soil_loss(entity, entity).
+pred takes_from(entity, entity).
+rule @src("pack:science:8") heavier(?x, ?y) :- mass(?x, ?v), mass(?y, ?w), greater(?v, ?w).
+rule @src("pack:science:7") same_mass(?x, ?y) :- mass(?x, ?v), mass(?y, ?v).
+rule @src("pack:science:9") soil_loss(?s, ?v) :- gained(?t, ?v), takes_from(?t, ?s).

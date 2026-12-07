@@ -473,6 +473,82 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                     }
                 }
             }
+            "science" => {
+                if let Some(legs) = item.get("legs") {
+                    let legs: Vec<String> = legs
+                        .as_array()
+                        .expect("legs")
+                        .iter()
+                        .flat_map(|leg| {
+                            leg.as_array()
+                                .expect("leg")
+                                .iter()
+                                .map(|value| value.as_str().expect("leg number").to_string())
+                                .collect::<Vec<_>>()
+                        })
+                        .collect();
+                    let pairs: Vec<(&str, &str)> = legs
+                        .chunks(2)
+                        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+                        .collect();
+                    let average = rheo_reason::inquiry::average_speed(&pairs)
+                        .unwrap_or_else(|d| panic!("{id}: average failed: {d:?}"));
+                    assert_eq!(
+                        average,
+                        item["expected"]["average"].as_str().expect("average"),
+                        "{id}"
+                    );
+                } else if let Some(required) = item.get("required_return") {
+                    let speed = rheo_reason::inquiry::required_return_speed(
+                        required["distance"].as_str().expect("distance"),
+                        required["speed_out"].as_str().expect("speed_out"),
+                        required["target"].as_str().expect("target"),
+                    )
+                    .unwrap_or_else(|d| panic!("{id}: return speed failed: {d:?}"));
+                    assert_eq!(
+                        speed.as_deref(),
+                        item["expected"]["return_speed"].as_str(),
+                        "{id}"
+                    );
+                } else {
+                    let pack_file = item["pack"].as_str().expect("pack");
+                    let pack_text =
+                        std::fs::read_to_string(root.join("corpora/packs").join(pack_file))
+                            .unwrap_or_else(|_| panic!("{id}: pack {pack_file}"));
+                    let pack = DomainPack::parse(&pack_text).expect("science pack parses");
+                    let premises: Vec<(String, Vec<String>)> = item["premises"]
+                        .as_array()
+                        .expect("premises")
+                        .iter()
+                        .map(|row| {
+                            let row = row.as_array().expect("premise row");
+                            (
+                                row[0].as_str().expect("pred").to_string(),
+                                row[1]
+                                    .as_array()
+                                    .expect("premise args")
+                                    .iter()
+                                    .map(|arg| arg.as_str().expect("arg").to_string())
+                                    .collect(),
+                            )
+                        })
+                        .collect();
+                    let problem = AssignmentProblem {
+                        entities: Vec::new(),
+                        slots: Vec::new(),
+                        premises,
+                        constraints: Vec::new(),
+                    };
+                    let query = item["query"].as_str().expect("query");
+                    let proven = rheo_reason::inquiry::entails(&problem, &pack, query)
+                        .unwrap_or_else(|d| panic!("{id}: entailment failed: {d:?}"));
+                    assert_eq!(
+                        proven,
+                        item["expected"]["proven"].as_bool().expect("proven"),
+                        "{id}"
+                    );
+                }
+            }
             "affordance" => {
                 let Some(lexicon) = lexicon.as_ref() else {
                     if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
@@ -567,4 +643,5 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
         counts.get("linguistic").is_some_and(|n| *n >= 10),
         "{counts:?}"
     );
+    assert!(counts.get("science").is_some_and(|n| *n >= 9), "{counts:?}");
 }

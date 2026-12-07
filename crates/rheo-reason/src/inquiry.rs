@@ -989,6 +989,62 @@ pub fn check_witness(sentence: Option<&str>, constraints: &WitnessConstraints) -
     WitnessOutcome::Proven { words }
 }
 
+fn exact_positive(text: &str, what: &str) -> Result<rheo_math::Exact, Disconnect> {
+    let value = rheo_math::exact::parse(text).map_err(|error| Disconnect::OutOfBound {
+        detail: format!("{what} `{text}` is not an exact number: {error}"),
+    })?;
+    if value <= rheo_math::Exact::from_integer(0.into()) {
+        return Err(Disconnect::OutOfBound {
+            detail: format!("{what} must be positive, got `{text}`"),
+        });
+    }
+    Ok(value)
+}
+
+/// The exact average speed over legs `(distance, speed)`: total distance
+/// over total time, in exact rationals. The arithmetic mean of speeds is
+/// the average only when the legs take equal time — equal-distance legs
+/// measure the harmonic mean instead, and the misconception is stating
+/// one premise (the speeds) while silently assuming the other (the times).
+pub fn average_speed(legs: &[(&str, &str)]) -> Result<String, Disconnect> {
+    if legs.is_empty() {
+        return Err(Disconnect::OutOfBound {
+            detail: "an average speed needs at least one leg".into(),
+        });
+    }
+    let mut distance = rheo_math::Exact::from_integer(0.into());
+    let mut time = rheo_math::Exact::from_integer(0.into());
+    for (index, (leg_distance, leg_speed)) in legs.iter().enumerate() {
+        let d = exact_positive(leg_distance, &format!("leg {} distance", index + 1))?;
+        let v = exact_positive(leg_speed, &format!("leg {} speed", index + 1))?;
+        distance += d.clone();
+        time += d / v;
+    }
+    Ok(rheo_math::exact::format_exact(&(distance / time)))
+}
+
+/// The return speed a target round-trip average demands, exactly.
+/// `None` is the proven impossibility: the outbound leg already consumed
+/// the whole time budget, so no finite return speed reaches the target
+/// average (the return would have to be instantaneous, or faster than
+/// time). A misconception answered with a number is a wrong answer here.
+pub fn required_return_speed(
+    distance: &str,
+    speed_out: &str,
+    target_average: &str,
+) -> Result<Option<String>, Disconnect> {
+    let d = exact_positive(distance, "distance")?;
+    let v_out = exact_positive(speed_out, "outbound speed")?;
+    let target = exact_positive(target_average, "target average speed")?;
+    let zero = rheo_math::Exact::from_integer(0.into());
+    let total_time = d.clone() * rheo_math::Exact::from_integer(2.into()) / target;
+    let time_back = total_time - d.clone() / v_out;
+    if time_back <= zero {
+        return Ok(None);
+    }
+    Ok(Some(rheo_math::exact::format_exact(&(d / time_back))))
+}
+
 /// One option's admitted capability for a goal verb, with the lexicon span
 /// that admits it. Distance is the gloss-purpose distance the lexicon
 /// adapter measured; the engine chooses, the adapter only reports.
@@ -2414,6 +2470,39 @@ mod tests {
             next_for(check_witness(None, &constraints).disconnect().expect("gap")),
             NextStep::Question(_)
         ));
+    }
+
+    #[test]
+    fn average_speed_is_exact_and_the_impossible_return_is_none() {
+        // Equal distances: the harmonic mean, not the arithmetic 45.
+        assert_eq!(
+            average_speed(&[("60", "30"), ("60", "60")]).expect("equal distances"),
+            "40"
+        );
+        // Twin: equal times (2h each) — now the arithmetic mean is exact.
+        assert_eq!(
+            average_speed(&[("60", "30"), ("120", "60")]).expect("equal times"),
+            "45"
+        );
+        // A stopped leg never arrives: no average exists.
+        assert_eq!(
+            average_speed(&[("60", "0")]).map_err(|d| d.kind()),
+            Err("out_of_bound")
+        );
+        assert_eq!(
+            required_return_speed("60", "30", "40").expect("possible return"),
+            Some("60".to_string())
+        );
+        // Target 60 with the outbound leg taking the whole 2h budget: the
+        // return would have to be instantaneous — proven impossible.
+        assert_eq!(
+            required_return_speed("60", "30", "60").expect("impossible return"),
+            None
+        );
+        assert_eq!(
+            required_return_speed("60", "30", "90").expect("past-impossible return"),
+            None
+        );
     }
 
     fn all_guards() -> crate::egraph::Guards {
