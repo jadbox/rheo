@@ -2657,6 +2657,99 @@ mod tests {
         );
     }
 
+    #[test]
+    fn inquiry_answers_survive_permutation_renaming_and_repetition() {
+        // Fact order and repeat runs: identical outcome, byte for byte.
+        let mut shuffled = facts();
+        shuffled.reverse();
+        let first = common_kinds("raven", "crow", &facts(), 6);
+        assert_eq!(first, common_kinds("raven", "crow", &shuffled, 6));
+        assert_eq!(first, common_kinds("raven", "crow", &facts(), 6));
+        // Option order: the winner and the eliminated set do not move.
+        let pack = motion_pack(true, &[]);
+        let forward = ChoiceQuestion {
+            goal_phrase: "wash my car".into(),
+            options: vec!["walk".into(), "drive".into()],
+        };
+        let backward = ChoiceQuestion {
+            options: vec!["drive".into(), "walk".into()],
+            ..forward.clone()
+        };
+        let outcome = |q: &ChoiceQuestion| admissible_choice(q, &pack);
+        let (a, b) = (outcome(&forward), outcome(&backward));
+        let action = |o: &ChoiceOutcome| match o {
+            ChoiceOutcome::Admissible { action, .. } => action.clone(),
+            other => panic!("expected admissible, got {other:?}"),
+        };
+        assert_eq!(action(&a), "drive");
+        assert_eq!(action(&a), action(&b));
+        assert_eq!(a, outcome(&forward), "repeat runs are identical");
+        // Affordance option order does not change the winner.
+        let affordances = vec![
+            Affordance {
+                option: "knife".into(),
+                verb: "cut".into(),
+                distance: 0,
+                context: 0,
+                span: "oewn:knife".into(),
+            },
+            Affordance {
+                option: "spoon".into(),
+                verb: "cut".into(),
+                distance: 3,
+                context: 0,
+                span: "oewn:spoon".into(),
+            },
+        ];
+        let pick = |options: &[String]| action(&choose_by_affordance("cut", options, &affordances));
+        assert_eq!(
+            pick(&["knife".into(), "spoon".into()]),
+            pick(&["spoon".into(), "knife".into()])
+        );
+        // Entity order and entity names: the circle projection renames with
+        // the entities and does not move with their listing order.
+        let pack = orientation_pack();
+        let chain = circle_problem(false);
+        let expected =
+            projected_answers(&chain, &pack, "immediate_right_of(?x, alan)").expect("projection");
+        assert_eq!(
+            expected,
+            projected_answers(&chain, &pack, "immediate_right_of(?x, alan)")
+                .expect("repeat projection")
+        );
+        let mut reordered = chain.clone();
+        reordered.entities.reverse();
+        assert_eq!(
+            projected_answers(&reordered, &pack, "immediate_right_of(?x, alan)")
+                .expect("reordered projection"),
+            expected
+        );
+        let rename = |text: &str| {
+            text.replace("alan", "maya")
+                .replace("bob", "nina")
+                .replace("colin", "omar")
+                .replace("dave", "paul")
+                .replace("emily", "rosa")
+        };
+        let renamed = AssignmentProblem {
+            entities: chain.entities.iter().map(|e| rename(e)).collect(),
+            slots: chain.slots.clone(),
+            premises: chain.premises.clone(),
+            constraints: chain
+                .constraints
+                .iter()
+                .map(|(pred, args)| (pred.clone(), args.iter().map(|a| rename(a)).collect()))
+                .collect(),
+        };
+        assert_eq!(
+            projected_answers(&renamed, &pack, &rename("immediate_right_of(?x, alan)"))
+                .expect("renamed projection"),
+            ["nina".to_string()]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+        );
+    }
+
     fn all_guards() -> crate::egraph::Guards {
         crate::egraph::Guards {
             stable_sort: true,
