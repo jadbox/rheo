@@ -350,9 +350,11 @@ pub fn story(text: &str, title: &str) -> Option<(String, String)> {
 /// source: ligature glyphs set as their own word (`ﬂ ew` -> `flew`), a
 /// drop-cap initial split from its word (`T here` / `T\n\nwo` -> `There` /
 /// `Two`), and — for prose bodies only — typeset line wraps reflowed into
-/// paragraphs separated by one blank line, with a word hyphenated at a
-/// wrap rejoined when the continuation is lowercase. Verse keeps its
-/// lines. `A`/`I` openings never heal: the letter is a complete word.
+/// double-spaced paragraphs, with a word hyphenated at a wrap rejoined when
+/// the continuation is lowercase, and a short terminator-final line before
+/// a capitalized next line read as a paragraph end (the extraction kept
+/// the wraps but lost the blank lines). Verse keeps its lines. `A`/`I`
+/// openings never heal: the letter is a complete word.
 fn heal_form_body(body: &str) -> String {
     let expanded = expand_ligatures(body);
     let healed = heal_drop_cap(&expanded);
@@ -437,9 +439,19 @@ fn reflow(body: &str) -> String {
         out.push_str(paragraph);
         paragraph.clear();
     }
+    let lines: Vec<&str> = body.lines().collect();
+    // Typeset measure: wrapped lines fill the column; a paragraph's last
+    // line is short. Some extractions lose every blank-line break but keep
+    // the wraps, so a short terminator-final line before a capitalized
+    // next line is an attested paragraph end (layout, not invention).
+    let width = lines
+        .iter()
+        .map(|line| line.trim().chars().count())
+        .max()
+        .unwrap_or(0);
     let mut out = String::new();
     let mut paragraph = String::new();
-    for line in body.lines() {
+    for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             flush(&mut out, &mut paragraph);
@@ -455,6 +467,27 @@ fn reflow(body: &str) -> String {
                 paragraph.push(' ');
             }
             paragraph.push_str(trimmed);
+        }
+        let count = trimmed.chars().count();
+        let layout_end = width >= 20
+            && count * 100 <= width * 85
+            && trimmed
+                .trim_end_matches(['”', '’', '"', '\'', ')', ']'])
+                .chars()
+                .last()
+                .is_some_and(|ch| matches!(ch, '.' | '?' | '!'));
+        if layout_end
+            && lines[index + 1..]
+                .iter()
+                .find(|next| !next.trim().is_empty())
+                .is_some_and(|next| {
+                    next.trim()
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch.is_uppercase() || matches!(ch, '“' | '"'))
+                })
+        {
+            flush(&mut out, &mut paragraph);
         }
     }
     flush(&mut out, &mut paragraph);
@@ -653,6 +686,27 @@ merchant owned a parrot.
         );
         assert!(!body.contains("Angel of Death"), "{body}");
         assert!(!body.contains("Solomon held"), "{body}");
+    }
+
+    #[test]
+    fn a_short_final_line_is_a_paragraph_end() {
+        // Wrapped typeset lines run to the measure (73–78 here); paragraph
+        // final lines are short (35, 59). A full-width line ending in `.`
+        // before a capitalized sentence is a wrap, not a break.
+        let text = "=== page 1 ===\nThe Parrot and the Grocer\n\nA grocer owned a handsome green parrot who sang sweetly all day long in\nthe shop and spoke most eloquently with every customer who came in daily.\nHe kept careful watch over the little shop from dawn until lamps were lit\nat nightfall every day of the week.\nOne day a cat suddenly ran into the shop chasing a mouse straight through\nthe door and knocked the almond oil bottles from the shelf.\nThe grocer returned at noon to find the floor slippery with oil and the parrot\nperching guiltily in the corner beside the broken glass.\n";
+        let (_, body) = story(text, "The Parrot and the Grocer").expect("story");
+        assert!(
+            body.contains("came in daily. He kept careful watch"),
+            "full-width wrap kept as one paragraph: {body}"
+        );
+        assert!(
+            body.contains("were lit at nightfall every day of the week.\n\n\nOne day a cat"),
+            "short final line breaks: {body}"
+        );
+        assert!(
+            body.contains("from the shelf.\n\n\nThe grocer returned"),
+            "second short final line breaks: {body}"
+        );
     }
 
 }
