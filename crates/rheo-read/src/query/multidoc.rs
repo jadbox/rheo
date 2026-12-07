@@ -538,6 +538,16 @@ pub fn verify_certificate(
     }
 }
 
+/// A witness document's display name: the file's basename, so a scope
+/// answer names books instead of repeating absolute paths per row. The
+/// full id stays in the JSON/certificate projections.
+fn display_document(id: &str) -> String {
+    std::path::Path::new(id)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| id.to_string())
+}
+
 impl fmt::Display for ScopeReply {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (indexed, total) = self.coverage();
@@ -610,7 +620,7 @@ impl fmt::Display for ScopeReply {
                         formatter,
                         "  - {} — {} p{} [{}]",
                         quote,
-                        witness.document,
+                        display_document(&witness.document),
                         witness.page,
                         witness.tier.label()
                     )?;
@@ -646,7 +656,7 @@ impl fmt::Display for ScopeReply {
                     writeln!(
                         formatter,
                         "  - {} p{} — {} [{}]",
-                        witness.document,
+                        display_document(&witness.document),
                         witness.page,
                         witness.sentence,
                         witness.tier.label()
@@ -677,7 +687,7 @@ impl fmt::Display for ScopeReply {
                     writeln!(
                         formatter,
                         "  - {} p{}–p{} — {} [{}]",
-                        witness.document,
+                        display_document(&witness.document),
                         witness.page,
                         witness.range_end,
                         witness.sentence,
@@ -701,14 +711,14 @@ impl fmt::Display for ScopeReply {
                 let documents = if self.members.len() <= 3 {
                     self.members
                         .iter()
-                        .map(|member| member.id.as_str())
+                        .map(|member| display_document(&member.id))
                         .collect::<Vec<_>>()
                         .join(" vs ")
                 } else {
                     format!(
                         "{} vs {} … and {} more documents",
-                        self.members[0].id,
-                        self.members[1].id,
+                        display_document(&self.members[0].id),
+                        display_document(&self.members[1].id),
                         self.members.len() - 2
                     )
                 };
@@ -724,14 +734,14 @@ impl fmt::Display for ScopeReply {
                     writeln!(
                         formatter,
                         "only in {}: {}",
-                        member.id,
+                        display_document(&member.id),
                         member.witnesses.len()
                     )?;
                     for witness in member.witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
                         writeln!(
                             formatter,
                             "  - {} p{} — {}",
-                            witness.document,
+                            display_document(&witness.document),
                             witness.page,
                             plugin_api::compact_quote(&witness.sentence)
                         )?;

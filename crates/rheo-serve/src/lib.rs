@@ -1966,8 +1966,9 @@ impl Server {
                 }
             });
         }
-        // A term comparison over the configured scope would fold every
-        // book; the ranked library entry answers it as one document.
+        // A term comparison or profile match over the configured scope
+        // would fold every book; the ranked library entry answers it as
+        // one document.
         if documents.is_empty()
             && target.is_none()
             && let Some(scope) = self.term_comparison_scope(question)
@@ -5321,12 +5322,17 @@ impl Server {
     }
 
     /// A term comparison (`difference between the liver and the kidney`)
-    /// names two terms, not documents: the ranked library entry is the
-    /// document, even when a reader scope is configured. Folding it over
-    /// every configured book answers a document-comparison question nobody
-    /// asked, at scope-fold cost.
+    /// or a profile match (`what diseases does this person most likely
+    /// have?`) names terms/findings, not documents: the ranked library
+    /// entry is the document, even when a reader scope is configured.
+    /// Folding either over every configured book answers a
+    /// document-comparison question nobody asked, at scope-fold cost,
+    /// aggregating per-book fallback passages into noise.
     fn term_comparison_scope(&self, question: &str) -> Option<LibraryScope> {
-        if !self.host.library_enabled() || !routes_as_term_comparison(question) {
+        if !self.host.library_enabled()
+            || !(routes_as_term_comparison(question)
+                || rheo_read::query::is_profile_match_question(question))
+        {
             return None;
         }
         rheo_library::resolve_question(&rheo_library::retrieval_hint(question), 5)
@@ -5569,6 +5575,10 @@ mod tests {
         ] {
             assert!(!routes_as_term_comparison(question), "{question}");
         }
+        // Profile matches route the same way, via the reader's own cue.
+        assert!(rheo_read::query::is_profile_match_question(
+            "A patient has fever and cough. What two diseases does this person most likely have?"
+        ));
     }
 
     #[test]

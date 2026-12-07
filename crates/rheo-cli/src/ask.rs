@@ -2719,6 +2719,11 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         )?;
         reply.support_profile = Some(rheo_reason::support::SupportProfile::english());
         reply.retry_support();
+        if Path::new(&options.document).is_file() {
+            reply.source = Path::new(&options.document)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+        }
         let answered = !matches!(
             reply.outcome(),
             rheo_read::query::Outcome::Unknown | rheo_read::query::Outcome::Refused
@@ -5415,6 +5420,17 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             eprintln!("refused: {problem}");
         }
         return Ok(1);
+    }
+    let discovery_trimmed = String::from_utf8_lossy(&output.stdout)
+        .trim_start()
+        .to_string();
+    if !json
+        && Path::new(&document).is_file()
+        && !discovery_trimmed.starts_with("refused:")
+        && !discovery_trimmed.starts_with("unknown:")
+        && let Some(name) = Path::new(&document).file_name()
+    {
+        println!("source: {}", name.to_string_lossy());
     }
     std::io::stdout()
         .write_all(&output.stdout)

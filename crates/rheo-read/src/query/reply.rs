@@ -28,6 +28,9 @@ pub struct Reply {
     pub polar: bool,
     /// Candidate replacements and dropped unsupported rows.
     pub retries: Vec<String>,
+    /// The document this answer came from, naming its source in the
+    /// transcript. `None` keeps the historical rendering byte-identical.
+    pub source: Option<String>,
 }
 
 /// A page range the question was restricted to, with the name it was asked by.
@@ -126,6 +129,7 @@ impl Reply {
             support_profile: None,
             polar: false,
             retries: Vec::new(),
+            source: None,
         }
     }
 
@@ -875,6 +879,11 @@ impl fmt::Display for Reply {
         if self.verdict.headed() {
             writeln!(formatter, "question: {}", self.question)?;
         }
+        if let Some(source) = &self.source
+            && !matches!(self.verdict, Verdict::Unknown(_) | Verdict::Refused(_))
+        {
+            writeln!(formatter, "source: {source}")?;
+        }
         write!(formatter, "{}", self.verdict)?;
         for note in &self.notes {
             writeln!(formatter, "note: {note}")?;
@@ -962,7 +971,7 @@ impl fmt::Display for Verdict {
                 }
                 if !evidence.is_empty() {
                     writeln!(formatter, "evidence:")?;
-                    write_rows(formatter, evidence)?;
+                    write_rows_capped(formatter, evidence, 6)?;
                 }
                 Ok(())
             }
@@ -1241,16 +1250,45 @@ impl fmt::Display for Verdict {
     }
 }
 
+/// A quoted row sentence, cut at a word boundary past the cap so a long
+/// entry does not become a wall in the transcript. The row's full text
+/// stays in the JSON projection.
+fn row_text(sentence: &str) -> String {
+    const MAX_ROW_CHARS: usize = 320;
+    if sentence.chars().count() <= MAX_ROW_CHARS {
+        return sentence.to_string();
+    }
+    let mut cut: String = sentence.chars().take(MAX_ROW_CHARS).collect();
+    if let Some(at) = cut.rfind(' ') {
+        cut.truncate(at);
+    }
+    cut.push('\u{2026}');
+    cut
+}
+
 fn write_rows(formatter: &mut fmt::Formatter<'_>, rows: &[Row]) -> fmt::Result {
     for row in rows {
         writeln!(
             formatter,
             "  - {} — p{} — \"{}\"",
-            row.label, row.page, row.sentence
+            row.label,
+            row.page,
+            row_text(&row.sentence)
         )?;
         if let Some(proof) = &row.proof {
             writeln!(formatter, "    proof: {proof}")?;
         }
+    }
+    Ok(())
+}
+
+/// Evidence is corroboration, not the answer: show the first few rows and
+/// count the rest, in the wording the scope rendering already uses.
+fn write_rows_capped(formatter: &mut fmt::Formatter<'_>, rows: &[Row], max: usize) -> fmt::Result {
+    let shown = rows.len().min(max);
+    write_rows(formatter, &rows[..shown])?;
+    if rows.len() > shown {
+        writeln!(formatter, "  ... {} more cited", rows.len() - shown)?;
     }
     Ok(())
 }

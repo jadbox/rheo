@@ -2416,7 +2416,11 @@ fn profile_match(
     let rows = listed
         .iter()
         .map(|scored| Row {
-            label: scored.display.clone(),
+            label: format!(
+                "{} — findings: {}",
+                scored.display,
+                scored.matched.join(", ")
+            ),
             page: scored.page,
             sentence: clean(&scored.sentence),
             proof: Some(rheo_reason::reader_cert::source_proof(
@@ -2432,14 +2436,6 @@ fn profile_match(
             rows,
         },
     );
-    for scored in &listed {
-        reply.notes.push(format!(
-            "{}: attested findings {} ({})",
-            scored.display,
-            scored.matched.join(", "),
-            scored.matched.len()
-        ));
-    }
     if tied_at_cut {
         reply
             .notes
@@ -7117,7 +7113,7 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("pneumonia"), "{rendered}");
         assert!(
-            rendered.contains("attested findings fever, cough, chest pain (3)"),
+            rendered.contains("findings: fever, cough, chest pain"),
             "{rendered}"
         );
         assert!(
@@ -7137,7 +7133,7 @@ mod tests {
         .expect("negated profile");
         let rendered = negated.to_string();
         assert!(
-            rendered.contains("attested findings cough, chest pain (2)"),
+            rendered.contains("findings: cough, chest pain"),
             "{rendered}"
         );
         // Findings attested nowhere refuse by name.
