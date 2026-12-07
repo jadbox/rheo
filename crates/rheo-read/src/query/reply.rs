@@ -935,6 +935,7 @@ impl fmt::Display for Verdict {
                     if (exact_subject
                         || (term.contains(' ') && super::definiendum(&claim.subject, term)))
                         && !naming
+                        && super::definitional_sentence(&claim.sentence, term)
                     {
                         writeln!(
                             formatter,
@@ -1344,8 +1345,8 @@ mod tests {
             "naming sentence must not be re-dressed: {rendered}"
         );
         assert!(
-            rendered.contains("definition: goroutine = responsible"),
-            "{rendered}"
+            !rendered.contains("definition: goroutine = responsible"),
+            "a property sentence about a subtype is not the definition: {rendered}"
         );
         assert!(
             !rendered.contains("definition: program starts"),

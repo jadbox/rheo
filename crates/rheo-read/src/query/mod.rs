@@ -205,6 +205,11 @@ pub fn reply_with_plugins(
         && clause::candidate_entity(index, &entity).is_none()
         && clause::given_name_candidates(index, &entity).is_empty()
     {
+        if let Some(document) = document
+            && let Some(reply) = title_author_reply(question, document)
+        {
+            return Ok(reply.at(answer_scope));
+        }
         let suggestions = entity_suggestions(index, &entity);
         let hint = if suggestions.is_empty() {
             String::new()
@@ -270,7 +275,7 @@ pub fn reply_with_plugins(
             },
         },
         Shape::First => first(&text, index, graph, wordnet),
-        Shape::Entity => who_is(&text, index, graph, wordnet),
+        Shape::Entity => who_is(&text, index, graph, wordnet, document),
         Shape::About => {
             if let Some(term) = what_noun_are(&lower) {
                 about_term(&text, &term, index, document, &answer_scope, wordnet)
@@ -821,9 +826,18 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     {
         return Shape::Aggregate;
     }
-    if ["who is ", "who was ", "who are ", "who were "]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    if [
+        "who is ",
+        "who was ",
+        "who are ",
+        "who were ",
+        "who wrote ",
+        "who writes ",
+        "who write ",
+        "who authored ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
     {
         return Shape::Entity;
     }
@@ -3224,13 +3238,141 @@ fn how_to_all_content(
 
 /// `who is X`: the document's own entity, its type, and where it appears.
 /// A relation question (`who is possessed`) keeps the event path.
+/// The title-page author reply shared by the early entity gate and
+/// `who_is`: an author question about a named work whose title was
+/// never indexed as an entity, answered from the book's own title page.
+fn title_author_reply(question: &str, document: &str) -> Option<Reply> {
+    let tokens = tokenize(&question.to_lowercase());
+    if !tokens.iter().any(|t| {
+        matches!(
+            t.as_str(),
+            "wrote" | "written" | "write" | "writes" | "author"
+        )
+    }) {
+        return None;
+    }
+    let title_tokens: Vec<&str> = tokens
+        .iter()
+        .map(|t| t.as_str())
+        .filter(|t| {
+            !matches!(
+                *t,
+                "who"
+                    | "wrote"
+                    | "written"
+                    | "write"
+                    | "writes"
+                    | "author"
+                    | "by"
+                    | "the"
+                    | "a"
+                    | "an"
+                    | "is"
+                    | "was"
+            )
+        })
+        .collect();
+    if title_tokens.len() < 2 {
+        return None;
+    }
+    let title = title_tokens.join(" ");
+    let (page, author) = title_page_author(document, &title)?;
+    let mut reply = Reply::new(
+        question,
+        Verdict::Known(EntityView {
+            label: title.clone(),
+            kind: "work".to_string(),
+            total: 1,
+            omitted: 0,
+            mentions: vec![(page, author.clone())],
+            composed: Some(format!("{} was written by {}", title_case(&title), author)),
+        }),
+    );
+    reply.notes.push("from the book's title page".to_string());
+    Some(reply)
+}
+
+/// The author a title page states: the first byline-shaped line after
+/// the title line (name tokens only, initials allowed, `and`/`&`
+/// joining), within the opening pages. Subtitles and imprints are
+/// lowercase prose and never match the byline shape.
+fn title_page_author(document: &str, title: &str) -> Option<(usize, String)> {
+    let wanted: Vec<String> = tokenize(&title.to_lowercase());
+    if wanted.is_empty() {
+        return None;
+    }
+    let clean = |token: &str| -> String {
+        token
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+            .to_lowercase()
+    };
+    let byline_token = |token: &str| -> bool {
+        let word = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+        // A bare single letter (`R`, a publisher's device) ends the run;
+        // initials keep their dot (`D.`, `B.J.`).
+        word == "and"
+            || word == "&"
+            || (word.chars().next().is_some_and(|c| c.is_uppercase())
+                && (word.len() >= 2 || token.ends_with('.')))
+    };
+    for page in crate::reader::pages(document).into_iter().take(6) {
+        let tokens: Vec<&str> = page.text.split_whitespace().collect();
+        let folded: Vec<String> = tokens.iter().map(|t| clean(t)).collect();
+        let Some(at) = folded
+            .windows(wanted.len())
+            .position(|window| window == wanted.as_slice())
+        else {
+            continue;
+        };
+        // Scan the token stream after the title for the first byline run:
+        // OCR joins the title page into paragraphs, so lines cannot be
+        // trusted to carry the byline alone.
+        let mut run: Vec<&str> = Vec::new();
+        for token in tokens.iter().skip(at + wanted.len()).take(60) {
+            if byline_token(token) {
+                run.push(token);
+            } else {
+                if run.len() >= 2 && run.iter().any(|t| t.trim_matches('.').len() >= 3) {
+                    return Some((page.number, run.join(" ")));
+                }
+                run.clear();
+            }
+        }
+        if run.len() >= 2 && run.iter().any(|t| t.trim_matches('.').len() >= 3) {
+            return Some((page.number, run.join(" ")));
+        }
+        return None;
+    }
+    None
+}
+
+fn title_case(title: &str) -> String {
+    title
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn who_is(
     question: &str,
     index: &IndexReport,
     graph: &GraphReport,
     wordnet: &WordNet,
+    document: Option<&str>,
 ) -> Result<Reply, String> {
     let tokens = tokenize(&question.to_lowercase());
+    if let Some(document) = document
+        && let Some(reply) = title_author_reply(question, document)
+    {
+        return Ok(reply);
+    }
     if clause::kind_of_question(&tokens, graph, wordnet).is_some() {
         return intersection(question, index, graph, wordnet);
     }
@@ -4554,10 +4696,12 @@ fn add_definition_candidate(
             mut claims,
             mut evidence,
         } => {
-            if !claims
-                .iter()
-                .any(|claim| claim.page == candidate.page && claim.sentence == candidate.sentence)
-            {
+            let same_sentence = |a: &str, b: &str| {
+                a.split_whitespace().collect::<Vec<_>>() == b.split_whitespace().collect::<Vec<_>>()
+            };
+            if !claims.iter().any(|claim| {
+                claim.page == candidate.page && same_sentence(&claim.sentence, &candidate.sentence)
+            }) {
                 // Insert in sorted position (exact subject, then page),
                 // not blindly first: a candidate about a subtype must not
                 // outrank the term's own definition.
@@ -5655,6 +5799,19 @@ mod tests {
             let rendered = reply.to_string();
             assert!(!rendered.contains("no: the document denies"), "{rendered}");
         }
+    }
+
+    #[test]
+    fn a_title_page_author_answers_who_wrote_the_book() {
+        let document = "=== page 1 ===\nD. BOHM & B.J. HILEY\n\n=== page 2 ===\nThe undivided universe\n\nAn ontological interpretation of quantum\ntheory\n\nD. Bohm and B.J. Hiley\n\nR\n\nLondon and New York\n";
+        let reply = title_author_reply("who wrote The Undivided Universe?", document)
+            .expect("title page author");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("was written by D. Bohm"), "{rendered}");
+        assert!(title_author_reply("who is Paul Atreides?", document).is_none());
+        let (page, author) = title_page_author(document, "undivided universe").expect("author");
+        let _ = page;
+        assert_eq!(author, "D. Bohm and B.J. Hiley");
     }
 
     #[test]

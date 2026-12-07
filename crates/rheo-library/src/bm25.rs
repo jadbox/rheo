@@ -97,6 +97,41 @@ pub fn query_ranked(
         .filter(|s| s.score > 0.0)
         .map(|s| (s.id, s.score))
         .collect();
+    // Title tokens are evidence too: a question naming the work itself
+    // ("who wrote The Undivided Universe?") must find that book even when
+    // other books discuss it more often. Quadratic in matched title tokens.
+    const TITLE_STOP: [&str; 8] = ["who", "wrote", "what", "the", "is", "a", "an", "of"];
+    let query_tokens: std::collections::BTreeSet<String> = query
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| token.len() >= 3 && !TITLE_STOP.contains(token))
+        .map(str::to_string)
+        .collect();
+    let title_hits = |relpath: &str| -> f32 {
+        let stem = std::path::Path::new(relpath)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or(relpath);
+        stem.to_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|token| query_tokens.contains(*token))
+            .count() as f32
+    };
+    for (relpath, score) in &mut scored {
+        let hits = title_hits(relpath);
+        *score += hits * hits * 5.0;
+    }
+    // A title match with no content overlap still enters the ranking.
+    let ranked_ids: std::collections::BTreeSet<String> =
+        scored.iter().map(|(relpath, _)| relpath.clone()).collect();
+    for record in records {
+        if !ranked_ids.contains(record.relpath.as_str()) {
+            let hits = title_hits(&record.relpath);
+            if hits > 0.0 {
+                scored.push((record.relpath.clone(), hits * hits * 5.0));
+            }
+        }
+    }
     // `matches` sorts by score only. Make ties deterministic.
     scored.sort_by(|a, b| {
         b.1.partial_cmp(&a.1)
@@ -154,6 +189,33 @@ mod tests {
         };
         let ranked = query_ranked(&records, "ownership memory rules", &config, 5);
         assert_eq!(ranked.first().map(|(r, _)| r.as_str()), Some("rust.txt"));
+    }
+
+    #[test]
+    fn a_title_match_beats_content_mentions() {
+        let avgdl = 16.0;
+        let records = vec![
+            record(
+                "books/The_Undivided_universe.pdf",
+                "Bohm discusses wholeness and enfoldment at length",
+                avgdl,
+            ),
+            record(
+                "books/hiley.pdf",
+                "Bohm wrote about the undivided universe and Bohm wrote more",
+                avgdl,
+            ),
+        ];
+        let config = EmbedderConfig {
+            avgdl,
+            ..EmbedderConfig::default()
+        };
+        let ranked = query_ranked(&records, "who wrote The Undivided Universe?", &config, 5);
+        assert_eq!(
+            ranked.first().map(|(r, _)| r.as_str()),
+            Some("books/The_Undivided_universe.pdf"),
+            "{ranked:?}"
+        );
     }
 
     #[test]
