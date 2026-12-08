@@ -58,7 +58,7 @@ fn is_blob_law(node: &CoreIR) -> bool {
     match &node.node {
         Node::Law(inner) => {
             let body = inner.body.key();
-            body.matches(' ').count() >= 6 || body.len() > 80
+            body.matches(' ').count() >= 3 || body.len() > 48
         }
         _ => false,
     }
@@ -176,12 +176,31 @@ fn extracted_spec(
 /// The laws one doc sentence states: guard extraction first (the
 /// conditional decomposition natural doc prose needs), then the mechanism
 /// projector. Deduplicated by full law key, order preserved.
-fn sentence_law_nodes(sentence: &str, label: &str) -> Vec<CoreIR> {
+/// Drop predicate effects whose subject is not the judged function/file:
+/// definitional prose about a concept ("a target is a row") states no law
+/// about this body, so it is out of scope here, not drift.
+fn subject_scoped(spec: &mut rheo_reason::spec::Spec, expected: Option<&str>) {
+    let Some(expected) = expected else { return };
+    let expected = rheo_reason::adapter::ident(expected);
+    spec.effects.retain(|effect| {
+        effect.kind != "predicate"
+            || rheo_reason::adapter::ident(&effect.subject)
+                .split('_')
+                .any(|token| token == expected)
+    });
+}
+
+fn sentence_law_nodes(
+    sentence: &str,
+    label: &str,
+    expected: Option<&str>,
+) -> Vec<CoreIR> {
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
         if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-            && let Some(spec) = extracted_spec(label, &ext, &is_verb)
+            && let Some(mut spec) = extracted_spec(label, &ext, &is_verb)
         {
+            subject_scoped(&mut spec, expected);
             let nodes = laws_from_spec(&spec);
             if !nodes.is_empty() {
                 return nodes;
@@ -189,16 +208,19 @@ fn sentence_law_nodes(sentence: &str, label: &str) -> Vec<CoreIR> {
         }
     }
     match rheo_reason::spec::project_prose(label, sentence) {
-        Ok(spec) => laws_from_spec(&spec),
+        Ok(mut spec) => {
+            subject_scoped(&mut spec, expected);
+            laws_from_spec(&spec)
+        }
         Err(_) => Vec::new(),
     }
 }
 
-fn doc_law_nodes(doc: &str, label: &str) -> Vec<CoreIR> {
+fn doc_law_nodes(doc: &str, label: &str, expected: Option<&str>) -> Vec<CoreIR> {
     let mut nodes: Vec<CoreIR> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for sentence in spec_sentences(doc) {
-        for node in sentence_law_nodes(&sentence, label) {
+        for node in sentence_law_nodes(&sentence, label, expected) {
             if seen.insert(node.key()) {
                 nodes.push(node);
             }
@@ -217,7 +239,7 @@ enum DocClaim {
     Pred { condition: String, value: bool },
 }
 
-fn sentence_claims(sentence: &str, label: &str) -> Vec<DocClaim> {
+fn sentence_claims(sentence: &str, label: &str, expected: Option<&str>) -> Vec<DocClaim> {
     let mut claims = Vec::new();
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
@@ -232,25 +254,46 @@ fn sentence_claims(sentence: &str, label: &str) -> Vec<DocClaim> {
             }
         }
     }
-    let nodes = sentence_law_nodes(sentence, label);
+    let nodes = sentence_law_nodes(sentence, label, expected);
     if !nodes.is_empty() {
         claims.push(DocClaim::Laws(nodes));
     }
     claims
 }
 
-fn doc_claims(doc: &str, label: &str) -> Vec<DocClaim> {
+fn doc_claims(doc: &str, label: &str, expected: Option<&str>) -> Vec<DocClaim> {
     spec_sentences(doc)
         .iter()
-        .flat_map(|sentence| sentence_claims(sentence, label))
+        .flat_map(|sentence| sentence_claims(sentence, label, expected))
         .collect()
+}
+
+/// The laws a body sentence states: the mechanism projector first, then
+/// the same guard extraction the doc side gets — early-return and
+/// conditional bodies explain to sentences the mechanism projector reads
+/// as quotes, but whose condition/message decomposition is still stated.
+fn body_sentence_laws(sentence: &str) -> Vec<CoreIR> {
+    if let Ok(spec) = rheo_reason::spec::project_prose("body", sentence) {
+        let laws = laws_from_spec(&spec);
+        if !laws.is_empty() {
+            return laws;
+        }
+    }
+    if let Some(forms) = verb_forms() {
+        let is_verb = |word: &str| forms.contains(word);
+        if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+            && let Some(spec) = extracted_spec("body", &ext, &is_verb)
+        {
+            return laws_from_spec(&spec);
+        }
+    }
+    Vec::new()
 }
 
 fn body_laws(text: &str, name: &str) -> Option<Vec<CoreIR>> {
     let slice = rheo_reason::code_source::function_slice(text, name)?;
     let sentence = rheo_rust::code_prose::explain_function(slice).ok()?;
-    let spec = rheo_reason::spec::project_prose("body", &sentence).ok()?;
-    Some(laws_from_spec(&spec))
+    Some(body_sentence_laws(&sentence))
 }
 
 /// Judge one doc's claims against a body's laws and returned predicate.
@@ -411,7 +454,7 @@ pub fn report(dir: &Path) -> DriftReport {
         };
         let mut file_body: Vec<CoreIR> = Vec::new();
         for located in &fns {
-            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite);
+            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(&located.name));
             if claims.is_empty() {
                 judge_claims(
                     &located.name,
@@ -448,7 +491,7 @@ pub fn report(dir: &Path) -> DriftReport {
                 }
             }
             let cite = format!("{}:1", path.display());
-            let claims = doc_claims(&doc.replace('\n', " "), &cite);
+            let claims = doc_claims(&doc.replace('\n', " "), &cite, path.file_stem().and_then(|s| s.to_str()));
             judge_claims("(file)", &cite, &cite, &claims, &union, None, &mut report);
         }
     }
@@ -526,8 +569,7 @@ fn body_sentence(text: &str, name: &str) -> Result<(String, Vec<CoreIR>), String
     let slice = rheo_reason::code_source::function_slice(text, name)
         .ok_or_else(|| format!("`{name}` is not a function in the file"))?;
     let sentence = rheo_rust::code_prose::explain_function(slice)?;
-    let spec = rheo_reason::spec::project_prose("body", &sentence)?;
-    Ok((sentence, laws_from_spec(&spec)))
+    Ok((sentence.clone(), body_sentence_laws(&sentence)))
 }
 
 /// The doc sentences that drift in supplied text: a sentence whose laws the
@@ -549,7 +591,7 @@ fn drifting_sentences_text(
     let (body_sentence, body) = body_sentence(text, name)?;
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite));
+        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
         if !nodes.is_empty()
             && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported)
         {
@@ -610,7 +652,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let mut kept: Vec<String> = Vec::new();
     let mut replaced = false;
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite));
+        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
         let drifts = !nodes.is_empty()
             && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported);
         if drifts {
@@ -625,7 +667,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     }
     let rebuilt = kept.join(" ");
     // The rebuilt comment must now state only laws the body states.
-    let nodes = unblobbed(&doc_law_nodes(&rebuilt, &located.doc_cite));
+    let nodes = unblobbed(&doc_law_nodes(&rebuilt, &located.doc_cite, Some(name)));
     if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported) {
         return Err("the rebuilt comment still drifts; refused".to_string());
     }
@@ -678,7 +720,7 @@ pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     if let Ok((_, located)) = locate_one(file, name) {
-        let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite);
+        let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
         if let Ok((_, body)) = body_sentence(&text, name) {
             let body_pred = rheo_reason::contract::returned_predicate(&text, name);
             judge_claims(
@@ -931,7 +973,7 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
     let mut probe = DriftReport::default();
     for name in &names {
         if let Ok(located) = locate_one_text(&cur, file, name) {
-            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite);
+            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
             if let Ok((_, body)) = body_sentence(&cur, name) {
                 let body_pred = rheo_reason::contract::returned_predicate(&cur, name);
                 judge_claims(
