@@ -6,7 +6,7 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
-    Effect, Generated, Spec, bridge_relation, declared_signature, ident,
+    ComposedSpec, Effect, Generated, Spec, bridge_relation, declared_signature, ident,
     identifier as is_identifier, literal_kind, normalize_mechanism, plain_ident, project_prose,
     render_prose, slot_name, state_guard, state_name, type_kind,
 };
@@ -2533,6 +2533,106 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         ));
     }
     Ok(made)
+}
+
+/// PascalCase the subject for its struct spelling: `compiler` -> `Compiler`.
+fn struct_name(subject: &str) -> String {
+    subject
+        .split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+/// Compose clause specs about one subject into one program: a marker struct
+/// plus an `impl` block whose associated functions are the clause bodies
+/// verbatim (each clause synthesized by the one clause law, then seated),
+/// and one generated test per clause. A clause that refuses, or two clauses
+/// naming the same method, refuses the whole composition by name.
+pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
+    let subject = ident(&composed.subject);
+    let ty = struct_name(&subject);
+    let mut methods: Vec<String> = Vec::new();
+    let mut tests: Vec<String> = Vec::new();
+    let mut bodies: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for (index, spec) in composed.clauses.iter().enumerate() {
+        let made = synth_with(spec, None)
+            .map_err(|error| format!("clause {}: {error}", index + 1))?;
+        if seen.contains(&made.name) {
+            return Err(format!(
+                "clause {} repeats method `{}`",
+                index + 1,
+                made.name
+            ));
+        }
+        seen.push(made.name.clone());
+        let (head, tail) = match made.source.split_once("\n#[cfg(test)]") {
+            Some((head, tail)) => (head, tail),
+            None => (made.source.as_str(), ""),
+        };
+        let seated = head
+            .trim_end()
+            .lines()
+            .map(|line| {
+                if line.is_empty() {
+                    line.to_string()
+                } else {
+                    format!("    {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        methods.push(seated);
+        let names = [made.name.clone(), format!("{}_period", made.name)];
+        let asserts: Vec<String> = tail
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("assert!("))
+            .map(|line| {
+                let mut rewritten = line.to_string();
+                for name in &names {
+                    rewritten = rewritten.replace(&format!("{name}("), &format!("{ty}::{name}("));
+                }
+                rewritten
+            })
+            .collect();
+        if asserts.is_empty() {
+            return Err(format!(
+                "clause {} synthesized no test to compose",
+                index + 1
+            ));
+        }
+        tests.push(format!(
+            "    #[test]\n    fn clause_{}() {{\n{}\n    }}",
+            index + 1,
+            asserts
+                .iter()
+                .map(|line| format!("        {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+        bodies.push(made.body.clone());
+    }
+    let source = format!(
+        "pub struct {ty};\n\nimpl {ty} {{\n{}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n{}\n}}\n",
+        methods.join("\n"),
+        tests.join("\n")
+    );
+    Ok(Generated {
+        source,
+        name: subject,
+        body: bodies.join("\n"),
+        params: Vec::new(),
+        sample: Vec::new(),
+        expected: true,
+    })
 }
 
 /// The closure pattern the sentence quoted for `param`: `maps each `&x` in

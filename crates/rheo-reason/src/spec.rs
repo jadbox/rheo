@@ -226,6 +226,102 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     Ok(spec)
 }
 
+/// A composed spec: several clauses about one subject, projected as one
+/// conjunction. Each clause keeps its own span and laws; composition adds
+/// no law the clauses do not state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposedSpec {
+    pub subject: String,
+    pub clauses: Vec<Spec>,
+}
+
+/// Split a spec text into sentences: a `.` ends a sentence when the next
+/// character is whitespace or the end; a `.` between digits (a decimal)
+/// never does.
+fn spec_sentences(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut sentences = Vec::new();
+    let mut current = String::new();
+    for (index, ch) in chars.iter().enumerate() {
+        current.push(*ch);
+        if *ch != '.' {
+            continue;
+        }
+        let between_digits = index > 0
+            && chars[index - 1].is_ascii_digit()
+            && chars.get(index + 1).is_some_and(|next| next.is_ascii_digit());
+        let boundary = !between_digits
+            && chars.get(index + 1).is_none_or(|next| next.is_whitespace());
+        if boundary {
+            let sentence = current.trim().to_string();
+            if !sentence.is_empty() {
+                sentences.push(sentence);
+            }
+            current.clear();
+        }
+    }
+    let tail = current.trim().to_string();
+    if !tail.is_empty() {
+        sentences.push(tail);
+    }
+    sentences
+}
+
+/// Project a multi-sentence spec as one conjunction over a shared subject.
+/// Every clause must project through the one clause law and carry only the
+/// composable device shapes (`guard`/`action`/`period`) with an action; a
+/// clause that does not, or that changes the subject, refuses the whole
+/// composition by name. One clause is not a composition.
+pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String> {
+    let sentences = spec_sentences(text);
+    if sentences.len() < 2 {
+        return Err(format!(
+            "a composed spec needs at least two clauses, found {}",
+            sentences.len()
+        ));
+    }
+    let mut subject: Option<String> = None;
+    let mut clauses = Vec::new();
+    for (index, sentence) in sentences.iter().enumerate() {
+        let spec = project_prose(label, sentence)
+            .map_err(|error| format!("clause {} (`{sentence}`): {error}", index + 1))?;
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        if !kinds
+            .iter()
+            .all(|kind| matches!(*kind, "guard" | "action" | "period"))
+            || !kinds.contains(&"action")
+        {
+            return Err(format!(
+                "clause {} (`{sentence}`) is not composable: effects {kinds:?}",
+                index + 1
+            ));
+        }
+        let action_subject = ident(
+            &spec
+                .effects
+                .iter()
+                .find(|effect| effect.kind == "action")
+                .map(|effect| effect.subject.clone())
+                .unwrap_or_default(),
+        );
+        match &subject {
+            None => subject = Some(action_subject),
+            Some(existing) if *existing != action_subject => {
+                return Err(format!(
+                    "clause {} changes the subject from `{existing}` to `{action_subject}`",
+                    index + 1
+                ));
+            }
+            Some(_) => {}
+        }
+        clauses.push(spec);
+    }
+    Ok(ComposedSpec {
+        subject: subject.unwrap_or_default(),
+        clauses,
+    })
+}
+
 /// The two identifiers of a `with binders `A` and `B`` tail.
 fn binder_pair(tail: &str) -> Option<(String, String)> {
     let (accumulator, rest) = tail.split_once("` and `")?;

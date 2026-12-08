@@ -1769,6 +1769,23 @@ quoted-source mutation honors backslash escapes, so a data function's string
 literal travels as part of the quoted source. A request outside the mechanism
 law refuses; a duplicate top-level name refuses.
 
+**Compositional spec synthesis (P5.1 slice 1).** A multi-sentence spec about
+one subject composes: `project_composed` projects each sentence through the
+one clause law and refuses the whole conjunction by name when a clause does
+not project, carries effects outside the composable shapes
+(`guard`/`action`/`period`), carries no action (a guard-only clause names no
+method), or changes the subject. `synth_composed` synthesizes each clause by
+the existing clause law and seats the bodies verbatim as associated
+functions of one marker struct, with one generated test per clause; a clause
+that refuses or repeats a method name refuses the composition. Composition
+adds no law the clauses do not state: each emitted method reads back through
+`explain_function` to its clause's prose, and inverting any clause's
+condition fails exactly its own generated test. The acceptance battery
+publishes its denominator (accepted/refused counts, named refusals
+included). This is the composition law over the existing shapes, not a wider
+template catalog; a clause outside the lexicon refuses the spec, it is never
+approximated.
+
 **Code → prose (seed).** `code_prose::explain_function` reads a body by syntax: a
 **conditional value chain** (`if <cond> { <then> } else if … else { <else> }`; a
 plain `if`/`else` is the one-arm case), an **early return**
