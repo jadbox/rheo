@@ -266,6 +266,24 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Strip one matching quote pair around the whole value.
+pub fn unquote(text: &str) -> String {
+    let trimmed = text.trim();
+    for quote in ['"', '\''] {
+        if trimmed.len() >= 2 && trimmed.starts_with(quote) && trimmed.ends_with(quote) {
+            return trimmed[1..trimmed.len() - 1].to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Strip a prefix case-insensitively, returning the remainder.
+pub fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    text.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &text[prefix.len()..])
+}
+
 /// Collapse runs of ASCII/Unicode whitespace into single spaces.
 pub fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -283,6 +301,16 @@ fn normalized(text: &str) -> String {
 #[cfg(test)]
 mod source_tests {
     use super::*;
+
+    #[test]
+    fn unquote_and_strip_prefix_ci() {
+        assert_eq!(unquote("  \"hello\"  "), "hello");
+        assert_eq!(unquote("'hello'"), "hello");
+        assert_eq!(unquote("plain"), "plain");
+        assert_eq!(unquote("\"unterminated"), "\"unterminated");
+        assert_eq!(strip_prefix_ci("Extract lines 3", "extract "), Some("lines 3"));
+        assert_eq!(strip_prefix_ci("hello", "bye"), None);
+    }
 
     #[test]
     fn a_source_splits_pages_and_hashes_its_text() {

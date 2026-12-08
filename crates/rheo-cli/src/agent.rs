@@ -280,7 +280,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 index += 1;
             }
             "--document" => {
-                document = Some(route::value(
+                document = Some(rheo_read::flag_value(
                     &common.rest,
                     &mut index,
                     "--document",
@@ -288,7 +288,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 )?)
             }
             "--cache-dir" => {
-                cache_dir = Some(route::value(
+                cache_dir = Some(rheo_read::flag_value(
                     &common.rest,
                     &mut index,
                     "--cache-dir",
@@ -309,7 +309,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 index += 2;
             }
             "--test" => {
-                test = Some(route::value(
+                test = Some(rheo_read::flag_value(
                     &common.rest,
                     &mut index,
                     "--test",

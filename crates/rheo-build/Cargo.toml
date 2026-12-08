@@ -7,6 +7,7 @@ license.workspace = true
 description = "Typed construction pipeline for composed artifacts."
 
 [dependencies]
+plugin-api = { path = "../plugin-api" }
 rheo-effect = { path = "../rheo-effect" }
 rheo-probability = { path = "../rheo-probability" }
 rheo-read = { path = "../rheo-read" }

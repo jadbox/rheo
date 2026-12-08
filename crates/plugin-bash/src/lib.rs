@@ -15,6 +15,7 @@ use std::process::Command;
 /// Neutral plugin protocol types, re-exported so the bash planner's public
 /// signature does not change.
 pub use plugin_api::{Basis, HelpLookup, Page, SandboxPolicy, Source};
+use plugin_api::unquote;
 
 #[derive(Debug, Clone)]
 pub enum Check {
@@ -3035,12 +3036,12 @@ fn strip_replace_clause(raw: &str) -> Option<(String, String, String)> {
     let rest = &body[prefix_len..];
     let (old_raw, new_raw) =
         split_outside_quotes(rest, " with ").or_else(|| split_outside_quotes(rest, " by "))?;
-    let old_text = unquote_text(old_raw.trim());
-    let new_text = unquote_text(new_raw.trim());
+    let old_text = unquote(old_raw.trim());
+    let new_text = unquote(new_raw.trim());
     if old_text.is_empty() {
         return None;
     }
-    let file = unquote_text(file_raw.trim());
+    let file = unquote(file_raw.trim());
     if file.is_empty() || !(file.contains('.') || file.contains('/')) {
         return None;
     }
@@ -3114,16 +3115,6 @@ fn rfind_outside_quotes(text: &str, pattern: &str) -> Option<usize> {
     found
 }
 
-/// Strip one matching quote pair around the whole value.
-fn unquote_text(text: &str) -> String {
-    let trimmed = text.trim();
-    for quote in ['"', '\''] {
-        if trimmed.len() >= 2 && trimmed.starts_with(quote) && trimmed.ends_with(quote) {
-            return trimmed[1..trimmed.len() - 1].to_string();
-        }
-    }
-    trimmed.to_string()
-}
 
 /// Escape sed BRE metacharacters and the `|` delimiter in the pattern.
 fn escape_sed_pattern(text: &str) -> String {
@@ -3225,22 +3216,6 @@ fn strip_location_tail(payload: String) -> String {
     payload
 }
 
-fn unquote(text: &str) -> String {
-    let trimmed = text.trim();
-    if let Some(inner) = trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-        })
-    {
-        inner.to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
 
 fn clean_name_token(raw: &str) -> Option<String> {
     let token = unquote(raw.split_whitespace().next()?);

@@ -98,22 +98,6 @@ pub(crate) struct Common {
     pub rest: Vec<String>,
 }
 
-/// The value of a flag that takes one argument: the next token, with the
-/// flag's own error, and the two-step index advance. One template, one row
-/// per flag (the arm inversion).
-pub(crate) fn value(
-    args: &[String],
-    index: &mut usize,
-    flag: &str,
-    what: &str,
-) -> Result<String, String> {
-    let value = args
-        .get(*index + 1)
-        .ok_or_else(|| format!("`{flag}` requires {what}"))?
-        .clone();
-    *index += 2;
-    Ok(value)
-}
 
 /// Parse the flags shared by `ask` repair and `-p`/`ask` prompts. Unknown flags
 /// return `None`, so the caller can defer them to its own surface.
@@ -148,12 +132,12 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                     })?));
                 index += 2;
             }
-            "--repro" => repro = Some(value(args, &mut index, "--repro", "a command")?),
-            "--session" => session = Some(value(args, &mut index, "--session", "an id")?),
-            "--symptom" => symptom = Some(value(args, &mut index, "--symptom", "text")?),
-            "--lsp" => lsp = Some(value(args, &mut index, "--lsp", "a mode")?),
-            "--trace" => trace = Some(value(args, &mut index, "--trace", "a file")?),
-            "--sarif" => sarif = Some(value(args, &mut index, "--sarif", "a file or -")?),
+            "--repro" => repro = Some(rheo_read::flag_value(args, &mut index, "--repro", "a command")?),
+            "--session" => session = Some(rheo_read::flag_value(args, &mut index, "--session", "an id")?),
+            "--symptom" => symptom = Some(rheo_read::flag_value(args, &mut index, "--symptom", "text")?),
+            "--lsp" => lsp = Some(rheo_read::flag_value(args, &mut index, "--lsp", "a mode")?),
+            "--trace" => trace = Some(rheo_read::flag_value(args, &mut index, "--trace", "a file")?),
+            "--sarif" => sarif = Some(rheo_read::flag_value(args, &mut index, "--sarif", "a file or -")?),
             "-p" | "--question" => {
                 // `-p --yes "…"`: a following flag is not the prompt.
                 // Defer to the flag loop; the question token after the

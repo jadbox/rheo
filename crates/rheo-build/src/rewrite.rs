@@ -24,7 +24,7 @@ fn indirect_object(text: &str) -> Option<String> {
     {
         return None;
     }
-    let rest = strip_ci(rest, "me ")?;
+    let rest = plugin_api::strip_prefix_ci(rest, "me ")?;
     Some(format!("{verb} {rest}"))
 }
 
@@ -41,14 +41,14 @@ fn frame(text: &str) -> Option<String> {
 
 /// `turn <source> into <target>` -> `make <target> from <source>`.
 fn turn_into(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "turn ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "turn ")?;
     let (source, target) = split_ci(rest, " into ")?;
     transfer(source, target)
 }
 
 /// `save <source> as <target>` -> `make <target> from <source>`.
 fn save_as(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "save ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "save ")?;
     let (source, target) = split_ci(rest, " as ")?;
     transfer(source, target)
 }
@@ -70,14 +70,14 @@ fn transfer(source: &str, target: &str) -> Option<String> {
 
 /// `write a markdown list of <items> to <file>`.
 fn write_list_to(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "write ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "write ")?;
     let (goal, items) = [
         ("an html list", "an html list of "),
         ("an html numbered list", "a numbered html list of "),
         ("a markdown list", "a markdown list of "),
     ]
     .into_iter()
-    .find_map(|(goal, prefix)| strip_ci(rest, prefix).map(|items| (goal, items)))?;
+    .find_map(|(goal, prefix)| plugin_api::strip_prefix_ci(rest, prefix).map(|items| (goal, items)))?;
     let (items, destination) = split_ci(items, " to ")?;
     let destination = destination.trim();
     let expected = if goal.contains("markdown") {
@@ -96,7 +96,7 @@ fn write_list_to(text: &str) -> Option<String> {
 
 /// `write <source> to <file>` -> `make <target> from <source> in <file>`.
 fn write_to(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "write ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "write ")?;
     let (source, destination) = split_ci(rest, " to ")?;
     let source = source.trim();
     if !is_source_phrase(source) {
@@ -109,9 +109,9 @@ fn write_to(text: &str) -> Option<String> {
 
 /// `list <items> as <target>` -> `make <target> with items <items>`.
 fn list_as(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "list ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "list ")?;
     let (items, target) = split_ci(rest, " as ")?;
-    let items = strip_ci(items.trim(), "the items ")
+    let items = plugin_api::strip_prefix_ci(items.trim(), "the items ")
         .unwrap_or(items.trim())
         .trim();
     if !looks_like_items(items) {
@@ -128,7 +128,7 @@ fn list_as(text: &str) -> Option<String> {
 
 /// `put <items> in a <kind> list` -> `make <target> with items <items>`.
 fn put_in_list(text: &str) -> Option<String> {
-    let rest = strip_ci(text, "put ")?;
+    let rest = plugin_api::strip_prefix_ci(text, "put ")?;
     let (items, kind) = split_ci(rest, " in a ")?;
     let items = items.trim();
     if !looks_like_items(items) {
@@ -157,7 +157,7 @@ fn put_in_list(text: &str) -> Option<String> {
 /// section titles of <doc>`.
 fn list_of_source(text: &str) -> Option<String> {
     let (verb, rest) = split_verb(text)?;
-    let rest = strip_ci(rest, "a list of ")?;
+    let rest = plugin_api::strip_prefix_ci(rest, "a list of ")?;
     let rest = rest.trim();
     let (noun, doc) = match split_ci(rest, " of ").or_else(|| split_ci(rest, " in ")) {
         Some((noun, doc)) => (noun.trim(), Some(doc.trim())),
@@ -183,7 +183,7 @@ fn list_of_items(text: &str) -> Option<String> {
         (false, "a list of "),
     ]
     .into_iter()
-    .find_map(|(ordered, prefix)| strip_ci(rest, prefix).map(|rest| (ordered, rest)))?;
+    .find_map(|(ordered, prefix)| plugin_api::strip_prefix_ci(rest, prefix).map(|rest| (ordered, rest)))?;
     let (items, destination) = crate::split_destination(rest);
     if !looks_like_items(&items) {
         return None;
@@ -228,11 +228,6 @@ fn split_verb(text: &str) -> Option<(&str, &str)> {
         .then_some((verb, rest))
 }
 
-pub(crate) fn strip_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    text.get(..prefix.len())
-        .filter(|head| head.eq_ignore_ascii_case(prefix))
-        .map(|_| &text[prefix.len()..])
-}
 
 pub(crate) fn split_ci<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
     let mut quote = None;
@@ -307,14 +302,14 @@ fn normalize_source(source: &str) -> String {
             return format!("{to}{}", &source[from.len()..]);
         }
     }
-    if let Some(doc) = strip_ci(source, "the first page of ") {
+    if let Some(doc) = plugin_api::strip_prefix_ci(source, "the first page of ") {
         return format!("page 1 of {}", doc.trim());
     }
     let trimmed = source.trim().to_ascii_lowercase();
     if trimmed == "the first page" || trimmed == "first page" {
         return "page 1".to_string();
     }
-    if let Some(doc) = strip_ci(source, "the last page of ") {
+    if let Some(doc) = plugin_api::strip_prefix_ci(source, "the last page of ") {
         return format!("page 1 of {}", doc.trim());
     }
     source.to_string()

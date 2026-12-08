@@ -416,14 +416,14 @@ pub fn apply_followup(previous: &str, followup: &str) -> Option<String> {
 fn revision(text: &str) -> Option<Revision> {
     let mut tail = text.trim().trim_end_matches(['.', '?', '!']).trim();
     for cue in ["now ", "and ", "then ", "ok ", "okay "] {
-        if let Some(rest) = rewrite::strip_ci(tail, cue) {
+        if let Some(rest) = plugin_api::strip_prefix_ci(tail, cue) {
             tail = rest.trim();
         }
     }
     if is_view_counter(tail) {
         return Some(Revision::ViewCounter);
     }
-    if let Some(rest) = rewrite::strip_ci(tail, "replace ") {
+    if let Some(rest) = plugin_api::strip_prefix_ci(tail, "replace ") {
         let (old, new) = rewrite::split_ci(rest, " with ")?;
         let (old, new) = (clean_value(old), clean_value(new));
         return (!old.is_empty() && !new.is_empty()).then_some(Revision::Value {
@@ -443,9 +443,9 @@ fn revision(text: &str) -> Option<Revision> {
     if let Some((object, after)) = rest.split_once(' ')
         && is_pronoun(object)
     {
-        let mut after = rewrite::strip_ci(after, "to ").unwrap_or(after).trim();
-        let said = rewrite::strip_ci(after, "say ").is_some();
-        if let Some(rest) = rewrite::strip_ci(after, "say ") {
+        let mut after = plugin_api::strip_prefix_ci(after, "to ").unwrap_or(after).trim();
+        let said = plugin_api::strip_prefix_ci(after, "say ").is_some();
+        if let Some(rest) = plugin_api::strip_prefix_ci(after, "say ") {
             after = rest.trim();
         }
         let (new, expected) = substitution(after)?;

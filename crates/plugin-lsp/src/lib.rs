@@ -31,6 +31,8 @@ pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, PYTHON, RUST, TYPESCRIPT, detect};
 use std::path::{Path, PathBuf};
 
+use plugin_api::{strip_prefix_ci, unquote};
+
 pub use plugin_api::{
     Applied, EditStep, FileEdit, Json, Plan, Position, Range, ReportStep, StepHost, StepKind,
     StepOutcome, TextEdit, apply, apply_many, edit_plan, make_file_edit, one, position_of,
@@ -1511,11 +1513,6 @@ fn source_line(path: &Path, line: u32) -> Option<String> {
         .map(|line| line.trim().to_string())
 }
 
-fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    text.get(..prefix.len())
-        .filter(|head| head.eq_ignore_ascii_case(prefix))
-        .map(|_| &text[prefix.len()..])
-}
 
 fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
     let start = text.len().checked_sub(suffix.len())?;
@@ -1640,15 +1637,6 @@ fn is_identifier(text: &str) -> bool {
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-fn unquote(text: &str) -> String {
-    let trimmed = text.trim();
-    for quote in ['"', '\''] {
-        if trimmed.len() >= 2 && trimmed.starts_with(quote) && trimmed.ends_with(quote) {
-            return trimmed[1..trimmed.len() - 1].to_string();
-        }
-    }
-    trimmed.to_string()
-}
 
 /// Split `old in src/lib.rs` into `("old", Some("src/lib.rs"))`.
 fn split_tail_file(text: &str) -> (&str, Option<PathBuf>) {

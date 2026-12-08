@@ -530,6 +530,7 @@ dependencies = [
 name = "rheo-build"
 version = "0.1.0"
 dependencies = [
+ "plugin-api",
  "rheo-effect",
  "rheo-probability",
  "rheo-read",

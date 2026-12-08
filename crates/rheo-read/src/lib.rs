@@ -18,6 +18,23 @@ pub mod index;
 pub mod knowledge;
 pub mod layout;
 pub mod ops;
+
+/// The value of a flag that takes one argument: the next token, with the
+/// flag's own error, and the two-step index advance. One template, one row
+/// per flag (the arm inversion), shared by the CLI and reader flag parsers.
+pub fn flag_value(
+    args: &[String],
+    index: &mut usize,
+    flag: &str,
+    what: &str,
+) -> Result<String, String> {
+    let value = args
+        .get(*index + 1)
+        .ok_or_else(|| format!("`{flag}` requires {what}"))?
+        .clone();
+    *index += 2;
+    Ok(value)
+}
 pub mod patterns;
 pub mod plugin;
 pub(crate) mod prose_filters;
