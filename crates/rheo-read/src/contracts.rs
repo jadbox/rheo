@@ -223,16 +223,20 @@ fn scan(path: &Path, report: &mut ContractReport) {
             ..
         } = located;
         let name = &name;
-        // Only a doc that states a contract-shaped obligation is checked. A
-        // plain return description is not a refusal; it is out of scope.
+        // Only a doc in the checker's fragment is engaged: a boolean
+        // return predicate, or a Panics/Safety/Errors section. A plain
+        // return description (non-boolean values, bare numeric
+        // thresholds) is out of scope here — doc-drift's fragment — not
+        // a refusal: engaging shapes the checker cannot judge would
+        // publish "no section" refusals for docs that state no section
+        // obligation at all.
         let lower = doc.to_lowercase();
-        if !(doc.contains(">=")
-            || doc.contains("<=")
-            || lower.contains("# panics")
+        if !(lower.contains("# panics")
             || lower.contains("# safety")
             || lower.contains("# errors")
             || lower.contains("panics if")
-            || return_guard_shape(&lower))
+            || lower.contains("panics when")
+            || rheo_reason::contract::states_return_predicate(&doc))
         {
             continue;
         }
@@ -394,5 +398,41 @@ mod tests {
         assert_eq!(proofs.len(), 1, "{proofs:?}");
         assert_eq!(proofs[0].law, "guard");
         assert_eq!(proofs[0].name, "cleave");
+    }
+
+    /// A non-boolean return description is outside the checker's
+    /// fragment: it is not engaged, so it is not a refusal either.
+    /// Doc-drift judges that shape.
+    #[test]
+    fn a_non_boolean_return_doc_is_out_of_contract_scope() {
+        let dir = std::env::temp_dir().join("rheo-contracts-scope");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n",
+        );
+        let report = report(&dir);
+        assert!(report.proofs.is_empty(), "{report:?}");
+        assert!(report.findings.is_empty(), "{report:?}");
+        assert!(report.refusals.is_empty(), "{report:?}");
+    }
+
+    /// A section-shaped doc stays engaged after the alignment: the
+    /// checker still answers for it.
+    #[test]
+    fn a_panics_section_doc_stays_engaged() {
+        let dir = std::env::temp_dir().join("rheo-contracts-panics-scope");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// # Panics\n/// Panics if the value is empty.\npub fn need(value: &str) -> bool {\n    !value.is_empty()\n}\n",
+        );
+        let report = report(&dir);
+        assert_eq!(
+            report.findings.len() + report.refusals.len(),
+            1,
+            "{report:?}"
+        );
+        assert!(report.proofs.is_empty(), "{report:?}");
     }
 }

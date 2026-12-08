@@ -584,6 +584,25 @@ fn outside_fences(text: &str) -> String {
     out
 }
 
+const RETURN_TRUE_CUES: [&str; 6] = [
+    "returns `true` iff",
+    "returns `true` if",
+    "returns `true` when",
+    "returns true iff",
+    "returns true if",
+    "returns true when",
+];
+
+/// Whether a doc states a boolean return predicate in the checker's
+/// fragment — a `returns true` guard carrying its condition. Callers
+/// that scan for contract-shaped docs engage only this fragment (plus
+/// explicit Panics/Safety/Errors sections): a non-boolean return
+/// description is another judge's fragment, never a refusal here.
+pub fn states_return_predicate(doc: &str) -> bool {
+    let lower = doc.to_ascii_lowercase();
+    RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))
+}
+
 /// The doc's return predicate: `returns true if <fenced expr>`, or prose with
 /// fenced thresholds.
 fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
@@ -599,16 +618,9 @@ fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
     for (index, line) in lines.iter().enumerate() {
         let text = strip(line);
         let lower = text.to_ascii_lowercase();
-        let cue = [
-            ("returns `true` iff", "returns `true` iff".len()),
-            ("returns `true` if", "returns `true` if".len()),
-            ("returns `true` when", "returns `true` when".len()),
-            ("returns true iff", "returns true iff".len()),
-            ("returns true if", "returns true if".len()),
-            ("returns true when", "returns true when".len()),
-        ]
-        .iter()
-        .find_map(|(needle, len)| lower.find(needle).map(|at| (at, *len)));
+        let cue = RETURN_TRUE_CUES
+            .iter()
+            .find_map(|needle| lower.find(needle).map(|at| (at, needle.len())));
         let Some((cue, cue_len)) = cue else {
             continue;
         };
