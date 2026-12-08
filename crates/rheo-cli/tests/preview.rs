@@ -11,10 +11,7 @@ fn bin() -> PathBuf {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-preview-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    rheo_host::test_support::temp_crate(&format!("preview-{tag}"), &[])
 }
 
 fn run(prompt: &str) -> (bool, String, String) {
