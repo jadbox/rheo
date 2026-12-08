@@ -17,7 +17,8 @@ pub mod whatif;
 
 pub use reply::{
     ConsistencyKind, Contrast, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
-    Optimization, Outcome, Reply, Row, Scope, TemporalConflict, Value, Verdict, Witness,
+    Optimization, Outcome, ProcedureStep, Reply, Row, Scope, TemporalConflict, Value, Verdict,
+    Witness,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
@@ -4449,6 +4450,289 @@ fn strip_how_to_prefix(lower: &str) -> Option<&str> {
 /// document rather than trying to bind an event-role narrative slot. Unattested
 /// quoted examples (`"hello cat"`) are noted honestly and excluded from the
 /// core action phrase.
+/// Assemble an attested procedure from one document region: imperative or
+/// enumerated sentences in document order, each verbatim. Order is attested
+/// (list numbers, sequence adverbs, adjacency) or the gaps are named —
+/// never inferred. One source only: the window around the matched rows.
+fn assemble_procedure(
+    pages: &[crate::reader::Page],
+    anchors: &[Row],
+    topic: &str,
+    wordnet: &WordNet,
+) -> Option<(Vec<ProcedureStep>, bool, Vec<String>)> {
+    // Topic stems include short verbs (`add`): they are the action the
+    // procedure is about, and sentence-initial furniture (`See Also`)
+    // must not outvote the solution run by sheer bullet count.
+    let stems: Vec<String> = tokenize(&topic.to_lowercase())
+        .into_iter()
+        .filter(|word| {
+            (word.len() >= 4 || wordnet.verb_lemmas().contains(word))
+                && !crate::reader::stopword(word)
+        })
+        .map(|word| {
+            if word.len() > 4 && word.ends_with('s') {
+                word[..word.len() - 1].to_string()
+            } else {
+                word
+            }
+        })
+        .collect();
+    if stems.is_empty() || anchors.is_empty() {
+        return None;
+    }
+    let verbs = wordnet.verb_lemmas();
+    let is_step = |sentence: &str| -> Option<Option<String>> {
+        if sentence.trim_end().ends_with('?') {
+            return None;
+        }
+        let tokens: Vec<&str> = sentence.split_whitespace().collect();
+        if let Some(first) = tokens.first()
+            && first.len() >= 2
+            && first.chars().all(|ch| ch.is_ascii_uppercase())
+        {
+            return None;
+        }
+        let mut at = 0usize;
+        let mut marker: Option<String> = None;
+        if let Some(first) = tokens.first() {
+            let digits = first.trim_end_matches('.');
+            let parenthesised = first.len() >= 3 && first.starts_with('(') && first.ends_with(')');
+            if parenthesised
+                || (!digits.is_empty()
+                    && digits.chars().all(|ch| ch.is_ascii_digit())
+                    && first.ends_with('.'))
+            {
+                marker = Some(first.trim_end_matches('.').to_string());
+                at = 1;
+            } else if matches!(
+                first.to_lowercase().as_str(),
+                "first"
+                    | "then"
+                    | "next"
+                    | "finally"
+                    | "subsequently"
+                    | "afterward"
+                    | "afterwards"
+                    | "lastly"
+            ) {
+                marker = Some(first.trim_end_matches(',').to_string());
+                at = 1;
+            }
+        }
+        // A heading glued to the first step (`Solution Use the video…`)
+        // puts the verb one or two tokens in: a capitalized heading word
+        // (or two) before a verb still reads as that verb's sentence.
+        let mut verb_at = at;
+        if tokens.get(verb_at).is_some_and(|token| *token == "to") {
+            verb_at += 1;
+        }
+        let mut verb_index = verb_at;
+        loop {
+            let verb = tokens
+                .get(verb_index)?
+                .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+                .to_lowercase();
+            if verbs.contains(&verb) {
+                // A verb found past position 0 counts only when a heading
+                // is glued to this sentence by a line break (`Solution\nUse
+                // the video…`); a declarative subject (`We can write…`)
+                // is prose, not a step.
+                if verb_index > verb_at {
+                    // One heading token may precede the verb (`Solution Use
+                    // the video…`); a subject before the verb (`You want…`,
+                    // `We can write…`) is declarative prose, not a step.
+                    if verb_index > verb_at + 1 {
+                        return None;
+                    }
+                    let raw = sentence;
+                    let mut search_from = 0usize;
+                    for token in &tokens[..=verb_index] {
+                        if let Some(at) = raw[search_from..].find(token) {
+                            search_from += at + token.len();
+                        }
+                    }
+                    if !raw[..search_from].contains('\n') {
+                        return None;
+                    }
+                }
+                if marker.is_none() && verb_index == verb_at {
+                    // A bare imperative step is a prose sentence: its first
+                    // line terminates. A code line (`package fmt`, `import (`)
+                    // does not, and is never a step.
+                    let first_line = sentence.split('\n').next().unwrap_or("").trim_end();
+                    if !first_line.ends_with(['.', '!', '?', ':', ';']) {
+                        return None;
+                    }
+                }
+                return Some(marker);
+            }
+            let heading_word = tokens.get(verb_index).is_some_and(|token| {
+                token.chars().next().is_some_and(|ch| ch.is_uppercase())
+                    && verb_index + 1 < tokens.len()
+                    && verb_index < at + 2
+            });
+            if !heading_word {
+                return None;
+            }
+            verb_index += 1;
+        }
+    };
+    let stem_hits = |lower: &str| -> usize {
+        stems
+            .iter()
+            .filter(|stem| {
+                lower.split_whitespace().any(|token| {
+                    token
+                        .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                        .starts_with(stem.as_str())
+                })
+            })
+            .count()
+    };
+    // Candidate steps in document order, each scored by topic coverage.
+    // Cross-reference furniture (`See Also …`) is never a step.
+    let mut stream: Vec<(usize, usize, String)> = Vec::new();
+    let mut index = 0usize;
+    for page in pages {
+        for sentence in crate::reader::sentences(&page.text) {
+            stream.push((index, page.number, sentence));
+            index += 1;
+        }
+    }
+    let mut candidates: Vec<(usize, i64, ProcedureStep)> = Vec::new();
+    for (at, page_number, sentence) in &stream {
+        {
+            let at = *at;
+            let sentence = sentence.as_str();
+            let trimmed = sentence.trim_start();
+            if trimmed.to_lowercase().starts_with("see also") {
+                continue;
+            }
+            let Some(marker) = is_step(sentence) else {
+                continue;
+            };
+            let hits = stem_hits(
+                &sentence
+                    .to_lowercase()
+                    .split_whitespace()
+                    .take(12)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            // A numbered/parenthesised item is a step by form even when it
+            // shares no word with the topic (`2. Run the code…` between two
+            // topic-bearing neighbours is a step of the same list).
+            if hits == 0 && marker.is_none() {
+                continue;
+            }
+            if candidates
+                .last()
+                .is_some_and(|(_, _, step)| step.sentence == sentence)
+            {
+                continue;
+            }
+            candidates.push((
+                at,
+                hits as i64,
+                ProcedureStep {
+                    page: *page_number,
+                    sentence: sentence.to_string(),
+                    marker,
+                },
+            ));
+        }
+    }
+    if candidates.len() < 2 {
+        return None;
+    }
+    // Runs are candidates within three sentences of each other. The best
+    // run maximizes coverage-weighted steps; ties go to the run nearest
+    // the matched anchors. Steps never span runs (one source region).
+    let near_anchor =
+        |page: usize| -> bool { anchors.iter().any(|row| page.abs_diff(row.page) <= 2) };
+    let mut runs: Vec<Vec<(usize, i64, ProcedureStep)>> = Vec::new();
+    for cand in candidates {
+        // A fresh `Solution` heading starts a new recipe's procedure; steps
+        // never chain across it into the previous recipe's discussion.
+        let fresh_solution = cand
+            .2
+            .sentence
+            .trim_start()
+            .to_lowercase()
+            .starts_with("solution");
+        let joins = !fresh_solution
+            && runs
+                .last()
+                .is_some_and(|run: &Vec<(usize, i64, ProcedureStep)>| {
+                    let (prev_at, _, prev_step) = run.last().unwrap();
+                    cand.2.page <= prev_step.page + 2 && cand.0 <= *prev_at + 60
+                });
+        match runs.last_mut() {
+            Some(run) if joins => run.push(cand),
+            _ => runs.push(vec![cand]),
+        }
+    }
+    let score = |run: &Vec<(usize, i64, ProcedureStep)>| -> i64 {
+        let hits: i64 = run.iter().map(|(_, hits, _)| *hits).sum();
+        let near = run.iter().any(|(_, _, step)| near_anchor(step.page));
+        // The goal/heading sentence just before the run names what the
+        // procedure is *for* (`You want to play native video…`, a section
+        // heading): its topic coverage is the strongest run signal.
+        let context_stems = run.first().map_or(0, |(start, _, _)| {
+            stream
+                .iter()
+                .filter(|(at, _, _)| *at < *start && *at + 3 >= *start)
+                .map(|(_, _, sentence)| stem_hits(&sentence.to_lowercase()))
+                .max()
+                .unwrap_or(0)
+        });
+        hits * 10 + run.len() as i64 * 2 + context_stems as i64 * 20 + if near { 10 } else { 0 }
+    };
+    let eligible: Vec<Vec<(usize, i64, ProcedureStep)>> = runs
+        .into_iter()
+        .filter(|run| run.len() >= 2 && run.iter().any(|(_, hits, _)| *hits > 0))
+        .collect();
+    let near: Vec<Vec<(usize, i64, ProcedureStep)>> = eligible
+        .iter()
+        .filter(|run| run.iter().any(|(_, _, step)| near_anchor(step.page)))
+        .cloned()
+        .collect();
+    let pool = if near.is_empty() { eligible } else { near };
+    let mut best: Option<Vec<(usize, i64, ProcedureStep)>> = None;
+    let mut best_score = i64::MIN;
+    for run in pool {
+        let value = score(&run);
+        if value > best_score {
+            best_score = value;
+            best = Some(run);
+        }
+    }
+    let best = best?;
+    let (first_at, _, _) = best.first().cloned()?;
+    let mut steps: Vec<ProcedureStep> = Vec::new();
+    let mut gaps: Vec<String> = Vec::new();
+    let mut previous: Option<(usize, &ProcedureStep)> = None;
+    for (at, _, step) in &best {
+        if let Some((_, prev_step)) = previous
+            && let (Some(left), Some(right)) = (&prev_step.marker, &step.marker)
+            && let (Ok(left_n), Ok(right_n)) = (left.parse::<usize>(), right.parse::<usize>())
+            && right_n > left_n + 1
+        {
+            for missing in left_n + 1..right_n {
+                gaps.push(format!("no attested step {missing}"));
+            }
+        }
+        previous = Some((*at, step));
+        steps.push(step.clone());
+        if steps.len() >= 12 {
+            break;
+        }
+    }
+    let _ = first_at;
+    let complete = gaps.is_empty();
+    Some((steps, complete, gaps))
+}
+
 fn how_to(
     question: &str,
     focus: &str,
@@ -4572,6 +4856,37 @@ fn how_to(
         );
     }
     let rows = add_how_to_examples(&pages, expand_how_to_rows(&pages, rows));
+
+    if let Some((steps, complete, gaps)) = assemble_procedure(&pages, &rows, &matched_term, wordnet)
+    {
+        let mut reply = Reply::new(
+            question,
+            Verdict::Procedure {
+                topic: matched_term.clone(),
+                steps,
+                complete,
+            },
+        );
+        for gap in gaps {
+            reply.notes.push(gap);
+        }
+        if !full.is_empty() && full != matched_term {
+            reply.notes.push(format!(
+                "using attested core `{matched_term}`; the requested context is not in the document"
+            ));
+        }
+        for quote in unattested_quotes {
+            reply
+                .notes
+                .push(format!("quoted `{quote}` is not attested in the document"));
+        }
+        if let Some(target) = unattested_target {
+            reply
+                .notes
+                .push(format!("target `{target}` is not attested in the document"));
+        }
+        return reply;
+    }
 
     let mut reply = Reply::new(
         question,

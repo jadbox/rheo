@@ -726,7 +726,11 @@ Current capabilities:
   content window; a matched entry expands to its local section and a
   next-page `Example` block is cited as its own row; trailing `with`/`in`
   context falls back to the attested core and is named as unattested; no
-  procedure is invented;
+  procedure is invented. Where one source region attests an ordered
+  imperative or enumerated sequence, the steps are cited verbatim in
+  attested order (numbering, sequence adverbs, adjacency) attributed to
+  the source, with any numbering gap named — never bridged, and never
+  restated in the reader's own voice;
 - exact calculation and LP/measurement answers through `plugin-calc`,
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.

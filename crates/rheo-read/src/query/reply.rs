@@ -403,6 +403,16 @@ impl Reply {
                     proof: Some(source_proof(row.page, &row.sentence)),
                 })
                 .collect(),
+            Verdict::Procedure { topic, steps, .. } => steps
+                .iter()
+                .map(|step| Evidence {
+                    support: self.support_mention(&step.sentence, topic),
+                    page: step.page,
+                    quote: step.sentence.clone(),
+                    id: Some(source_proof(step.page, &step.sentence)),
+                    proof: Some(source_proof(step.page, &step.sentence)),
+                })
+                .collect(),
             Verdict::First { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
@@ -630,6 +640,14 @@ pub enum Verdict {
     /// Sentences that mention a term the document does not admit as an entity.
     /// Occurrence, not definition.
     Passages { term: String, rows: Vec<Row> },
+    /// An assembled procedure: verbatim steps in attested order from one
+    /// source region, each cited. `complete` is false when the attested
+    /// sequence has gaps (named in the reply's notes), never bridged.
+    Procedure {
+        topic: String,
+        steps: Vec<ProcedureStep>,
+        complete: bool,
+    },
     /// The earliest page with a witness.
     First { page: usize, rows: Vec<Row> },
     /// Entity rows, optionally narrowed to an intersection.
@@ -818,6 +836,15 @@ pub struct Definition {
     pub object: String,
 }
 
+/// One attested step of a procedure: the source sentence verbatim, its
+/// page, and the order marker the source itself carries, when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureStep {
+    pub page: usize,
+    pub sentence: String,
+    pub marker: Option<String>,
+}
+
 pub struct Row {
     pub label: String,
     pub page: usize,
@@ -983,6 +1010,30 @@ impl fmt::Display for Verdict {
             Verdict::Passages { term, rows } => {
                 writeln!(formatter, "passages: {term}")?;
                 write_rows(formatter, rows)
+            }
+            Verdict::Procedure {
+                topic,
+                steps,
+                complete,
+            } => {
+                if *complete {
+                    writeln!(formatter, "procedure: {topic} (as written in the source)")?;
+                } else {
+                    writeln!(
+                        formatter,
+                        "incomplete procedure: {topic} (as written in the source; gaps named below)"
+                    )?;
+                }
+                for (index, step) in steps.iter().enumerate() {
+                    writeln!(
+                        formatter,
+                        "  {}. [p{}] {}",
+                        index + 1,
+                        step.page,
+                        row_text(&step.sentence)
+                    )?;
+                }
+                Ok(())
             }
             Verdict::First { page, rows } => {
                 writeln!(formatter, "first: p{page}")?;
