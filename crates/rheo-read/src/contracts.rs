@@ -5,6 +5,7 @@
 //! two-span receipt. It is a locator, not a second checker.
 
 use crate::ops::IllogicalityReceipt;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// One pairwise finding: the doc citation, the body citation, and the law.
@@ -35,14 +36,25 @@ pub struct ContractProof {
     pub law: String,
 }
 
-/// The three contract outcomes under a directory: violations, refusals, and
-/// proven pairs. A proof is not a finding; it is the positive side of the same
-/// checker.
+/// A located doc the checker disengaged: outside its fragment, assessed
+/// rather than silent. Every located doc is either engaged (proof,
+/// finding, or refusal) or disengaged with a named cause.
+#[derive(Clone, Debug)]
+pub struct ContractDisengagement {
+    pub doc: String,
+    pub cause: &'static str,
+}
+
+/// The contract outcomes under a directory: violations, refusals, proven
+/// pairs, and disengagements. A proof is not a finding; it is the positive
+/// side of the same checker.
 #[derive(Clone, Debug, Default)]
 pub struct ContractReport {
     pub findings: Vec<ContractFinding>,
     pub refusals: Vec<ContractRefusal>,
     pub proofs: Vec<ContractProof>,
+    pub disengaged: Vec<ContractDisengagement>,
+    pub disengaged_causes: BTreeMap<&'static str, usize>,
 }
 
 /// The violating pairs, refused checks, and proven pairs under dir.
@@ -75,6 +87,30 @@ pub fn findings(dir: &Path) -> Vec<ContractFinding> {
 /// meets it.
 pub fn proofs(dir: &Path) -> Vec<ContractProof> {
     report(dir).proofs
+}
+
+/// Why a doc disengages, or `None` when it engages: a judgeable boolean
+/// predicate or a Panics/Safety/Errors section engages; a boolean cue over
+/// a prose condition, a non-boolean conditional return, and a plain return
+/// description each disengage under their own cause.
+fn engagement_cause(doc: &str) -> Option<&'static str> {
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics")
+        || lower.contains("# safety")
+        || lower.contains("# errors")
+        || lower.contains("panics if")
+        || lower.contains("panics when")
+        || rheo_reason::contract::has_judgeable_return_predicate(doc)
+    {
+        return None;
+    }
+    if rheo_reason::contract::states_return_predicate(doc) {
+        return Some("prose_condition");
+    }
+    if return_guard_shape(&lower) {
+        return Some("nonboolean_return");
+    }
+    Some("plain_description")
 }
 
 /// A conditional-return doc shape: `Returns `X` when/if <condition>`. The
@@ -230,14 +266,12 @@ fn scan(path: &Path, report: &mut ContractReport) {
         // a refusal: engaging shapes the checker cannot judge would
         // publish "no section" refusals for docs that state no section
         // obligation at all.
-        let lower = doc.to_lowercase();
-        if !(lower.contains("# panics")
-            || lower.contains("# safety")
-            || lower.contains("# errors")
-            || lower.contains("panics if")
-            || lower.contains("panics when")
-            || rheo_reason::contract::has_judgeable_return_predicate(&doc))
-        {
+        if let Some(cause) = engagement_cause(&doc) {
+            *report.disengaged_causes.entry(cause).or_default() += 1;
+            report.disengaged.push(ContractDisengagement {
+                doc: doc_span.clone(),
+                cause,
+            });
             continue;
         }
         let verdict = rheo_reason::contract::check_in_file(&doc, &text, name, &doc_span);
@@ -407,6 +441,72 @@ mod tests {
         assert!(report.proofs.is_empty(), "{report:?}");
         assert!(report.findings.is_empty(), "{report:?}");
         assert!(report.refusals.is_empty(), "{report:?}");
+    }
+
+    /// Every disengaged doc is classified, not silent: plain descriptions,
+    /// non-boolean conditional returns, and prose conditions behind a cue
+    /// each carry their own cause.
+    #[test]
+    fn disengaged_docs_are_classified_not_silent() {
+        for (tag, source, cause) in [
+            (
+                "contracts-disengaged-plain",
+                "/// Returns the changed flag.\npub fn f(changed: bool) -> bool {\n    changed\n}\n",
+                "plain_description",
+            ),
+            (
+                "contracts-disengaged-nonboolean",
+                "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n",
+                "nonboolean_return",
+            ),
+            (
+                "contracts-disengaged-prose",
+                "/// Returns true when the complex changed: a new atom or a new interval.\npub fn insert(changed: bool) -> bool {\n    changed\n}\n",
+                "prose_condition",
+            ),
+        ] {
+            let dir = rheo_host::test_support::temp_crate(tag, &[("src/lib.rs", source)]);
+            let report = report(&dir);
+            assert!(report.proofs.is_empty(), "{report:?}");
+            assert!(report.findings.is_empty(), "{report:?}");
+            assert!(report.refusals.is_empty(), "{report:?}");
+            assert_eq!(report.disengaged.len(), 1, "{report:?}");
+            assert_eq!(report.disengaged[0].cause, cause, "{report:?}");
+            assert_eq!(
+                report.disengaged_causes.values().sum::<usize>(),
+                1,
+                "{report:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn disengaged_census_on_crates() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let report = report(&root);
+        let mut rows: Vec<(&str, usize)> = report
+            .disengaged_causes
+            .iter()
+            .map(|(cause, count)| (*cause, *count))
+            .collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        for (cause, count) in &rows {
+            eprintln!("DISENGAGED {cause} {count}");
+        }
+        eprintln!(
+            "DISENGAGED total={} proofs={} findings={} refusals={}",
+            report.disengaged.len(),
+            report.proofs.len(),
+            report.findings.len(),
+            report.refusals.len()
+        );
+        assert_eq!(
+            report.disengaged_causes.values().sum::<usize>(),
+            report.disengaged.len()
+        );
     }
 
     /// A section-shaped doc stays engaged after the alignment: the

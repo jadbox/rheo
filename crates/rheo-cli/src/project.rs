@@ -331,12 +331,16 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "proven": contract_report.proofs.len(),
             "findings": contract_report.findings.len(),
             "refused": contract_report.refusals.len(),
+            "disengaged": contract_report.disengaged.len(),
+            "disengaged_causes": contract_report.disengaged_causes,
         },
         "doc_drift": {
             "proven": drift.proofs.len(),
             "findings": drift.findings.len(),
             "refused": drift.refusals.len(),
             "skipped": drift.skipped,
+            "skipped_causes": drift.skipped_causes,
+            "candidates": drift.candidate_docs().len(),
         },
     });
     println!(

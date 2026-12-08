@@ -89,6 +89,29 @@ fn next_step(cause: &str) -> &'static str {
     }
 }
 
+impl DriftReport {
+    /// The recoverable candidate queue: dispositions whose next step names
+    /// a candidate law, join, or alignment (never correct abstentions).
+    /// This is the doer-learner's worklist; each entry still has to pass
+    /// its gate before anything wires.
+    pub fn candidate_docs(&self) -> Vec<&SkippedDoc> {
+        self.skipped_docs
+            .iter()
+            .filter(|doc| {
+                matches!(
+                    doc.cause,
+                    "extract_fragment_main"
+                        | "extract_scoped_no_law"
+                        | "blob_only"
+                        | "incomparable_shapes"
+                        | "pred_incomparable"
+                        | "no_doc_laws"
+                )
+            })
+            .collect()
+    }
+}
+
 fn skip(report: &mut DriftReport, cause: &'static str, cite: &str) {
     report.skipped += 1;
     *report.skipped_causes.entry(cause).or_default() += 1;
@@ -1409,6 +1432,17 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidate_queue_names_only_recoverable_dispositions() {
+        let mut report = DriftReport::default();
+        skip(&mut report, "extract_fragment_main", "a.rs:1");
+        skip(&mut report, "no_cue_no_projection", "b.rs:1");
+        skip(&mut report, "blob_only", "c.rs:1");
+        let candidates = report.candidate_docs();
+        assert_eq!(candidates.len(), 2, "{report:?}");
+        assert!(candidates.iter().all(|doc| doc.cause != "no_cue_no_projection"));
+    }
 
     #[test]
     fn blame_times_parse_to_the_newest() {

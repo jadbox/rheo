@@ -122,7 +122,7 @@ proofs; folding tree-sitter helpers against a measured +2-line trial.
 - [x] Skipped-cause census (measured 2026-12-08, see Measurement): partition the 1,454 by cause (out-of-scope,
   blob, no-judgeable-form, other named), publish counts + method; pick
   the largest lawful class or record the boundary.
-- [ ] Contract-yield census: judgeable docs / engaged pairs on
+- [x] Contract-yield census (measured 2026-12-08: 1186 located docs, 0 engaged — plain 1173, nonboolean 11, prose 2; proven 0 is corpus truth): judgeable docs / engaged pairs on
   `crates/`; if ~0, record proven 0 as the corpus truth with its trigger.
 - [ ] Tree-sitter re-trial only on trigger (third adapter).
 
