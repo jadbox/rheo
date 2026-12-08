@@ -8698,15 +8698,16 @@ mod tests {
     /// A real temporary document, so parsing never falls back to the global
     /// library (whose contents depend on the developer's machine).
     fn temp_document(label: &str) -> String {
-        let path =
-            std::env::temp_dir().join(format!("rheo-ask-{label}-{}.txt", std::process::id()));
-        fs::write(&path, "text").expect("temp document");
-        path.display().to_string()
+        let dir = rheo_host::test_support::temp_crate(
+            &format!("ask-{label}"),
+            &[("doc.txt", "text")],
+        );
+        dir.join("doc.txt").display().to_string()
     }
 
     #[test]
     fn a_quoted_prompt_splits_its_leading_target() {
-        let dir = std::env::temp_dir();
+        let dir = rheo_host::test_support::temp_crate("ask-leading", &[]);
         let prompt = vec![format!("{} what is here?", dir.display())];
         let split = super::leading_target_positionals(&prompt);
         assert_eq!(split.len(), 2, "{split:?}");
@@ -8757,11 +8758,8 @@ mod tests {
 
     #[test]
     fn a_prompt_can_name_its_document() {
-        let dir = std::env::temp_dir().join(format!("rheo-docq-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("dir");
+        let dir = rheo_host::test_support::temp_crate("docq", &[("My Book.txt", "text")]);
         let book = dir.join("My Book.txt");
-        fs::write(&book, "text").expect("book");
         let escaped = book.display().to_string().replace(' ', "\\ ");
         let question = format!("Who died? Use the file:  {escaped} ");
         let (path, cleaned) = document_in_question(&question).expect("document");
@@ -9054,9 +9052,7 @@ mod tests {
 
     #[test]
     fn a_bare_document_is_rewritten_under_root() {
-        let dir = std::env::temp_dir().join(format!("rheo-doc-abs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        std::fs::write(dir.join("notes.txt"), "x").expect("file");
+        let dir = rheo_host::test_support::temp_crate("doc-abs", &[("notes.txt", "x")]);
         let args: Vec<String> = ["--root", dir.to_str().unwrap(), "what does notes.txt say?"]
             .into_iter()
             .map(str::to_string)
@@ -9071,9 +9067,7 @@ mod tests {
 
     #[test]
     fn a_bare_document_resolves_under_root() {
-        let dir = std::env::temp_dir().join(format!("rheo-doc-root-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        std::fs::write(dir.join("notes.txt"), "x").expect("file");
+        let dir = rheo_host::test_support::temp_crate("doc-root", &[("notes.txt", "x")]);
         assert!(
             document_in_root(Some(&dir), "what does notes.txt say about the treaty?").is_some(),
             "notes.txt under root"
