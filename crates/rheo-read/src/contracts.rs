@@ -301,6 +301,31 @@ mod tests {
         assert!(findings(&dir).is_empty());
     }
 
+    /// The `when` cue is the same return-guard law: a doc that states the
+    /// condition with `when` engages exactly as `if` does.
+    #[test]
+    fn a_when_return_guard_is_judged_both_ways() {
+        let dir = std::env::temp_dir().join("rheo-contracts-when");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+        );
+        let proofs = proofs(&dir);
+        assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert_eq!(proofs[0].law, "guard", "{proofs:?}");
+
+        let dir = std::env::temp_dir().join("rheo-contracts-when-bad");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 2.0\n}\n",
+        );
+        let findings = findings(&dir);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].law, "guard", "{findings:?}");
+    }
+
     /// `#[inline]` between the doc block and the `fn` does not detach the
     /// contract; Clifford's `# Panics`/`# Safety` docs sit behind it.
     #[test]

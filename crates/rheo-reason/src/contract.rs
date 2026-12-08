@@ -602,8 +602,10 @@ fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
         let cue = [
             ("returns `true` iff", "returns `true` iff".len()),
             ("returns `true` if", "returns `true` if".len()),
+            ("returns `true` when", "returns `true` when".len()),
             ("returns true iff", "returns true iff".len()),
             ("returns true if", "returns true if".len()),
+            ("returns true when", "returns true when".len()),
         ]
         .iter()
         .find_map(|(needle, len)| lower.find(needle).map(|at| (at, *len)));
