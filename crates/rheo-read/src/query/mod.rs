@@ -3782,10 +3782,10 @@ fn sentence_date_parts(sentence: &str) -> Option<(i64, u32, u32)> {
             .chars()
             .take_while(|ch| ch.is_ascii_digit())
             .collect();
-        if year_digits.len() == 4 {
-            if let Ok(year) = year_digits.parse::<i64>() {
-                return Some((year, (index + 1) as u32, day));
-            }
+        if year_digits.len() == 4
+            && let Ok(year) = year_digits.parse::<i64>()
+        {
+            return Some((year, (index + 1) as u32, day));
         }
     }
     None
@@ -3823,11 +3823,11 @@ fn inferred_end_date(document: &str, duration_sentence: &str) -> Option<String> 
     let mut anchor = None;
     for (page, sentence, _folded, folded_lower) in folded_sentences(document).iter() {
         let _ = page;
-        if anchor_words.iter().any(|word| folded_lower.contains(word)) {
-            if let Some(parts) = sentence_date_parts(sentence) {
-                anchor = Some(parts);
-                break;
-            }
+        if anchor_words.iter().any(|word| folded_lower.contains(word))
+            && let Some(parts) = sentence_date_parts(sentence)
+        {
+            anchor = Some(parts);
+            break;
         }
     }
     let (mut year, mut month, mut day) = anchor?;
