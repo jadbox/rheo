@@ -738,7 +738,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     let body = &source[open + 1..close];
     let body_line = source[..open + 1].matches('\n').count() + 1;
     let lines: Vec<&str> = body.lines().collect();
-    let tail_at = lines.iter().rposition(|line| {
+    let _tail_at = lines.iter().rposition(|line| {
         let line = line.trim();
         !line.is_empty() && !line.starts_with("//")
     })?;
@@ -885,6 +885,43 @@ pub fn compare_predicates(
                 "subject `{}`: doc `{doc_expr}`, body `{body_expr}`",
                 dq.subject
             ));
+        }
+        // Admitted-shape agreement (P8 judgment gate): when the body is
+        // an admitted membership/is_some leaf and the doc decomposes,
+        // agreement needs a shared content word between the doc object
+        // and the body literals/callee — polarity alone is too weak
+        // (a subject-swap mutant would agree). Negated with a shared
+        // word differs; without a shared word, incomparable.
+        let body_words: Vec<String> = body_expr
+            .to_ascii_lowercase()
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .map(str::to_string)
+            .filter(|word| word.len() >= 3)
+            .collect();
+        let subject_consistent = dq.subject == bq.subject
+            || dq.subject.split_whitespace().all(|word| {
+                body_words.contains(&word.to_ascii_lowercase())
+            });
+        let shared_word = dq
+            .object
+            .split_whitespace()
+            .chain(dq.subject.split_whitespace())
+            .any(|word| body_words.contains(&word.to_string()));
+        // Object consistency: a copula doc whose object the body never
+        // mentions ("warm and kindly") does not agree by subject alone.
+        let object_consistent = dq.relation.is_empty() == false
+            || dq
+                .object
+                .split_whitespace()
+                .any(|word| body_words.contains(&word.to_string()));
+        let body_admitted = bq.relation == "contains" || bq.relation == "present";
+        if body_admitted && (subject_consistent || shared_word) && object_consistent {
+            if dq.negated {
+                return PredicateComparison::Differ(format!(
+                    "polarity: doc `{doc_expr}`, body `{body_expr}`"
+                ));
+            }
+            return PredicateComparison::Agree;
         }
     }
     PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))

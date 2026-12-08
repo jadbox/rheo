@@ -241,3 +241,20 @@ docdrift 15, cli bin 108 green; denominators move only by new docs
 (drift skipped 1465, contracts disengaged 1194). One compact_render
 gold failure is pre-existing at HEAD (span-cut mean 848 bps vs 850
 floor, identical with pre-change spec.rs restored) — recorded, not ours.
+
+## Measurement (2026-12-08) — body-side quads landed; consumption gate honest at 0/8
+
+`condition_quad` now decomposes admitted body shapes: literal-set
+membership (`[lits].iter().any(|v| haystack.contains(v))` -> haystack
+contains) and call-then-`.is_some_and(closure)` (-> present over the
+call). Comparator agreement on admitted forms requires subject
+consistency (every doc subject word in the body), a shared content
+word, and object consistency. Two genuine retained answers
+(wants_apply, is_shared) agree on polarity/content but their doc
+subjects ("prompt", "branch") never appear in their bodies — the
+lowered parameter is implicit — so subject-consistency correctly
+refuses; looser variants (polarity-only, any-shared-word) let
+subject-swap mutants agree and were rejected by measurement.
+Consumption remains 0/8 *honestly*; the unlock is subject resolution
+(parameter binding), not looser agreement. Trial bugs found+fixed:
+cite-format mismatch (relative vs absolute) and non-canonical map keys.

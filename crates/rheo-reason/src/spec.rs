@@ -4103,6 +4103,39 @@ pub struct ConditionQuad {
     pub object: String,
 }
 
+/// A literal-set membership leaf: `[lits].iter().any(|v| haystack.contains(v))`.
+/// Returns (haystack, literals). Only this admitted head shape decomposes.
+fn membership_leaf(body: &str) -> Option<(String, Vec<String>)> {
+    let open = body.find('[')?;
+    let close = body[open..].find(']')? + open;
+    let tail = body[close + 1..].trim_start();
+    if !tail.starts_with(".iter().any(") {
+        return None;
+    }
+    let contains_at = tail.find(".contains")?;
+    let before = tail[..contains_at].trim();
+    // The receiver is the token right before `.contains`, after the
+    // closure's `|v|` binder: `|cue| lower.contains` -> `lower`.
+    let haystack = before
+        .split('|')
+        .next_back()
+        .unwrap_or(before)
+        .trim()
+        .trim_start_matches('(')
+        .trim();
+    let haystack = haystack
+        .split_whitespace()
+        .next_back()
+        .unwrap_or(haystack)
+        .trim_matches(|ch: char| ch == '(' || ch == ')');
+    let literals: Vec<String> = body[open + 1..close]
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').to_string())
+        .filter(|part| !part.is_empty())
+        .collect();
+    (!literals.is_empty() && !haystack.is_empty()).then_some((haystack.to_string(), literals))
+}
+
 fn quad_code_relation(method: &str) -> Option<&'static str> {
     match method {
         "is_empty" => Some("empty"),
@@ -4148,6 +4181,32 @@ pub fn condition_quad(
             });
         }
         let _ = arg;
+    }
+    // Admitted body shapes (P8 judgment gate): a literal-set membership
+    // `[lits].iter().any(|v| haystack.contains(v))` reads as
+    // haystack-contains; a call-then-`.is_some_and(closure)` reads as
+    // present over the call. Both are single leaves: no closure body is
+    // judged, only the admitted head shape.
+    if let Some((haystack, _lits)) = membership_leaf(rest) {
+        return Some(ConditionQuad {
+            subject: haystack,
+            negated,
+            relation: "contains".to_string(),
+            object: String::new(),
+        });
+    }
+    if rest.contains(".is_some_and(") {
+        // `call.is_some_and(|v| ...)` reads as present over the call;
+        // the closure body is not judged.
+        let call = rest.split(".is_some_and(").next().unwrap_or(rest).trim();
+        if !call.is_empty() {
+            return Some(ConditionQuad {
+                subject: call.trim_matches('`').to_string(),
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
     }
     if let Some(method_at) = rest.find('.') {
         let (subject, tail) = rest.split_at(method_at);
@@ -10954,5 +11013,42 @@ mod finite_clause_quad_tests {
         let copula = condition_quad("cache is present", &is_verb).expect("copula quad");
         assert_eq!(copula.subject, "cache");
         assert_eq!(copula.relation, "present");
+    }
+
+    #[test]
+    fn admitted_body_shapes_decompose_to_quads() {
+        let is_verb = |word: &str| matches!(word, "is" | "present");
+        // Literal-set membership: the haystack is the subject.
+        let membership = condition_quad(
+            "[\"and save\", \"apply\"].iter().any(|cue| lower.contains(cue))",
+            &is_verb,
+        )
+        .expect("membership decomposes");
+        assert_eq!(membership.subject, "lower", "{membership:?}");
+        assert_eq!(membership.relation, "contains");
+        // Call-then-is_some_and: present over the whole call.
+        let present = condition_quad(
+            "self.shared.get().is_some_and(|overlay| overlay.is_ok())",
+            &is_verb,
+        )
+        .expect("is_some_and decomposes");
+        assert_eq!(present.relation, "present", "{present:?}");
+        assert_eq!(present.subject, "self.shared.get()");
+        // A bare contains call is not an admitted leaf.
+        assert!(condition_quad("lower.contains(cue)", &is_verb).is_none());
+        // Mutants: haystack swap and polarity flip change the quad.
+        let other = condition_quad(
+            "[\"and save\"].iter().any(|cue| upper.contains(cue))",
+            &is_verb,
+        )
+        .expect("other membership decomposes");
+        assert_ne!(other, membership);
+        let neg = condition_quad(
+            "![\"and save\"].iter().any(|cue| lower.contains(cue))",
+            &is_verb,
+        )
+        .expect("negated membership decomposes");
+        assert!(neg.negated);
+        assert_ne!(neg, membership);
     }
 }

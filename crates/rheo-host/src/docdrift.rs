@@ -1933,7 +1933,16 @@ mod tests {
         };
         let agreed = agrees(&answer.text);
         let negated = format!("!({})", answer.text);
-        let swapped = answer.text.replace("cache", "zzz_other_subject");
+        let first_word = answer
+            .text
+            .split_whitespace()
+            .next()
+            .unwrap_or("zzz_other_subject");
+        let swapped = if answer.text.starts_with(first_word) {
+            format!("zzz_other_subject{}", &answer.text[first_word.len()..])
+        } else {
+            format!("zzz_other_subject {}", answer.text)
+        };
         let mutants = [negated, swapped];
         let killed = mutants.iter().filter(|m| !agrees(m)).count();
         (agreed, killed, mutants.len())
@@ -1987,7 +1996,7 @@ mod tests {
         let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
         for path in rheo_read::contracts::rust_files(&root) {
             if let Ok(text) = std::fs::read_to_string(&path) {
-                texts.insert(path, text);
+                texts.insert(path.canonicalize().unwrap_or(path), text);
             }
         }
         let mut consumed = 0usize;
@@ -1996,7 +2005,10 @@ mod tests {
                 eprintln!("CONSUME {} nocite", answer.cite);
                 continue;
             };
-            let resolved = root.join(file.trim_start_matches("./crates/"));
+            let resolved = root
+                .join(file.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(file.trim_start_matches("./crates/")));
             let Some(text) = texts.get(&resolved) else {
                 eprintln!("CONSUME {} nofile", answer.cite);
                 continue;
@@ -2004,19 +2016,27 @@ mod tests {
             let path = &resolved;
             let mut verdict = "refused";
             for located in rheo_read::contracts::located_in(&path, text) {
-                if located.doc_cite != answer.cite {
+                // Ledger cites are workspace-relative (`./crates/…:n`);
+                // located cites are absolute — match on the `:line` tail
+                // within the same file.
+                let tail = |cite: &str| {
+                    cite.rsplit(':')
+                        .next()
+                        .and_then(|line| line.parse::<usize>().ok())
+                };
+                if tail(&located.doc_cite) != tail(&answer.cite) {
                     continue;
                 }
                 let (agreed, killed, total) =
                     clarification_consumes(answer, text, &located.name);
+                eprintln!(
+                    "CONSUME {} agreed={agreed} mutants={killed}/{total}",
+                    answer.cite
+                );
                 if agreed && killed == total {
                     verdict = "consumed";
                     consumed += 1;
                 }
-                eprintln!(
-                    "CONSUME {} agreed={agreed} mutants={killed}/{total} -> {verdict}",
-                    answer.cite
-                );
                 break;
             }
             if verdict == "refused" {
