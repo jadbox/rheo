@@ -197,6 +197,13 @@ fn subject_scoped(spec: &mut rheo_reason::spec::Spec, expected: Option<&str>) {
         if first.is_some_and(|token| *token == expected) {
             return false;
         }
+        // Wh-scope statements ("what an adapter may touch") state a remit,
+        // not a behavior of any one body: out of scope here too.
+        if first.is_some_and(|token| {
+            matches!(*token, "what" | "which" | "whether" | "how" | "when")
+        }) {
+            return false;
+        }
         tokens.iter().any(|token| *token == expected)
     });
 }
