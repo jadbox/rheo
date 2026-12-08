@@ -2416,6 +2416,177 @@ mod tests {
         assert_eq!((refined.len(), refined_genuine), (1, 0), "{refined:?}");
     }
 
+    /// Unfolding-judge trial (P8.0 first slice, measured 2026-12-08,
+    /// nothing wired): judge each candidate doc's laws against the
+    /// callee body laws alone vs body laws composed with caller guard
+    /// laws (enclosing fn of each graph caller site). The doc side is
+    /// the real doc text (claims + guard extraction), not an attested
+    /// fragment. A gain is a composed Supported where body-only is not.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn unfolding_judge_trial_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let report = report(&root);
+        let graph = operation_graph(&report, &root, &[]);
+        let Some(forms) = verb_forms() else {
+            panic!("lexicon required for unfolding trial");
+        };
+        let is_verb = |word: &str| forms.contains(word);
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        let mut text_of = |texts: &mut BTreeMap<PathBuf, String>, path: &Path| -> String {
+            texts
+                .entry(path.to_path_buf())
+                .or_insert_with(|| std::fs::read_to_string(path).unwrap_or_default())
+                .clone()
+        };
+        let enclosing = |file: &Path, at_line: usize, text: &str| -> Option<String> {
+            let lines: Vec<&str> = text.lines().collect();
+            let at_byte: usize = lines.iter().take(at_line - 1).map(|l| l.len() + 1).sum();
+            let mut best: Option<(usize, String)> = None;
+            for line in &lines {
+                let mut rest = line.trim_start();
+                loop {
+                    let stripped = ["pub(crate) ", "pub ", "async ", "unsafe ", "const "]
+                        .iter()
+                        .find_map(|prefix| rest.strip_prefix(prefix));
+                    match stripped {
+                        Some(next) => rest = next,
+                        None => break,
+                    }
+                }
+                let Some(after) = rest.strip_prefix("fn ") else {
+                    continue;
+                };
+                let name: String = after
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                    .collect();
+                if name.is_empty() {
+                    continue;
+                }
+                let Some(slice) = rheo_reason::code_source::function_slice(text, &name) else {
+                    continue;
+                };
+                let slice_start = slice.as_ptr() as usize - text.as_ptr() as usize;
+                if at_byte >= slice_start && at_byte < slice_start + slice.len() {
+                    if best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
+                        best = Some((slice_start, name));
+                    }
+                }
+            }
+            let _ = file;
+            best.map(|(_, name)| name)
+        };
+        let (mut total, mut with_laws, mut with_callers, mut base_supported, mut gains) =
+            (0usize, 0usize, 0usize, 0usize, 0usize);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for doc in report.candidate_docs() {
+            if !seen.insert(doc.cite.clone()) {
+                continue;
+            }
+            total += 1;
+            let Some((file_part, line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file_part.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(file_part.trim_start_matches("./crates/")));
+            let text = text_of(&mut texts, &resolved);
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+            else {
+                continue;
+            };
+            let flat = located.doc.replace('\n', " ");
+            let mut doc_laws: Vec<CoreIR> = Vec::new();
+            let mut seen_keys: BTreeSet<String> = BTreeSet::new();
+            for claim in doc_claims(&flat, &located.doc_cite, Some(&located.name)) {
+                if let DocClaim::Laws(nodes) = claim {
+                    for node in nodes {
+                        if seen_keys.insert(node.key()) {
+                            doc_laws.push(node);
+                        }
+                    }
+                }
+            }
+            for sentence in spec_sentences(&flat) {
+                if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(&sentence, &is_verb)
+                    && let Some(spec) = extracted_spec("doc", &ext, &is_verb)
+                {
+                    for node in laws_from_spec(&spec) {
+                        if seen_keys.insert(node.key()) {
+                            doc_laws.push(node);
+                        }
+                    }
+                }
+            }
+            if doc_laws.is_empty() {
+                continue;
+            }
+            with_laws += 1;
+            let body = body_laws(&text, &located.name).unwrap_or_default();
+            let base = matches!(
+                compare_laws(&doc_laws, &body, &is_verb),
+                ClaimComparison::Supported
+            );
+            base_supported += base as usize;
+            let Some(node) = graph.node_for_cite(&doc.cite) else {
+                continue;
+            };
+            if !node.callers.is_empty() {
+                with_callers += 1;
+            }
+            let mut composed = body.clone();
+            let mut composed_keys: BTreeSet<String> =
+                composed.iter().map(|law| law.key()).collect();
+            for caller in node.callers.iter().take(6) {
+                let Some((cfile, cline)) = caller.cite.rsplit_once(':') else {
+                    continue;
+                };
+                let Ok(line_no) = cline.parse::<usize>() else {
+                    continue;
+                };
+                let cpath = PathBuf::from(cfile);
+                let ctext = text_of(&mut texts, &cpath);
+                let Some(caller_fn) = enclosing(&cpath, line_no, &ctext) else {
+                    continue;
+                };
+                for law in body_laws(&ctext, &caller_fn).unwrap_or_default() {
+                    let is_guard = matches!(
+                        &law.node,
+                        rheo_reason::core_ir::Node::Law(inner) if inner.guard.is_some()
+                    );
+                    if is_guard && composed_keys.insert(law.key()) {
+                        composed.push(law);
+                    }
+                }
+            }
+            let comp = matches!(
+                compare_laws(&doc_laws, &composed, &is_verb),
+                ClaimComparison::Supported
+            );
+            if comp && !base {
+                gains += 1;
+                eprintln!(
+                    "UNFOLD {} fn={} doc_laws={:?} body_laws={:?} composed_laws={:?}",
+                    doc.cite,
+                    located.name,
+                    doc_laws.iter().map(|l| l.key()).collect::<Vec<_>>(),
+                    body.iter().map(|l| l.key()).collect::<Vec<_>>(),
+                    composed.iter().map(|l| l.key()).collect::<Vec<_>>()
+                );
+            }
+        }
+        eprintln!(
+            "UNFOLD-TOTAL candidates={total} with_doc_laws={with_laws} with_callers={with_callers} base_supported={base_supported} gains={gains}"
+        );
+        assert!(total > 0, "expected candidate docs");
+    }
+
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();
