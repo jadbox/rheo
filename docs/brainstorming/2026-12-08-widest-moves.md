@@ -272,3 +272,15 @@ surface resemblance. That is the cross-document join at the level of
 roles and flows, not names — the thing both falsified join trials were
 reaching for and missing because they matched words instead of
 relations. Recorded as tasks.md P8.3 with gate and falsifier.
+
+## Measurement (2026-12-08) — operation-in-context census
+
+Over all 125 candidate docs: with_callers 65, with_guards 47,
+with_refusals 20, with_tests 55, complete (all four) 10. Over retained
+answers, caller+test flow exists for most refused rows too — context is
+present, but every flow-grounded trial so far shows context alone
+never grounds a verdict (name-mention coincidences dominate, matching
+the falsified join trials). Verdict: flow is published context
+(dispositions carry it); flow-*aware agreement* remains gated and
+unbuilt, needing a labelled sample where caller lines state the
+condition (not merely name the fn) at ≥90% precision.

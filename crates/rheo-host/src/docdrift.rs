@@ -2273,6 +2273,88 @@ mod tests {
         assert!(total > 0, "expected candidate fn docs in crates/");
     }
 
+    /// Operation-in-context edges for one candidate fn (P8.3
+    /// measurement, nothing wired): cited caller sites (who calls it),
+    /// guard lines in its own body (what it guards), refusal lines
+    /// (what it refuses), and test citations (what enables verification).
+    /// Edges are context for judgment, never verdicts by themselves.
+    fn operation_context(file: &Path, name: &str) -> (usize, usize, usize, usize) {
+        let impact = removal_impact(file, name).unwrap_or_default();
+        let callers = impact.iter().filter(|cite| cite.kind == "call").count();
+        let tests = impact.iter().filter(|cite| cite.kind == "test").count();
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let slice = rheo_reason::code_source::function_slice(&text, name).unwrap_or_default();
+        let guards = slice
+            .lines()
+            .filter(|line| {
+                let line = line.trim();
+                line.starts_with("if ") || line.starts_with("else if ")
+            })
+            .count();
+        let refusals = slice
+            .lines()
+            .filter(|line| {
+                let line = line.trim();
+                line.starts_with("return None")
+                    || line.starts_with("return Err")
+                    || line.contains("return Err(")
+            })
+            .count();
+        (callers, guards, refusals, tests)
+    }
+
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn operation_context_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let report = report(&root);
+        let candidates = report.candidate_docs();
+        let (mut with_callers, mut with_guards, mut with_refusals, mut with_tests, mut complete) =
+            (0usize, 0usize, 0usize, 0usize, 0usize);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for doc in &candidates {
+            if !seen.insert(doc.cite.clone()) {
+                continue;
+            }
+            let Some((file, line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_default();
+            let Ok(text) = std::fs::read_to_string(&resolved) else {
+                continue;
+            };
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+            else {
+                continue;
+            };
+            let (callers, guards, refusals, tests) =
+                operation_context(&resolved, &located.name);
+            with_callers += (callers > 0) as usize;
+            with_guards += (guards > 0) as usize;
+            with_refusals += (refusals > 0) as usize;
+            with_tests += (tests > 0) as usize;
+            complete += (callers > 0 && guards > 0 && refusals > 0 && tests > 0) as usize;
+            if seen.len() <= 14 {
+                eprintln!(
+                    "CTX {} fn={} callers={callers} guards={guards} refusals={refusals} tests={tests}",
+                    doc.cite, located.name
+                );
+            }
+        }
+        eprintln!(
+            "CTX-TOTAL candidates={} with_callers={with_callers} with_guards={with_guards} with_refusals={with_refusals} with_tests={with_tests} complete={complete}",
+            seen.len()
+        );
+        assert!(!seen.is_empty(), "expected candidate fn docs in crates/");
+    }
+
     #[test]
     fn blame_times_parse_to_the_newest() {
         let porcelain =
