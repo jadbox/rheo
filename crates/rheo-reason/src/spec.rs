@@ -4164,6 +4164,82 @@ pub fn condition_quad(
         Some(rest) => (true, rest.trim().trim_matches(|ch| ch == '(' || ch == ')')),
         None => (false, t),
     };
+    // Admitted body shapes (P8 judgment gate): a literal-set membership
+    // `[lits].iter().any(|v| haystack.contains(v))` reads as
+    // haystack-contains; a call-then-`.is_some_and(closure)` reads as
+    // present over the call. Both are single leaves: no closure body is
+    // judged, only the admitted head shape.
+    if let Some((haystack, _lits)) = membership_leaf(rest) {
+        return Some(ConditionQuad {
+            subject: haystack,
+            negated,
+            relation: "contains".to_string(),
+            object: String::new(),
+        });
+    }
+    // Admitted body shapes (P8 judgment gate): a `matches!(x, pat)`
+    // leaf reads as present over x; a disjunction of helper calls
+    // `f(a) || g(a) || …` reads as present over the shared argument.
+    if rest.starts_with("matches!(") {
+        let inner = rest.trim_start_matches("matches!(").trim_end_matches(')');
+        let subject = inner.split(',').next().unwrap_or(inner).trim();
+        if !subject.is_empty() {
+            return Some(ConditionQuad {
+                subject: subject.to_string(),
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+    }
+    if rest.contains("||") && !rest.contains("&&") {
+        fn strip_one(text: &str) -> &str {
+            let text = text.trim();
+            let text = text.strip_prefix('(').unwrap_or(text);
+            text.strip_suffix(')').unwrap_or(text)
+        }
+        let unwrapped = strip_one(rest);
+        let calls: Vec<&str> = unwrapped
+            .split("||")
+            .map(|part| strip_one(strip_one(part.trim())))
+            .collect();
+        let call_shape = |call: &str| {
+            let call = strip_one(call.trim());
+            let open = call.find('(')?;
+            let callee = call[..open].trim();
+            let arg = call[open + 1..call.rfind(')')?]
+                .trim()
+                .trim_start_matches('(')
+                .trim_end_matches(')');
+            (!callee.is_empty() && !arg.is_empty()).then(|| (callee.to_string(), arg.to_string()))
+        };
+        if calls.len() >= 2
+            && let Some((_, first_arg)) = call_shape(calls[0])
+            && calls[1..].iter().all(|call| {
+                call_shape(call).is_some_and(|(_, arg)| arg == first_arg)
+            })
+        {
+            return Some(ConditionQuad {
+                subject: first_arg,
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+    }
+    if rest.contains(".is_some_and(") {
+        // `call.is_some_and(|v| ...)` reads as present over the call;
+        // the closure body is not judged.
+        let call = rest.split(".is_some_and(").next().unwrap_or(rest).trim();
+        if !call.is_empty() {
+            return Some(ConditionQuad {
+                subject: call.trim_matches('`').to_string(),
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+    }
     if let Some(open) = rest.find('(') {
         let (head, tail) = rest.split_at(open);
         let arg = tail.trim_matches(|ch| ch == '(' || ch == ')').trim();
@@ -4181,32 +4257,6 @@ pub fn condition_quad(
             });
         }
         let _ = arg;
-    }
-    // Admitted body shapes (P8 judgment gate): a literal-set membership
-    // `[lits].iter().any(|v| haystack.contains(v))` reads as
-    // haystack-contains; a call-then-`.is_some_and(closure)` reads as
-    // present over the call. Both are single leaves: no closure body is
-    // judged, only the admitted head shape.
-    if let Some((haystack, _lits)) = membership_leaf(rest) {
-        return Some(ConditionQuad {
-            subject: haystack,
-            negated,
-            relation: "contains".to_string(),
-            object: String::new(),
-        });
-    }
-    if rest.contains(".is_some_and(") {
-        // `call.is_some_and(|v| ...)` reads as present over the call;
-        // the closure body is not judged.
-        let call = rest.split(".is_some_and(").next().unwrap_or(rest).trim();
-        if !call.is_empty() {
-            return Some(ConditionQuad {
-                subject: call.trim_matches('`').to_string(),
-                negated,
-                relation: "present".to_string(),
-                object: String::new(),
-            });
-        }
     }
     if let Some(method_at) = rest.find('.') {
         let (subject, tail) = rest.split_at(method_at);
