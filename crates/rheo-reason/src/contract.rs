@@ -713,6 +713,45 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     Some((tail.to_string(), body_line + tail_at))
 }
 
+/// The body's returned predicate text and its line: the exported form of
+/// `body_return_predicate` for projections that compare a doc condition
+/// against the body in predicate space (doc-drift).
+pub fn returned_predicate(source: &str, name: &str) -> Option<(String, usize)> {
+    body_return_predicate(source, name)
+}
+
+/// How a doc condition and a body predicate compare. `Incomparable` is a
+/// named non-verdict: the forms share no structure a difference could be
+/// stated in, so neither agreement nor drift is claimed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PredicateComparison {
+    Agree,
+    Differ(String),
+    Incomparable(String),
+}
+
+/// Compare a doc condition expression with a body predicate expression:
+/// equal predicates agree; a shared threshold with a different value (or
+/// two structured predicates the full difference can state) differs;
+/// anything else is incomparable rather than guessed.
+pub fn compare_predicates(doc_expr: &str, body_expr: &str) -> PredicateComparison {
+    let doc = Pred::parse(doc_expr);
+    let body = Pred::parse(body_expr);
+    if doc == body {
+        return PredicateComparison::Agree;
+    }
+    if let Some(diff) = partial_difference(&doc, &body) {
+        return PredicateComparison::Differ(diff);
+    }
+    let structured = |pred: &Pred| !matches!(pred, Pred::Leaf(_));
+    if structured(&doc) && structured(&body)
+        && let Some(diff) = predicate_difference(&doc, &body)
+    {
+        return PredicateComparison::Differ(diff);
+    }
+    PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,

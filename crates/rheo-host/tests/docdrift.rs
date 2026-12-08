@@ -94,3 +94,23 @@ fn capitalized_returns_prose_is_decomposed_by_extraction() {
     assert_eq!(report.findings.len(), 1, "{report:?}");
     assert!(report.findings[0].derivation.contains("missing"), "{report:?}");
 }
+
+#[test]
+fn prose_condition_compares_against_the_body_predicate() {
+    // Extraction decomposes the prose condition; the body's returned
+    // predicate is compared in predicate space (the contract checker's law).
+    let dir = fixture(
+        "pred-proof",
+        "/// Returns `true` when the pressure is below 10.\npub fn on(pressure: i64) -> bool {\n    pressure < 10\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+
+    let dir = fixture(
+        "pred-drift",
+        "/// Returns `true` when the pressure is below 10.\npub fn on(pressure: i64) -> bool {\n    pressure < 5\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert!(report.findings[0].derivation.contains("pressure"), "{report:?}");
+}
