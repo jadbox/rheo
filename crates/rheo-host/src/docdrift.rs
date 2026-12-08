@@ -134,10 +134,12 @@ pub struct OperationNode {
     pub doc_cites: Vec<String>,
     pub causes: BTreeMap<&'static str, usize>,
     pub callers: Vec<ImpactCitation>,
-    /// Same-file callees cited in this body (word-boundary name calls;
-    /// self-recursion excluded — a self-effect is its own motif, not a
-    /// dependency). Cross-file callees are not resolved here: a bare
-    /// name in another file is `multi_target` in the engine's law.
+    /// Callees cited in this body (word-boundary name calls; same-file
+    /// definitions resolve first, a name defined exactly once elsewhere
+    /// in the crate resolves with its target cited in the detail, and a
+    /// name defined twice or more never resolves — `multi_target` in
+    /// the engine's law. Self-recursion excluded: a self-effect is its
+    /// own motif, not a dependency.)
     pub callees: Vec<ImpactCitation>,
     pub guards: Vec<ImpactCitation>,
     pub refusals: Vec<ImpactCitation>,
@@ -269,6 +271,19 @@ impl OperationGraph {
 /// A cite normalized across absolute and workspace-relative spellings:
 /// the `crates/…` tail plus the line. One operation cited two ways is
 /// one cite here, which is what makes attestation collapse lawful.
+/// Flattened words for fragment containment: lowercase alphanumeric
+/// words joined by single spaces. Backticks and punctuation vanish,
+/// so an attested fragment of a doc matches the doc that states it.
+fn flattened(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn cite_key(cite: &str) -> String {
     let (path, line) = cite.rsplit_once(':').unwrap_or((cite, ""));
     let tail = match path.rfind("/crates/") {
@@ -366,16 +381,42 @@ fn defines(line: &str, name: &str) -> bool {
         })
 }
 
+/// The crate fn index: name → (definition count, distinct files).
+/// A name defined exactly once in the crate resolves uniquely wherever
+/// it is called; a name defined twice or more is `multi_target` and
+/// never resolves — the engine's cross-file law, applied to edges.
+fn crate_fn_index(
+    root: &Path,
+    texts: &mut BTreeMap<PathBuf, String>,
+) -> BTreeMap<String, (usize, Vec<PathBuf>)> {
+    let mut index: BTreeMap<String, (usize, Vec<PathBuf>)> = BTreeMap::new();
+    for path in rheo_read::contracts::rust_files(root) {
+        let text = texts
+            .entry(path.clone())
+            .or_insert_with(|| std::fs::read_to_string(&path).unwrap_or_default());
+        for name in defined_fn_names(text) {
+            let entry = index.entry(name).or_default();
+            entry.0 += 1;
+            if !entry.1.contains(&path) {
+                entry.1.push(path.clone());
+            }
+        }
+    }
+    index
+}
+
 /// Body edges for one operation: guard lines (`if`/`else if`), refusal
 /// lines (`return None`/`return Err(...)`), and callee lines (calls to
-/// same-file definitions, word-boundary, definition lines and the
-/// signature excluded, self-recursion excluded) with true source line
-/// numbers. The refusal definition is the census's (P8.3
+/// resolved definitions — same-file, or unique-in-crate with the
+/// target cited in the detail; word-boundary, definition lines and
+/// the signature excluded, self-recursion excluded) with true source
+/// line numbers. The refusal definition is the census's (P8.3
 /// operation-context measurement), kept so counts stay comparable.
 fn body_edges(
     file: &Path,
     text: &str,
     name: &str,
+    callee_table: &BTreeMap<String, String>,
 ) -> (Vec<ImpactCitation>, Vec<ImpactCitation>, Vec<ImpactCitation>) {
     let (mut guards, mut refusals, mut callees) = (Vec::new(), Vec::new(), Vec::new());
     if name.is_empty() {
@@ -384,10 +425,6 @@ fn body_edges(
     let Some(slice) = rheo_reason::code_source::function_slice(text, name) else {
         return (guards, refusals, callees);
     };
-    let defined: Vec<String> = defined_fn_names(text)
-        .into_iter()
-        .filter(|defined| defined != name)
-        .collect();
     let offset = slice.as_ptr() as usize - text.as_ptr() as usize;
     let start_line = text[..offset].matches('\n').count() + 1;
     for (index, line) in slice.lines().enumerate() {
@@ -411,7 +448,7 @@ fn body_edges(
             });
         }
         if index > 0 {
-            for callee in &defined {
+            for (callee, label) in callee_table {
                 if defines(line, callee) {
                     continue;
                 }
@@ -425,10 +462,15 @@ fn body_edges(
                             .next_back()
                             .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
                     if before_ok {
+                        let detail = if label == callee {
+                            detail.clone()
+                        } else {
+                            format!("{detail} => {label}")
+                        };
                         callees.push(ImpactCitation {
                             kind: "callee",
                             cite: cite.clone(),
-                            detail: detail.clone(),
+                            detail,
                         });
                         break;
                     }
@@ -470,11 +512,13 @@ pub fn operation_graph(
         }
         *node.causes.entry(doc.cause).or_default() += 1;
     }
+    let mut crate_indexes: BTreeMap<PathBuf, BTreeMap<String, (usize, Vec<PathBuf>)>> =
+        BTreeMap::new();
     for node in nodes.values_mut() {
         node.doc_cites.sort();
         // Edges once per canonical operation, from the same cited scans
         // every other judgment uses (`removal_impact` for callers/tests,
-        // the body slice for guards/refusals).
+        // the body slice for guards/refusals/callees).
         if !node.name.is_empty() {
             let file = PathBuf::from(&node.file);
             let impact = removal_impact(&file, &node.name).unwrap_or_default();
@@ -485,8 +529,37 @@ pub fn operation_graph(
                     _ => {}
                 }
             }
-            if let Some(text) = texts.get(&file) {
-                let (guards, refusals, callees) = body_edges(&file, text, &node.name);
+            if let Some(text) = texts.get(&file).cloned() {
+                let crate_root = crate_root_of(&file);
+                let index = crate_indexes
+                    .entry(crate_root.clone())
+                    .or_insert_with(|| crate_fn_index(&crate_root, &mut texts));
+                // Resolution table: same-file definitions resolve first
+                // (the `tested.rs` call-graph precedent); a name defined
+                // exactly once elsewhere in the crate resolves with its
+                // target cited; anything defined twice never resolves.
+                let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+                for defined in defined_fn_names(&text) {
+                    *counts.entry(defined).or_default() += 1;
+                }
+                let mut table: BTreeMap<String, String> = BTreeMap::new();
+                for (defined, count) in &counts {
+                    if *count == 1 && defined != &node.name {
+                        table.insert(defined.clone(), defined.clone());
+                    }
+                }
+                for (defined, (count, files)) in index {
+                    if *count == 1
+                        && files.len() == 1
+                        && files[0] != file
+                        && defined != &node.name
+                    {
+                        table.entry(defined.clone()).or_insert_with(|| {
+                            format!("{}::{defined}", files[0].display())
+                        });
+                    }
+                }
+                let (guards, refusals, callees) = body_edges(&file, &text, &node.name, &table);
                 node.guards = guards;
                 node.refusals = refusals;
                 node.callees = callees;
@@ -498,11 +571,32 @@ pub fn operation_graph(
     };
     for answer in answers {
         let key = cite_key(&answer.cite);
-        if let Some(node) = graph
+        let mut node = graph
             .operations
             .iter_mut()
-            .find(|op| op.doc_cites.iter().any(|doc| cite_key(doc) == key))
-        {
+            .find(|op| op.doc_cites.iter().any(|doc| cite_key(doc) == key));
+        if node.is_none() {
+            // Stale line cite (an edit above the doc shifted lines):
+            // identity is the operation, so resolve by the attested
+            // fragment itself — the located doc in the cited file that
+            // contains it, only when exactly one doc does.
+            let (file, _name) = cited_operation(root, &answer.cite, &mut texts);
+            let fragment = flattened(&answer.text);
+            if !fragment.is_empty() {
+                if let Some(text) = texts.get(&file).cloned() {
+                    let matches: Vec<String> = rheo_read::contracts::located_in(&file, &text)
+                        .into_iter()
+                        .filter(|located| flattened(&located.doc).contains(&fragment))
+                        .map(|located| format!("{}::{}", file.display(), located.name))
+                        .collect();
+                    if matches.len() == 1 {
+                        let id = &matches[0];
+                        node = graph.operations.iter_mut().find(|op| &op.id == id);
+                    }
+                }
+            }
+        }
+        if let Some(node) = node {
             node.attestations += 1;
         }
     }
@@ -2034,9 +2128,12 @@ mod tests {
         let lib = src.join("lib.rs");
         std::fs::write(
             &lib,
-            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    let _ = helper();\n    cache\n}\n\nfn helper() {}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
+            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    let _ = helper();\n    let _ = unique_helper();\n    let _ = ambiguous_helper();\n    cache\n}\n\nfn helper() {}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
         )
         .unwrap();
+        std::fs::write(src.join("helper.rs"), "pub fn unique_helper() {}\n").unwrap();
+        std::fs::write(src.join("a.rs"), "pub fn ambiguous_helper() {}\n").unwrap();
+        std::fs::write(src.join("b.rs"), "pub fn ambiguous_helper() {}\n").unwrap();
         // The doc cite is the fn descriptor's line in the located file.
         let cite = format!("{}:1", lib.display());
         let mut report = DriftReport::default();
@@ -2061,7 +2158,16 @@ mod tests {
             text: text.to_string(),
             provenance: "user_attested",
         };
-        let answers = vec![answer("cache is present"), answer("cache is present again")];
+        let stale = ClarificationAnswer {
+            cite: format!("{}:999", lib.display()),
+            text: "Returns the value when `cache` is present".to_string(),
+            ..answer("cache is present")
+        };
+        let answers = vec![
+            answer("cache is present"),
+            answer("cache is present again"),
+            stale,
+        ];
         let graph = operation_graph(&report, &dir, &answers);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(graph.operations.len(), 1, "{graph:?}");
@@ -2073,12 +2179,30 @@ mod tests {
             Some(&2),
             "{node:?}"
         );
-        assert_eq!(node.attestations, 2, "{node:?}");
-        assert_eq!(graph.attestation_rows(), 2);
+        // Two exact-cite rows plus one stale-line row resolved by
+        // fragment containment: identity is the operation, not the line.
+        assert_eq!(node.attestations, 3, "{node:?}");
+        assert_eq!(graph.attestation_rows(), 3);
         assert_eq!(graph.attested_operations(), 1);
         assert!(!node.callers.is_empty(), "{node:?}");
         assert!(
             node.callees.iter().any(|edge| edge.detail.contains("helper()")),
+            "{node:?}"
+        );
+        // Unique-in-crate resolves cross-file with its target cited;
+        // a name defined in two files never resolves (multi_target).
+        assert!(
+            node.callees
+                .iter()
+                .any(|edge| edge.detail.contains("unique_helper")
+                    && edge.detail.contains("helper.rs::unique_helper")),
+            "{node:?}"
+        );
+        assert!(
+            !node
+                .callees
+                .iter()
+                .any(|edge| edge.detail.contains("ambiguous_helper")),
             "{node:?}"
         );
         assert_eq!(graph.with_callees(), 1, "{graph:?}");
@@ -2716,25 +2840,16 @@ mod tests {
                         .next()
                         .and_then(|line| line.parse::<usize>().ok())
                 };
-            let flatten = |text: &str| -> String {
-                text.to_ascii_lowercase()
-                    .chars()
-                    .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { ' ' })
-                    .collect::<String>()
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            };
             let located_all = rheo_read::contracts::located_in(path, text);
             let located = located_all
                 .iter()
                 .find(|located| tail(&located.doc_cite) == tail(&answer.cite))
                 .or_else(|| {
-                    let fragment = flatten(&answer.text);
+                    let fragment = flattened(&answer.text);
                     (!fragment.is_empty()).then(|| {
                         located_all
                             .iter()
-                            .find(|located| flatten(&located.doc).contains(&fragment))
+                            .find(|located| flattened(&located.doc).contains(&fragment))
                     })?
                 });
             if let Some(located) = located {
