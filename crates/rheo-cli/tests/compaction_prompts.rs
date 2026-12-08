@@ -17,10 +17,7 @@ fn bin() -> PathBuf {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-compaction-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    rheo_host::test_support::temp_crate(&format!("compaction-{tag}"), &[])
 }
 
 fn json_path<'a>(val: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
@@ -270,11 +267,6 @@ fn a_prose_file_takes_the_prose_law() {
 
 #[test]
 fn natural_condense_prompts_route_and_save_safely() {
-    let dir = std::env::temp_dir().join(format!("rheo-condense-save-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-
-    let rhl = dir.join("rules.rhl");
     let orig_rhl = r#"sort item.
 pred p(item).
 pred q(item).
@@ -282,7 +274,11 @@ fact @src("f1") p(a).
 rule @src("r1") q(?x) :- p(?x).
 rule @src("r2") q(?y) :- p(?y).
 "#;
-    fs::write(&rhl, orig_rhl).unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "condense-save",
+        &[("rules.rhl", orig_rhl)],
+    );
+    let rhl = dir.join("rules.rhl");
 
     // 1. Prompt-embedded path with `Condense <file.rhl>` and default read-only preview.
     let preview = Command::new(bin())
