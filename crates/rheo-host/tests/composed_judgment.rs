@@ -270,6 +270,14 @@ fn composed_judgment_gain_census() {
                 rheo_reason::core_ir::ClaimComparison::Supported
             );
             law_baseline += base_supported as usize;
+            if base_supported {
+                eprintln!(
+                    "LAWBASE {} fn={} cond={:?}",
+                    answer.cite,
+                    node.name,
+                    answer.text.chars().take(80).collect::<String>()
+                );
+            }
             let mut composed_laws = body_laws.clone();
             let mut seen: std::collections::BTreeSet<String> =
                 composed_laws.iter().map(|law| law.key()).collect();
