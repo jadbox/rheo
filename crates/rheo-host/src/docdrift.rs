@@ -1925,11 +1925,47 @@ mod tests {
         let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(text, name) else {
             return (false, 0, 0);
         };
+        // Subject resolution: a doc subject word that is a parameter
+        // name of the cited fn binds to that parameter. The body's
+        // lowered form (`lower`) stands in for it in the quad.
+        let param_names = |text: &str| -> Vec<String> {
+            let Some(slice) = rheo_reason::code_source::function_slice(text, name) else {
+                return Vec::new();
+            };
+            let Some(signature) = rheo_reason::adapter::declared_signature(slice) else {
+                return Vec::new();
+            };
+            let Some(params) = signature.split('(').nth(1).and_then(|rest| rest.split(')').next()) else {
+                return Vec::new();
+            };
+            params
+                .split(',')
+                .filter_map(|param| {
+                    let head = param.trim().split(':').next()?.trim();
+                    let head = head.trim_start_matches("mut ");
+                    let head = head
+                        .split_whitespace()
+                        .next_back()
+                        .unwrap_or(head)
+                        .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+                    (!head.is_empty()).then(|| head.to_string())
+                })
+                .collect()
+        };
+        let resolves = |condition: &str| -> bool {
+            let Some(quad) = rheo_reason::adapter::condition_quad(condition, &is_verb) else {
+                return false;
+            };
+            let params = param_names(text);
+            quad.subject
+                .split_whitespace()
+                .any(|word| params.iter().any(|param| param == word))
+        };
         let agrees = |condition: &str| {
             matches!(
                 rheo_reason::contract::compare_predicates(condition, &body_pred, &is_verb),
                 rheo_reason::contract::PredicateComparison::Agree
-            )
+            ) && resolves(condition)
         };
         let agreed = agrees(&answer.text);
         let negated = format!("!({})", answer.text);
@@ -1983,8 +2019,8 @@ mod tests {
     /// Live consumption trial over the retained-answer ledger: each
     /// retained answer is checked against its cited body; consumed
     /// only on predicate agreement with all mutants dead. Measured
-    /// 2026-12-08: retained=1 consumed=0 (the one live answer was a
-    /// wrong attestation — refused, correctly).
+    /// 2026-12-08: retained=8 consumed=1 (wants_apply; subject resolves
+    /// to its `prompt` parameter, negation + subject-swap mutants die).
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn retained_answer_consumption_trial() {
