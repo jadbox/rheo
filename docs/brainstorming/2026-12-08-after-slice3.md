@@ -178,3 +178,37 @@ shape (`extract_fragment_main` 33, `blob_only` 12,
 law is earned; 1454 skipped is the measured boundary, not a queue.
 Falsifier not observed: a ≥10% class with a general shape explicating
 at ≥90% labelled precision.
+
+## Addendum (2026-12-08) — superintelligent assessment of the skipped frontier
+
+The census falsified "backlog" only at the coarse grain. A
+superintelligent assessor does not force the 1,454 into proofs; it
+gives every skipped item a typed, checkable disposition and earns new
+laws from the whole distribution:
+
+1. **Cluster by shape, not by doc.** The assessor sees all 1,454 at
+   once: fragment/noun-phrase docs (the 661 + most of 668), scoped-out
+   definitions (77), fragment/ imperative mains (33), blobs (12),
+   shape mismatches (3). Repeated shape → candidate general law.
+2. **Body-as-oracle explication.** A fragment attached to a function
+   borrows no words from the body as fact; the body's explained
+   sentence is a *candidate* completion that must round-trip
+   (project → same Spec/law) and pass the existing judge. Recovery
+   without authorship.
+3. **Counterfactual gating.** Each candidate law ships with mutants
+   (polarity flip, subject swap, intervening clause) that must refuse
+   or differ, and a ≥90% labelled-precision run — the slice-3 method,
+   automated per cluster.
+4. **Disposition ledger.** Every skipped doc ends as one of:
+   `out_of_scope_fragment`, `other_subject_definition`,
+   `candidate_law(<name>, precision, coverage)`,
+   `needs_antecedent`, `insufficient_evidence` — each with citations
+   and one typed next step. Skipped becomes fully assessed even where
+   proven stays 4.
+
+Expected yield by bucket: fragments/scoped definitions certify as
+correct abstentions (proven delta ≈0, assessment completeness 100%);
+the 33 fragment-mains and 77 scoped extractions are the only plausible
+recovery mass, each gated. Falsifier: a disposition that cannot state
+its shape and next step for every skipped doc, or a promoted law whose
+mutant survives.
