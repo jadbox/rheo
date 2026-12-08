@@ -289,6 +289,21 @@ pub fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A plain English plural for a single noun: `value` -> `values`,
+/// `body` -> `bodies`, `class` -> `classes`. The phrase names one element; the
+/// collection is its regular plural.
+pub fn plural(word: &str) -> String {
+    if let Some(stem) = word.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        return format!("{stem}ies");
+    }
+    if word.ends_with(['s', 'x', 'z']) || word.ends_with("ch") || word.ends_with("sh") {
+        return format!("{word}es");
+    }
+    format!("{word}s")
+}
+
 /// Whether a character is a word/identifier character (`alphanumeric` or `_`).
 pub fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'

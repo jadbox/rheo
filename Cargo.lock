@@ -663,6 +663,7 @@ dependencies = [
 name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
+ "plugin-api",
  "rheo-algebra",
  "rheo-math",
  "rheo-read",

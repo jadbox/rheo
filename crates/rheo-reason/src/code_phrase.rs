@@ -456,20 +456,6 @@ fn name_only(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// A plain English plural for a single noun: `value` → `values`,
-/// `body` → `bodies`, `class` → `classes`. The phrase names one element; the
-/// collection is its regular plural.
-fn plural(word: &str) -> String {
-    if let Some(stem) = word.strip_suffix('y')
-        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
-    {
-        return format!("{stem}ies");
-    }
-    if word.ends_with(['s', 'x', 'z']) || word.ends_with("ch") || word.ends_with("sh") {
-        return format!("{word}es");
-    }
-    format!("{word}s")
-}
 
 /// A plain English singular for a regular plural: `names` → `name`,
 /// `bodies` → `body`, `classes` → `class`. The collection names one element
@@ -706,7 +692,7 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
     if let Some(singular) = text.strip_prefix("doubles every ")
         && let Some(singular) = name_only(singular)
     {
-        let collection = plural(&singular);
+        let collection = plugin_api::plural(&singular);
         return Ok(format!(
             "maps each `{singular}` in `{collection}` to `{singular} * 2`."
         ));
@@ -768,7 +754,7 @@ fn translate_rust(text: &str) -> Result<String, String> {
     if let Some(singular) = text.strip_prefix("doubles every ")
         && let Some(singular) = name_only(singular)
     {
-        let collection = plural(&singular);
+        let collection = plugin_api::plural(&singular);
         return Ok(format!(
             "maps each `{singular}` in `{collection}` to `{singular} * 2`."
         ));

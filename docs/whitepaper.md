@@ -551,9 +551,12 @@ rheo-reason  ←  rheo-host  ←  rheo-cli  →  plugin-*  →  plugin-api
   rheo-algebra   rheo-read  rheo-serve   rheo-simplify
 ```
 
-The dependency rule is strict: **the engine does not link a plugin.** The CLI
-package owns tool integration; the reader package owns document extraction and
-query. `rheo-read` does not build the LSP or bash clients.
+The dependency rule is strict: **the engine does not link a plugin**
+*implementation*. `plugin-api` is the shared capability-traits leaf — an
+API, not a plugin — and the engine may link it (decision 0204), as
+`rheo-effect` already does. The CLI package owns tool integration; the
+reader package owns document extraction and query.
+`rheo-read` does not build the LSP or bash clients.
 
 Three data flows:
 

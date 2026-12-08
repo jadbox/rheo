@@ -23,7 +23,6 @@ const NO_LINK: &[(&str, &str, &str)] = &[
         "rheo-read",
         "plugin-bash",
     ),
-    ("engine does not link a plugin", "rheo-reason", "plugin-api"),
 ];
 
 /// One two-span architectural finding: the guide citation, the manifest

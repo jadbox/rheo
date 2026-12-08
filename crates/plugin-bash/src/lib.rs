@@ -1663,7 +1663,7 @@ fn contains_word(words: &std::collections::BTreeSet<String>, token: &str) -> boo
         return true;
     }
     let singular = singular(token);
-    let plural = plural(token);
+    let plural = plugin_api::plural(token);
     if let Some(singular) = &singular
         && words.contains(singular)
     {
@@ -1720,17 +1720,6 @@ fn singular(word: &str) -> Option<String> {
     None
 }
 
-fn plural(word: &str) -> String {
-    if let Some(stem) = word.strip_suffix('y')
-        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
-    {
-        return format!("{stem}ies");
-    }
-    if word.ends_with(['s', 'x', 'z']) || word.ends_with("ch") || word.ends_with("sh") {
-        return format!("{word}es");
-    }
-    format!("{word}s")
-}
 
 fn scan_scored(
     corpus: &[Listing],

@@ -2509,7 +2509,7 @@ pub fn synth_composed(
             .find(|effect| effect.kind == "action");
         let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
         let mut params: Vec<String> = Vec::new();
-        let mut body_lines: Vec<String>;
+        let body_lines: Vec<String>;
         let mut asserts: Vec<String> = Vec::new();
         let mut name: String;
         if let Some(action) = action {

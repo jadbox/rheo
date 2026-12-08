@@ -1275,10 +1275,10 @@ pub(crate) fn mentions_word(text: &str, name: &str) -> bool {
         .any(|word| word == name)
 }
 
-/// Collapse every run of whitespace to one space.
-pub(crate) fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+/// Collapse every run of whitespace to one space. The one definition
+/// lives in `plugin-api` (decision 0204); this re-export keeps the
+/// engine-internal callers unchanged.
+pub(crate) use plugin_api::collapse_whitespace;
 
 #[cfg(test)]
 mod tests {

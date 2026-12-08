@@ -9,7 +9,7 @@
 
 use rheo_reason::adapter::spec_sentences;
 use rheo_reason::core_ir::{
-    ClaimComparison, ClaimUnknown, CoreIR, compare_laws, laws_from_spec,
+    ClaimComparison, ClaimUnknown, CoreIR, Node, compare_laws, laws_from_spec,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -48,6 +48,24 @@ pub struct DriftReport {
     /// Docs whose sentences state no checkable law: out of scope, counted
     /// so the denominator is published with the verdicts.
     pub skipped: usize,
+}
+
+/// A whole-sentence blob law: the body key is (most of) the sentence
+/// itself, undecomposed. Such laws are faithful but uncomparable — a body
+/// can never state them — so they are skipped, not refused. Decomposed
+/// laws (short guard/value keys) are the judgeable class.
+fn is_blob_law(node: &CoreIR) -> bool {
+    match &node.node {
+        Node::Law(inner) => {
+            let body = inner.body.key();
+            body.matches(' ').count() >= 6 || body.len() > 80
+        }
+        _ => false,
+    }
+}
+
+fn unblobbed(nodes: &[CoreIR]) -> Vec<CoreIR> {
+    nodes.iter().filter(|n| !is_blob_law(n)).cloned().collect()
 }
 
 /// The declared lexicon's finite verb forms, loaded once. `None` means no
@@ -266,9 +284,11 @@ fn judge_claims(
     let mut refusal: Option<String> = None;
     let mut proven = 0usize;
     // The one comparison law (engine `compare_laws`): this judge only maps
-    // its verdict onto proof/finding/refusal/skip.
-    match compare_laws(&law_nodes, body_laws) {
-        ClaimComparison::Supported => proven += law_nodes.len(),
+    // its verdict onto proof/finding/refusal/skip. Blob laws are dropped
+    // first: undecomposed wholes are uncomparable, not drift.
+    let judged_nodes = unblobbed(&law_nodes);
+    match compare_laws(&judged_nodes, body_laws) {
+        ClaimComparison::Supported => proven += judged_nodes.len(),
         ClaimComparison::Violated(derivation) => finding = Some(derivation),
         ClaimComparison::Unknown(ClaimUnknown::NotStated(reason)) => refusal = Some(reason),
         ClaimComparison::Unknown(ClaimUnknown::NoDocLaws)
@@ -529,7 +549,7 @@ fn drifting_sentences_text(
     let (body_sentence, body) = body_sentence(text, name)?;
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = sentence_law_nodes(&sentence, &located.doc_cite);
+        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite));
         if !nodes.is_empty()
             && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported)
         {
@@ -590,7 +610,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let mut kept: Vec<String> = Vec::new();
     let mut replaced = false;
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = sentence_law_nodes(&sentence, &located.doc_cite);
+        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite));
         let drifts = !nodes.is_empty()
             && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported);
         if drifts {
@@ -605,7 +625,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     }
     let rebuilt = kept.join(" ");
     // The rebuilt comment must now state only laws the body states.
-    let nodes = doc_law_nodes(&rebuilt, &located.doc_cite);
+    let nodes = unblobbed(&doc_law_nodes(&rebuilt, &located.doc_cite));
     if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported) {
         return Err("the rebuilt comment still drifts; refused".to_string());
     }

@@ -15,6 +15,7 @@ serde_json = "1"
 rheo-rust = { path = "../rheo-rust" }
 
 [dependencies]
+plugin-api = { path = "../plugin-api" }
 # One algebra, read-only. The graphics engine owns this crate; this project
 # consumes it by path and never modifies it.
 rheo-algebra = { path = "../../../rheo-algebra", default-features = false }
