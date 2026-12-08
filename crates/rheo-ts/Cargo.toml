@@ -8,3 +8,6 @@ rheo-reason = { path = "../rheo-reason" }
 tree-sitter = "0.25"
 tree-sitter-javascript = "0.23"
 tree-sitter-typescript = "0.23"
+
+[dev-dependencies]
+rheo-host = { path = "../rheo-host", features = ["test-support"] }

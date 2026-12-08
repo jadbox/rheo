@@ -19,9 +19,7 @@ fn fixture_verbs(word: &str) -> bool {
 }
 
 fn run_python(tag: &str, source: &str) -> bool {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("rheo-py-composed-{}-{tag}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir: PathBuf = rheo_host::test_support::temp_crate(&format!("py-composed-{tag}"), &[]);
     let file = dir.join("composed.py");
     std::fs::write(&file, source).expect("write source");
     Command::new("python3")

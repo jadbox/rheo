@@ -31,9 +31,7 @@ assert.equal(Compiler.compiler_cache_absent(true), false);\n\
 console.log('ok');\n";
 
 fn run_node(tag: &str, source: &str) -> bool {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("rheo-ts-composed-{}-{tag}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir: PathBuf = rheo_host::test_support::temp_crate(&format!("ts-composed-{tag}"), &[]);
     std::fs::write(dir.join("composed.ts"), source).expect("write source");
     std::fs::write(dir.join("driver.mjs"), DRIVER).expect("write driver");
     Command::new("node")

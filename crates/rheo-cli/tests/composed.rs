@@ -7,20 +7,13 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-composed-cli-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"probe-composed\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    rheo_host::test_support::temp_crate(
+        &format!("composed-cli-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-composed")),
+            ("src/lib.rs", "pub fn placeholder() {}\n"),
+        ],
     )
-    .unwrap();
-    fs::write(
-        dir.join("src/lib.rs"),
-        "pub fn placeholder() {}\n",
-    )
-    .unwrap();
-    dir
 }
 
 fn run(dir: &PathBuf, prompt: &str) -> std::process::Output {

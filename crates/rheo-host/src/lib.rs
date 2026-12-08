@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 pub mod cmd_help;
 pub mod docdrift;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod documents;
 pub mod form;
 mod help;

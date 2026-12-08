@@ -7,16 +7,14 @@ use std::fs;
 use std::path::PathBuf;
 
 fn case(tag: &str, lib: &str) -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("rheo-apply-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(
-        root.join("Cargo.toml"),
-        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )
-    .unwrap();
+    let root = rheo_host::test_support::temp_crate(
+        &format!("apply-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("case")),
+            ("src/lib.rs", lib),
+        ],
+    );
     let file = root.join("src/lib.rs");
-    fs::write(&file, lib).unwrap();
     (root, file)
 }
 

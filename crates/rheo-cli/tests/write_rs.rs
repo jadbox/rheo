@@ -34,16 +34,13 @@ mod tests {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-write-rs-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"probe-write\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    rheo_host::test_support::temp_crate(
+        &format!("write-rs-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-write")),
+            ("src/lib.rs", LIB),
+        ],
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), LIB).unwrap();
-    dir
 }
 
 #[test]

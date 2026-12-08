@@ -10,3 +10,4 @@ tree-sitter-rust = "0.23"
 
 [dev-dependencies]
 rheo-ts = { path = "../rheo-ts" }
+rheo-host = { path = "../rheo-host", features = ["test-support"] }

@@ -16,3 +16,9 @@ rheo-library = { path = "../rheo-library" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-py = { path = "../rheo-py" }
 rheo-read = { path = "../rheo-read" }
+
+[features]
+test-support = []
+
+[dev-dependencies]
+rheo-host = { path = ".", features = ["test-support"] }

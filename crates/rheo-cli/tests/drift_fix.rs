@@ -19,16 +19,13 @@ fn fixture_two(tag: &str) -> PathBuf {
 }
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-drift-fix-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"probe-drift\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    rheo_host::test_support::temp_crate(
+        &format!("drift-fix-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-drift")),
+            ("src/lib.rs", SRC),
+        ],
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), SRC).unwrap();
-    dir
 }
 
 fn run(dir: &PathBuf, prompt: &str, yes: bool) -> std::process::Output {

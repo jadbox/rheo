@@ -764,9 +764,13 @@ pub fn compare_predicates(
     let mut body_leaves = Vec::new();
     flatten_or(&body, &mut body_leaves);
     let doc_code_shaped = matches!(&doc, Pred::Leaf(t) if !t.contains(' ') && !t.is_empty());
+    // The body side must also be code-shaped (one token) or structured: a
+    // whole if-expression as one leaf is not a predicate statement.
+    let body_code_shaped = matches!(&body, Pred::Leaf(t) if !t.contains(' ') && !t.is_empty());
     if doc_leaves.len() == 1
         && !body_leaves.is_empty()
         && (doc_code_shaped || structured(&doc))
+        && (structured(&body) || body_code_shaped)
         && let Some(diff) = predicate_difference(&doc, &body)
     {
         return PredicateComparison::Differ(diff);

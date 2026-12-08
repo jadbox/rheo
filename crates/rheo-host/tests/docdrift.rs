@@ -8,11 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn fixture(tag: &str, source: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-docdrift-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src/lib.rs"), source).unwrap();
-    dir
+    rheo_host::test_support::temp_crate(&format!("docdrift-{tag}"), &[("src/lib.rs", source)])
 }
 
 const BODY: &str = "pub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n";

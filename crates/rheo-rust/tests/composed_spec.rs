@@ -29,9 +29,7 @@ fn fixture_verbs(word: &str) -> bool {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-composed-{}-{tag}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    dir
+    rheo_host::test_support::temp_crate(&format!("composed-{tag}"), &[])
 }
 
 /// Compile `source` as a test binary and run it; true when every test passes.

@@ -597,6 +597,7 @@ dependencies = [
  "plugin-bash",
  "plugin-lsp",
  "rheo-code",
+ "rheo-host",
  "rheo-library",
  "rheo-py",
  "rheo-read",
@@ -636,6 +637,7 @@ dependencies = [
 name = "rheo-py"
 version = "0.1.0"
 dependencies = [
+ "rheo-host",
  "rheo-reason",
  "tree-sitter",
  "tree-sitter-python",
@@ -684,6 +686,7 @@ dependencies = [
 name = "rheo-rust"
 version = "0.1.0"
 dependencies = [
+ "rheo-host",
  "rheo-reason",
  "rheo-ts",
  "tree-sitter",
@@ -737,6 +740,7 @@ dependencies = [
 name = "rheo-ts"
 version = "0.1.0"
 dependencies = [
+ "rheo-host",
  "rheo-reason",
  "tree-sitter",
  "tree-sitter-javascript",
