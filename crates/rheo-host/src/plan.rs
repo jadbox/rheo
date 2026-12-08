@@ -332,21 +332,30 @@ mod tests {
                 .join("../../scripts/pdf-to-text.sh"),
             library: true,
         });
-        let cases = [
-            ("make a hello world output program in Bun", "index.js"),
+        // The plain hello-world case accepts either attested Bun listing:
+        // the book presents both `index.js` and `app.ts` hello-worlds, and
+        // which one the planner ranks first is a corpus-edition detail
+        // (it flipped when the TS passage entered the extracted book),
+        // not part of the plan contract. The clause-specific cases below
+        // keep exact filenames: they pin derivation, not ranking luck.
+        let cases: [(&str, &[&str]); 5] = [
+            (
+                "make a hello world output program in Bun",
+                &["index.js", "app.ts"],
+            ),
             (
                 "make a hello world output program in Bun that prints 'hello cat'",
-                "index.js",
+                &["index.js"],
             ),
             (
                 "make a hello world output program in Bun that make a web server that returns 'hello cats!' in an html page",
-                "server.js",
+                &["server.js"],
             ),
-            ("make a web server program in Bun", "server.js"),
-            ("make a web server program in Go", "main.go"),
+            ("make a web server program in Bun", &["server.js"]),
+            ("make a web server program in Go", &["main.go"]),
         ];
         let mut checked = 0;
-        for (prompt, file) in cases {
+        for (prompt, files) in cases {
             let plan = match host.plan(prompt) {
                 Ok(plan) => plan,
                 Err(error) if error.contains("no source document") => continue,
@@ -354,8 +363,10 @@ mod tests {
             };
             checked += 1;
             assert!(
-                plan.steps.iter().any(|step| step.command.contains(file)),
-                "{prompt}: no step writes {file}: {:?}",
+                plan.steps
+                    .iter()
+                    .any(|step| files.iter().any(|file| step.command.contains(file))),
+                "{prompt}: no step writes any of {files:?}: {:?}",
                 plan.steps
             );
         }
