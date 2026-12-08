@@ -258,3 +258,17 @@ subject-swap mutants agree and were rejected by measurement.
 Consumption remains 0/8 *honestly*; the unlock is subject resolution
 (parameter binding), not looser agreement. Trial bugs found+fixed:
 cite-format mismatch (relative vs absolute) and non-canonical map keys.
+
+## Insight (2026-12-08) — relating is the missing one (P8.3)
+
+Data does not merely match conditions to guards; he understands the
+operation — what the function is for, in terms of the whole inquiry.
+The engine still treats each doc/body pair as an isolated shadow-play.
+The widest remaining win is not another admitted shape: it is the
+holomovement step — explicate each artifact into its
+operation-in-context (who calls it, what it guards, what it refuses,
+what it enables), so conditions are judged in situ rather than by
+surface resemblance. That is the cross-document join at the level of
+roles and flows, not names — the thing both falsified join trials were
+reaching for and missing because they matched words instead of
+relations. Recorded as tasks.md P8.3 with gate and falsifier.

@@ -42,12 +42,15 @@ pub struct DriftRefusal {
 
 /// One skipped doc's assessed disposition: why it abstained and its one
 /// next step. Every skipped doc carries one (100% assessed), so the
-/// skipped denominator is a ledger, not a bucket.
+/// skipped denominator is a ledger, not a bucket. `flow` is the
+/// operation-in-context (P8.3): cited caller/test flow from
+/// `removal_impact`, context for judgment — never a verdict by itself.
 #[derive(Clone, Debug)]
 pub struct SkippedDoc {
     pub cite: String,
     pub cause: &'static str,
     pub role: &'static str,
+    pub flow: String,
     pub next: &'static str,
 }
 
@@ -210,15 +213,35 @@ pub fn retain_clarification_answers(
         .collect()
 }
 
-fn skip(report: &mut DriftReport, cause: &'static str, role: &'static str, cite: &str) {
+fn skip(
+    report: &mut DriftReport,
+    cause: &'static str,
+    role: &'static str,
+    flow: String,
+    cite: &str,
+) {
     report.skipped += 1;
     *report.skipped_causes.entry(cause).or_default() += 1;
     report.skipped_docs.push(SkippedDoc {
         cite: cite.to_string(),
         cause,
         role,
+        flow,
         next: next_step(cause),
     });
+}
+
+/// The flow context string for one fn doc: caller/test citation counts
+/// from `removal_impact`, or `no_flow` when unresolved. Context only.
+fn flow_of(file: &Path, name: &str) -> String {
+    match removal_impact(file, name) {
+        Ok(cites) => {
+            let callers = cites.iter().filter(|cite| cite.kind == "call").count();
+            let tests = cites.iter().filter(|cite| cite.kind == "test").count();
+            format!("callers={callers} tests={tests}")
+        }
+        Err(_) => "no_flow".to_string(),
+    }
 }
 
 /// The discourse role of a no-claim doc, from surface shape only: a
@@ -713,10 +736,11 @@ fn judge_claims(
     body_pred: Option<&str>,
     empty_cause: &'static str,
     empty_role: &'static str,
+    flow: String,
     report: &mut DriftReport,
 ) {
     if claims.is_empty() {
-        skip(report, empty_cause, empty_role, doc_cite);
+        skip(report, empty_cause, empty_role, flow, doc_cite);
         return;
     }
     let mut law_nodes: Vec<CoreIR> = Vec::new();
@@ -825,7 +849,7 @@ fn judge_claims(
         } else {
             law_cause.or(pred_cause).unwrap_or("incomparable")
         };
-        skip(report, cause, "claim_bearing", doc_cite);
+        skip(report, cause, "claim_bearing", flow, doc_cite);
     }
 }
 
@@ -902,6 +926,7 @@ pub fn report(dir: &Path) -> DriftReport {
             if claims.is_empty() {
                 let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
                 let role = fragment_role(&flat);
+                let flow = flow_of(path, &located.name);
                 judge_claims(
                     &located.name,
                     &located.doc_cite,
@@ -911,6 +936,7 @@ pub fn report(dir: &Path) -> DriftReport {
                     None,
                     cause,
                     role,
+                    flow,
                     &mut report,
                 );
                 continue;
@@ -919,6 +945,7 @@ pub fn report(dir: &Path) -> DriftReport {
             file_body.extend(body.iter().cloned());
             let body_pred = rheo_reason::contract::returned_predicate(text, &located.name)
                 .map(|(text, _)| text);
+            let flow = flow_of(path, &located.name);
             judge_claims(
                 &located.name,
                 &located.doc_cite,
@@ -928,6 +955,7 @@ pub fn report(dir: &Path) -> DriftReport {
                 body_pred.as_deref(),
                 "no_claims",
                 "claim_bearing",
+                flow,
                 &mut report,
             );
         }
@@ -944,13 +972,14 @@ pub fn report(dir: &Path) -> DriftReport {
             let flat = doc.replace('\n', " ");
             let stem = path.file_stem().and_then(|stem| stem.to_str());
             let claims = doc_claims(&flat, &cite, stem);
-            let (empty_cause, empty_role) = if claims.is_empty() {
+            let (empty_cause, empty_role, flow) = if claims.is_empty() {
                 (
                     doc_no_claims_subcause(&flat, &cite, stem),
                     fragment_role(&flat),
+                    "file_flow".to_string(),
                 )
             } else {
-                ("no_claims", "claim_bearing")
+                ("no_claims", "claim_bearing", "file_flow".to_string())
             };
             judge_claims(
                 "(file)",
@@ -961,6 +990,7 @@ pub fn report(dir: &Path) -> DriftReport {
                 None,
                 empty_cause,
                 empty_role,
+                flow,
                 &mut report,
             );
         }
@@ -1203,6 +1233,7 @@ pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
                 body_pred.as_ref().map(|(t, _)| t.as_str()),
                 "no_claims",
                 "claim_bearing",
+                "no_flow".to_string(),
                 &mut probe,
             );
         }
@@ -1458,6 +1489,7 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
                     body_pred.as_ref().map(|(t, _)| t.as_str()),
                     "no_claims",
                     "claim_bearing",
+                    "no_flow".to_string(),
                     &mut probe,
                 );
             }
@@ -1596,9 +1628,9 @@ mod tests {
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();
-        skip(&mut report, "extract_fragment_main", "fragment", "a.rs:1");
-        skip(&mut report, "no_cue_no_projection", "fragment", "b.rs:1");
-        skip(&mut report, "blob_only", "claim_bearing", "c.rs:1");
+        skip(&mut report, "extract_fragment_main", "fragment", "callers=0 tests=0".to_string(), "a.rs:1");
+        skip(&mut report, "no_cue_no_projection", "fragment", "callers=0 tests=0".to_string(), "b.rs:1");
+        skip(&mut report, "blob_only", "claim_bearing", "callers=0 tests=0".to_string(), "c.rs:1");
         let candidates = report.candidate_docs();
         assert_eq!(candidates.len(), 2, "{report:?}");
         assert!(candidates.iter().all(|doc| doc.cause != "no_cue_no_projection"));
@@ -1884,9 +1916,9 @@ mod tests {
     #[test]
     fn clarification_prompts_are_typed_and_answers_stay_provenance() {
         let mut report = DriftReport::default();
-        skip(&mut report, "extract_fragment_main", "fragment", "a.rs:1");
-        skip(&mut report, "blob_only", "claim_bearing", "b.rs:1");
-        skip(&mut report, "no_cue_no_projection", "fragment", "c.rs:1");
+        skip(&mut report, "extract_fragment_main", "fragment", "callers=0 tests=0".to_string(), "a.rs:1");
+        skip(&mut report, "blob_only", "claim_bearing", "callers=0 tests=0".to_string(), "b.rs:1");
+        skip(&mut report, "no_cue_no_projection", "fragment", "callers=0 tests=0".to_string(), "c.rs:1");
         let prompts = clarification_prompts(&report);
         assert_eq!(prompts.len(), 2, "{report:?}");
         assert_eq!(prompts[0].kind, "question", "{prompts:?}");
@@ -2130,6 +2162,60 @@ mod tests {
             "CONSUME-TOTAL retained={} consumed={consumed}",
             answers.len()
         );
+    }
+
+    /// Flow trial (P8.3 measurement, nothing wired): for each candidate
+    /// doc, project its caller flow via `removal_impact` (doc/call/test
+    /// citations) and count docs with at least one caller citation.
+    /// Flow is context for judgment, never a verdict by itself.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn candidate_flow_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let report = report(&root);
+        let candidates = report.candidate_docs();
+        let (mut with_callers, mut with_tests, mut total) = (0usize, 0usize, 0usize);
+        for doc in &candidates {
+            let Some((file, _line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_default();
+            let Ok(text) = std::fs::read_to_string(&resolved) else {
+                continue;
+            };
+            // The candidate's fn: the located fn whose doc cite matches.
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == doc.cite.rsplit(':').next())
+            else {
+                continue;
+            };
+            total += 1;
+            let impact = removal_impact(&resolved, &located.name).unwrap_or_default();
+            let has_call = impact.iter().any(|cite| cite.kind == "call");
+            let has_test = impact.iter().any(|cite| cite.kind == "test");
+            with_callers += has_call as usize;
+            with_tests += has_test as usize;
+            if total <= 12 {
+                eprintln!(
+                    "FLOW {} fn={} callers={} tests={} total_cites={}",
+                    doc.cite,
+                    located.name,
+                    has_call,
+                    has_test,
+                    impact.len()
+                );
+            }
+        }
+        eprintln!(
+            "FLOW-TOTAL candidates={total} with_callers={with_callers} with_tests={with_tests}"
+        );
+        assert!(total > 0, "expected candidate fn docs in crates/");
     }
 
     #[test]

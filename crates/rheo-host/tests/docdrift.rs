@@ -73,6 +73,7 @@ fn a_plain_description_is_skipped_and_counted() {
     assert_eq!(report.skipped_causes.values().sum::<usize>(), 1, "{report:?}");
     assert!(!report.skipped_docs[0].next.is_empty(), "{report:?}");
     assert!(!report.skipped_docs[0].role.is_empty(), "{report:?}");
+    assert!(!report.skipped_docs[0].flow.is_empty(), "{report:?}");
     assert!(report.skipped_docs[0].cite.contains("lib.rs"), "{report:?}");
 }
 
