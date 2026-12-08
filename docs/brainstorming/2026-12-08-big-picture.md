@@ -122,8 +122,19 @@ denominator is the only guard, and it must be counted, not asserted.
    contextual signal (titles/possessives/citation contexts), admitted only
    past the gold precision bar; contract-pair yield widened via L4.4's
    partition. The workspace becomes one checkable theory: guide claims,
-   bodies, tests, manifests — every finding two-cited.
-3. **Persistent provable memory.** Ledger layout split, then L4.7 hashed
+   bodies, tests, manifests — every finding two-cited. What it already
+   catches today, concretely: a guide claim vs its body
+   (`discover_definition`, whitepaper vs `translator.rs`) as a two-citation
+   finding; a guide no-link claim vs a `Cargo.toml` dependency as an
+   architecture contradiction; the missing-test law turning the guide's
+   test obligation into a 474-item worklist, each item citing the guide
+   line and the untested `fn`; a crate absent from workspace `members` as
+   an orphan; a doc guard (`energy >= 1.8`) disagreeing with its body
+   (`1.75`) before any test runs. In one sentence: it is the difference
+   between docs that *assert* the code behaves and a checker that proves
+   the assertion against the code, the manifest, and the test suite —
+   or refuses by name.
+3. **Persistent provable memory — ON HOLD until told otherwise (2026-12-08).** Ledger layout split, then L4.7 hashed
    packs (tier `Declared` forever, removal removes dependents), with L4.2's
    typed Lookup→Probe→Question ordering. Refusals convert to cited knowledge
    across sessions; learning stays accretion under proof obligations.
