@@ -614,6 +614,47 @@ fn report(dir: &Path) -> Result<(), String> {
         }
     }
     let arch = crate::arch::findings(dir);
+    // P7.4 self-fold queue: the ranked candidates for hyper-optimizing this
+    // tree itself, from the instruments above — cross-crate duplicates and
+    // sketch receipts that pass the delta gate. A candidate whose receipt
+    // is not a candidate is not listed; ranking is by projected saving.
+    let sketches = rheo_rust::census::sketch_scan(&facts);
+    let candidates: Vec<(&rheo_rust::census::SketchCluster, &rheo_rust::census::ReductionReceipt)> =
+        sketches
+            .iter()
+            .filter_map(|cluster| {
+                cluster
+                    .receipt
+                    .as_ref()
+                    .filter(|receipt| receipt.candidate)
+                    .map(|receipt| (cluster, receipt))
+            })
+            .collect();
+    if !workspace_dups.is_empty() || !candidates.is_empty() {
+        println!(
+            "self-folds: {} cross-crate groups, {} sketch candidates",
+            workspace_dups.len(),
+            candidates.len()
+        );
+        for group in workspace_dups.iter().take(5) {
+            let key: String = group.key.chars().take(60).collect();
+            println!(
+                "  duplicate {}: {} copies across {} — fold candidate if a shared home exists (see workspace duplicates)",
+                key,
+                group.members.len(),
+                group.artifacts.join(",")
+            );
+        }
+        for (cluster, receipt) in candidates.iter().take(5) {
+            println!(
+                "  sketch {}: ΔR_dist {} bps, ~{} lines saved, {} members — preview via optimize on a member file",
+                cluster.sketch,
+                receipt.delta_r_dist_bps,
+                receipt.saved_lines,
+                receipt.group
+            );
+        }
+    }
     if arch.is_empty() {
         println!("architecture: none");
     } else {
