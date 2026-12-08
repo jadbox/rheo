@@ -1629,6 +1629,15 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         let path = root.join(first);
         (path.is_file() && is_document_file(&path)).then(|| (path, prompt.clone()))
     });
+    // The shared request grammar classifies `.rhl` as a document (the
+    // reader answers over programs too), so the rhl arm must accept both
+    // target shapes — a File-only arm is unreachable for bare/@ targets
+    // and every `.rhl` compact fell through to the prose route.
+    let is_rhl = |path: &std::path::Path| {
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("rhl"))
+    };
     let target = match common.request.targets.first() {
         Some(rheo_effect::Target::Dir(path)) if rheo_simplify::is_code_workspace_dir(path) => {
             rheo_simplify::TargetKind::CodeWorkspace(path.clone())
@@ -1636,12 +1645,10 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         Some(rheo_effect::Target::File(path)) if rheo_simplify::is_code_file_path(path) => {
             rheo_simplify::TargetKind::CodeFile(path.clone())
         }
-        Some(rheo_effect::Target::File(path))
-            if path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("rhl")) =>
-        {
+        Some(rheo_effect::Target::File(path)) if is_rhl(path) => {
+            rheo_simplify::TargetKind::RhlProgram(path.clone())
+        }
+        Some(rheo_effect::Target::Document(path)) if is_rhl(path) => {
             rheo_simplify::TargetKind::RhlProgram(path.clone())
         }
         Some(rheo_effect::Target::Document(_)) => rheo_simplify::TargetKind::ProseDocument,
