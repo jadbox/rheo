@@ -966,9 +966,20 @@ pub fn compare_predicates(
             .split_whitespace()
             .chain(dq.subject.split_whitespace())
             .any(|word| body_words.contains(&word.to_string()));
-        // Object consistency: a copula doc whose object the body never
-        // mentions ("warm and kindly") does not agree by subject alone.
+        // Object consistency: a copula doc does not agree by subject
+        // alone — unless the body relation is `present`, the subjects
+        // are *exactly* equal, and the object is a noun classification
+        // (not an adjective property list like "warm and kindly": a
+        // conjunction in the object marks a property list, not a class).
+        let object_is_property_list = dq
+            .object
+            .split_whitespace()
+            .any(|word| word.eq_ignore_ascii_case("and"));
+        let object_is_adjective = object_is_property_list;
         let object_consistent = !dq.relation.is_empty()
+            || (bq.relation == "present"
+                && dq.subject == bq.subject
+                && !object_is_adjective)
             || dq
                 .object
                 .split_whitespace()

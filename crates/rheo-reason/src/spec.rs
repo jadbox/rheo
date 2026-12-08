@@ -4317,11 +4317,115 @@ pub fn condition_quad(
         }
     }
     if rest.contains("||") && !rest.contains("&&") {
-        let unwrapped = strip_one(rest);
-        let calls: Vec<&str> = unwrapped
-            .split("||")
-            .map(|part| strip_one(strip_one(part.trim())))
-            .collect();
+        // Repeatedly unwrap balanced outer parens (the reader emits
+        // fully-parenthesized nested chains) before segmenting.
+        let rest_unwrapped = {
+            let mut current = rest;
+            loop {
+                let next = strip_one(current);
+                if next == current {
+                    break current;
+                }
+                current = next;
+            }
+        };
+        let unwrapped = strip_one(rest_unwrapped);
+        // Split on top-level `||` only (depth 0), recursively flattening
+        // nested segments, so every arm keeps its parentheses intact
+        // for the shape check.
+        fn flatten_or<'a>(text: &'a str, out: &mut Vec<&'a str>) {
+            let mut current = text.trim();
+            loop {
+                let next = strip_one(current);
+                if next == current {
+                    break;
+                }
+                current = next;
+            }
+            let mut depth = 0i32;
+            let bytes = current.as_bytes();
+            let mut start = 0usize;
+            let mut i = 0usize;
+            let mut split_any = false;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    b'|' if depth == 0 && current[i..].starts_with("||") => {
+                        out.push(current[start..i].trim());
+                        i += 2;
+                        start = i;
+                        split_any = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            if split_any {
+                out.push(current[start..].trim());
+            } else {
+                out.push(current);
+            }
+            // Recurse: nested segments may still contain top-level `||`.
+            let snapshot: Vec<&str> = std::mem::take(out);
+            for part in snapshot {
+                let mut inner: Vec<&str> = Vec::new();
+                let mut stripped = part;
+                loop {
+                    let next = strip_one(stripped);
+                    if next == stripped {
+                        break;
+                    }
+                    stripped = next;
+                }
+                let mut split_inner = false;
+                {
+                    let mut depth = 0i32;
+                    let bytes = stripped.as_bytes();
+                    let mut i = 0usize;
+                    while i < bytes.len() {
+                        match bytes[i] {
+                            b'(' => depth += 1,
+                            b')' => depth -= 1,
+                            b'|' if depth == 0 && stripped[i..].starts_with("||") => {
+                                split_inner = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                }
+                if split_inner {
+                    flatten_or(part, &mut inner);
+                    out.extend(inner);
+                } else {
+                    out.push(part);
+                }
+            }
+        }
+        let calls: Vec<&str> = {
+            let mut flat: Vec<&str> = Vec::new();
+            flatten_or(unwrapped, &mut flat);
+            flat.into_iter()
+                .flat_map(|part| {
+                    let mut inner: Vec<&str> = Vec::new();
+                    flatten_or(part, &mut inner);
+                    inner
+                })
+                .map(|part| {
+                    let mut current = part.trim();
+                    loop {
+                        let next = strip_one(current);
+                        if next == current {
+                            break current;
+                        }
+                        current = next;
+                    }
+                })
+                .collect::<Vec<&str>>()
+        };
         let call_shape = |call: &str| {
             let call = strip_one(call.trim());
             let open = call.find('(')?;
@@ -11211,6 +11315,15 @@ mod finite_clause_quad_tests {
         .expect("receiver-pair conjunction decomposes");
         assert_eq!(pair.subject, "self other", "{pair:?}");
         assert_eq!(pair.relation, "present");
+        // Fully-parenthesized nested disjunction decomposes over the
+        // shared argument.
+        let nested = condition_quad(
+            "(is_interrogative(token) || (is_determiner(token) || (is_preposition(token) || is_auxiliary(token))))",
+            &is_verb,
+        )
+        .expect("nested chain decomposes");
+        assert_eq!(nested.subject, "token", "{nested:?}");
+        assert_eq!(nested.relation, "present");
         // A bare contains call is not an admitted leaf.
         assert!(condition_quad("lower.contains(cue)", &is_verb).is_none());
         // Mutants: haystack swap and polarity flip change the quad.
