@@ -144,3 +144,16 @@ and the verifier surface only.
   information as form organizing activity, memory as active condition.
 - Measurements: this session's latency profiles; rules 20, 29, 228–229, 250,
   312, 320–322 in [`log.md`](../../log.md); `tasks.md` Priority 4 (L4.1–L4.5).
+
+## Addendum (2026-12-07, same day)
+
+Sequencing amended by the user: cross-document identity joining follows
+L4.6 immediately (as L4.7 in `tasks.md`), retaining the precision-gold
+gate as its first step. On soft facts: the substrate L4.6 needs already
+exists in-session (extraction with turn citations in `rheo-host::soft`,
+accumulation across turns, `Declared` tier with conflict receipts) but is
+*not* persistent — assertions are recomputed from client-sent history per
+request ("the client's own history is the memory"), are never written to
+disk, and the one-shot CLI has no equivalent. L4.6 is therefore the
+persistence layer (hashed pack export/import under the existing
+`DomainPack` digest discipline), not new learning machinery.
