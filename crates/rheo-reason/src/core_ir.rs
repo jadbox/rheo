@@ -535,10 +535,40 @@ pub fn compare_laws(
                 && crate::spec::condition_quad(body_raw, is_verb).is_some_and(|bq| bq == dq)
         })
     };
+    // Disjunctive composition: a doc guard that is a disjunction
+    // (`A or B` / `A || B`) is stated by the body when every disjunct
+    // matches a body guard (by key or quad) under the same body value —
+    // the doc form of two early returns with one value. A disjunct with
+    // no matching body guard leaves the law unstated, never guessed.
+    let composite_matched = |doc_raw: &str, doc_body: &str| -> bool {
+        let parts: Vec<&str> = doc_raw
+            .split("||")
+            .flat_map(|part| part.split(" or "))
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .collect();
+        if parts.len() < 2 {
+            return false;
+        }
+        parts.iter().all(|part| {
+            let key = crate::spec::condition_key(part);
+            let quad = crate::spec::condition_quad(part, is_verb);
+            body_rows.iter().any(|(body_guard, _, body_body, body_raw)| {
+                body_body == doc_body
+                    && (*body_guard == key
+                        || quad.as_ref().is_some_and(|dq| {
+                            crate::spec::condition_quad(body_raw, is_verb)
+                                .is_some_and(|bq| bq == *dq)
+                        }))
+            })
+        })
+    };
     let missing: Vec<&(String, String, String, String)> = doc_rows
         .iter()
         .filter(|(_, key, doc_body, doc_raw)| {
-            !body_keys.contains(key.as_str()) && !quad_matched(doc_raw, doc_body)
+            !body_keys.contains(key.as_str())
+                && !quad_matched(doc_raw, doc_body)
+                && !composite_matched(doc_raw, doc_body)
         })
         .collect();
     if missing.is_empty() {
@@ -1757,6 +1787,76 @@ mod tests {
         let mut moved = body.clone();
         moved.effects[0].span.line = 99;
         assert_eq!(keys(&body), keys(&moved));
+    }
+
+    #[test]
+    fn a_disjunctive_doc_guard_composes_from_atomic_body_guards() {
+        use crate::spec::{Effect, Span, Spec};
+        let guarded = |guard: &str, value: &str| Spec {
+            claim: String::new(),
+            effects: vec![
+                Effect {
+                    kind: "guard",
+                    subject: guard.to_string(),
+                    relation: "when".to_string(),
+                    object: "true".to_string(),
+                    declaration: String::new(),
+                    form: String::new(),
+                    binders: String::new(),
+                    span: Span {
+                        source: "t".to_string(),
+                        line: 1,
+                    },
+                },
+                Effect {
+                    kind: "return",
+                    subject: String::new(),
+                    relation: value.to_string(),
+                    object: String::new(),
+                    declaration: String::new(),
+                    form: String::new(),
+                    binders: String::new(),
+                    span: Span {
+                        source: "t".to_string(),
+                        line: 1,
+                    },
+                },
+            ],
+        };
+        let laws = |specs: &[Spec]| {
+            specs
+                .iter()
+                .flat_map(laws_from_spec)
+                .collect::<Vec<_>>()
+        };
+        let is_verb = |word: &str| word == "is";
+        // Fenced and bare spellings of one condition quad-align.
+        assert_eq!(
+            crate::spec::condition_quad("`split_definition` is `None`", &is_verb),
+            crate::spec::condition_quad("split_definition is None", &is_verb)
+        );
+        let doc = laws(&[guarded(
+            "`split_definition` is `None` or `propose_constant` is `None`",
+            "None",
+        )]);
+        let body = laws(&[
+            guarded("split_definition is None", "None"),
+            guarded("propose_constant is None", "None"),
+        ]);
+        assert_eq!(
+            compare_laws(&doc, &body, &is_verb),
+            ClaimComparison::Supported,
+            "both disjuncts stated under the same value"
+        );
+        // One unstated disjunct leaves the law unstated.
+        let short = laws(&[guarded("split_definition is None", "None")]);
+        assert_ne!(compare_laws(&doc, &short, &is_verb), ClaimComparison::Supported);
+        // A disjunct stated under a different value does not compose.
+        let wrong = laws(&[
+            guarded("split_definition is None", "None"),
+            guarded("propose_constant is None", "Some(1)"),
+        ]);
+        assert_ne!(compare_laws(&doc, &wrong, &is_verb), ClaimComparison::Supported);
     }
 
     #[test]

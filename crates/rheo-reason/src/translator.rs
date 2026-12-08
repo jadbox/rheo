@@ -704,8 +704,9 @@ impl Lexicon {
 }
 
 /// Parse one declarative definition sentence. The cue is explicit; there is no
-/// similarity or model. Returns `None` when the sentence has no definition cue
-/// or the value is not an identifier.
+/// similarity or model. Returns `None` when `split_definition` is `None`
+/// or `propose_constant` is `None`. That is, when the sentence has no
+/// definition cue or the value is not an identifier.
 pub fn discover_definition(
     sentence: &str,
     predicate: &str,

@@ -4212,7 +4212,7 @@ pub fn condition_quad(
                     "the" | "a" | "an"
                 )
             })
-            .cloned()
+            .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" ");
         let object = tokens[idx..]
@@ -4223,7 +4223,7 @@ pub fn condition_quad(
                     "the" | "a" | "an"
                 )
             })
-            .cloned()
+            .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" ");
         if subject.is_empty() || object.is_empty() {
@@ -4254,7 +4254,7 @@ pub fn condition_quad(
                     "the" | "a" | "an"
                 )
             })
-            .cloned()
+            .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" "),
         negated,
@@ -4269,7 +4269,7 @@ pub fn condition_quad(
                     "the" | "a" | "an"
                 )
             })
-            .cloned()
+            .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" "),
     })

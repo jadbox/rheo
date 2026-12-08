@@ -222,3 +222,26 @@ fn a_question_mark_bind_for_another_callee_is_not_a_proof() {
     assert!(report.proofs.is_empty(), "{report:?}");
     assert!(report.findings.is_empty(), "{report:?}");
 }
+
+#[test]
+fn a_disjunctive_return_doc_composes_from_question_mark_binds() {
+    // Two `?` early exits under one value state the doc's disjunction.
+    let dir = fixture(
+        "composite-proof",
+        "/// Returns `None` when `first_step` is `None` or `second_step` is `None`.\npub fn run() -> Option<i64> {\n    let a = first_step()?;\n    let b = second_step()?;\n    Some(a + b)\n}\nfn first_step() -> Option<i64> { Some(1) }\nfn second_step() -> Option<i64> { Some(2) }\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+    assert_eq!(report.proofs[0].name, "run");
+}
+
+#[test]
+fn a_disjunctive_doc_with_an_unstated_disjunct_is_not_a_proof() {
+    let dir = fixture(
+        "composite-missing",
+        "/// Returns `None` when `first_step` is `None` or `other_step` is `None`.\npub fn run() -> Option<i64> {\n    let a = first_step()?;\n    let b = second_step()?;\n    Some(a + b)\n}\nfn first_step() -> Option<i64> { Some(1) }\nfn second_step() -> Option<i64> { Some(2) }\n",
+    );
+    let report = docdrift::report(&dir);
+    assert!(report.proofs.is_empty(), "{report:?}");
+    assert!(report.findings.is_empty(), "{report:?}");
+}
