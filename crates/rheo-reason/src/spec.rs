@@ -4372,6 +4372,30 @@ pub fn extract_guard_sentence(
         (rest[..comma].trim().to_string(), rest[comma + 2..].trim().to_string())
     } else {
         let (at, len) = *trailing.first()?;
+        // The trailing condition governs the clause it trails, not
+        // independent clauses before it: a `;` or `: ` in the pre-cue
+        // main (outside fences) means the head assertion is stated
+        // unconditionally or the condition scopes only a later clause,
+        // so pairing the whole main with this condition would invent a
+        // law. Refuse; trimming to the governing clause is a separate,
+        // measured law. (Slice-3 gate on the P6.1 labelled sample:
+        // 5 of 7 wrong extractions were this shape.)
+        let pre = &body[..at];
+        if pre.match_indices(';').any(|(rel, _)| !in_fence(rel))
+            || pre.match_indices(": ").any(|(rel, _)| !in_fence(rel))
+        {
+            return None;
+        }
+        // `P only when C` states a necessary condition, not a guard:
+        // reading it as `C -> P` inverts the claim. A returns-main is
+        // exempt — `returns X only when C` names the return's branch
+        // guard, which is exactly the law such a body states.
+        let pre_main = pre.trim();
+        if pre_main.ends_with(" only")
+            && !pre_main.to_ascii_lowercase().contains("return")
+        {
+            return None;
+        }
         let cond_full = body[at + len..].trim();
         let main = body[..at].trim();
         // A trailing condition that runs into a following main clause
@@ -10750,5 +10774,48 @@ mod guard_extraction_value_tests {
         // trailing sentence punctuation comes off.
         let ext = extract_guard_sentence("Returns `f(x)` when `c`.", &is_verb).expect("extracted");
         assert_eq!(ext.value.as_deref(), Some("f(x)"));
+    }
+
+    #[test]
+    fn an_independent_clause_before_the_cue_refuses_the_extraction() {
+        let is_verb = |word: &str| matches!(word, "run" | "provided" | "occur" | "must");
+        // The head clause is unconditional; the `when` scopes only the
+        // clause after it, so the whole-main pairing would invent a law.
+        assert!(
+            extract_guard_sentence(
+                "The checks are always run; when `sources` is provided, every witness must occur.",
+                &is_verb
+            )
+            .is_none()
+        );
+        assert!(
+            extract_guard_sentence(
+                "Stable across runs; replace with BLAKE3 when the model format lands.",
+                &is_verb
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn only_when_on_a_predicate_refuses_but_on_a_return_names_the_guard() {
+        let is_verb = |word: &str| matches!(word, "join" | "hold" | "returns" | "is");
+        // Necessary condition read as a guard would invert the claim.
+        assert!(
+            extract_guard_sentence("The two terms join only when the obligations hold.", &is_verb)
+                .is_none()
+        );
+        // A returns-main's `only when` names the branch guard itself.
+        let ext = extract_guard_sentence(
+            "Returns `Err` only when `run_sandboxed` is `Err`.",
+            &is_verb,
+        )
+        .expect("returns guard extracts");
+        assert_eq!(ext.value.as_deref(), Some("Err"));
+        assert!(ext.condition.contains("run_sandboxed"), "{ext:?}");
+        // A separator inside fences is code data, not a clause boundary.
+        let ext = extract_guard_sentence("Returns `a;b` when `x` is set.", &is_verb)
+            .expect("fenced separator does not refuse");
+        assert_eq!(ext.value.as_deref(), Some("a;b"));
     }
 }

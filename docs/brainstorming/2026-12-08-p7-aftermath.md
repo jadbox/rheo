@@ -193,3 +193,28 @@ effect on this sample: the 7 wrong extractions become abstentions,
 precision 15/15 on the remainder at 30% coverage — a prediction to
 verify, not a claim. Falsifier: after the law, precision <90% or the
 drift denominators regress (proven 4 must not drop).
+
+## After-measurement (2026-12-08) — law landed, gate passes
+
+`extract_guard_sentence` now refuses (returns `None`) when the pre-cue
+main contains a `;` or `: ` outside fences (independent clause
+intervenes; the condition does not govern the head assertion), and when
+a predicate main ends in `only` before a trailing cue (necessary
+condition read as guard; returns-mains exempt — `returns X only when C`
+names the branch guard itself). Unit fixtures pin separator refusal,
+only-when refusal, both exemptions.
+
+Re-measure on `tmpagent/p61-sample.tsv`: decomposed **22 → 14**, all 7
+previously-wrong extractions now abstain, plus 1 correct code-form case
+(id 34, colon-shaped main) as collateral abstention. Precision:
+prose **12/17 (70.6%) → 12/12 (100%)**, overall 15/22 → 14/14 — passes
+the ≥90% gate. Coverage 44% → 28% (prose 24%): the refusals trade
+coverage for precision, which is the gate's stated preference.
+Blast radius: rheo-reason 639, docdrift 15, compact_render 47,
+kind_of_chain 10, signed_claims 5, cli bin 108 green; report
+denominators identical (drift proven 4 · refused 0 · skipped 1453) —
+the refused shapes do not occur in judged corpus docs, and the
+returns-exemption keeps `run_step`'s proof. The governing-clause
+*trim* (recovering the abstained clauses instead of refusing) remains
+the named next law, gated by the same sample: it must recover coverage
+without reintroducing a wrong extraction.
