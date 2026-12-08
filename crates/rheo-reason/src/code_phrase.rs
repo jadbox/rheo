@@ -9,6 +9,7 @@
 pub enum Language {
     Rust,
     TypeScript,
+    Python,
 }
 
 /// A declared call template: a phrase pattern and the expression it names.
@@ -217,6 +218,11 @@ pub fn element_predicate(language: Language, condition: &str, binder: &str) -> O
     } else {
         format!("{binder}.{subject}")
     };
+    // Python has no element-predicate row yet: the clause refuses by name
+    // through the caller's `None`, never a guessed spelling.
+    if language == Language::Python {
+        return None;
+    }
     Some(match (language, empty, negated) {
         (Language::TypeScript, true, false) => format!("{value}.length === 0"),
         (Language::TypeScript, true, true) => format!("{value}.length > 0"),
@@ -226,7 +232,7 @@ pub fn element_predicate(language: Language, condition: &str, binder: &str) -> O
         (Language::Rust, true, true) => format!("!{value}.is_empty()"),
         (Language::Rust, false, false) => format!("{value}.is_some()"),
         (Language::Rust, false, true) => format!("{value}.is_none()"),
-        // Python joins the law when its adapter declares the language.
+        (Language::Python, _, _) => return None,
     })
 }
 
@@ -312,6 +318,7 @@ pub fn translate(language: Language, text: &str) -> Result<String, TranslateErro
     let mapped = match language {
         Language::Rust => translate_rust(text),
         Language::TypeScript => translate_ts(text),
+        Language::Python => translate_py(text),
     };
     match mapped {
         Ok(sentence) => Ok(sentence),
@@ -517,6 +524,36 @@ fn stated_average(text: &str) -> Option<String> {
     Some(format!(
         "returns the average of `{owner}`, or `{default}` when there are none."
     ))
+}
+
+/// Python's translator rows: the count classes, spelled as Python
+/// expressions over the owner name. Every other phrase is `NOT_A_PHRASE`
+/// here — the shared projector reads it, as it does for the other
+/// adapters' unlisted phrases. One table, three spellings: the mechanism
+/// never changes per language, only the expression does.
+fn translate_py(text: &str) -> Result<String, String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    if let Some((class, owner)) = count_phrase(text) {
+        let owner = name_only(owner)
+            .ok_or_else(|| format!("the subject is not a name: {}", owner.trim()))?;
+        return match class.trim() {
+            // Collection classes: the count of the converted value.
+            "words" => Ok(format!("returns the count of `{owner}.split()`.")),
+            "lines" => Ok(format!("returns the count of `{owner}.splitlines()`.")),
+            // Single-expression classes: the filtered character count.
+            "digits" => Ok(format!(
+                "returns `len([c for c in {owner} if c.isdigit()])`."
+            )),
+            "letters" => Ok(format!(
+                "returns `len([c for c in {owner} if c.isalpha()])`."
+            )),
+            "spaces" => Ok(format!(
+                "returns `len([c for c in {owner} if c.isspace()])`."
+            )),
+            other => Err(format!("an unmapped count class: {other}")),
+        };
+    }
+    Err(NOT_A_PHRASE.to_string())
 }
 
 pub fn translate_ts(text: &str) -> Result<String, String> {

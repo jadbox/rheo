@@ -55,6 +55,8 @@ const TOOL_HELP: &str = "rheo_help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
 const TOOL_CONTRACT: &str = "rheo_contract_check";
+const TOOL_ADD_FN: &str = "rheo_add_function";
+const TOOL_MODIFY_FN: &str = "rheo_modify_function";
 
 pub mod tooling;
 
@@ -171,7 +173,8 @@ Options:
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
 Prose: with --reader NAME, a normal question goes to rheo-read (same as the CLI).
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
-Tools: rheo_query, rheo_check, rheo_contract_check, rheo_read_resource, rheo_list_resources,
+Tools: rheo_query, rheo_check, rheo_contract_check, rheo_add_function, rheo_modify_function,
+MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
        rheo_plan (returns commands only; the client executes them).
 Uploaded text, Markdown, and PDF files become resources; an uploaded .rhl can
 supply the program. Unknown explicitly requested facts can call a declared
@@ -3149,6 +3152,107 @@ impl Server {
         Some(Intent::Observed(lines.join("\n")))
     }
 
+    /// The language gate for a codegen tool call: the adapter table decides,
+    /// never a second extension list. Returns the root-relative path the
+    /// delegated prompt names. An unsupported language is a tool error
+    /// naming the adapter's true capabilities — never a silent no-op.
+    fn codegen_gate(
+        &self,
+        path: &str,
+        verb: rheo_code::code_reader::Verb,
+    ) -> Result<String, (i32, String)> {
+        let adapter = rheo_code::code_reader::adapter_for(std::path::Path::new(path));
+        let Some(adapter) = adapter.filter(|adapter| adapter.language.is_some()) else {
+            let named = rheo_code::code_reader::adapter_for(std::path::Path::new(path));
+            return Err((
+                -32602,
+                match named {
+                    Some(adapter) => format!(
+                        "{}; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)",
+                        adapter.capabilities()
+                    ),
+                    None => format!(
+                        "`{path}` has no code adapter; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)"
+                    ),
+                },
+            ));
+        };
+        if !adapter.has(verb) && verb == rheo_code::code_reader::Verb::Synthesize {
+            return Err((
+                -32602,
+                format!(
+                    "{}; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)",
+                    adapter.capabilities()
+                ),
+            ));
+        }
+        let root = self.host.root();
+        let candidate = if std::path::Path::new(path).is_absolute() {
+            std::path::PathBuf::from(path)
+        } else {
+            root.join(path)
+        };
+        // Deepest existing ancestor, canonicalized: the path (new file
+        // included) must stay inside the workspace root.
+        let root_canonical = root
+            .canonicalize()
+            .map_err(|error| (-32603, error.to_string()))?;
+        let mut existing = candidate.clone();
+        let mut tail: Vec<std::ffi::OsString> = Vec::new();
+        while !existing.exists() {
+            match existing.file_name() {
+                Some(name) => {
+                    tail.push(name.to_os_string());
+                    existing.pop();
+                }
+                None => break,
+            }
+        }
+        let mut confined = existing
+            .canonicalize()
+            .map_err(|error| (-32602, format!("`{path}`: {error}")))?;
+        if !confined.starts_with(&root_canonical) {
+            return Err((-32602, "path is outside the workspace root".to_string()));
+        }
+        for part in tail.iter().rev() {
+            confined.push(part);
+        }
+        let relative = confined
+            .strip_prefix(&root_canonical)
+            .map_err(|error| (-32603, error.to_string()))?;
+        Ok(relative.display().to_string())
+    }
+
+    /// One delegated CLI ask (the codegen prompts): stdout is the answer
+    /// (preview or applied), a stdout-less failure is the tool error.
+    fn run_cli_ask(&self, prompt: &str, apply: bool) -> Result<Value, (i32, String)> {
+        let binary =
+            rheo_binary().ok_or_else(|| (-32603, "the rheo binary was not found".to_string()))?;
+        let root = self.host.root();
+        let mut command = std::process::Command::new(binary);
+        command.current_dir(root).arg("ask").arg("--root").arg(root);
+        if apply {
+            command.arg("--yes");
+        }
+        command.arg("-p").arg(prompt);
+        let output = command
+            .output()
+            .map_err(|error| (-32603, format!("the codegen pass: {error}")))?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if text.is_empty() {
+            let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err((
+                -32603,
+                if reason.is_empty() {
+                    "the codegen pass produced no output".to_string()
+                } else {
+                    reason
+                },
+            ));
+        }
+        Ok(json!({"apply": apply, "output": text}))
+    }
+
     /// The `check <path>:<fn>` envelope from the CLI binary at the service
     /// root (one checker on every surface). `relative` is root-relative.
     fn cli_check_envelope(&self, relative: &std::path::Path, name: &str) -> Option<Value> {
@@ -3835,6 +3939,57 @@ impl Server {
                 self.cli_check_envelope(relative, name)
                     .ok_or_else(|| (-32603, "the check pass produced no envelope".to_string()))
             }
+            TOOL_ADD_FN => {
+                let path = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
+                let mechanism = args
+                    .get("mechanism")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
+                let signature = args
+                    .get("signature")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
+                let relative = self.codegen_gate(
+                    path,
+                    rheo_code::code_reader::Verb::Synthesize,
+                )?;
+                let mechanism = match mechanism.strip_prefix("return ") {
+                    Some(rest) => format!("returns {rest}"),
+                    None => mechanism.to_string(),
+                };
+                let prompt =
+                    format!("add a function named {name}{signature} that {mechanism} to {relative}");
+                self.run_cli_ask(&prompt, apply)
+            }
+            TOOL_MODIFY_FN => {
+                let path = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
+                let mechanism = args
+                    .get("mechanism")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
+                let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
+                let relative = self.codegen_gate(
+                    path,
+                    rheo_code::code_reader::Verb::Synthesize,
+                )?;
+                let prompt = format!("update function {name} in {relative} to {mechanism}");
+                self.run_cli_ask(&prompt, apply)
+            }
             TOOL_PLAN => {
                 let prompt = args
                     .get("prompt")
@@ -4114,6 +4269,10 @@ impl Completion {
 fn tool_base(name: &str) -> &'static str {
     if name.ends_with(TOOL_QUERY) {
         TOOL_QUERY
+    } else if name.ends_with(TOOL_ADD_FN) {
+        TOOL_ADD_FN
+    } else if name.ends_with(TOOL_MODIFY_FN) {
+        TOOL_MODIFY_FN
     } else if name.ends_with(TOOL_CONTRACT) {
         TOOL_CONTRACT
     } else if name.ends_with(TOOL_CHECK) {
@@ -4171,6 +4330,35 @@ fn tool_definitions() -> Value {
                     "name": {"type":"string", "description":"function name as printed by audit/explain"}
                 },
                 "required": ["path", "name"]
+            }
+        },
+        {
+            "name": TOOL_ADD_FN,
+            "description": "Add a function by mechanism sentence (preview by default; apply=true writes through the same compile/test/revert gate as the CLI). Unsupported languages are an error naming the adapter's capabilities.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type":"string", "description":"workspace-relative target file"},
+                    "name": {"type":"string", "description":"function name to add"},
+                    "signature": {"type":"string", "description":"optional declared signature tail, e.g. (text: string): number or (values: &[i64]) -> i64"},
+                    "mechanism": {"type":"string", "description":"what it returns/does, e.g. returns the number of words in text"},
+                    "apply": {"type":"boolean", "description":"false (default): preview only, nothing written; true: write through verification"}
+                },
+                "required": ["path", "name", "mechanism"]
+            }
+        },
+        {
+            "name": TOOL_MODIFY_FN,
+            "description": "Modify an existing function by mechanism sentence (preview by default; apply=true writes only if the project's tests stay green, else reverts with the diagnostic). Unsupported languages are an error.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type":"string", "description":"workspace-relative target file"},
+                    "name": {"type":"string", "description":"existing function name"},
+                    "mechanism": {"type":"string", "description":"what it should return/do instead"},
+                    "apply": {"type":"boolean", "description":"false (default): preview only; true: guarded apply"}
+                },
+                "required": ["path", "name", "mechanism"]
             }
         },
         {
@@ -5787,6 +5975,8 @@ mod tests {
                 TOOL_QUERY,
                 TOOL_CHECK,
                 TOOL_CONTRACT,
+                TOOL_ADD_FN,
+                TOOL_MODIFY_FN,
                 TOOL_READ,
                 TOOL_BUILD,
                 TOOL_HELP,
@@ -5806,6 +5996,45 @@ mod tests {
         // contract branch is matched first regardless.
         assert_eq!(tool_base("rheo_contract_check"), TOOL_CONTRACT);
         assert_eq!(tool_base("x_rheo_contract_check"), TOOL_CONTRACT);
+        assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
+        assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
+    }
+
+    #[test]
+    fn codegen_gate_names_unsupported_languages() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-gate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let go = service
+            .codegen_gate("main.go", rheo_code::code_reader::Verb::Synthesize)
+            .expect_err("go is unsupported");
+        assert!(go.1.contains("Go has no adapter yet"), "{go:?}");
+        let txt = service
+            .codegen_gate("notes.txt", rheo_code::code_reader::Verb::Synthesize)
+            .expect_err("text is not code");
+        assert!(txt.1.contains("no code adapter"), "{txt:?}");
+        assert!(service
+            .codegen_gate("words.py", rheo_code::code_reader::Verb::Synthesize)
+            .is_ok());
+        assert!(service
+            .codegen_gate("../outside.py", rheo_code::code_reader::Verb::Synthesize)
+            .is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

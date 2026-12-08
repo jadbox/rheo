@@ -4669,6 +4669,19 @@ pub fn request_loop(
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
     // the translator is then the stage that names the body.
+    // A count phrase names a class, not a collection: the translator's
+    // sentence (collection as a converted value) wins over the raw
+    // projection, which would read `lines in text` as the collection.
+    let counted = if clause.starts_with("returns the number of ")
+        || clause.starts_with("counts the ")
+    {
+        rheo_reason::adapter::translate(Language::TypeScript, &clause)
+            .ok()
+            .and_then(|sentence| rheo_reason::adapter::project_prose("request", &sentence).ok())
+            .filter(|spec| rheo_reason::adapter::from_spec(spec).is_ok())
+    } else {
+        None
+    };
     let projected = if web_header.is_none() {
         rheo_reason::adapter::project_prose("request", &clause)
             .ok()
@@ -4692,6 +4705,8 @@ pub fn request_loop(
         let default = parts.pop().unwrap_or_default();
         let sentence = rheo_reason::adapter::fallback_sentence(&name, &parts, &default);
         rheo_reason::adapter::project_prose("request", &sentence)?
+    } else if let Some(spec) = counted {
+        spec
     } else if let Some(spec) = projected {
         spec
     } else {
@@ -6422,7 +6437,28 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let tree = ts_tree(source)?;
     let binding = binding_for(&tree, source, name).ok()?;
     let node = binding.call.unwrap_or(binding.node);
-    Some((node.start_byte(), node.end_byte()))
+    // The declaration node starts at `function`; its modifiers are the
+    // splice's to replace too (`export async function` re-emits whole, so
+    // a range starting at `function` doubles the `export`).
+    let mut start = node.start_byte();
+    loop {
+        let head = source[..start].trim_end();
+        let extended = ["export", "default", "async"].iter().find_map(|keyword| {
+            let before = head.strip_suffix(keyword)?;
+            if before.is_empty()
+                || before.ends_with(|ch: char| ch.is_whitespace())
+            {
+                Some(head.len() - keyword.len())
+            } else {
+                None
+            }
+        });
+        match extended {
+            Some(at) if at < start => start = at,
+            _ => break,
+        }
+    }
+    Some((start, node.end_byte()))
 }
 
 /// A callable bound at a call argument: `test("label", () => { … })`. Its span

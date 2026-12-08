@@ -2054,6 +2054,15 @@ fn parse_update_function(prompt: &str) -> Option<(String, String, String)> {
     Some((name.to_string(), file.to_string(), mechanism))
 }
 
+/// The mechanism as a clause: `return …` reads as the returns-clause the
+/// construct grammar owns. Wording only; the mechanism is unchanged.
+fn mechanism_clause(mechanism: &str) -> String {
+    match mechanism.strip_prefix("return ") {
+        Some(rest) => format!("returns {rest}"),
+        None => mechanism.to_string(),
+    }
+}
+
 /// `update function <name> in <file> to <mechanism>` as an ask prompt:
 /// preview by default; `--yes` applies through the same guarded
 /// write/test/revert boundary as the `update` subcommand.
@@ -2075,12 +2084,47 @@ pub(crate) fn maybe_update_function(
     let root = common
         .and_then(|common| common.root)
         .unwrap_or_else(|| PathBuf::from("."));
-    let applied = rheo_host::update::apply_update(
-        &root,
-        &file,
-        prompt,
-        rheo_host::update::Mode::Refactor,
-    )?;
+    // One prompt grammar, three guarded applies: the file's extension picks
+    // the adapter, whose own update law splices and runs the project tests.
+    let mechanism = mechanism_clause(&mechanism);
+    let lower_file = file.to_ascii_lowercase();
+    let applied = if lower_file.ends_with(".py") {
+        let source = fs::read_to_string(root.join(&file))
+            .map_err(|error| format!("{}: {error}", root.join(&file).display()))?;
+        let (start, end) = rheo_py::function_range(&source, &name)
+            .ok_or_else(|| format!("no function `{name}` in the file"))?;
+        let slice = &source[start..end];
+        let params = slice
+            .split_once('(')
+            .and_then(|(_, rest)| rest.rsplit_once(')'))
+            .map(|(params, _)| params.trim())
+            .ok_or_else(|| format!("`{name}` has no readable parameter list"))?;
+        let prompt = format!("add a function named {name}({params}) that {mechanism}");
+        rheo_host::update::apply_update_py(&root, &file, &prompt)?
+    } else if [".ts", ".tsx", ".js", ".jsx", ".mjs"]
+        .iter()
+        .any(|ext| lower_file.ends_with(ext))
+    {
+        let source = fs::read_to_string(root.join(&file))
+            .map_err(|error| format!("{}: {error}", root.join(&file).display()))?;
+        let (start, end) = rheo_ts::function_range(&source, &name)
+            .ok_or_else(|| format!("no function `{name}` in the file"))?;
+        let header = rheo_ts::function_header(&source[start..end])
+            .ok_or_else(|| format!("`{name}` has no readable header"))?;
+        let tail = header
+            .split_once(&name)
+            .map(|(_, tail)| tail.trim())
+            .ok_or_else(|| format!("`{name}` has no readable header"))?;
+        let prompt = format!("add a function named {name}{tail} that {mechanism}");
+        rheo_host::update::apply_update_ts(&root, &file, &prompt)?
+    } else {
+        rheo_host::update::apply_update(
+            &root,
+            &file,
+            prompt,
+            rheo_host::update::Mode::Refactor,
+        )?
+    };
     println!("updated `{}`; backup {}", applied.name, applied.backup.display());
     Ok(Some(ExitCode::SUCCESS))
 }

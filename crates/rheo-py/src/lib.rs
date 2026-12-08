@@ -683,6 +683,22 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
     let pattern = rheo_reason::adapter::fence(pattern.trim());
     let iter = rheo_reason::adapter::fence(iter.trim());
+    // The product accumulator (`total = 1`, `total *= value`, return it) is
+    // a reduction, read as one: the flat fold sentence would project to a
+    // bracketed loop the certifier cannot see as the product it is.
+    if clauses.len() == 1
+        && let Some(rest) = clauses[0].strip_prefix("multiplies `")
+        && let Some(acc) = rest.split('`').next()
+        && !acc.is_empty()
+        && tail.as_deref() == Some(format!("returns `{acc}`").as_str())
+        && prefix.contains(&format!("binds `{acc}` to `1`"))
+    {
+        return Ok(rheo_reason::adapter::reduce_sentence(
+            name,
+            "product",
+            iter.trim_matches('`'),
+        ));
+    }
     // One accumulator with a returned value is the canonical flat sentence
     // the fold law reads; anything else states its scope with brackets.
     let body_form = if clauses.len() == 1 && accumulator_clause(&clauses[0]) && tail.is_some() {
@@ -2075,6 +2091,57 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, "product", inner,
         ));
     }
+    // `max(values, default=None)` / `min((x for x in xs if c), default=None)`
+    // are reductions spelled as calls, like `sum` above: the collection is
+    // the first top-level argument, the `default=` is the empty policy.
+    for (call, noun) in [("max(", "max"), ("min(", "min")] {
+        if let Some(inner) = expr
+            .strip_prefix(call)
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            let mut depth = 0i32;
+            let mut split_at = None;
+            for (at, ch) in inner.char_indices() {
+                match ch {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => depth -= 1,
+                    ',' if depth == 0 => {
+                        split_at = Some(at);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let first = match split_at {
+                Some(at) => inner[..at].trim(),
+                None => inner.trim(),
+            };
+            let first = first
+                .strip_prefix('(')
+                .and_then(|rest| rest.strip_suffix(')'))
+                .map(str::trim)
+                .unwrap_or(first);
+            if let Some((value, var, iter, pred)) = comprehension_parts(first) {
+                return Ok(match pred {
+                    Some(pred) if value == var => {
+                        rheo_reason::adapter::filter_reduce_sentence(name, iter, var, pred, noun)
+                    }
+                    Some(pred) => rheo_reason::adapter::filter_map_reduce_sentence(
+                        name, iter, var, pred, value, noun,
+                    ),
+                    None if value == var => {
+                        rheo_reason::adapter::reduce_sentence(name, noun, iter)
+                    }
+                    None => {
+                        rheo_reason::adapter::map_reduce_sentence(name, iter, var, value, noun)
+                    }
+                });
+            }
+            if simple(first) {
+                return Ok(rheo_reason::adapter::reduce_sentence(name, noun, first));
+            }
+        }
+    }
     // `len(text.splitlines())` counts the collection the expression names; the
     // collection may itself be a call, not only a parameter.
     if let Some(inner) = expr
@@ -2524,6 +2591,18 @@ pub fn normalize_source(source: &str) -> String {
     out.join(" ")
 }
 
+/// The clause as the shared projector reads it: the translator's sentence
+/// for a declared phrase (count classes spell their collection as a
+/// Python expression), the clause itself otherwise. A declared refusal
+/// stands — the projector must not read around it.
+fn py_translated_sentence(clause: &str) -> Result<String, String> {
+    match rheo_reason::adapter::translate(rheo_reason::adapter::Language::Python, clause) {
+        Ok(sentence) => Ok(sentence),
+        Err(rheo_reason::code_phrase::TranslateError::Refused(reason)) => Err(reason),
+        Err(rheo_reason::code_phrase::TranslateError::NotAPhrase) => Ok(clause.to_string()),
+    }
+}
+
 /// Synthesize a Python function from a prose request.
 /// Synthesize a Python function from a prose request. The mechanism is
 /// selected once by `synth_body::from_spec`; only the syntax is Python.
@@ -2537,11 +2616,39 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
     if let Ok((name, Some(signature), clause)) = rheo_reason::adapter::request_clause(&request)
         && let Some((params, ret)) = py_declared_signature(&signature, &name)
     {
-        let sentence = py_integer_digit_count(&clause, &params).unwrap_or(clause);
+        let sentence = match py_integer_digit_count(&clause, &params) {
+            Some(sentence) => sentence,
+            None => py_translated_sentence(&clause)?,
+        };
         let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
-        return synthesize_spec_with(&name, &params, ret.as_deref(), false, &spec);
+        let made = synthesize_spec_with(&name, &params, ret.as_deref(), false, &spec)?;
+        certify_python(&spec, &made)?;
+        return Ok(made);
     }
-    let (name, spec) = rheo_reason::adapter::request_spec(&request)?;
+    // (the declared-signature path above shares the same sentence law)
+    // The shared translator first (its count classes spell the collection
+    // as a Python expression over the owner); a phrase it does not declare
+    // falls through to the raw projector, a declared refusal stands.
+    let (name, spec) = match rheo_reason::adapter::request_clause(&request) {
+        Ok((name, _, clause)) => {
+            match rheo_reason::adapter::translate(
+                rheo_reason::adapter::Language::Python,
+                &clause,
+            ) {
+                Ok(sentence) => (
+                    name.clone(),
+                    rheo_reason::adapter::project_prose("request", &sentence)?,
+                ),
+                Err(rheo_reason::code_phrase::TranslateError::Refused(reason)) => {
+                    return Err(reason);
+                }
+                Err(rheo_reason::code_phrase::TranslateError::NotAPhrase) => {
+                    rheo_reason::adapter::request_spec(&request)?
+                }
+            }
+        }
+        Err(_) => rheo_reason::adapter::request_spec(&request)?,
+    };
     let body = rheo_reason::adapter::from_spec(&spec)?;
     let signature = rheo_reason::adapter::signature(&name, &body);
     if matches!(body, rheo_reason::adapter::Body::Restate { .. }) && signature.params.is_empty() {
@@ -2554,11 +2661,27 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
         .collect::<Vec<_>>()
         .join(", ");
     let (source, expression) = py_source(&name, &params, None, false, &body)?;
-    Ok(GeneratedPy {
+    let made = GeneratedPy {
         source,
         name,
         body: expression,
-    })
+    };
+    certify_python(&spec, &made)?;
+    Ok(made)
+}
+
+/// The read-back gate, as the Rust and TypeScript request loops apply it:
+/// the emitted body must explain back to the requested mechanism, or the
+/// construct refuses by name instead of writing a plausible wrong body.
+fn certify_python(
+    spec: &rheo_reason::adapter::Spec,
+    generated: &GeneratedPy,
+) -> Result<(), String> {
+    let sentence = explain_function(&generated.source, &generated.name)
+        .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
+    let back = rheo_reason::adapter::project_prose("generated", &sentence)
+        .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
+    rheo_reason::adapter::certify_body(spec, &back, &generated.source)
 }
 
 /// A declared Rust-shaped signature (`pub fn digits(n: int) -> int`) as
@@ -2681,6 +2804,20 @@ fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> 
     Ok(expression.to_string())
 }
 
+/// A collection the emitter may spell: one Python expression rooted at a
+/// name (`values`, `text.split()`), never prose. `lines in text` compiles
+/// as a boolean expression over an undefined name — the emitter refuses
+/// it by name instead of shipping syntax that crashes at call time.
+fn py_collection_expression(collection: &str) -> bool {
+    let collection = collection.trim();
+    !collection.is_empty()
+        && !collection.chars().any(|ch| ch.is_whitespace())
+        && collection
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+}
+
 fn py_source(
     name: &str,
     params: &str,
@@ -2702,6 +2839,11 @@ fn py_source(
             param,
             value,
         } => {
+            if !py_collection_expression(collection) {
+                return Err(format!(
+                    "a Python filter over `{collection}` is not declared; name the collection as one expression over the parameters"
+                ));
+            }
             let expression =
                 format!("[v for {param} in {collection} if (v := {value}) is not None]");
             Ok((format!("{head}\n    return {expression}\n"), expression))
@@ -2961,6 +3103,11 @@ fn py_source(
                 return Err("a reduction after statements is not declared for Python".to_string());
             }
             let collection = &transform.collection;
+            if !py_collection_expression(collection) {
+                return Err(format!(
+                    "a Python reduction over `{collection}` is not declared; name the collection as one expression over the parameters"
+                ));
+            }
             let simple = transform.filter.is_none() && transform.map.is_none();
             let expression = match (reduction, simple) {
                 (Reduction::Sum, true) => format!("sum({collection})"),
@@ -4336,6 +4483,31 @@ def sign(x):
         assert_eq!(
             explain_function(SAMPLE, "sign").expect("guard"),
             "`sign` when `x < 0` [returns `-1`]; returns `1`."
+        );
+    }
+
+    #[test]
+    fn a_python_count_phrase_names_its_collection() {
+        // `the number of lines in text` is a count class over `text`, not a
+        // reduction over the prose phrase: the translator spells the
+        // collection, the emitter counts it, and certification agrees.
+        let lines = synthesize(
+            "add a function named count_lines(text) that returns the number of lines in text",
+        )
+        .expect("lines");
+        assert!(
+            lines.source.contains("len(text.splitlines())"),
+            "{}",
+            lines.source
+        );
+        let words = synthesize(
+            "add a function named word_total(text) that returns the number of words in text",
+        )
+        .expect("words");
+        assert!(
+            words.source.contains("len(text.split())"),
+            "{}",
+            words.source
         );
     }
 

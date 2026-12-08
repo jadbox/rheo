@@ -1625,6 +1625,43 @@ fn import_parts(line: &str) -> Option<(Vec<String>, &str)> {
 
 /// The file a request names after ` to `, when it has an extension (the
 /// target file); a trailing clause without one is not a path.
+/// Appending to an existing file is a mutation, not a creation: without
+/// consent (`--yes`) it previews — claim plus the full generated source,
+/// nothing written — exactly like the planner's update steps. A new file
+/// is the construct's own intent and writes. One gate for every adapter.
+fn construct_preview_gate(
+    request: &Request,
+    root: &Path,
+    target: Option<&str>,
+    name: &str,
+    extension: &str,
+    source: &str,
+    explanation: &str,
+) -> Option<ExitCode> {
+    if request.yes {
+        return None;
+    }
+    let path = match target.map(str::trim).filter(|target| !target.is_empty()) {
+        Some(target) if Path::new(target).is_absolute() => PathBuf::from(target),
+        Some(target) => root.join(target),
+        None => root.join("src").join(format!("{name}.{extension}")),
+    };
+    if !path.exists() {
+        return None;
+    }
+    let detail = format!(
+        "preview: would append to {} (re-run with --yes to apply)",
+        path.display()
+    );
+    if request.json {
+        print_construct_envelope(&path, "preview", &detail, explanation);
+    } else {
+        println!("claim: {explanation}");
+        println!("{detail}\n{source}");
+    }
+    Some(ExitCode::SUCCESS)
+}
+
 /// A certified construct, tried by the language adapters. Returns `None`
 /// when no adapter plan matches, so the caller keeps its own named refusal.
 fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
@@ -1676,6 +1713,17 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             // type-checks in the project.
             let source = ts_with_imports(&made.source, path.as_deref(), &root);
             verify_ts(&source, path.as_deref())?;
+            if let Some(code) = construct_preview_gate(
+                request,
+                &root,
+                target.as_deref(),
+                &made.name,
+                "ts",
+                &source,
+                &explanation,
+            ) {
+                return Ok(Some(code));
+            }
             write_construct(
                 &root,
                 "ts",
@@ -1702,6 +1750,17 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
         let made = rheo_py::synthesize(&prompt)?;
         let explanation = rheo_py::explain_function(&made.source, &made.name)?;
         verify_python(&made.source)?;
+        if let Some(code) = construct_preview_gate(
+            request,
+            &root,
+            target.as_deref(),
+            &made.name,
+            "py",
+            &made.source,
+            &explanation,
+        ) {
+            return Ok(Some(code));
+        }
         write_construct(
             &root,
             "py",
@@ -1752,6 +1811,17 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             ));
         }
         verify_rust_in_crate(&generated.source, path.as_deref())?;
+        if let Some(code) = construct_preview_gate(
+            request,
+            &root,
+            target.as_deref(),
+            &generated.name,
+            "rs",
+            &generated.source,
+            &explanation,
+        ) {
+            return Ok(Some(code));
+        }
         write_construct(
             &root,
             "rs",
@@ -1768,6 +1838,10 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
 
 /// `python3 -m py_compile` judges a constructed Python function: the syntax is
 /// the adapter's contract, and the language's own compiler is the oracle.
+/// Syntax is not enough — `len(lines in text)` compiles and crashes at call
+/// time — so an AST name check follows: every loaded name must be a
+/// parameter, a binding in the body, a module-level definition, or a
+/// builtin. An undefined name refuses by name before anything is written.
 fn verify_python(source: &str) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -1783,13 +1857,64 @@ fn verify_python(source: &str) -> Result<(), String> {
         .arg(&path)
         .output()
         .map_err(|error| format!("python3 -m py_compile: {error}"))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&path);
+        return Err(format!(
+            "python3 -m py_compile failed\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    const NAME_CHECK: &str = "
+import ast, builtins, sys
+tree = ast.parse(open(sys.argv[1]).read())
+globals_ = set(dir(builtins))
+for node in ast.walk(tree):
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        globals_.add(node.name)
+    elif isinstance(node, (ast.Import, ast.ImportFrom)):
+        for alias in node.names:
+            globals_.add(alias.asname or alias.name.split('.')[0])
+    elif isinstance(node, ast.Assign):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                globals_.add(target.id)
+bad = set()
+for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+    bound = set(globals_)
+    args = fn.args
+    for group in (args.posonlyargs, args.args, args.kwonlyargs):
+        bound.update(a.arg for a in group)
+    if args.vararg: bound.add(args.vararg.arg)
+    if args.kwarg: bound.add(args.kwarg.arg)
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+        elif isinstance(node, ast.Lambda):
+            bound.update(a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs)
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id not in bound:
+            bad.add(node.id)
+print(','.join(sorted(bad)))
+";
+    let checked = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(NAME_CHECK)
+        .arg(&path)
+        .output()
+        .map_err(|error| format!("python3 name check: {error}"))?;
     let _ = std::fs::remove_file(&path);
-    if output.status.success() {
+    if !checked.status.success() {
+        return Err(format!(
+            "python3 name check failed\n{}",
+            String::from_utf8_lossy(&checked.stderr)
+        ));
+    }
+    let undefined = String::from_utf8_lossy(&checked.stdout).trim().to_string();
+    if undefined.is_empty() {
         Ok(())
     } else {
         Err(format!(
-            "python3 -m py_compile failed\n{}",
-            String::from_utf8_lossy(&output.stderr)
+            "the constructed body references undefined name(s) {undefined}; refusing to write it"
         ))
     }
 }
