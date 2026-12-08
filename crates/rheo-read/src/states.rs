@@ -169,13 +169,14 @@ mod tests {
 
     #[test]
     fn a_declared_group_is_multi_valued_and_exclusive() {
-        let dir = std::env::temp_dir().join(format!("rheo-states-group-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("states.tsv");
-        write(
-            &path,
-            "red\tred\t\t\tcolor\ngreen\tgreen\t\t\tcolor\nblue\tblue\t\t\tcolor\nround\tround\t\t\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "states-group",
+            &[(
+                "states.tsv",
+                "red\tred\t\t\tcolor\ngreen\tgreen\t\t\tcolor\nblue\tblue\t\t\tcolor\nround\tround\t\t\n",
+            )],
         );
+        let path = dir.join("states.tsv");
         let states = States::load(&path).expect("states");
         assert!(states.same_group("red", "green"));
         assert!(states.same_group("green", "blue"));
@@ -186,10 +187,11 @@ mod tests {
 
     #[test]
     fn a_state_cannot_belong_to_two_groups() {
-        let dir = std::env::temp_dir().join(format!("rheo-states-conflict-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "states-conflict",
+            &[("states.tsv", "red\tred\t\t\tcolor\nred\tred\t\t\tsize\n")],
+        );
         let path = dir.join("states.tsv");
-        write(&path, "red\tred\t\t\tcolor\nred\tred\t\t\tsize\n");
         assert!(States::load(&path).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -203,12 +205,11 @@ mod tests {
 
     #[test]
     fn canonical_maps_synonyms_and_complementary_fires() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("rheo-states-canonical.tsv");
-        write(
-            &path,
-            "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "states-canonical",
+            &[("states.tsv", "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n")],
         );
+        let path = dir.join("states.tsv");
         let states = States::load(&path).expect("load");
         assert_eq!(states.canonical("pristine"), "pure");
         assert_eq!(states.canonical("pure"), "pure");
@@ -220,18 +221,22 @@ mod tests {
 
     #[test]
     fn contrary_antonyms_do_not_fire() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("rheo-states-contrary.tsv");
-        write(&path, "open\topen\tclosed\tcontrary\n");
+        let dir = rheo_host::test_support::temp_crate(
+            "states-contrary",
+            &[("states.tsv", "open\topen\tclosed\tcontrary\n")],
+        );
+        let path = dir.join("states.tsv");
         let states = States::load(&path).expect("load");
         assert!(!states.complementary("open", "closed"));
     }
 
     #[test]
     fn an_unknown_kind_is_refused() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("rheo-states-bad.tsv");
-        write(&path, "pure\tpure\timpure\tcomplementry\n");
+        let dir = rheo_host::test_support::temp_crate(
+            "states-bad",
+            &[("states.tsv", "pure\tpure\timpure\tcomplementry\n")],
+        );
+        let path = dir.join("states.tsv");
         assert!(States::load(&path).is_err());
     }
 
@@ -239,10 +244,11 @@ mod tests {
     fn a_declared_surface_is_known_and_others_are_not() {
         let states = States::default();
         assert!(!states.declares("red"));
-        let dir = std::env::temp_dir().join(format!("rheo-states-declares-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "states-declares",
+            &[("states.tsv", "red\tred\n")],
+        );
         let path = dir.join("states.tsv");
-        write(&path, "red\tred\n");
         let states = States::load(&path).expect("states");
         assert!(states.declares("red"));
         assert!(states.declares("RED"));
