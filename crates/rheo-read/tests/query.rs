@@ -16,10 +16,7 @@ fn query_answers_without_a_profile() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-query-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("characters.tsv"), ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate("query", &[("characters.tsv", ROSTER)]);
     let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
     let index = index::build(TEXT, Some(&roster));
     let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
@@ -145,10 +142,10 @@ fn count_corpus() -> Option<(index::IndexReport, graph::GraphReport, WordNet)> {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let wordnet_dir = wordnet_dir()?;
     let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rheo-count-{}-{unique}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate(
+        &format!("count-{unique}"),
+        &[("characters.tsv", COUNT_ROSTER)],
+    );
     let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
     let index = index::build(COUNT_TEXT, Some(&roster));
     let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
@@ -199,12 +196,11 @@ fn a_chapter_scope_limits_the_ledger() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-chapter-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
     let text = "=== page 1 ===\nCHAPTER 1\nStilgar had killed Agarves.\n\u{c}=== page 2 ===\nCHAPTER 2\nJavid was killed by Stilgar.\n\u{c}=== page 3 ===\nCHAPTER 3\nNamri was killed by Stilgar.\n";
-    fs::write(dir.join("book.txt"), text).expect("text");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate(
+        "chapter",
+        &[("book.txt", text), ("characters.tsv", COUNT_ROSTER)],
+    );
     let run = |extra: &[&str]| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"));
         command
@@ -262,12 +258,11 @@ fn scope_cues_in_the_question_and_a_comparison() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-scope-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
     let text = "=== page 1 ===\nCHAPTER 1\nStilgar had killed Agarves.\n\u{c}=== page 2 ===\nCHAPTER 2\nJavid was killed by Stilgar.\n\u{c}=== page 3 ===\nCHAPTER 3\nNamri was killed by Stilgar.\n";
-    fs::write(dir.join("book.txt"), text).expect("text");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate(
+        "scope",
+        &[("book.txt", text), ("characters.tsv", COUNT_ROSTER)],
+    );
     let run = |question: &str| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
             .arg("--ask")
@@ -316,16 +311,17 @@ fn later_activity_is_listed_not_called_recovery() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-later-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
     let text = "=== page 1 ===\nAlia was possessed by Baron Harkonnen.\n\u{c}=== page 2 ===\nStilgar killed Alia.\n";
-    fs::write(dir.join("book.txt"), text).expect("text");
-    fs::write(
-        dir.join("characters.tsv"),
-        "alia\tAlia\tAlia\nstilgar\tStilgar\tStilgar\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n",
-    )
-    .expect("roster");
+    let dir = rheo_host::test_support::temp_crate(
+        "later",
+        &[
+            ("book.txt", text),
+            (
+                "characters.tsv",
+                "alia\tAlia\tAlia\nstilgar\tStilgar\tStilgar\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n",
+            ),
+        ],
+    );
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
         .arg("--ask")
         .arg("--text")
@@ -355,11 +351,7 @@ fn json_rows_are_structural() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-json-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate("json", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
     let run = |question: &str| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
             .arg("--ask")
@@ -450,11 +442,7 @@ fn library_answer_json_is_one_envelope() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-envelope-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate("envelope", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
         .arg("--ask")
         .arg("--text")
@@ -600,11 +588,7 @@ fn a_discovery_answer_writes_a_checkable_certificate() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-cert-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
-    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate("cert", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
     let cert = dir.join("answer.cert");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
         .arg("--ask")
@@ -832,11 +816,10 @@ fn ask_cache_is_idempotent() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("rheo-query-cache-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp");
-    fs::write(dir.join("book.txt"), TEXT).expect("text");
-    fs::write(dir.join("characters.tsv"), ROSTER).expect("roster");
+    let dir = rheo_host::test_support::temp_crate(
+        "query-cache",
+        &[("book.txt", TEXT), ("characters.tsv", ROSTER)],
+    );
     let cache = dir.join("cache");
     let run = || {
         std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
