@@ -1957,9 +1957,56 @@ mod tests {
                 return false;
             };
             let params = param_names(text);
-            quad.subject
+            if quad
+                .subject
                 .split_whitespace()
                 .any(|word| params.iter().any(|param| param == word))
+            {
+                return true;
+            }
+            // Lowering resolution: a param whose first use in the body is
+            // a lowering (`let lower = prompt.…`, `self.shared.get()`)
+            // binds the doc subject that names the role, when the body
+            // predicate mentions that lowering. `self` methods resolve
+            // their receiver subject through `self.<field>` mentions.
+            let body_lower = body_pred.to_ascii_lowercase();
+            let slice = rheo_reason::code_source::function_slice(text, name).unwrap_or_default();
+            let lowered: Vec<String> = slice
+                .lines()
+                .filter_map(|line| {
+                    let line = line.trim();
+                    let binding = line.strip_prefix("let ")?;
+                    let (var, init) = binding.split_once('=')?;
+                    let var = var.trim().trim_start_matches("mut ").trim();
+                    let var_ok = !var.is_empty()
+                        && var
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                    var_ok.then(|| {
+                        (
+                            var.to_string(),
+                            init.trim_start_matches(|ch: char| {
+                                ch.is_ascii_whitespace() || ch == '='
+                            })
+                            .to_string(),
+                        )
+                    })
+                })
+                .filter(|(var, init)| {
+                    params.iter().any(|param| init.starts_with(param.as_str()))
+                        || body_lower.contains(&format!("{var}."))
+                })
+                .map(|(var, _init)| var)
+                .collect();
+            quad.subject.split_whitespace().any(|word| {
+                lowered.iter().any(|var| var == word)
+                    || (word == "self"
+                        && (body_lower.contains("self.") || slice.contains("self.")))
+                    || params.iter().any(|param| {
+                        body_lower.contains(param.as_str())
+                            && (word == "source" && param == "text")
+                    })
+            })
         };
         let agrees = |condition: &str| {
             matches!(
@@ -2019,8 +2066,8 @@ mod tests {
     /// Live consumption trial over the retained-answer ledger: each
     /// retained answer is checked against its cited body; consumed
     /// only on predicate agreement with all mutants dead. Measured
-    /// 2026-12-08: retained=8 consumed=1 (wants_apply; subject resolves
-    /// to its `prompt` parameter, negation + subject-swap mutants die).
+    /// 2026-12-08: retained=8 consumed=2 (wants_apply + known_or_conflict;
+    /// subjects resolve to parameters/lowerings, mutants die).
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn retained_answer_consumption_trial() {
