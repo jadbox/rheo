@@ -1538,7 +1538,12 @@ repair refuses by name. Both directions are prompt surfaces
 proof or the file is restored, and a rewritten body must pass the crate's
 tests or the write reverts. A finding's listing prints every finding (the
 actionable class), while refusals and proofs are capped samples over
-published counts.
+published counts. Choosing a side is the user's, made inspectable: a
+directionless `fix drift <file>:<fn>` previews both repairs side by side and
+refuses to apply without a direction word; where git history speaks, the
+listing and the preview carry an evidence suggestion (the side that changed
+more recently is the one that moved, leaving the other stale) — a suggestion
+with its dates cited, never a silent choice.
 
 **A sequence is a composition, not a distinction.** A guide-named body whose
 census class is a sequence is read through its composed prose into the one

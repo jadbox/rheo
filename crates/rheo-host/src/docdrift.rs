@@ -8,7 +8,7 @@
 //! gate with an oracle, never here.
 
 use rheo_reason::adapter::spec_sentences;
-use rheo_reason::core_ir::{laws_from_spec, CoreIR, Node};
+use rheo_reason::core_ir::{CoreIR, Node, laws_from_spec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -533,6 +533,138 @@ pub fn code_fix_preview(file: &Path, name: &str) -> Result<String, String> {
     }
 }
 
+/// Which side to repair, when the evidence names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixDirection {
+    /// The comment is stale: rewrite it to the body's laws.
+    Comment,
+    /// The code drifted: rewrite the body to the comment's sentence.
+    Code,
+}
+
+/// Parse the newest committer-time from `git blame --porcelain` output.
+fn newest_blame_time(porcelain: &str) -> Option<i64> {
+    porcelain
+        .lines()
+        .filter_map(|line| line.strip_prefix("committer-time "))
+        .filter_map(|rest| rest.trim().parse::<i64>().ok())
+        .max()
+}
+
+fn blame_time(file: &Path, first: usize, last: usize) -> Option<i64> {
+    // Blame runs in the file's own repository (a nested scratch repo must not
+    // be answered by an enclosing one), on the path relative to it.
+    let dir = file.parent()?;
+    let name = file.file_name()?;
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "blame",
+            "--porcelain",
+            "-L",
+            &format!("{first},{last}"),
+            "--",
+        ])
+        .arg(name)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    newest_blame_time(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn cite_line(cite: &str) -> Option<usize> {
+    cite.rsplit(':').next()?.trim().parse().ok()
+}
+
+/// The 1-based last line of the function whose signature is at `fn_line`:
+/// the matching closing brace's line.
+fn fn_end_line(text: &str, fn_line: usize) -> usize {
+    let mut offset = 0usize;
+    let mut at = text.len();
+    for (index, line) in text.lines().enumerate() {
+        if index + 1 == fn_line {
+            at = offset;
+            break;
+        }
+        offset += line.len() + 1;
+    }
+    let Some(open) = text[at..].find('{').map(|rel| at + rel) else {
+        return fn_line;
+    };
+    match rheo_reason::adapter::matching_brace(text, open) {
+        Some(close) => text[..close].matches('\n').count() + 1,
+        None => fn_line,
+    }
+}
+
+/// An evidence-based suggestion for which side to repair: the side that
+/// changed more recently is the one that moved, leaving the other stale.
+/// Evidence is the two commit times; the user still chooses. `None` when
+/// git cannot answer (not a repo, uncommitted lines).
+pub fn suggestion(
+    file: &Path,
+    doc_first: usize,
+    doc_last: usize,
+    body_first: usize,
+) -> Option<(FixDirection, String)> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let doc_time = blame_time(file, doc_first, doc_last)?;
+    let body_time = blame_time(file, body_first, fn_end_line(&text, body_first))?;
+    let fmt = |ts: i64| {
+        // Days since epoch to a date, without a date library: civil-from-days.
+        let days = ts.div_euclid(86_400);
+        let (y, m, d) = civil_from_days(days);
+        format!("{y:04}-{m:02}-{d:02}")
+    };
+    if body_time > doc_time {
+        Some((
+            FixDirection::Comment,
+            format!(
+                "body changed {} stands newer than the comment ({})",
+                fmt(body_time),
+                fmt(doc_time)
+            ),
+        ))
+    } else if doc_time > body_time {
+        Some((
+            FixDirection::Code,
+            format!(
+                "comment changed {} stands newer than the body ({})",
+                fmt(doc_time),
+                fmt(body_time)
+            ),
+        ))
+    } else {
+        None
+    }
+}
+
+/// The suggestion for one documented function, locating it first.
+pub fn suggestion_for(file: &Path, name: &str) -> Option<(FixDirection, String)> {
+    let (_, located) = locate_one(file, name).ok()?;
+    suggestion(
+        file,
+        located.doc_start_line + 1,
+        located.doc_end_line + 1,
+        cite_line(&located.fn_cite)?,
+    )
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
+}
+
 /// Apply a code repair for one drift through the guarded write (sentence
 /// restatement + crate tests + revert on failure): the doc sentence is the
 /// spec, unmodified.
@@ -544,4 +676,19 @@ pub fn apply_code_fix(file: &Path, name: &str) -> Result<crate::update::WriteRep
         ));
     };
     crate::update::write_rust(file, name, Some(sentence))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blame_times_parse_to_the_newest() {
+        let porcelain =
+            "abc123 1 2 1\ncommitter-time 1700000000\ndef456 2 2 1\ncommitter-time 1750000000\n";
+        assert_eq!(newest_blame_time(porcelain), Some(1_750_000_000));
+        assert_eq!(newest_blame_time("no times here\n"), None);
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(19_000), (2022, 1, 8));
+    }
 }

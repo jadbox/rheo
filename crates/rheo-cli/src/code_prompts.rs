@@ -2129,14 +2129,23 @@ pub(crate) fn maybe_update_function(
     Ok(Some(ExitCode::SUCCESS))
 }
 
-/// Parse `fix drift comment|code <file>:<fn>` into its parts.
-fn parse_fix_drift(prompt: &str) -> Option<(bool, String, String)> {
+/// Parse `fix drift [comment|code] <file>:<fn>` into its parts. No
+/// direction word means undecided: both previews, no apply.
+fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, String)> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_ascii_lowercase();
     let (comment, rest) = if let Some(rest) = lower.strip_prefix("fix drift comment ") {
-        (true, &trimmed[trimmed.len() - rest.len()..])
+        (
+            Some(true),
+            &trimmed[trimmed.len() - rest.len()..],
+        )
     } else if let Some(rest) = lower.strip_prefix("fix drift code ") {
-        (false, &trimmed[trimmed.len() - rest.len()..])
+        (
+            Some(false),
+            &trimmed[trimmed.len() - rest.len()..],
+        )
+    } else if let Some(rest) = lower.strip_prefix("fix drift ") {
+        (None, &trimmed[trimmed.len() - rest.len()..])
     } else {
         return None;
     };
@@ -2180,6 +2189,40 @@ pub(crate) fn maybe_fix_drift(
             root.join(candidate)
         }
     };
+    // No direction: show both previews (and the evidence suggestion when git
+    // has one) and let the user choose; applying needs a direction word.
+    if comment.is_none() {
+        if yes {
+            return Err(format!(
+                "choose a direction: re-run with `fix drift comment {file}:{name}` or `fix drift code {file}:{name}` plus --yes"
+            ));
+        }
+        println!("plan: fix drift {file}:{name}");
+        match rheo_host::docdrift::suggestion_for(&path, &name) {
+            Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
+                println!("suggest: fix the comment ({evidence})");
+            }
+            Some((rheo_host::docdrift::FixDirection::Code, evidence)) => {
+                println!("suggest: fix the code ({evidence})");
+            }
+            None => println!("suggest: no evidence either way; choose by which side is authoritative"),
+        }
+        println!("--- fix the comment ---");
+        match rheo_host::docdrift::comment_fix(&path, &name) {
+            Ok(fix) => print!("{}", fix.diff),
+            Err(reason) => println!("refused: {reason}"),
+        }
+        println!("--- fix the code ---");
+        match rheo_host::docdrift::code_fix_preview(&path, &name) {
+            Ok(diff) => print!("{diff}"),
+            Err(reason) => println!("refused: {reason}"),
+        }
+        println!(
+            "choose: re-run with `fix drift comment {file}:{name}` or `fix drift code {file}:{name}`, plus --yes to apply"
+        );
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    let comment = comment.unwrap();
     if comment {
         let fix = rheo_host::docdrift::comment_fix(&path, &name)?;
         if !yes {

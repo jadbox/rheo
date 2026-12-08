@@ -110,6 +110,30 @@ fn code_fix_previews_then_applies_gated_by_the_covering_test() {
 }
 
 #[test]
+fn undecided_previews_both_directions_and_writes_nothing() {
+    let dir = fixture("undecided");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let prompt = format!("fix drift {}:check", file.display());
+    let preview = run(&dir, &prompt, false);
+    assert!(preview.status.success(), "dual preview succeeds");
+    let shown = String::from_utf8_lossy(&preview.stdout);
+    assert!(shown.contains("--- fix the comment ---"), "{shown}");
+    assert!(shown.contains("--- fix the code ---"), "{shown}");
+    assert!(shown.contains("choose:"), "{shown}");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before,
+        "preview writes nothing"
+    );
+
+    // Applying without a direction refuses and names the choice.
+    let refused = run(&dir, &prompt, true);
+    assert!(!refused.status.success(), "directionless apply must refuse");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
 fn a_test_naming_the_code_side_refuses_the_code_fix() {
     let dir = fixture("conflict");
     let file = dir.join("src/lib.rs");

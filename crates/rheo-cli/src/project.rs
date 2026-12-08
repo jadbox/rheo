@@ -484,6 +484,31 @@ fn report(dir: &Path) -> Result<(), String> {
                 "  drift: {} {} vs {} ({})",
                 finding.name, finding.doc, finding.body, finding.derivation
             );
+            if finding.name != "(file)"
+                && let Some(file) = finding.body.rsplit_once(':').map(|(path, _)| path)
+            {
+                match rheo_host::docdrift::suggestion_for(std::path::Path::new(file), &finding.name) {
+                    Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
+                        println!(
+                            "  suggest: fix the comment ({evidence}) — fix drift comment {file}:{}",
+                            finding.name
+                        );
+                    }
+                    Some((rheo_host::docdrift::FixDirection::Code, evidence)) => {
+                        println!(
+                            "  suggest: fix the code ({evidence}) — fix drift code {file}:{}",
+                            finding.name
+                        );
+                    }
+                    None => {
+                        println!(
+                            "  fix: fix drift comment {file0}:{n} | fix drift code {file0}:{n}",
+                            file0 = file,
+                            n = finding.name
+                        );
+                    }
+                }
+            }
         }
         for refusal in drift.refusals.iter().take(5) {
             println!(
