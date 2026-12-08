@@ -2416,12 +2416,15 @@ mod tests {
         assert_eq!((refined.len(), refined_genuine), (1, 0), "{refined:?}");
     }
 
-    /// Unfolding-judge trial (P8.0 first slice, measured 2026-12-08,
+    /// Unfolding-judge trial (P8.0 slices 1-2, measured 2026-12-08,
     /// nothing wired): judge each candidate doc's laws against the
-    /// callee body laws alone vs body laws composed with caller guard
-    /// laws (enclosing fn of each graph caller site). The doc side is
-    /// the real doc text (claims + guard extraction), not an attested
-    /// fragment. A gain is a composed Supported where body-only is not.
+    /// callee body laws alone vs (slice 1) body laws composed with
+    /// caller guard laws and (slice 2) caller-arg-substituted body law
+    /// keys. The doc side is the real doc text (claims + guard
+    /// extraction), not an attested fragment. A gain is a composed
+    /// Supported (slice 1) or doc-key membership (slice 2) where
+    /// body-only is not. Measured: gains 0 on candidates=125,
+    /// with_doc_laws=76, with_callers=45, base_supported=0.
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn unfolding_judge_trial_census() {
@@ -2569,6 +2572,125 @@ mod tests {
                 compare_laws(&doc_laws, &composed, &is_verb),
                 ClaimComparison::Supported
             );
+            // Slice 2 (arg-substituted laws): replace callee param
+            // tokens in body law keys with caller argument heads, then
+            // check doc-law key membership in the substituted set.
+            if !comp {
+                let params: Vec<String> = {
+                    let slice =
+                        rheo_reason::code_source::function_slice(&text, &located.name)
+                            .unwrap_or_default();
+                    let signature =
+                        rheo_reason::adapter::declared_signature(slice).unwrap_or_default();
+                    signature
+                        .split('(')
+                        .nth(1)
+                        .and_then(|rest| rest.split(')').next())
+                        .unwrap_or_default()
+                        .split(',')
+                        .filter_map(|param| {
+                            let head = param.trim().split(':').next()?.trim();
+                            let head = head.trim_start_matches("mut ");
+                            let head = head
+                                .split_whitespace()
+                                .next_back()
+                                .unwrap_or(head)
+                                .trim_matches(|ch: char| {
+                                    !ch.is_ascii_alphanumeric() && ch != '_'
+                                });
+                            (!head.is_empty()).then(|| head.to_string())
+                        })
+                        .collect()
+                };
+                let subst_token = |key: &str, from: &str, to: &str| -> String {
+                    let mut out = String::new();
+                    let mut token = String::new();
+                    for ch in key.chars().chain(std::iter::once(' ')) {
+                        if ch.is_ascii_alphanumeric() || ch == '_' {
+                            token.push(ch);
+                        } else {
+                            if token == from {
+                                out.push_str(to);
+                            } else {
+                                out.push_str(&token);
+                            }
+                            token.clear();
+                            out.push(ch);
+                        }
+                    }
+                    out
+                };
+                let mut substituted_keys: BTreeSet<String> = composed_keys.clone();
+                for caller in node.callers.iter().take(4) {
+                    let Some(open) = caller.detail.find(&format!("{}(", located.name)) else {
+                        continue;
+                    };
+                    let args_start = open + located.name.len() + 1;
+                    let mut depth = 1i32;
+                    let mut args_end = None;
+                    for (rel, ch) in caller.detail[args_start..].char_indices() {
+                        match ch {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    args_end = Some(args_start + rel);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let Some(args_end) = args_end else {
+                        continue;
+                    };
+                    let args: Vec<String> = {
+                        let inner = &caller.detail[args_start..args_end];
+                        let mut parts: Vec<String> = Vec::new();
+                        let mut d = 0i32;
+                        let mut cur = String::new();
+                        for ch in inner.chars() {
+                            match ch {
+                                '(' | '[' | '{' => d += 1,
+                                ')' | ']' | '}' => d -= 1,
+                                ',' if d == 0 => {
+                                    parts.push(cur.trim().to_string());
+                                    cur = String::new();
+                                    continue;
+                                }
+                                _ => {}
+                            }
+                            cur.push(ch);
+                        }
+                        if !cur.trim().is_empty() {
+                            parts.push(cur.trim().to_string());
+                        }
+                        parts
+                    };
+                    for (param, arg) in params.iter().zip(args.iter()) {
+                        let Some(head) = arg
+                            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                            .find(|word| !word.is_empty())
+                        else {
+                            continue;
+                        };
+                        for key in body.iter().map(|law| law.key()) {
+                            substituted_keys.insert(subst_token(&key, param, head));
+                        }
+                    }
+                }
+                let doc_keys: BTreeSet<String> =
+                    doc_laws.iter().map(|law| law.key()).collect();
+                if !doc_keys.is_subset(&composed_keys) && doc_keys.is_subset(&substituted_keys) {
+                    gains += 1;
+                    eprintln!(
+                        "UNFOLDSUB {} fn={} doc_laws={:?}",
+                        doc.cite,
+                        located.name,
+                        doc_keys.iter().collect::<Vec<_>>()
+                    );
+                }
+            }
             if comp && !base {
                 gains += 1;
                 eprintln!(
