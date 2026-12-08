@@ -8,7 +8,9 @@
 //! gate with an oracle, never here.
 
 use rheo_reason::adapter::spec_sentences;
-use rheo_reason::core_ir::{Node, laws_from_spec};
+use rheo_reason::core_ir::{
+    ClaimComparison, ClaimUnknown, CoreIR, compare_laws, laws_from_spec,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -46,28 +48,6 @@ pub struct DriftReport {
     /// Docs whose sentences state no checkable law: out of scope, counted
     /// so the denominator is published with the verdicts.
     pub skipped: usize,
-}
-
-/// One law as (guard key, full key, body key). The full key decides
-/// membership; guard+body decide a mismatch derivation.
-type LawRow = (String, String, String);
-
-fn law_rows(spec: &rheo_reason::spec::Spec) -> Vec<LawRow> {
-    laws_from_spec(spec)
-        .iter()
-        .filter_map(|law| match &law.node {
-            Node::Law(inner) => Some((
-                inner
-                    .guard
-                    .as_ref()
-                    .map(|guard| guard.key())
-                    .unwrap_or_default(),
-                law.key(),
-                inner.body.key(),
-            )),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The declared lexicon's finite verb forms, loaded once. `None` means no
@@ -178,35 +158,35 @@ fn extracted_spec(
 /// The laws one doc sentence states: guard extraction first (the
 /// conditional decomposition natural doc prose needs), then the mechanism
 /// projector. Deduplicated by full law key, order preserved.
-fn sentence_laws(sentence: &str, label: &str) -> Vec<LawRow> {
+fn sentence_law_nodes(sentence: &str, label: &str) -> Vec<CoreIR> {
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
         if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
             && let Some(spec) = extracted_spec(label, &ext, &is_verb)
         {
-            let rows = law_rows(&spec);
-            if !rows.is_empty() {
-                return rows;
+            let nodes = laws_from_spec(&spec);
+            if !nodes.is_empty() {
+                return nodes;
             }
         }
     }
     match rheo_reason::spec::project_prose(label, sentence) {
-        Ok(spec) => law_rows(&spec),
+        Ok(spec) => laws_from_spec(&spec),
         Err(_) => Vec::new(),
     }
 }
 
-fn doc_laws(doc: &str, label: &str) -> Vec<LawRow> {
-    let mut rows: Vec<LawRow> = Vec::new();
+fn doc_law_nodes(doc: &str, label: &str) -> Vec<CoreIR> {
+    let mut nodes: Vec<CoreIR> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for sentence in spec_sentences(doc) {
-        for row in sentence_laws(&sentence, label) {
-            if seen.insert(row.1.clone()) {
-                rows.push(row);
+        for node in sentence_law_nodes(&sentence, label) {
+            if seen.insert(node.key()) {
+                nodes.push(node);
             }
         }
     }
-    rows
+    nodes
 }
 
 /// One doc sentence's claim, in one of two comparable shapes: law rows
@@ -215,7 +195,7 @@ fn doc_laws(doc: &str, label: &str) -> Vec<LawRow> {
 /// boolean fenced value is a predicate claim; every other sentence is a
 /// law claim through the existing projectors.
 enum DocClaim {
-    Laws(Vec<LawRow>),
+    Laws(Vec<CoreIR>),
     Pred { condition: String, value: bool },
 }
 
@@ -234,9 +214,9 @@ fn sentence_claims(sentence: &str, label: &str) -> Vec<DocClaim> {
             }
         }
     }
-    let rows = sentence_laws(sentence, label);
-    if !rows.is_empty() {
-        claims.push(DocClaim::Laws(rows));
+    let nodes = sentence_law_nodes(sentence, label);
+    if !nodes.is_empty() {
+        claims.push(DocClaim::Laws(nodes));
     }
     claims
 }
@@ -248,59 +228,11 @@ fn doc_claims(doc: &str, label: &str) -> Vec<DocClaim> {
         .collect()
 }
 
-fn body_laws(text: &str, name: &str) -> Option<Vec<LawRow>> {
+fn body_laws(text: &str, name: &str) -> Option<Vec<CoreIR>> {
     let slice = rheo_reason::code_source::function_slice(text, name)?;
     let sentence = rheo_rust::code_prose::explain_function(slice).ok()?;
     let spec = rheo_reason::spec::project_prose("body", &sentence).ok()?;
-    Some(law_rows(&spec))
-}
-
-/// The law-shape outcome for one doc against one body-law set.
-enum LawOutcome {
-    Proof(usize),
-    Finding(String),
-    Refusal(String),
-    Skip,
-}
-
-fn law_outcome(doc: &[LawRow], body: &[LawRow]) -> LawOutcome {
-    if doc.is_empty() {
-        return LawOutcome::Skip;
-    }
-    // Form comparability: a guarded doc law against an unguarded body (or
-    // the reverse) is projection asymmetry, not drift. Only same-family
-    // shapes are judged; the rest are counted as skipped.
-    let doc_guarded = doc.iter().any(|(guard, _, _)| !guard.is_empty());
-    let body_guarded = body.iter().any(|(guard, _, _)| !guard.is_empty());
-    if doc_guarded != body_guarded {
-        return LawOutcome::Skip;
-    }
-    let body_keys: BTreeSet<&str> = body.iter().map(|(_, key, _)| key.as_str()).collect();
-    let missing: Vec<&LawRow> = doc
-        .iter()
-        .filter(|(_, key, _)| !body_keys.contains(key.as_str()))
-        .collect();
-    if missing.is_empty() {
-        return LawOutcome::Proof(doc.len());
-    }
-    for (guard, _key, doc_body) in &missing {
-        if let Some((_, _, body_body)) = body
-            .iter()
-            .find(|(body_guard, _, _)| body_guard == guard && !guard.is_empty())
-        {
-            return LawOutcome::Finding(format!(
-                "doc {guard} -> {doc_body}; body {guard} -> {body_body}"
-            ));
-        }
-    }
-    LawOutcome::Refusal(format!(
-        "doc laws not stated by the body: {}",
-        missing
-            .iter()
-            .map(|(_, key, _)| key.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    ))
+    Some(laws_from_spec(&spec))
 }
 
 /// Judge one doc's claims against a body's laws and returned predicate.
@@ -311,7 +243,7 @@ fn judge_claims(
     doc_cite: &str,
     body_cite: &str,
     claims: &[DocClaim],
-    body_laws: &[LawRow],
+    body_laws: &[CoreIR],
     body_pred: Option<&str>,
     report: &mut DriftReport,
 ) {
@@ -319,13 +251,13 @@ fn judge_claims(
         report.skipped += 1;
         return;
     }
-    let mut law_rows: Vec<LawRow> = Vec::new();
+    let mut law_nodes: Vec<CoreIR> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for claim in claims {
-        if let DocClaim::Laws(rows) = claim {
-            for row in rows {
-                if seen.insert(row.1.clone()) {
-                    law_rows.push(row.clone());
+        if let DocClaim::Laws(nodes) = claim {
+            for node in nodes {
+                if seen.insert(node.key()) {
+                    law_nodes.push(node.clone());
                 }
             }
         }
@@ -333,11 +265,14 @@ fn judge_claims(
     let mut finding: Option<String> = None;
     let mut refusal: Option<String> = None;
     let mut proven = 0usize;
-    match law_outcome(&law_rows, body_laws) {
-        LawOutcome::Proof(count) => proven += count,
-        LawOutcome::Finding(derivation) => finding = Some(derivation),
-        LawOutcome::Refusal(reason) => refusal = Some(reason),
-        LawOutcome::Skip => {}
+    // The one comparison law (engine `compare_laws`): this judge only maps
+    // its verdict onto proof/finding/refusal/skip.
+    match compare_laws(&law_nodes, body_laws) {
+        ClaimComparison::Supported => proven += law_nodes.len(),
+        ClaimComparison::Violated(derivation) => finding = Some(derivation),
+        ClaimComparison::Unknown(ClaimUnknown::NotStated(reason)) => refusal = Some(reason),
+        ClaimComparison::Unknown(ClaimUnknown::NoDocLaws)
+        | ClaimComparison::Unknown(ClaimUnknown::IncomparableShapes) => {}
     }
     // Predicate claims: boolean-valued extractions against the body's
     // returned predicate, in predicate space (the contract checker's law).
@@ -469,14 +404,14 @@ pub fn report(dir: &Path) -> DriftReport {
         let fns = by_file.get(path).cloned().unwrap_or_default();
         // Body laws are explained once per function per file; a doc that
         // states no law skips the explain entirely (counted as skipped).
-        let mut cache: BTreeMap<String, Option<Vec<LawRow>>> = BTreeMap::new();
-        let laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<LawRow>>>| {
+        let mut cache: BTreeMap<String, Option<Vec<CoreIR>>> = BTreeMap::new();
+        let laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<CoreIR>>>| {
             cache
                 .entry(name.to_string())
                 .or_insert_with(|| body_laws(text, name))
                 .clone()
         };
-        let mut file_body: Vec<LawRow> = Vec::new();
+        let mut file_body: Vec<CoreIR> = Vec::new();
         for located in &fns {
             let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite);
             if claims.is_empty() {
@@ -589,12 +524,12 @@ fn locate_one(
 }
 
 /// The body's explained sentence and its laws for one function.
-fn body_sentence(text: &str, name: &str) -> Result<(String, Vec<LawRow>), String> {
+fn body_sentence(text: &str, name: &str) -> Result<(String, Vec<CoreIR>), String> {
     let slice = rheo_reason::code_source::function_slice(text, name)
         .ok_or_else(|| format!("`{name}` is not a function in the file"))?;
     let sentence = rheo_rust::code_prose::explain_function(slice)?;
     let spec = rheo_reason::spec::project_prose("body", &sentence)?;
-    Ok((sentence, law_rows(&spec)))
+    Ok((sentence, laws_from_spec(&spec)))
 }
 
 /// The doc sentences that drift in supplied text: a sentence whose laws the
@@ -607,20 +542,18 @@ fn drifting_sentences_text(
     (
         Vec<String>,
         String,
-        Vec<LawRow>,
+        Vec<CoreIR>,
         rheo_read::contracts::LocatedFunction,
     ),
     String,
 > {
     let located = locate_one_text(text, file, name)?;
     let (body_sentence, body) = body_sentence(text, name)?;
-    let body_keys: BTreeSet<&str> = body.iter().map(|(_, key, _)| key.as_str()).collect();
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let rows = sentence_laws(&sentence, &located.doc_cite);
-        if rows
-            .iter()
-            .any(|(_, key, _)| !body_keys.contains(key.as_str()))
+        let nodes = sentence_law_nodes(&sentence, &located.doc_cite);
+        if !nodes.is_empty()
+            && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported)
         {
             drifting.push(sentence);
         }
@@ -636,7 +569,7 @@ fn drifting_sentences(
     (
         Vec<String>,
         String,
-        Vec<LawRow>,
+        Vec<CoreIR>,
         rheo_read::contracts::LocatedFunction,
         String,
     ),
@@ -676,14 +609,12 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
             "no drift: the comment on `{name}` already states the body's laws"
         ));
     }
-    let body_keys: BTreeSet<&str> = body.iter().map(|(_, key, _)| key.as_str()).collect();
     let mut kept: Vec<String> = Vec::new();
     let mut replaced = false;
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let rows = sentence_laws(&sentence, &located.doc_cite);
-        let drifts = rows
-            .iter()
-            .any(|(_, key, _)| !body_keys.contains(key.as_str()));
+        let nodes = sentence_law_nodes(&sentence, &located.doc_cite);
+        let drifts = !nodes.is_empty()
+            && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported);
         if drifts {
             if !replaced {
                 kept.push(body_sentence.clone());
@@ -696,11 +627,8 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     }
     let rebuilt = kept.join(" ");
     // The rebuilt comment must now state only laws the body states.
-    let rows = doc_laws(&rebuilt, &located.doc_cite);
-    if rows
-        .iter()
-        .any(|(_, key, _)| !body_keys.contains(key.as_str()))
-    {
+    let nodes = doc_law_nodes(&rebuilt, &located.doc_cite);
+    if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported) {
         return Err("the rebuilt comment still drifts; refused".to_string());
     }
     // Rewrap at 96 columns under the block's own indent.

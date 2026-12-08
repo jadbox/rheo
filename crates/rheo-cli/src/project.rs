@@ -1371,10 +1371,18 @@ fn claim_contract(
 
 /// A claim's laws are a subset of the body's laws: the guard and the returned
 /// value must both be stated by the body, not the guard alone. The comparison
-/// is one `Complex`: the claim and the body lower to facts, and the `supported`
-/// rule joins them.
+/// is the one engine law (`compare_laws`, the same judge doc-drift uses);
+/// the `ComplexProgram` `supported` rule remains available for pack proofs
+/// (`project_complex::supports`) with identical subset semantics over the
+/// same `laws_from_spec` projection.
 fn laws_match(prose: &rheo_reason::spec::Spec, body: &rheo_reason::spec::Spec) -> bool {
-    rheo_reason::project_complex::ComplexProgram::supports("claim", prose, "body", body)
+    matches!(
+        rheo_reason::core_ir::compare_laws(
+            &rheo_reason::core_ir::laws_from_spec(prose),
+            &rheo_reason::core_ir::laws_from_spec(body),
+        ),
+        rheo_reason::core_ir::ClaimComparison::Supported
+    )
 }
 
 /// The first sentence of a doc/guide text that is a state claim.

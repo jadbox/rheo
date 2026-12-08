@@ -457,6 +457,86 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
     laws
 }
 
+/// Why a claim/body comparison could not decide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimUnknown {
+    /// The doc side states no law at all.
+    NoDocLaws,
+    /// Guarded vs unguarded shapes: projection asymmetry, not drift.
+    IncomparableShapes,
+    /// Doc laws the body does not state, with no shared guard to state a
+    /// difference in.
+    NotStated(String),
+}
+
+/// The one claim-vs-body comparison law, shared by every judge surface
+/// (doc-drift, condense claim contracts): a claim is supported only when
+/// every law it states is a law the body states — guard and value, not the
+/// guard alone. A shared guard with a different value is a violation with
+/// its derivation; incomparable shapes and unstated laws are named
+/// unknowns, never guesses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimComparison {
+    Supported,
+    Violated(String),
+    Unknown(ClaimUnknown),
+}
+
+fn law_parts(law: &CoreIR) -> Option<(String, String, String)> {
+    match &law.node {
+        Node::Law(inner) => Some((
+            inner
+                .guard
+                .as_ref()
+                .map(|guard| guard.key())
+                .unwrap_or_default(),
+            law.key(),
+            inner.body.key(),
+        )),
+        _ => None,
+    }
+}
+
+pub fn compare_laws(doc: &[CoreIR], body: &[CoreIR]) -> ClaimComparison {
+    let doc_rows: Vec<(String, String, String)> = doc.iter().filter_map(law_parts).collect();
+    if doc_rows.is_empty() {
+        return ClaimComparison::Unknown(ClaimUnknown::NoDocLaws);
+    }
+    let body_rows: Vec<(String, String, String)> = body.iter().filter_map(law_parts).collect();
+    let doc_guarded = doc_rows.iter().any(|(guard, _, _)| !guard.is_empty());
+    let body_guarded = body_rows.iter().any(|(guard, _, _)| !guard.is_empty());
+    if doc_guarded != body_guarded {
+        return ClaimComparison::Unknown(ClaimUnknown::IncomparableShapes);
+    }
+    let body_keys: std::collections::BTreeSet<&str> =
+        body_rows.iter().map(|(_, key, _)| key.as_str()).collect();
+    let missing: Vec<&(String, String, String)> = doc_rows
+        .iter()
+        .filter(|(_, key, _)| !body_keys.contains(key.as_str()))
+        .collect();
+    if missing.is_empty() {
+        return ClaimComparison::Supported;
+    }
+    for (guard, _key, doc_body) in &missing {
+        if let Some((_, _, body_body)) = body_rows
+            .iter()
+            .find(|(body_guard, _, _)| body_guard == guard && !guard.is_empty())
+        {
+            return ClaimComparison::Violated(format!(
+                "doc {guard} -> {doc_body}; body {guard} -> {body_body}"
+            ));
+        }
+    }
+    ClaimComparison::Unknown(ClaimUnknown::NotStated(format!(
+        "doc laws not stated by the body: {}",
+        missing
+            .iter()
+            .map(|(_, key, _)| key.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )))
+}
+
 fn law_node(guard: Option<String>, body: String, span: &Span) -> CoreIR {
     CoreIR {
         node: Node::Law(Law {
