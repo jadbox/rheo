@@ -4150,6 +4150,27 @@ fn quad_code_relation(method: &str) -> Option<&'static str> {
 /// `is absent` arrive as code forms; copula-only relations canonicalize to
 /// the empty relation with the classification as object, matching the
 /// `is_<noun>(arg)` code form. `None` when no relation structure exists.
+fn strip_one(text: &str) -> &str {
+    let text = text.trim();
+    let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else {
+        return text;
+    };
+    let mut depth = 0i32;
+    for ch in inner.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return text;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth == 0 { inner } else { text }
+}
+
 pub fn condition_quad(
     text: &str,
     is_verb: &dyn Fn(&str) -> bool,
@@ -4195,26 +4216,6 @@ pub fn condition_quad(
     // Conjunctive call-chain: `f(a) && g(a) && …` over one shared
     // argument reads as present over that argument.
     if rest.contains("&&") && !rest.contains("||") {
-        fn strip_one(text: &str) -> &str {
-            let text = text.trim();
-            let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else {
-                return text;
-            };
-            let mut depth = 0i32;
-            for ch in inner.chars() {
-                match ch {
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth < 0 {
-                            return text;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if depth == 0 { inner } else { text }
-        }
         let unwrapped = strip_one(rest);
         let arms: Vec<&str> = unwrapped
             .split("&&")
@@ -4316,26 +4317,6 @@ pub fn condition_quad(
         }
     }
     if rest.contains("||") && !rest.contains("&&") {
-        fn strip_one(text: &str) -> &str {
-            let text = text.trim();
-            let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else {
-                return text;
-            };
-            let mut depth = 0i32;
-            for ch in inner.chars() {
-                match ch {
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth < 0 {
-                            return text;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if depth == 0 { inner } else { text }
-        }
         let unwrapped = strip_one(rest);
         let calls: Vec<&str> = unwrapped
             .split("||")
