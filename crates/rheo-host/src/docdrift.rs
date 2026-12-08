@@ -251,6 +251,15 @@ impl OperationGraph {
             .filter(|op| op.attestations > 0)
             .count()
     }
+    /// Motif census over fn operations only (modules excluded: their
+    /// edgeless shape is by construction, not a relational pattern).
+    pub fn motifs_fn(&self) -> BTreeMap<String, usize> {
+        let mut motifs = BTreeMap::new();
+        for op in self.operations.iter().filter(|op| !op.name.is_empty()) {
+            *motifs.entry(op.motif()).or_default() += 1;
+        }
+        motifs
+    }
     /// Motif census: relational shapes over operations, counted not promoted.
     pub fn motifs(&self) -> BTreeMap<String, usize> {
         let mut motifs = BTreeMap::new();
@@ -2297,6 +2306,43 @@ mod tests {
         let refined_genuine = refined.iter().filter(|row| row[6] == "G").count();
         assert_eq!((refined.len(), refined_genuine), (4, 2), "{refined:?}");
         assert!(refined_genuine * 10 < refined.len() * 9, "refined rule must stay below 90%");
+    }
+
+    /// The statement-span sample also stays below the gate (P8.3
+    /// priority 1b, measured 2026-12-08): 38 deduped caller windows
+    /// (call line −5..+2) over retained answers, hand-labelled
+    /// genuine = 4 (needs_scope receiver-guards, reply_scoped's
+    /// explicit `None`, verify_certificate's `Some(sources)` branch —
+    /// the last two only visible at span level). Window rules:
+    /// hits≥2 → 2/11 genuine (18%); guard+hits≥2 → 1/6 (17%). Both
+    /// < 90%: windows import adjacent-statement and doc-comment
+    /// echoes faster than conditions. No span edges wired; pins the
+    /// refusal alongside the line-level sample.
+    #[test]
+    fn flow_span_sample_stays_below_the_gate() {
+        let gold = include_str!("../tests/gold/flow-span-labels.tsv");
+        let rows: Vec<Vec<&str>> = gold
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .map(|line| line.split('\t').collect())
+            .collect();
+        assert_eq!(rows.len(), 38, "{rows:?}");
+        let genuine = rows.iter().filter(|row| row[4] == "G").count();
+        assert_eq!(genuine, 4, "{rows:?}");
+        let strict: Vec<_> = rows
+            .iter()
+            .filter(|row| row[2].parse::<usize>().unwrap_or(0) >= 2)
+            .collect();
+        let strict_genuine = strict.iter().filter(|row| row[4] == "G").count();
+        assert_eq!((strict.len(), strict_genuine), (11, 2), "{strict:?}");
+        assert!(strict_genuine * 10 < strict.len() * 9);
+        let refined: Vec<_> = rows
+            .iter()
+            .filter(|row| row[3] == "true" && row[2].parse::<usize>().unwrap_or(0) >= 2)
+            .collect();
+        let refined_genuine = refined.iter().filter(|row| row[4] == "G").count();
+        assert_eq!((refined.len(), refined_genuine), (6, 1), "{refined:?}");
+        assert!(refined_genuine * 10 < refined.len() * 9);
     }
 
     #[test]

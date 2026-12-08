@@ -369,6 +369,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
                 "complete_bps": operation_graph.complete_bps(),
                 "complete_bps_fn": operation_graph.complete_bps_fn(),
                 "motifs": operation_graph.motifs(),
+                "motifs_fn": operation_graph.motifs_fn(),
                 "attestation_rows": operation_graph.attestation_rows(),
                 "attested_operations": operation_graph.attested_operations(),
             },
