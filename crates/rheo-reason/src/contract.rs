@@ -727,8 +727,10 @@ fn partial_difference(doc: &Pred, body: &Pred) -> Option<String> {
     None
 }
 
-/// The body's returned predicate: the tail expression, or the single binding
-/// it names. The line is the binding line, not the `fn` line and not the tail.
+/// The body's returned predicate: the tail expression (multi-line
+/// chains and bracket-led literals joined), a final `return <expr>;`,
+/// or the single binding the tail names. The line is the binding
+/// line, not the `fn` line and not the tail.
 fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     let at = source.find(&format!("fn {name}"))?;
     let open = at + source[at..].find('{')?;
