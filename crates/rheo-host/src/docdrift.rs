@@ -452,29 +452,52 @@ fn body_edges(
                 if defines(line, callee) {
                     continue;
                 }
-                let needle = format!("{callee}(");
-                let mut at = 0;
-                while let Some(rel) = line[at..].find(&needle) {
-                    let pos = at + rel;
-                    let before_ok = pos == 0
-                        || !line[..pos]
-                            .chars()
-                            .next_back()
-                            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                    if before_ok {
-                        let detail = if label == callee {
-                            detail.clone()
-                        } else {
-                            format!("{detail} => {label}")
-                        };
-                        callees.push(ImpactCitation {
-                            kind: "callee",
-                            cite: cite.clone(),
-                            detail,
-                        });
+                // Bare call, plus same-module qualified `self::name(`
+                // (label == name means same-file resolution). Other
+                // qualified paths (`crate::`, `super::`, `mod::`) are
+                // not resolved: the last segment alone does not prove
+                // the target without re-export/module resolution.
+                let needles: Vec<String> = if label == callee {
+                    vec![format!("{callee}("), format!("self::{callee}(")]
+                } else {
+                    vec![format!("{callee}(")]
+                };
+                let mut found = false;
+                for needle in &needles {
+                    if found {
                         break;
                     }
-                    at = pos + needle.len();
+                    let mut at = 0;
+                    while let Some(rel) = line[at..].find(needle.as_str()) {
+                        let pos = at + rel;
+                        let before_ok = pos == 0
+                            || !line[..pos]
+                                .chars()
+                                .next_back()
+                                .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                        // A `::`-preceded occurrence is a qualified
+                        // path: the last segment alone does not prove
+                        // the target. Only `self::` (this module,
+                        // same-file resolution) proves it here.
+                        let before_ok = before_ok
+                            && (!line[..pos].ends_with("::")
+                                || (label == callee && line[..pos].ends_with("self::")));
+                        if before_ok {
+                            let detail = if label == callee {
+                                detail.clone()
+                            } else {
+                                format!("{detail} => {label}")
+                            };
+                            callees.push(ImpactCitation {
+                                kind: "callee",
+                                cite: cite.clone(),
+                                detail,
+                            });
+                            found = true;
+                            break;
+                        }
+                        at = pos + needle.len();
+                    }
                 }
             }
         }
@@ -2128,7 +2151,7 @@ mod tests {
         let lib = src.join("lib.rs");
         std::fs::write(
             &lib,
-            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    let _ = helper();\n    let _ = unique_helper();\n    let _ = ambiguous_helper();\n    cache\n}\n\nfn helper() {}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
+            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    let _ = helper();\n    let _ = self::helper();\n    let _ = unique_helper();\n    let _ = other::unique_helper();\n    let _ = ambiguous_helper();\n    cache\n}\n\nfn helper() {}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
         )
         .unwrap();
         std::fs::write(src.join("helper.rs"), "pub fn unique_helper() {}\n").unwrap();
@@ -2203,6 +2226,25 @@ mod tests {
                 .callees
                 .iter()
                 .any(|edge| edge.detail.contains("ambiguous_helper")),
+            "{node:?}"
+        );
+        // `self::helper()` resolves (same module); `other::unique_helper()`
+        // does not — a qualified last segment never proves its target.
+        assert_eq!(
+            node.callees
+                .iter()
+                .filter(|edge| edge.detail.contains("helper()")
+                    && !edge.detail.contains("unique_helper"))
+                .count(),
+            2,
+            "{node:?}"
+        );
+        assert_eq!(
+            node.callees
+                .iter()
+                .filter(|edge| edge.detail.contains("unique_helper"))
+                .count(),
+            1,
             "{node:?}"
         );
         assert_eq!(graph.with_callees(), 1, "{graph:?}");
