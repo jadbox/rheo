@@ -4236,32 +4236,97 @@ pub fn condition_quad(
             object,
         });
     }
-    let verb_at = tokens.iter().position(|token| {
+    // Finite-clause decomposition: the matrix verb is the first finite
+    // verb *after* a subject head. A leading homograph that is both noun
+    // and verb ("prompt asks") is the subject when a later finite verb
+    // exists; a lone leading verb ("apply edits") is subjectless.
+    let finite_verb = |token: &str| {
         let bare = token
             .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
             .to_ascii_lowercase();
-        is_verb(&bare)
-    })?;
+        is_verb_form(&bare, is_verb)
+    };
+    let verb_at = tokens
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, token)| finite_verb(token))
+        .map(|(index, _)| index)
+        .or_else(|| tokens.iter().position(|token| finite_verb(token)))?;
     if verb_at == 0 {
         return None;
     }
-    Some(ConditionQuad {
-        subject: tokens[..verb_at]
-            .iter()
-            .filter(|token| {
-                !matches!(
-                    token.to_ascii_lowercase().as_str(),
-                    "the" | "a" | "an"
-                )
-            })
-            .map(|token| token.trim_matches('`'))
-            .collect::<Vec<_>>()
-            .join(" "),
-        negated,
-        relation: tokens[verb_at]
+    // Finite-clause decomposition: the subject must be a noun phrase
+    // (no leading verb, no fragment verb as its head), and a negated
+    // finite verb (`does not ask`) flips polarity. A subject head that
+    // is itself a verb means the clause is subjectless — refuse rather
+    // than invent one.
+    let subject_tokens: Vec<&str> = tokens[..verb_at].to_vec();
+    // A verb-headed subject is subjectless only when no noun precedes
+    // the verb; a noun+verb homograph head ("prompt asks") is the
+    // subject head itself and decomposes normally.
+    let head_is_verb = subject_tokens.last().is_some_and(|token| {
+        let bare = token
             .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
-            .to_ascii_lowercase(),
-        object: tokens[verb_at + 1..]
+            .to_ascii_lowercase();
+        is_verb_form(&bare, is_verb)
+    });
+    let has_noun_before_head = subject_tokens.len() > 1
+        && subject_tokens[..subject_tokens.len() - 1].iter().any(|token| {
+            !matches!(
+                token.to_ascii_lowercase().as_str(),
+                "the" | "a" | "an"
+            )
+        });
+    if head_is_verb && !has_noun_before_head && subject_tokens.len() > 1 {
+        return None;
+    }
+    // An auxiliary before the lexical verb (`does not ask`, `do ask`)
+    // is not the relation: skip it, and `not` flips polarity.
+    let (verb_at, relation_word) = {
+        let bare = |at: usize| {
+            tokens[at]
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .to_ascii_lowercase()
+        };
+        let mut at = verb_at;
+        let mut relation = bare(at);
+        let mut neg = negated;
+        if matches!(relation.as_str(), "does" | "do" | "did")
+            && tokens.get(at + 1).is_some_and(|token| *token == "not")
+            && tokens.get(at + 2).is_some_and(|token| finite_verb(token))
+        {
+            neg = !neg;
+            at += 2;
+            relation = bare(at);
+        } else if matches!(relation.as_str(), "does" | "do" | "did")
+            && tokens.get(at + 1).is_some_and(|token| finite_verb(token))
+        {
+            at += 1;
+            relation = bare(at);
+        }
+        (at, (relation, neg))
+    };
+    let (relation_word, neg) = relation_word;
+    let mut idx = verb_at + 1;
+    if tokens.get(idx).is_some_and(|token| *token == "not") {
+        idx += 1;
+    }
+    let subject = subject_tokens
+        .iter()
+        .filter(|token| {
+            !matches!(
+                token.to_ascii_lowercase().as_str(),
+                "the" | "a" | "an"
+            )
+        })
+        .map(|token| token.trim_matches('`'))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if subject.is_empty() {
+        return None;
+    }
+    let object = tokens[idx..]
             .iter()
             .filter(|token| {
                 !matches!(
@@ -4271,7 +4336,15 @@ pub fn condition_quad(
             })
             .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
-            .join(" "),
+            .join(" ");
+    if object.is_empty() {
+        return None;
+    }
+    Some(ConditionQuad {
+        subject,
+        negated: neg,
+        relation: relation_word,
+        object,
     })
 }
 
@@ -10843,5 +10916,43 @@ mod guard_extraction_value_tests {
         let ext = extract_guard_sentence("Returns `a;b` when `x` is set.", &is_verb)
             .expect("fenced separator does not refuse");
         assert_eq!(ext.value.as_deref(), Some("a;b"));
+    }
+}
+
+#[cfg(test)]
+mod finite_clause_quad_tests {
+    use super::condition_quad;
+
+    #[test]
+    fn finite_clauses_decompose_and_fragments_refuse() {
+        // Lexicon verbs are lemmas; inflections map back (asks->ask).
+        let is_verb = |word: &str| {
+            matches!(
+                word,
+                "is" | "ask" | "state" | "contain" | "apply" | "present" | "does" | "do"
+            )
+        };
+        let asks = condition_quad("prompt asks to apply the proposed edits", &is_verb)
+            .expect("finite clause decomposes");
+        assert_eq!(asks.subject, "prompt");
+        assert_eq!(asks.relation, "asks");
+        assert!(!asks.negated);
+        // Negated auxiliary flips polarity; relation is the lexical verb.
+        let neg = condition_quad("prompt does not ask to apply the proposed edits", &is_verb)
+            .expect("negated finite clause decomposes");
+        assert!(neg.negated, "{neg:?}");
+        assert_eq!(neg.relation, "ask", "{neg:?}");
+        // Mutants: subject swap and polarity flip change the quad.
+        let swapped = condition_quad("logger asks to apply the proposed edits", &is_verb)
+            .expect("swap decomposes");
+        assert_ne!(swapped, asks);
+        assert_ne!(neg, asks);
+        // Subjectless fragments and noun phrases refuse.
+        assert!(condition_quad("apply edits", &is_verb).is_none());
+        assert!(condition_quad("the prompt", &is_verb).is_none());
+        // Copula path unchanged.
+        let copula = condition_quad("cache is present", &is_verb).expect("copula quad");
+        assert_eq!(copula.subject, "cache");
+        assert_eq!(copula.relation, "present");
     }
 }

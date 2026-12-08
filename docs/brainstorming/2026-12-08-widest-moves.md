@@ -224,3 +224,20 @@ prose with code bodies; the admitted-leaf block was written, measured
 dead. Consumption remains 0/8. The lawful unlock is a doc-side
 decomposition law (finite-clause → quad) with its own labelled sample —
 the same shape problem as paraphrase explication, now located precisely.
+
+## Measurement (2026-12-08) — finite-clause decomposition landed, consumption still gated on body quads
+
+`condition_quad`'s prose fallback now decomposes finite clauses:
+inflection-mapped verbs (`asks`→ask via `is_verb_form`), homograph
+subjects (`prompt asks…` — prompt is both noun and verb; the matrix
+verb is the first finite verb after the subject head), auxiliary+
+negation (`does not ask` → negated `ask`), object required, fragments
+refuse. Six-shape unit fixture incl. subject-swap and polarity mutants
+(test `finite_clauses_decompose_and_fragments_refuse`). Consumption
+trial unchanged 0/8: body quads for membership/call forms are also
+`None`, so agreement still cannot be stated — the remaining gate is
+body-side decomposition, not doc-side. Blast radius: reason 641,
+docdrift 15, cli bin 108 green; denominators move only by new docs
+(drift skipped 1465, contracts disengaged 1194). One compact_render
+gold failure is pre-existing at HEAD (span-cut mean 848 bps vs 850
+floor, identical with pre-change spec.rs restored) — recorded, not ours.
