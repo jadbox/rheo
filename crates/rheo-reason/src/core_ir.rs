@@ -400,7 +400,7 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
         match effect.kind {
             "retif" | "if_value" => {
                 laws.push(law_node(
-                    Some(condition_key(&effect.subject)),
+                    Some(effect.subject.clone()),
                     value_key(&effect.object),
                     &effect.span,
                 ));
@@ -410,7 +410,7 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
             // unguarded complement.
             "arm" => {
                 laws.push(law_node(
-                    Some(condition_key(&effect.subject)),
+                    Some(effect.subject.clone()),
                     value_key(&effect.object),
                     &effect.span,
                 ));
@@ -420,11 +420,8 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
             }
             "guard" => {
                 pending_guard = Some(match effect.relation.as_str() {
-                    "when" => condition_key(&effect.subject),
-                    _ => condition_key(&format!(
-                        "{} {} {}",
-                        effect.subject, effect.relation, effect.object
-                    )),
+                    "when" => effect.subject.clone(),
+                    _ => format!("{} {} {}", effect.subject, effect.relation, effect.object),
                 });
             }
             "return" => {
@@ -482,45 +479,75 @@ pub enum ClaimComparison {
     Unknown(ClaimUnknown),
 }
 
-fn law_parts(law: &CoreIR) -> Option<(String, String, String)> {
+fn law_parts(law: &CoreIR) -> Option<(String, String, String, String)> {
     match &law.node {
-        Node::Law(inner) => Some((
-            inner
+        Node::Law(inner) => {
+            let guard_raw = inner
                 .guard
                 .as_ref()
-                .map(|guard| guard.key())
-                .unwrap_or_default(),
-            law.key(),
-            inner.body.key(),
-        )),
+                .map(|guard| match &guard.node {
+                    Node::Atom(Atom::Lit(text)) => text.clone(),
+                    _ => guard.key(),
+                })
+                .unwrap_or_default();
+            let guard_key = crate::spec::condition_key(&guard_raw);
+            let body_key = inner.body.key();
+            let full = format!(
+                "{guard_key}|{body_key}|{}|{}|{:?}",
+                inner.modality,
+                inner.quantifiers.join(","),
+                inner.interval
+            );
+            Some((guard_key, full, body_key, guard_raw))
+        }
         _ => None,
     }
 }
 
-pub fn compare_laws(doc: &[CoreIR], body: &[CoreIR]) -> ClaimComparison {
-    let doc_rows: Vec<(String, String, String)> = doc.iter().filter_map(law_parts).collect();
+pub fn compare_laws(
+    doc: &[CoreIR],
+    body: &[CoreIR],
+    is_verb: &dyn Fn(&str) -> bool,
+) -> ClaimComparison {
+    let doc_rows: Vec<(String, String, String, String)> =
+        doc.iter().filter_map(law_parts).collect();
     if doc_rows.is_empty() {
         return ClaimComparison::Unknown(ClaimUnknown::NoDocLaws);
     }
-    let body_rows: Vec<(String, String, String)> = body.iter().filter_map(law_parts).collect();
-    let doc_guarded = doc_rows.iter().any(|(guard, _, _)| !guard.is_empty());
-    let body_guarded = body_rows.iter().any(|(guard, _, _)| !guard.is_empty());
+    let body_rows: Vec<(String, String, String, String)> =
+        body.iter().filter_map(law_parts).collect();
+    let doc_guarded = doc_rows.iter().any(|(guard, _, _, _)| !guard.is_empty());
+    let body_guarded = body_rows.iter().any(|(guard, _, _, _)| !guard.is_empty());
     if doc_guarded != body_guarded {
         return ClaimComparison::Unknown(ClaimUnknown::IncomparableShapes);
     }
     let body_keys: std::collections::BTreeSet<&str> =
-        body_rows.iter().map(|(_, key, _)| key.as_str()).collect();
-    let missing: Vec<&(String, String, String)> = doc_rows
+        body_rows.iter().map(|(_, key, _, _)| key.as_str()).collect();
+    // Quad fallback: a doc law whose full identity differs only in guard
+    // spelling still matches when the raw guards decompose to the same
+    // quad and the bodies agree.
+    let quad_matched = |doc_raw: &str, doc_body: &str| -> bool {
+        let Some(dq) = crate::spec::condition_quad(doc_raw, is_verb) else {
+            return false;
+        };
+        body_rows.iter().any(|(_, _, body_body, body_raw)| {
+            body_body == doc_body
+                && crate::spec::condition_quad(body_raw, is_verb).is_some_and(|bq| bq == dq)
+        })
+    };
+    let missing: Vec<&(String, String, String, String)> = doc_rows
         .iter()
-        .filter(|(_, key, _)| !body_keys.contains(key.as_str()))
+        .filter(|(_, key, doc_body, doc_raw)| {
+            !body_keys.contains(key.as_str()) && !quad_matched(doc_raw, doc_body)
+        })
         .collect();
     if missing.is_empty() {
         return ClaimComparison::Supported;
     }
-    for (guard, _key, doc_body) in &missing {
-        if let Some((_, _, body_body)) = body_rows
+    for (guard, _key, doc_body, _raw) in &missing {
+        if let Some((_, _, body_body, _)) = body_rows
             .iter()
-            .find(|(body_guard, _, _)| body_guard == guard && !guard.is_empty())
+            .find(|(body_guard, _, _, _)| body_guard == guard && !guard.is_empty())
         {
             return ClaimComparison::Violated(format!(
                 "doc {guard} -> {doc_body}; body {guard} -> {body_body}"
@@ -531,7 +558,7 @@ pub fn compare_laws(doc: &[CoreIR], body: &[CoreIR]) -> ClaimComparison {
         "doc laws not stated by the body: {}",
         missing
             .iter()
-            .map(|(_, key, _)| key.as_str())
+            .map(|(_, key, _, _)| key.as_str())
             .collect::<Vec<_>>()
             .join(", ")
     )))
@@ -1697,11 +1724,35 @@ mod tests {
                 .map(CoreIR::key)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(keys(&prose), keys(&body), "the claim and the body differ");
+        // Guard identity is raw text now (alignment happens at compare
+        // time in `compare_laws` via the shared condition key / quad), so
+        // spelling variants key differently but compare Supported.
+        assert_ne!(
+            keys(&prose),
+            keys(&body),
+            "raw guard spellings differ; identity lives in the comparison"
+        );
+        assert_eq!(
+            compare_laws(
+                &laws_from_spec(&prose),
+                &laws_from_spec(&body),
+                &|word: &str| word == "is"
+            ),
+            ClaimComparison::Supported,
+            "the claim and the body state one law"
+        );
         // A different return value is a different law.
         let wrong = crate::spec::project_state_claim("claim", "returns `0` when `x` is empty")
             .expect("prose");
         assert_ne!(keys(&prose), keys(&wrong));
+        assert_ne!(
+            compare_laws(
+                &laws_from_spec(&wrong),
+                &laws_from_spec(&body),
+                &|word: &str| word == "is"
+            ),
+            ClaimComparison::Supported
+        );
         // The span is provenance: it does not change the law's key.
         let mut moved = body.clone();
         moved.effects[0].span.line = 99;

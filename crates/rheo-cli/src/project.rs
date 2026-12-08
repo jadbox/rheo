@@ -1421,6 +1421,9 @@ fn laws_match(prose: &rheo_reason::spec::Spec, body: &rheo_reason::spec::Spec) -
         rheo_reason::core_ir::compare_laws(
             &rheo_reason::core_ir::laws_from_spec(prose),
             &rheo_reason::core_ir::laws_from_spec(body),
+            &|word: &str| {
+                crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
+            },
         ),
         rheo_reason::core_ir::ClaimComparison::Supported
     )

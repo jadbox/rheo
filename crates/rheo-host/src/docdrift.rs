@@ -68,6 +68,11 @@ fn unblobbed(nodes: &[CoreIR]) -> Vec<CoreIR> {
     nodes.iter().filter(|n| !is_blob_law(n)).cloned().collect()
 }
 
+/// The lexicon verb test as a plain fn (for `compare_laws`' quad fallback).
+fn is_verb_word(word: &str) -> bool {
+    verb_forms().is_some_and(|forms| forms.contains(word))
+}
+
 /// The declared lexicon's finite verb forms, loaded once. `None` means no
 /// lexicon is installed; extraction is then skipped and only the mechanism
 /// projector runs — stated here, not silently assumed.
@@ -348,7 +353,7 @@ fn judge_claims(
     // its verdict onto proof/finding/refusal/skip. Blob laws are dropped
     // first: undecomposed wholes are uncomparable, not drift.
     let judged_nodes = unblobbed(&law_nodes);
-    match compare_laws(&judged_nodes, body_laws) {
+    match compare_laws(&judged_nodes, body_laws, &is_verb_word) {
         ClaimComparison::Supported => proven += judged_nodes.len(),
         ClaimComparison::Violated(derivation) => finding = Some(derivation),
         ClaimComparison::Unknown(ClaimUnknown::NotStated(reason)) => refusal = Some(reason),
@@ -611,7 +616,7 @@ fn drifting_sentences_text(
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
         let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
         if !nodes.is_empty()
-            && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported)
+            && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported)
         {
             drifting.push(sentence);
         }
@@ -672,7 +677,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
         let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
         let drifts = !nodes.is_empty()
-            && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported);
+            && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported);
         if drifts {
             if !replaced {
                 kept.push(body_sentence.clone());
@@ -686,7 +691,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let rebuilt = kept.join(" ");
     // The rebuilt comment must now state only laws the body states.
     let nodes = unblobbed(&doc_law_nodes(&rebuilt, &located.doc_cite, Some(name)));
-    if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body), ClaimComparison::Supported) {
+    if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported) {
         return Err("the rebuilt comment still drifts; refused".to_string());
     }
     // Rewrap at 96 columns under the block's own indent.

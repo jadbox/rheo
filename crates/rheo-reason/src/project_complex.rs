@@ -840,7 +840,10 @@ fn law_parts(law: &CoreIR) -> Option<(String, String)> {
         return None;
     };
     let guard = law.guard.as_ref()?;
-    Some((atom_text(&guard.node), atom_text(&law.body.node)))
+    Some((
+        crate::spec::condition_key(&atom_text(&guard.node)),
+        atom_text(&law.body.node),
+    ))
 }
 
 fn atom_text(node: &Node) -> String {
