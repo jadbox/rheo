@@ -5356,6 +5356,168 @@ pub fn synthesize_spec_in(
     Err("an expression-bodied arrow's multi-line body is not declared".to_string())
 }
 
+/// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
+fn composed_struct_name(subject: &str) -> String {
+    subject
+        .split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+fn composed_guard_operator(
+    guard: &rheo_reason::adapter::Effect,
+) -> Option<&'static str> {
+    if ["<=", ">=", "==", "!=", "<", ">"].contains(&guard.form.as_str()) {
+        return Some(match guard.form.as_str() {
+            "<=" => "<=",
+            ">=" => ">=",
+            "==" => "==",
+            "!=" => "!=",
+            "<" => "<",
+            _ => ">",
+        });
+    }
+    match guard.relation.as_str() {
+        "lt" => Some("<"),
+        "gt" => Some(">"),
+        "eq" => Some("=="),
+        "ne" => Some("!="),
+        "le" => Some("<="),
+        "ge" => Some(">="),
+        _ => None,
+    }
+}
+
+/// Compose clause specs about one subject into one TypeScript program
+/// (P6.2): the same `ComposedSpec` the Rust and Python adapters seat,
+/// here as static methods of one exported class, with one carried
+/// node-test driver per clause. Clause shapes are the device shapes the
+/// composition gate admits; naming mirrors the shared law.
+pub fn synth_composed(
+    composed: &rheo_reason::adapter::ComposedSpec,
+) -> Result<GeneratedTs, String> {
+    use rheo_reason::adapter::{bridge_relation, ident, state_name};
+    let subject = ident(&composed.subject);
+    let ty = composed_struct_name(&subject);
+    let mut methods: Vec<String> = Vec::new();
+    let mut bodies: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for (index, spec) in composed.clauses.iter().enumerate() {
+        let clause = index + 1;
+        let action = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "action")
+            .ok_or_else(|| format!("clause {clause}: no action to synthesize"))?;
+        let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
+        let target = ident(&action.subject);
+        let positive = action.object == "true";
+        let mut name = format!("{target}_{}", state_name(&action.relation, positive));
+        let mut params: Vec<String> = Vec::new();
+        let mut ret = "boolean";
+        let body_lines: Vec<String>;
+        if let Some(guard) = guard
+            && matches!(guard.relation.as_str(), "absent" | "present")
+        {
+            let thing = ident(&guard.subject);
+            let present = guard.relation == "present";
+            params.push(format!("{thing}: boolean"));
+            if let Some(error) = action.relation.strip_prefix("report ") {
+                let error = error.replace('"', "").trim().to_string();
+                name = format!("{target}__{}", ident(&action.relation));
+                ret = "string";
+                let cond = if present { thing.clone() } else { format!("!{thing}") };
+                body_lines = vec![
+                    format!("if ({cond}) return \"{error}\";"),
+                    "return \"\";".to_string(),
+                ];
+            } else {
+                name = format!("{target}_{}", ident(&action.relation));
+                body_lines = vec![format!(
+                    "return {};",
+                    if present { thing.clone() } else { format!("!{thing}") }
+                )];
+                if present {
+                } else {
+                }
+            }
+        } else if let Some(guard) = guard {
+            let operator = composed_guard_operator(guard).ok_or_else(|| {
+                format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
+            })?;
+            let gsubject = ident(&guard.subject);
+            if bridge_relation(&action.relation) {
+                name = format!("{target}__{}", ident(&action.relation));
+            }
+            if let Ok(threshold) = guard.object.parse::<i64>() {
+                params.push(format!("{gsubject}: number"));
+                body_lines = vec![format!("return {gsubject} {operator} {threshold};")];
+            } else {
+                let object = ident(&guard.object);
+                params.push(format!("{gsubject}: number"));
+                params.push(format!("{object}: number"));
+                body_lines = vec![format!("return {gsubject} {operator} {object};")];
+            }
+        } else {
+            match action.relation.as_str() {
+                "on" | "open" | "run" => {
+                    body_lines = vec!["return true;".to_string()];
+                }
+                relation => {
+                    let text = relation.replace('"', "");
+                    ret = "string";
+                    body_lines = vec![format!("return \"{text}\";")];
+                }
+            }
+        }
+        if seen.contains(&name) {
+            return Err(format!("clause {clause} repeats method `{name}`"));
+        }
+        seen.push(name.clone());
+        methods.push(format!(
+            "  static {name}({}): {ret} {{\n{}\n  }}",
+            params.join(", "),
+            body_lines
+                .iter()
+                .map(|line| format!("    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+        bodies.push(body_lines.join("\n"));
+        if let Some(period) = spec.effects.iter().find(|effect| effect.kind == "period") {
+            let seconds: u32 = period
+                .object
+                .trim_end_matches('s')
+                .parse()
+                .map_err(|_| format!("clause {clause}: bad period"))?;
+            let period_name = format!("{name}_period");
+            if seen.contains(&period_name) {
+                return Err(format!("clause {clause} repeats method `{period_name}`"));
+            }
+            seen.push(period_name.clone());
+            methods.push(format!(
+                "  static {period_name}(): number {{\n    return {seconds};\n  }}"
+            ));
+        }
+    }
+    let source = format!(
+        "export class {ty} {{\n{}\n}}\n",
+        methods.join("\n")
+    );
+    Ok(GeneratedTs {
+        source,
+        name: subject,
+        body: bodies.join("\n"),
+    })
+}
+
 fn synthesize_braced(
     spec: &rheo_reason::adapter::Spec,
     header: &str,

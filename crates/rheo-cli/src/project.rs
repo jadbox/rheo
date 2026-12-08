@@ -475,7 +475,6 @@ fn report(dir: &Path) -> Result<(), String> {
     // locator is in rheo-read; the law is the contract checker's. The pair
     // was proved in the one ComplexProgram above (the guards and the
     // contract oracle's weaker fact joined by a rule).
-    let contracts = &contract_report.findings;
     let refusals = &contract_report.refusals;
     let proofs = &contract_report.proofs;
     if !pairs.is_empty() || !refusals.is_empty() || !proofs.is_empty() {

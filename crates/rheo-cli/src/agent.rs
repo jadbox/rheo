@@ -1757,6 +1757,50 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             // The literal wrapper is spelling, not a mechanism: the same
             // rule the Rust construct applies.
             .replace("returns a string that contains ", "returns ");
+        // A multi-sentence spec composes in TypeScript too (P6.2): the same
+        // `ComposedSpec`, spelled by this adapter, seated as one class.
+        if let Some(rest) = composed_remainder(&prompt) {
+            let composed = rheo_reason::adapter::project_composed("request", &rest)
+                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let made = rheo_ts::synth_composed(&composed)
+                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let explanation = composed
+                .clauses
+                .iter()
+                .filter_map(|spec| rheo_reason::adapter::render_prose(spec).ok())
+                .collect::<Vec<_>>()
+                .join("; ");
+            let path = target.as_ref().map(|target| {
+                let path = Path::new(target);
+                if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    root.join(path)
+                }
+            });
+            verify_ts(&made.source, path.as_deref())?;
+            if let Some(code) = construct_preview_gate(
+                request,
+                &root,
+                target.as_deref(),
+                &made.name,
+                "ts",
+                &made.source,
+                &explanation,
+            ) {
+                return Ok(Some(code));
+            }
+            write_construct(
+                &root,
+                "ts",
+                &made.name,
+                &made.source,
+                &explanation,
+                target.as_deref(),
+                request.json,
+            )?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         let ts_made = rheo_ts::request_loop(&prompt);
         if let Err(reason) = &ts_made {
             // The target is TypeScript: its refusal is the answer. Falling
@@ -1812,6 +1856,42 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             .replace("Python function", "function")
             .replace("python function", "function")
             .replace("returns a string that contains ", "returns ");
+        // A multi-sentence spec composes in Python too (P6.2): the same
+        // `ComposedSpec`, spelled by this adapter, seated as one class.
+        if let Some(rest) = composed_remainder(&prompt) {
+            let composed = rheo_reason::adapter::project_composed("request", &rest)
+                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let made = rheo_py::synth_composed(&composed)
+                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let explanation = composed
+                .clauses
+                .iter()
+                .filter_map(|spec| rheo_reason::adapter::render_prose(spec).ok())
+                .collect::<Vec<_>>()
+                .join("; ");
+            verify_python(&made.source)?;
+            if let Some(code) = construct_preview_gate(
+                request,
+                &root,
+                target.as_deref(),
+                &made.name,
+                "py",
+                &made.source,
+                &explanation,
+            ) {
+                return Ok(Some(code));
+            }
+            write_construct(
+                &root,
+                "py",
+                &made.name,
+                &made.source,
+                &explanation,
+                target.as_deref(),
+                request.json,
+            )?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         let made = rheo_py::synthesize(&prompt)?;
         let explanation = rheo_py::explain_function(&made.source, &made.name)?;
         verify_python(&made.source)?;
