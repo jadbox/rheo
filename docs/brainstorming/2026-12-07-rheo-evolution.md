@@ -106,14 +106,14 @@ contradiction receipted) with denominators.
 
 ## Decision
 
-**Accept:** persistent dialogue packs (L4.6) as the next capability.
+**Accept:** persistent dialogue packs (L4.7) as the next capability.
 **Defer:** cross-document identity joining (trigger: entity-candidate
 precision gold at or above the claim gates' bar). **Defer:** automated
 CEGIS harvesting (already L4.5), tsgo LSP (trigger: stable handshake).
 
 ## Tasks
 
-- [ ] **L4.6 Persistent dialogue packs.** Session assertions and
+- [ ] **L4.7 Persistent dialogue packs.** Session assertions and
   user-confirmed rules export to a hashed pack file (provenance: asserting
   turn/session, tier `Declared`); import merges into CLI/serve/MCP reads
   with digest verification; removal of one entry removes exactly its
@@ -129,7 +129,7 @@ CEGIS harvesting (already L4.5), tsgo LSP (trigger: stable handshake).
 
 ## Falsifier
 
-If, after L4.6, a fresh session shows no measured refusal→answer conversion
+If, after L4.7, a fresh session shows no measured refusal→answer conversion
 attributable to pack entries (denominator published), the learning-loop
 claim falls: dialogue would be decoration, and effort returns to latency
 and the verifier surface only.
@@ -148,12 +148,16 @@ and the verifier surface only.
 ## Addendum (2026-12-07, same day)
 
 Sequencing amended by the user: cross-document identity joining follows
-L4.6 immediately (as L4.7 in `tasks.md`), retaining the precision-gold
-gate as its first step. On soft facts: the substrate L4.6 needs already
+L4.7 immediately (as L4.6 in `tasks.md`), retaining the precision-gold
+gate as its first step. On soft facts: the substrate L4.7 needs already
 exists in-session (extraction with turn citations in `rheo-host::soft`,
 accumulation across turns, `Declared` tier with conflict receipts) but is
 *not* persistent — assertions are recomputed from client-sent history per
 request ("the client's own history is the memory"), are never written to
-disk, and the one-shot CLI has no equivalent. L4.6 is therefore the
+disk, and the one-shot CLI has no equivalent. L4.7 is therefore the
 persistence layer (hashed pack export/import under the existing
 `DomainPack` digest discipline), not new learning machinery.
+
+Sequencing amended again by the user the same day: identity joining goes
+**first** (renumbered L4.6; persistent packs are now L4.7), retaining the
+precision-gold gate as its first step. The falsifier above is unchanged.
