@@ -4373,26 +4373,35 @@ pub fn extract_guard_sentence(
     } else {
         let (at, len) = *trailing.first()?;
         // The trailing condition governs the clause it trails, not
-        // independent clauses before it: a `;` or `: ` in the pre-cue
-        // main (outside fences) means the head assertion is stated
-        // unconditionally or the condition scopes only a later clause,
-        // so pairing the whole main with this condition would invent a
-        // law. Refuse; trimming to the governing clause is a separate,
-        // measured law. (Slice-3 gate on the P6.1 labelled sample:
-        // 5 of 7 wrong extractions were this shape.)
+        // independent clauses before it: the governing clause is the
+        // segment after the last `;` or `: ` outside fences in the
+        // pre-cue main (or the whole main when there is none). Pairing
+        // the whole multi-clause main with the condition would
+        // condition assertions the source states unconditionally — the
+        // slice-3 gate's dominant wrong class on the P6.1 sample. When
+        // the cue leads its clause (the pre-cue main ends at a
+        // separator), the governing clause is the tail after the
+        // condition instead.
         let pre = &body[..at];
-        if pre.match_indices(';').any(|(rel, _)| !in_fence(rel))
-            || pre.match_indices(": ").any(|(rel, _)| !in_fence(rel))
-        {
-            return None;
-        }
+        let last_sep = pre
+            .match_indices(';')
+            .filter(|(rel, _)| !in_fence(*rel))
+            .map(|(rel, _)| rel + 1)
+            .chain(
+                pre.match_indices(": ")
+                    .filter(|(rel, _)| !in_fence(*rel))
+                    .map(|(rel, _)| rel + 2),
+            )
+            .max();
+        let governing = last_sep.map(|end| pre[end..].trim());
         // `P only when C` states a necessary condition, not a guard:
         // reading it as `C -> P` inverts the claim. A returns-main is
         // exempt — `returns X only when C` names the return's branch
         // guard, which is exactly the law such a body states.
-        let pre_main = pre.trim();
-        if pre_main.ends_with(" only")
-            && !pre_main.to_ascii_lowercase().contains("return")
+        let only_check = governing.unwrap_or_else(|| pre.trim());
+        if !only_check.is_empty()
+            && only_check.ends_with(" only")
+            && !only_check.to_ascii_lowercase().contains("return")
         {
             return None;
         }
@@ -4419,15 +4428,28 @@ pub fn extract_guard_sentence(
             Some((rel, sep_len)) => {
                 let tail = cond_full[rel + sep_len..].trim();
                 let condition = cond_full[..rel].trim();
-                let main = format!("{main}{}", cond_full[rel..rel + sep_len].trim_end());
-                let main = if tail.is_empty() {
-                    main.trim_end().to_string()
-                } else {
-                    format!("{main} {tail}")
+                let main = match governing {
+                    Some(segment) if !segment.is_empty() => segment.to_string(),
+                    Some(_) => tail.to_string(),
+                    None => {
+                        let main =
+                            format!("{main}{}", cond_full[rel..rel + sep_len].trim_end());
+                        if tail.is_empty() {
+                            main.trim_end().to_string()
+                        } else {
+                            format!("{main} {tail}")
+                        }
+                    }
                 };
                 (condition.to_string(), main)
             }
-            None => (cond_full.to_string(), main.to_string()),
+            None => match governing {
+                Some(segment) if !segment.is_empty() => {
+                    (cond_full.to_string(), segment.to_string())
+                }
+                Some(_) => return None,
+                None => (cond_full.to_string(), main.to_string()),
+            },
         }
     };
     let (condition_raw, main_raw) = (condition_raw.as_str(), main_raw.as_str());
@@ -10777,24 +10799,28 @@ mod guard_extraction_value_tests {
     }
 
     #[test]
-    fn an_independent_clause_before_the_cue_refuses_the_extraction() {
-        let is_verb = |word: &str| matches!(word, "run" | "provided" | "occur" | "must");
-        // The head clause is unconditional; the `when` scopes only the
-        // clause after it, so the whole-main pairing would invent a law.
-        assert!(
-            extract_guard_sentence(
-                "The checks are always run; when `sources` is provided, every witness must occur.",
-                &is_verb
-            )
-            .is_none()
-        );
-        assert!(
-            extract_guard_sentence(
-                "Stable across runs; replace with BLAKE3 when the model format lands.",
-                &is_verb
-            )
-            .is_none()
-        );
+    fn the_main_trims_to_the_clause_the_condition_governs() {
+        let is_verb = |word: &str| {
+            matches!(word, "run" | "provided" | "occur" | "must" | "replace" | "lands")
+        };
+        // The cue leads its clause after `;`: the governing main is the
+        // clause after the condition, not the unconditional head clause.
+        let ext = extract_guard_sentence(
+            "The checks are always run; when `sources` is provided, every witness must occur.",
+            &is_verb,
+        )
+        .expect("trimmed to the governing clause");
+        assert_eq!(ext.main, "every witness must occur");
+        assert!(ext.condition.contains("sources"), "{ext:?}");
+        // The cue trails its clause: the governing main is the segment
+        // after the last independent-clause separator.
+        let ext = extract_guard_sentence(
+            "Stable across runs; replace with BLAKE3 when the model format lands.",
+            &is_verb,
+        )
+        .expect("trimmed to the governing clause");
+        assert_eq!(ext.main, "replace with BLAKE3");
+        assert!(ext.condition.contains("model format lands"), "{ext:?}");
     }
 
     #[test]

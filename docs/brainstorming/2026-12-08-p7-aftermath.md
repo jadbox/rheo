@@ -218,3 +218,21 @@ returns-exemption keeps `run_step`'s proof. The governing-clause
 *trim* (recovering the abstained clauses instead of refusing) remains
 the named next law, gated by the same sample: it must recover coverage
 without reintroducing a wrong extraction.
+
+## Trim after-measurement (2026-12-08) — coverage recovered, precision held
+
+The refusal law is replaced by governing-clause trim: the extracted
+main is the segment after the last `;`/`: ` outside fences in the
+pre-cue text (or the tail clause when the cue leads its clause after a
+separator). The `only when` refusal stays, applied to the governing
+segment. Re-measure on `tmpagent/p61-sample.tsv`: decomposed
+14 → **20** (the 6 separator cases recover: ids 16, 18, 23, 34, 38, 42;
+ids 27/29 stay refused on `only when`), precision **prose 15/15,
+overall 20/20 = 100%** — gate passes with coverage recovered
+(28% → 40% overall, prose 24% → 30%). Diff against the refusal-law
+output is exactly those 6 lines. Blast radius zero: reason 639,
+docdrift 15, compact_render 47, kind_of_chain 10, signed_claims 5,
+cli bin 108 green; report denominators identical (drift 4/0/0/1453) —
+recovered shapes do not occur in judged corpus docs beyond the sample.
+Slice 3 is closed: gate ≥90% met at the higher coverage, falsifier
+(a wrong extraction returns, or denominators regress) not observed.
