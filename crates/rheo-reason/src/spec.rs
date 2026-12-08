@@ -3700,6 +3700,181 @@ fn split_disjunction<'a>(
     (has_verb(left) && has_verb(right)).then_some((left, right))
 }
 
+/// One decomposed conditional sentence (P6.1 guard extraction): the
+/// condition in code-ish text, the main clause's fenced value when it
+/// returns one, and the main clause text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedGuard {
+    pub condition: String,
+    pub value: Option<String>,
+    pub main: String,
+}
+
+fn guard_has_verb(text: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    text.split_whitespace().any(|token| {
+        let bare = token
+            .trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase();
+        !bare.is_empty() && (auxiliary(&bare) || is_verb_form(&bare, is_verb))
+    })
+}
+
+/// Normalize a prose condition toward code spelling: declared comparative
+/// rows only — `is below` is `<`, `is at least` is `>=` — plus the leading
+/// article dropped. Everything else is kept verbatim for `condition_key`.
+fn normalize_extracted_condition(cond: &str) -> String {
+    let mut text = format!(" {} ", cond.trim());
+    for (from, to) in [
+        (" is greater than or equal to ", " >= "),
+        (" is less than or equal to ", " <= "),
+        (" is at least ", " >= "),
+        (" is at most ", " <= "),
+        (" is greater than ", " > "),
+        (" is more than ", " > "),
+        (" is above ", " > "),
+        (" is over ", " > "),
+        (" is less than ", " < "),
+        (" is fewer than ", " < "),
+        (" is below ", " < "),
+        (" is under ", " < "),
+    ] {
+        text = text.replace(from, to);
+    }
+    let text = text.trim();
+    for article in ["the ", "a ", "an "] {
+        if let Some(rest) = text.strip_prefix(article) {
+            return rest.trim().to_string();
+        }
+    }
+    text.to_string()
+}
+
+/// Decompose one conditional sentence at its single cue (`If/When C, M` or
+/// `M when/if C`) into condition + main clause. Refuses (returns `None`)
+/// when the split is ambiguous (more than one cue), the condition carries
+/// no verb/copula/fence, or the main clause carries no verb. This is the
+/// decomposition step neither projector performs on natural sentences;
+/// precision is gated by a labelled sample before any judge consumes it.
+pub fn extract_guard_sentence(
+    sentence: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<ExtractedGuard> {
+    let normalized = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = normalized.strip_suffix('.')?;
+    let lower = body.to_ascii_lowercase();
+    // Cue search ignores fenced spans: a cue inside backticks is code data,
+    // not this sentence's condition (`if c { return X }` in a doc example).
+    let fenced: Vec<(usize, usize)> = {
+        let mut spans = Vec::new();
+        let mut open: Option<usize> = None;
+        for (index, ch) in body.char_indices() {
+            if ch == '`' {
+                match open.take() {
+                    Some(start) => spans.push((start, index)),
+                    None => open = Some(index),
+                }
+            }
+        }
+        spans
+    };
+    let in_fence = |at: usize| fenced.iter().any(|(lo, hi)| at > *lo && at < *hi);
+    let cue_at = |needle: &str| -> Vec<usize> {
+        let mut hits = Vec::new();
+        let mut from = 0;
+        while let Some(rel) = lower[from..].find(needle) {
+            let at = from + rel;
+            if !in_fence(at) {
+                hits.push(at);
+            }
+            from = at + needle.len();
+        }
+        hits
+    };
+    let leading = ["if ", "when "]
+        .iter()
+        .find_map(|cue| lower.strip_prefix(cue).map(|_| cue.len()));
+    let mut trailing: Vec<(usize, usize)> = Vec::new();
+    for cue in [" when ", " if "] {
+        for at in cue_at(cue) {
+            trailing.push((at, cue.len()));
+        }
+    }
+    let cue_count = leading.is_some() as usize + trailing.len();
+    if cue_count != 1 {
+        return None;
+    }
+    let (condition_raw, main_raw) = if let Some(cue_len) = leading {
+        let rest = &body[cue_len..];
+        // The condition ends at the first comma outside a fence.
+        let comma_rel = rest.match_indices(", ").find(|(rel, _)| !in_fence(cue_len + rel))?;
+        let comma = comma_rel.0;
+        (rest[..comma].trim().to_string(), rest[comma + 2..].trim().to_string())
+    } else {
+        let (at, len) = *trailing.first()?;
+        let cond_full = body[at + len..].trim();
+        let main = body[..at].trim();
+        // A trailing condition that runs into a following main clause
+        // (`M when C, and M2` / `M when C; M2` / `M when C: tail`) ends at
+        // the separator; the tail rejoins the main clause.
+        let cut = [", ", "; ", ": "]
+            .iter()
+            .flat_map(|sep| {
+                cond_full
+                    .match_indices(sep)
+                    .filter_map(|(rel, _)| {
+                        let prefix = cond_full[..rel].trim();
+                        (!prefix.is_empty()
+                            && (guard_has_verb(prefix, is_verb) || prefix.contains('`')))
+                        .then_some((rel, sep.len()))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .min_by_key(|(rel, _)| *rel);
+        match cut {
+            Some((rel, sep_len)) => {
+                let tail = cond_full[rel + sep_len..].trim();
+                let condition = cond_full[..rel].trim();
+                let main = format!("{main}{}", cond_full[rel..rel + sep_len].trim_end());
+                let main = if tail.is_empty() {
+                    main.trim_end().to_string()
+                } else {
+                    format!("{main} {tail}")
+                };
+                (condition.to_string(), main)
+            }
+            None => (cond_full.to_string(), main.to_string()),
+        }
+    };
+    let (condition_raw, main_raw) = (condition_raw.as_str(), main_raw.as_str());
+    if condition_raw.is_empty() || main_raw.is_empty() {
+        return None;
+    }
+    let closed = guard_has_verb(condition_raw, is_verb) || condition_raw.contains('`');
+    if !closed || !guard_has_verb(main_raw, is_verb) {
+        return None;
+    }
+    // A returns-main names its value fenced: `returns `V`` — with or without
+    // a leading subject (`` `fn` returns `V` `` is the explained form).
+    let main_tokens: Vec<&str> = main_raw.split_whitespace().collect();
+    let value = main_tokens.windows(2).find_map(|pair| {
+        let verb = pair[0]
+            .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+            .to_ascii_lowercase();
+        (matches!(verb.as_str(), "returns" | "return") && pair[1].starts_with('`')).then(|| {
+            pair[1]
+                .trim_end_matches([';', ','])
+                .trim_matches('`')
+                .trim()
+                .to_string()
+        })
+    });
+    Some(ExtractedGuard {
+        condition: normalize_extracted_condition(condition_raw),
+        value,
+        main: main_raw.to_string(),
+    })
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,

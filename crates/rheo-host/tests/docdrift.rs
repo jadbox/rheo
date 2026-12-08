@@ -74,3 +74,23 @@ fn a_plain_description_is_skipped_and_counted() {
     assert!(report.refusals.is_empty(), "{report:?}");
     assert_eq!(report.skipped, 1, "{report:?}");
 }
+
+#[test]
+fn capitalized_returns_prose_is_decomposed_by_extraction() {
+    // `Returns` capitalized refuses the mechanism projector outright; the
+    // extraction law still decomposes it, and the body states the same law.
+    let dir = fixture(
+        "extract-proof",
+        "/// Returns `true` when `energy > 1.0`; otherwise `false`.\npub fn cleave(energy: f64) -> bool {\n    if energy > 1.0 { true } else { false }\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+
+    let dir = fixture(
+        "extract-drift",
+        "/// Returns `\"missing\"` when `!declaration`; otherwise `\"\"`.\npub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert!(report.findings[0].derivation.contains("missing"), "{report:?}");
+}

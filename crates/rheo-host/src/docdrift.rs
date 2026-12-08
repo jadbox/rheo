@@ -70,11 +70,140 @@ fn law_rows(spec: &rheo_reason::spec::Spec) -> Vec<LawRow> {
         .collect()
 }
 
+/// The declared lexicon's finite verb forms, loaded once. `None` means no
+/// lexicon is installed; extraction is then skipped and only the mechanism
+/// projector runs — stated here, not silently assumed.
+fn verb_forms() -> Option<&'static std::collections::BTreeSet<String>> {
+    static VERBS: std::sync::OnceLock<Option<std::collections::BTreeSet<String>>> =
+        std::sync::OnceLock::new();
+    VERBS
+        .get_or_init(|| {
+            let mut starts: Vec<PathBuf> = Vec::new();
+            if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
+                starts.push(PathBuf::from(dir));
+            }
+            if let Ok(cwd) = std::env::current_dir() {
+                starts.push(cwd);
+            }
+            if let Some(exe) = std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+            {
+                starts.push(exe);
+            }
+            let mut found = None;
+            'outer: for start in starts {
+                let mut current = Some(start.as_path());
+                while let Some(dir) = current {
+                    for root in [dir.to_path_buf(), dir.join("training/lexicons")] {
+                        let dict = root.join("wordnet-3.1/dict");
+                        if dict.is_dir() {
+                            if let Ok(wordnet) = rheo_read::wordnet::WordNet::load_cached(
+                                &dict,
+                                Some(&rheo_read::wordnet::shared_cache_dir()),
+                            ) {
+                                found = Some(wordnet.verb_forms().clone());
+                                break 'outer;
+                            }
+                        }
+                    }
+                    current = dir.parent();
+                }
+            }
+            found
+        })
+        .as_ref()
+}
+
+/// Build the guard+value/predicate Spec an extracted conditional states.
+/// A fragment main (no subject before its verb) yields `None`: extraction
+/// engaged but states no judgeable law from this sentence.
+fn extracted_spec(
+    label: &str,
+    ext: &rheo_reason::adapter::ExtractedGuard,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<rheo_reason::spec::Spec> {
+    use rheo_reason::spec::{Effect, Span};
+    let span = |line: usize| Span {
+        source: label.to_string(),
+        line,
+    };
+    let mut effects = vec![Effect {
+        form: String::new(),
+        binders: String::new(),
+        declaration: String::new(),
+        kind: "guard",
+        subject: ext.condition.clone(),
+        relation: "when".to_string(),
+        object: "true".to_string(),
+        span: span(1),
+    }];
+    if let Some(value) = &ext.value {
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "return",
+            subject: String::new(),
+            relation: value.clone(),
+            object: String::new(),
+            span: span(1),
+        });
+    } else {
+        let tokens: Vec<&str> = ext.main.split_whitespace().collect();
+        let vpos = tokens.iter().position(|token| {
+            let bare = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+            is_verb(&bare.to_ascii_lowercase())
+        })?;
+        if vpos == 0 {
+            return None;
+        }
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "predicate",
+            subject: tokens[..vpos].join(" "),
+            relation: tokens[vpos..].join(" "),
+            object: "true".to_string(),
+            span: span(1),
+        });
+    }
+    Some(rheo_reason::spec::Spec {
+        claim: ext.main.clone(),
+        effects,
+    })
+}
+
+/// The laws one doc sentence states: guard extraction first (the
+/// conditional decomposition natural doc prose needs), then the mechanism
+/// projector. Deduplicated by full law key, order preserved.
+fn sentence_laws(sentence: &str, label: &str) -> Vec<LawRow> {
+    if let Some(forms) = verb_forms() {
+        let is_verb = |word: &str| forms.contains(word);
+        if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+            && let Some(spec) = extracted_spec(label, &ext, &is_verb)
+        {
+            let rows = law_rows(&spec);
+            if !rows.is_empty() {
+                return rows;
+            }
+        }
+    }
+    match rheo_reason::spec::project_prose(label, sentence) {
+        Ok(spec) => law_rows(&spec),
+        Err(_) => Vec::new(),
+    }
+}
+
 fn doc_laws(doc: &str, label: &str) -> Vec<LawRow> {
-    let mut rows = Vec::new();
+    let mut rows: Vec<LawRow> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     for sentence in spec_sentences(doc) {
-        if let Ok(spec) = rheo_reason::spec::project_prose(label, &sentence) {
-            rows.extend(law_rows(&spec));
+        for row in sentence_laws(&sentence, label) {
+            if seen.insert(row.1.clone()) {
+                rows.push(row);
+            }
         }
     }
     rows
@@ -234,7 +363,7 @@ pub fn report(dir: &Path) -> DriftReport {
         // Body laws are explained once per function per file; a doc that
         // states no law skips the explain entirely (counted as skipped).
         let mut cache: BTreeMap<String, Option<Vec<LawRow>>> = BTreeMap::new();
-        let mut laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<LawRow>>>| {
+        let laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<LawRow>>>| {
             cache
                 .entry(name.to_string())
                 .or_insert_with(|| body_laws(text, name))
@@ -378,10 +507,7 @@ fn drifting_sentences_text(
     let body_keys: BTreeSet<&str> = body.iter().map(|(_, key, _)| key.as_str()).collect();
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let rows = match rheo_reason::spec::project_prose(&located.doc_cite, &sentence) {
-            Ok(spec) => law_rows(&spec),
-            Err(_) => continue,
-        };
+        let rows = sentence_laws(&sentence, &located.doc_cite);
         if rows
             .iter()
             .any(|(_, key, _)| !body_keys.contains(key.as_str()))
@@ -444,13 +570,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let mut kept: Vec<String> = Vec::new();
     let mut replaced = false;
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let rows = match rheo_reason::spec::project_prose(&located.doc_cite, &sentence) {
-            Ok(spec) => law_rows(&spec),
-            Err(_) => {
-                kept.push(sentence);
-                continue;
-            }
-        };
+        let rows = sentence_laws(&sentence, &located.doc_cite);
         let drifts = rows
             .iter()
             .any(|(_, key, _)| !body_keys.contains(key.as_str()));
