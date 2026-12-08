@@ -358,12 +358,16 @@ fn report_json(dir: &Path) -> Result<(), String> {
             },
             "operation_graph": {
                 "operations": operation_graph.operations.len(),
+                "fn_operations": operation_graph.fn_operations(),
+                "module_operations": operation_graph.module_operations(),
                 "with_callers": operation_graph.with_callers(),
+                "with_callees": operation_graph.with_callees(),
                 "with_guards": operation_graph.with_guards(),
                 "with_refusals": operation_graph.with_refusals(),
                 "with_tests": operation_graph.with_tests(),
                 "complete_context": operation_graph.complete_context(),
                 "complete_bps": operation_graph.complete_bps(),
+                "complete_bps_fn": operation_graph.complete_bps_fn(),
                 "motifs": operation_graph.motifs(),
                 "attestation_rows": operation_graph.attestation_rows(),
                 "attested_operations": operation_graph.attested_operations(),
@@ -469,10 +473,12 @@ fn report(dir: &Path) -> Result<(), String> {
         let graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
         if !graph.operations.is_empty() {
             println!(
-                "  operation graph {} operations \u{b7} complete context {} ({:.2}%) \u{b7} attested {} rows on {} operations",
+                "  operation graph {} operations ({} fn, {} module) \u{b7} complete context {} ({:.2}% of fn) \u{b7} attested {} rows on {} operations",
                 graph.operations.len(),
+                graph.fn_operations(),
+                graph.module_operations(),
                 graph.complete_context(),
-                graph.complete_bps() as f64 / 100.0,
+                graph.complete_bps_fn() as f64 / 100.0,
                 graph.attestation_rows(),
                 graph.attested_operations(),
             );

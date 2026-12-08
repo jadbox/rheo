@@ -118,11 +118,14 @@ pub struct ClarificationAnswer {
 
 /// One operation in context (P8.3): the canonical node every doc and
 /// attestation about one fn collapses into — identity is `(file, fn)`,
-/// never a row count. Edges are cited spans: callers (who calls it),
-/// guards and refusals in its own body (what it protects/refuses), and
-/// covering tests (what verifies it). Edges are context under judgment,
-/// never verdicts by themselves; a verdict still needs agreement plus
-/// resolution plus live mutants.
+/// never a row count. Edges are cited spans: callers (who calls it —
+/// the operations it enables), callees in its own body (what it depends
+/// on), guards and refusals in its own body (what it protects/refuses),
+/// and covering tests (what verifies it). Edges are context under
+/// judgment, never verdicts by themselves; a verdict still needs
+/// agreement plus resolution plus live mutants. A file-top module node
+/// (empty name) carries no edges by construction: it states purpose,
+/// not an operation, so complete-context denominators split it out.
 #[derive(Clone, Debug, Default)]
 pub struct OperationNode {
     pub id: String,
@@ -131,6 +134,11 @@ pub struct OperationNode {
     pub doc_cites: Vec<String>,
     pub causes: BTreeMap<&'static str, usize>,
     pub callers: Vec<ImpactCitation>,
+    /// Same-file callees cited in this body (word-boundary name calls;
+    /// self-recursion excluded — a self-effect is its own motif, not a
+    /// dependency). Cross-file callees are not resolved here: a bare
+    /// name in another file is `multi_target` in the engine's law.
+    pub callees: Vec<ImpactCitation>,
     pub guards: Vec<ImpactCitation>,
     pub refusals: Vec<ImpactCitation>,
     pub tests: Vec<ImpactCitation>,
@@ -194,8 +202,32 @@ impl OperationGraph {
             .filter(|op| !op.tests.is_empty())
             .count()
     }
+    pub fn with_callees(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| !op.callees.is_empty())
+            .count()
+    }
+    /// Operations that are functions (complete context is possible).
+    pub fn fn_operations(&self) -> usize {
+        self.operations.iter().filter(|op| !op.name.is_empty()).count()
+    }
+    /// File-top module nodes: purpose statements, never complete.
+    pub fn module_operations(&self) -> usize {
+        self.operations.iter().filter(|op| op.name.is_empty()).count()
+    }
     pub fn complete_context(&self) -> usize {
         self.operations.iter().filter(|op| op.complete()).count()
+    }
+    /// Complete-context coverage over fn operations only — the honest
+    /// denominator, since a module node can never complete.
+    pub fn complete_bps_fn(&self) -> usize {
+        let fns = self.fn_operations();
+        if fns == 0 {
+            0
+        } else {
+            self.complete_context() * 10_000 / fns
+        }
     }
     /// Complete-context coverage in basis points of the operation count.
     pub fn complete_bps(&self) -> usize {
@@ -280,18 +312,82 @@ fn cited_operation(
     (resolved, name)
 }
 
-/// Body edges for one operation: guard lines (`if`/`else if`) and
-/// refusal lines (`return None`/`return Err(...)`) with true source
-/// line numbers. The refusal definition is the census's (P8.3
+/// Every fn defined in one file, modifiers (`pub`, `async`, …)
+/// stripped: the same-file callee table. A name defined twice keeps
+/// both rows out — resolution dedupes by the set.
+fn defined_fn_names(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut rest = line.trim_start();
+        loop {
+            let stripped = ["pub(crate) ", "pub ", "async ", "unsafe ", "const "]
+                .iter()
+                .find_map(|prefix| rest.strip_prefix(prefix));
+            match stripped {
+                Some(next) => rest = next,
+                None => break,
+            }
+        }
+        let Some(rest) = rest.strip_prefix("fn ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        let after = rest[name.len()..].chars().next();
+        if !name.is_empty() && matches!(after, Some('(' | '<')) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Whether a line defines `name` (modifiers stripped): a definition
+/// line is never a call citation for that name.
+fn defines(line: &str, name: &str) -> bool {
+    let mut rest = line.trim_start();
+    loop {
+        let stripped = ["pub(crate) ", "pub ", "async ", "unsafe ", "const "]
+            .iter()
+            .find_map(|prefix| rest.strip_prefix(prefix));
+        match stripped {
+            Some(next) => rest = next,
+            None => break,
+        }
+    }
+    rest.strip_prefix("fn ")
+        .is_some_and(|after| {
+            after.starts_with(name)
+                && matches!(
+                    after[name.len()..].chars().next(),
+                    Some('(' | '<')
+                )
+        })
+}
+
+/// Body edges for one operation: guard lines (`if`/`else if`), refusal
+/// lines (`return None`/`return Err(...)`), and callee lines (calls to
+/// same-file definitions, word-boundary, definition lines and the
+/// signature excluded, self-recursion excluded) with true source line
+/// numbers. The refusal definition is the census's (P8.3
 /// operation-context measurement), kept so counts stay comparable.
-fn body_edges(file: &Path, text: &str, name: &str) -> (Vec<ImpactCitation>, Vec<ImpactCitation>) {
-    let (mut guards, mut refusals) = (Vec::new(), Vec::new());
+fn body_edges(
+    file: &Path,
+    text: &str,
+    name: &str,
+) -> (Vec<ImpactCitation>, Vec<ImpactCitation>, Vec<ImpactCitation>) {
+    let (mut guards, mut refusals, mut callees) = (Vec::new(), Vec::new(), Vec::new());
     if name.is_empty() {
-        return (guards, refusals);
+        return (guards, refusals, callees);
     }
     let Some(slice) = rheo_reason::code_source::function_slice(text, name) else {
-        return (guards, refusals);
+        return (guards, refusals, callees);
     };
+    let defined: Vec<String> = defined_fn_names(text)
+        .into_iter()
+        .filter(|defined| defined != name)
+        .collect();
     let offset = slice.as_ptr() as usize - text.as_ptr() as usize;
     let start_line = text[..offset].matches('\n').count() + 1;
     for (index, line) in slice.lines().enumerate() {
@@ -301,8 +397,8 @@ fn body_edges(file: &Path, text: &str, name: &str) -> (Vec<ImpactCitation>, Vec<
         if trimmed.starts_with("if ") || trimmed.starts_with("else if ") {
             guards.push(ImpactCitation {
                 kind: "guard",
-                cite,
-                detail,
+                cite: cite.clone(),
+                detail: detail.clone(),
             });
         } else if trimmed.starts_with("return None")
             || trimmed.starts_with("return Err")
@@ -310,12 +406,38 @@ fn body_edges(file: &Path, text: &str, name: &str) -> (Vec<ImpactCitation>, Vec<
         {
             refusals.push(ImpactCitation {
                 kind: "refusal",
-                cite,
-                detail,
+                cite: cite.clone(),
+                detail: detail.clone(),
             });
         }
+        if index > 0 {
+            for callee in &defined {
+                if defines(line, callee) {
+                    continue;
+                }
+                let needle = format!("{callee}(");
+                let mut at = 0;
+                while let Some(rel) = line[at..].find(&needle) {
+                    let pos = at + rel;
+                    let before_ok = pos == 0
+                        || !line[..pos]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                    if before_ok {
+                        callees.push(ImpactCitation {
+                            kind: "callee",
+                            cite: cite.clone(),
+                            detail: detail.clone(),
+                        });
+                        break;
+                    }
+                    at = pos + needle.len();
+                }
+            }
+        }
     }
-    (guards, refusals)
+    (guards, refusals, callees)
 }
 
 /// Build the operation-in-context graph over the candidate queue.
@@ -364,9 +486,10 @@ pub fn operation_graph(
                 }
             }
             if let Some(text) = texts.get(&file) {
-                let (guards, refusals) = body_edges(&file, text, &node.name);
+                let (guards, refusals, callees) = body_edges(&file, text, &node.name);
                 node.guards = guards;
                 node.refusals = refusals;
+                node.callees = callees;
             }
         }
     }
@@ -1911,7 +2034,7 @@ mod tests {
         let lib = src.join("lib.rs");
         std::fs::write(
             &lib,
-            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    cache\n}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
+            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    let _ = helper();\n    cache\n}\n\nfn helper() {}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
         )
         .unwrap();
         // The doc cite is the fn descriptor's line in the located file.
@@ -1954,6 +2077,13 @@ mod tests {
         assert_eq!(graph.attestation_rows(), 2);
         assert_eq!(graph.attested_operations(), 1);
         assert!(!node.callers.is_empty(), "{node:?}");
+        assert!(
+            node.callees.iter().any(|edge| edge.detail.contains("helper()")),
+            "{node:?}"
+        );
+        assert_eq!(graph.with_callees(), 1, "{graph:?}");
+        assert_eq!(graph.fn_operations(), 1, "{graph:?}");
+        assert_eq!(graph.module_operations(), 0, "{graph:?}");
         assert!(!node.tests.is_empty(), "{node:?}");
         assert!(!node.guards.is_empty(), "{node:?}");
         assert!(!node.refusals.is_empty(), "{node:?}");

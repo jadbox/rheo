@@ -4874,7 +4874,8 @@ attribution and a checkable proof, not correct English understanding.
 
 **An operation is judged in context, not as an isolated pair.** A doc/body
 pair is two shadows of one operation; the operation itself is its cited
-relations — who calls it, what its body guards, what it refuses, and what
+relations — who calls it (the operations it enables), what same-file
+operations it depends on, what its body guards, what it refuses, and what
 tests verify it. The operation-in-context graph collapses every doc and
 retained attestation about one canonical `(file, fn)` onto a single node
 carrying those cited edges, computed once per operation. Judgment consumes
