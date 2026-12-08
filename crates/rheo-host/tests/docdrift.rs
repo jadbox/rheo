@@ -245,3 +245,38 @@ fn a_disjunctive_doc_with_an_unstated_disjunct_is_not_a_proof() {
     assert!(report.proofs.is_empty(), "{report:?}");
     assert!(report.findings.is_empty(), "{report:?}");
 }
+
+#[test]
+#[ignore = "corpus census: run with --ignored --nocapture"]
+fn skipped_cause_census_on_crates() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let report = docdrift::report(&root);
+    let mut rows: Vec<(&str, usize)> = report
+        .skipped_causes
+        .iter()
+        .map(|(cause, count)| (*cause, *count))
+        .collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    for (cause, count) in &rows {
+        let pct = if report.skipped > 0 {
+            100.0 * *count as f64 / report.skipped as f64
+        } else {
+            0.0
+        };
+        eprintln!("CENSUS {cause} {count} ({pct:.1}%)");
+    }
+    eprintln!(
+        "CENSUS total skipped={} proofs={} findings={} refusals={}",
+        report.skipped,
+        report.proofs.len(),
+        report.findings.len(),
+        report.refusals.len()
+    );
+    assert_eq!(
+        report.skipped_causes.values().sum::<usize>(),
+        report.skipped,
+        "cause partition must sum to skipped"
+    );
+}

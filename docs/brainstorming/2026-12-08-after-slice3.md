@@ -119,7 +119,7 @@ proofs; folding tree-sitter helpers against a measured +2-line trial.
 
 ## Tasks
 
-- [ ] Skipped-cause census: partition the 1,454 by cause (out-of-scope,
+- [x] Skipped-cause census (measured 2026-12-08, see Measurement): partition the 1,454 by cause (out-of-scope,
   blob, no-judgeable-form, other named), publish counts + method; pick
   the largest lawful class or record the boundary.
 - [ ] Contract-yield census: judgeable docs / engaged pairs on
@@ -139,3 +139,42 @@ is anecdote and the decision reverts to hygiene only).
 `docs/brainstorming/2026-12-08-p7-aftermath.md` (slice-3 gate, trim
 after-measurement); tasks.md P7.1/P7.3 records; suites host 89/89,
 serve 46/46, cli bin 108; `../The_Undivided_universe.md:1035-1069`.
+
+## Measurement (2026-12-08) — skipped-cause census, boundary stands
+
+Method: `DriftReport.skipped_causes` now records one named cause per
+skipped doc at the judge (priority blob-only > predicate > law-shape);
+the coarse census is reproducible via
+`cargo test -p rheo-host --test docdrift skipped_cause_census_on_crates -- --ignored --nocapture`.
+Subdivision of `no_claims` is the ignored in-module census
+(`docdrift::tests::no_claims_subcause_census_on_crates`), classifying
+each no-claim doc by its sentences' extraction/projection outcome.
+
+Coarse partition of `crates/` skipped (total 1454):
+
+| cause | count | % |
+|---|---|---|
+| `no_claims` | 1439 | 99.0% |
+| `blob_only` | 12 | 0.8% |
+| `incomparable_shapes` | 3 | 0.2% |
+
+`no_claims` subdivision (total 1439):
+
+| subcause | count | % of no_claims |
+|---|---|---|
+| `projector_scoped_no_law` | 668 | 46.4% |
+| `no_cue_no_projection` | 661 | 45.9% |
+| `extract_scoped_no_law` | 77 | 5.4% |
+| `extract_fragment_main` | 33 | 2.3% |
+
+Examples are predominantly fragments/noun phrases stating no finite
+clause to explicate (`census.rs:94` "The live fusion sites…",
+`planner.rs:88` "One action only…") or imperative/fragment mains
+(`intent.rs:157` "True when the prompt asks…"). Verdict: the backlog
+hypothesis is falsified — the two ≥10% classes are correct abstentions
+(no judgeable relation stated), and every class with a named extraction
+shape (`extract_fragment_main` 33, `blob_only` 12,
+`incomparable_shapes` 3) is below the ≥10% earning threshold. No next
+law is earned; 1454 skipped is the measured boundary, not a queue.
+Falsifier not observed: a ≥10% class with a general shape explicating
+at ≥90% labelled precision.
