@@ -1217,6 +1217,13 @@ pub enum CoverageCause {
     /// The sentence is led by a subordinating conjunction: a complex
     /// sentence, not a simple claim.
     SubordinateClause,
+    /// `Other` residue, subdivided by surface shape: the sentence did
+    /// not parse and matches no named cause above.
+    OtherSymbolLed,
+    OtherNumeric,
+    OtherShortFragment,
+    OtherCodeBraces,
+    OtherBracketed,
     Other,
 }
 
@@ -1242,6 +1249,11 @@ impl CoverageCause {
             CoverageCause::ClaimSeamMiss => "claim_seam_miss",
             CoverageCause::ClaimIndexMiss => "claim_index_miss",
             CoverageCause::SubordinateClause => "subordinate_clause",
+            CoverageCause::OtherSymbolLed => "other_symbol_led",
+            CoverageCause::OtherNumeric => "other_numeric",
+            CoverageCause::OtherShortFragment => "other_short_fragment",
+            CoverageCause::OtherCodeBraces => "other_code_braces",
+            CoverageCause::OtherBracketed => "other_bracketed",
             CoverageCause::Other => "other",
         }
     }
@@ -1271,6 +1283,11 @@ pub fn coverage_next(cause: CoverageCause) -> &'static str {
         CoverageCause::ClaimSeamMiss => "seam-resolution candidate",
         CoverageCause::ClaimIndexMiss => "index-admission candidate",
         CoverageCause::SubordinateClause => "subordinate-clause candidate (governing-clause trim family)",
+        CoverageCause::OtherSymbolLed
+        | CoverageCause::OtherNumeric
+        | CoverageCause::OtherBracketed => "correct structural abstention (symbol/numeric residue)",
+        CoverageCause::OtherShortFragment => "fragment role assignment (already assessed)",
+        CoverageCause::OtherCodeBraces => "correct structural abstention (code-shaped residue)",
         CoverageCause::Other => "assess shape; no lawful conversion named",
     }
 }
@@ -1295,6 +1312,11 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::ClaimSeamMiss,
     CoverageCause::ClaimIndexMiss,
     CoverageCause::SubordinateClause,
+    CoverageCause::OtherSymbolLed,
+    CoverageCause::OtherNumeric,
+    CoverageCause::OtherShortFragment,
+    CoverageCause::OtherCodeBraces,
+    CoverageCause::OtherBracketed,
     CoverageCause::Other,
 ];
 
@@ -1318,6 +1340,37 @@ fn coverage_cause(reason: &str) -> CoverageCause {
     }
 }
 
+/// Subdivide the `Other` residue by surface shape: bracketed spans,
+/// symbol-led lines, numeric-only spans, code-braced spans, and short
+/// fragments are structural residue; the rest stays `Other`.
+fn other_subcause(text: &str) -> CoverageCause {
+    let text = text.trim();
+    if text.starts_with('[') && text.contains(']') {
+        return CoverageCause::OtherBracketed;
+    }
+    if text
+        .chars()
+        .next()
+        .is_some_and(|ch| matches!(ch, '=' | '(' | ')' | '{' | '}' | '<' | '>' | '|' | '/' | '\\' | '*' | '+' | '-' | '#' | '_' | '.' | ',' | ';' | ':'))
+    {
+        return CoverageCause::OtherSymbolLed;
+    }
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch.is_whitespace() || !ch.is_ascii_alphabetic())
+    {
+        return CoverageCause::OtherNumeric;
+    }
+    if text.contains('{') || text.contains('}') || text.contains(":=") || text.contains("=>") {
+        return CoverageCause::OtherCodeBraces;
+    }
+    if text.split_whitespace().count() <= 3 {
+        return CoverageCause::OtherShortFragment;
+    }
+    CoverageCause::Other
+}
+
 fn fallback_cause(sentence: &str) -> CoverageCause {
     let text = sentence.trim();
     if text.starts_with("```") || text.starts_with("~~~") {
@@ -1333,7 +1386,7 @@ fn fallback_cause(sentence: &str) -> CoverageCause {
     } else if !text.ends_with('.') {
         CoverageCause::NoTerminal
     } else {
-        CoverageCause::Other
+        other_subcause(text)
     }
 }
 
@@ -5443,7 +5496,7 @@ fn compact_prose_inner(
                 span_index[index].2 = SentenceClass::Unparsed;
                 s.first_page = None;
                 s.reason = "kept to preserve entity admission".to_string();
-                s.cause = Some(CoverageCause::Other);
+                s.cause = Some(other_subcause(&s.sentence));
                 unparsed_count += 1;
             }
         }
@@ -5498,7 +5551,7 @@ fn compact_prose_inner(
             span_index[index].2 = SentenceClass::Unparsed;
             s.first_page = None;
             s.reason = "kept: its cut changes the ledger".to_string();
-            s.cause = Some(CoverageCause::Other);
+            s.cause = Some(other_subcause(&s.sentence));
             unparsed_count += 1;
             changed = true;
         }
@@ -5532,7 +5585,7 @@ fn compact_prose_inner(
             span_index[index].2 = SentenceClass::Unparsed;
             s.first_page = None;
             s.reason = "kept: its cut changes the ledger".to_string();
-            s.cause = Some(CoverageCause::Other);
+            s.cause = Some(other_subcause(&s.sentence));
             unparsed_count += 1;
             changed = true;
         }
@@ -5568,7 +5621,7 @@ fn compact_prose_inner(
             }
             sentences[index].class = SentenceClass::Unparsed;
             span_index[index].2 = SentenceClass::Unparsed;
-            sentences[index].cause = Some(CoverageCause::Other);
+            sentences[index].cause = Some(other_subcause(&sentences[index].sentence));
             sentences[index].reason = "kept: its cut changes the ledger".to_string();
         }
     }
@@ -6802,6 +6855,19 @@ mod tests {
             "correct structural abstention"
         );
         assert!(coverage_next(CoverageCause::ClaimShapeMiss).contains("candidate"));
+    }
+
+    #[test]
+    fn other_subcauses_are_surface_shapes() {
+        assert_eq!(other_subcause("[a b]."), CoverageCause::OtherBracketed);
+        assert_eq!(other_subcause("= A + B."), CoverageCause::OtherSymbolLed);
+        assert_eq!(other_subcause("1-1."), CoverageCause::OtherNumeric);
+        assert_eq!(other_subcause("Computation 291."), CoverageCause::OtherShortFragment);
+        assert_eq!(other_subcause("f(x) := {a, b}."), CoverageCause::OtherCodeBraces);
+        assert_eq!(
+            other_subcause("The operator was defined in chapter four and studied later."),
+            CoverageCause::Other
+        );
     }
 
     #[test]

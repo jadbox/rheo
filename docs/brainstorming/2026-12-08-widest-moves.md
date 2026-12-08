@@ -180,3 +180,15 @@ docs; hand-labelled genuine ≈9/27 (33%) — below lexical overlap
 (42%). New misses are generic-word coincidences and pronoun-antecedent
 conditions. Surface alignment in both forms is falsified; remaining
 recovery is clarification-oracle resolution (item 4), not a matching law.
+
+## Measurement (2026-12-08) — prose `other` subdivided
+
+The 871-sentence `other` bucket (1984 book) decomposes by surface
+shape: symbol-led 142, short-fragment 75, numeric 49, code-braces 29,
+bracketed 0 in the shipped classifier's live run (3 in the offline
+shape probe), residual `other` 576. A random sample of the residual is
+predominantly OCR-degraded math prose (garbled symbols, broken
+sentences) plus a minority of intact claims the extractor grammar
+refuses. Verdict: subdivision shipped in the classifier
+(`other_subcause`, dispositioned via `coverage_next`); the residual is
+a corpus-quality boundary, not a named law — recorded, not forced.
