@@ -127,3 +127,26 @@ fn prose_condition_aligns_with_the_code_guard() {
     let report = docdrift::report(&dir);
     assert_eq!(report.proofs.len(), 1, "{report:?}");
 }
+
+#[test]
+fn removal_impact_cites_doc_callers_and_tests() {
+    let dir = fixture(
+        "impact",
+        "/// `check` returns `\"undeclared\"` when `!declaration`; otherwise `\"\"`.\npub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\npub fn recheck(declaration: bool) -> &'static str {\n    check(declaration)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn absent() {\n        assert_eq!(check(false), \"undeclared\");\n    }\n}\n",
+    );
+    std::fs::write(
+        dir.join("src/other.rs"),
+        "use crate::check;\npub fn wrap() -> &'static str {\n    check(true)\n}\n",
+    )
+    .unwrap();
+    let file = dir.join("src/lib.rs");
+    let citations = docdrift::removal_impact(&file, "check").expect("impact");
+    let kinds: Vec<&str> = citations.iter().map(|c| c.kind).collect();
+    assert!(kinds.contains(&"doc"), "{citations:?}");
+    assert!(kinds.contains(&"call"), "{citations:?}");
+    assert!(kinds.contains(&"test"), "{citations:?}");
+    assert!(
+        citations.iter().all(|c| !c.detail.contains("fn recheck")),
+        "the definition of a same-prefix name is not a citation: {citations:?}"
+    );
+}

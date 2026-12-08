@@ -242,3 +242,18 @@ fn report_json_publishes_denominators() {
     assert!(text.contains("\"doc_drift\""), "{text}");
     assert!(text.contains("\"findings\":1"), "the drift fixture is one finding:\n{text}");
 }
+
+#[test]
+fn removal_impact_lists_citations_and_removes_nothing() {
+    let dir = fixture("impact-cli");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let prompt = format!("what breaks if I remove check in {}", file.display());
+    let out = run(&dir, &prompt, false);
+    assert!(out.status.success(), "impact prompt succeeds");
+    let shown = String::from_utf8_lossy(&out.stdout);
+    assert!(shown.contains("hypothetical — nothing is removed"), "{shown}");
+    assert!(shown.contains("doc:"), "{shown}");
+    assert!(shown.contains("test:"), "{shown}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before, "nothing removed");
+}

@@ -2386,6 +2386,63 @@ pub(crate) fn maybe_fix_drift(
     Ok(Some(ExitCode::SUCCESS))
 }
 
+/// `what breaks if I remove <fn> in <file>`: the counterfactual inquiry
+/// (P6.4) — everyspan that names the function, labelled hypothetical.
+/// Nothing is removed; the answer is citations, not a deletion.
+pub(crate) fn maybe_remove_impact(
+    args: &[String],
+    prompt: &str,
+) -> Result<Option<ExitCode>, String> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("what breaks if i remove ") else {
+        return Ok(None);
+    };
+    let rest = &trimmed[trimmed.len() - rest.len()..];
+    let Some((name_part, file_part)) = rest.rsplit_once(" in ") else {
+        return Ok(None);
+    };
+    let name = name_part.trim().trim_matches('`');
+    let file = file_part.trim();
+    if name.is_empty()
+        || file.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Ok(None);
+    }
+    let common = crate::route::parse_common(args)?;
+    let root = common
+        .and_then(|common| common.root)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let path = {
+        let candidate = PathBuf::from(file);
+        if candidate.is_absolute() {
+            candidate
+        } else {
+            root.join(candidate)
+        }
+    };
+    let citations = rheo_host::docdrift::removal_impact(&path, name)?;
+    println!("if `{name}` in {file} were removed (hypothetical — nothing is removed):");
+    if citations.is_empty() {
+        println!("  no citations: no doc, caller, or test in the crate names it");
+    }
+    for citation in &citations {
+        println!(
+            "  {}: {} — {}",
+            citation.kind, citation.cite, citation.detail
+        );
+    }
+    println!(
+        "{} citation{} total",
+        citations.len(),
+        if citations.len() == 1 { "" } else { "s" }
+    );
+    Ok(Some(ExitCode::SUCCESS))
+}
+
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
 pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {

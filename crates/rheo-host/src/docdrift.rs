@@ -1040,6 +1040,108 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
     Ok(backup)
 }
 
+/// One citation that would dangle if a function were removed (P6.4
+/// counterfactual inquiry): the statement is hypothetical by construction —
+/// it names spans that mention the function, never a proven consequence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImpactCitation {
+    pub kind: &'static str,
+    pub cite: String,
+    pub detail: String,
+}
+
+fn crate_root_of(file: &Path) -> PathBuf {
+    let mut current = file.parent().map(|p| p.to_path_buf());
+    for _ in 0..6 {
+        let Some(dir) = current else { break };
+        if dir.join("Cargo.toml").is_file() {
+            return dir;
+        }
+        current = dir.parent().map(|p| p.to_path_buf());
+    }
+    file.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+}
+
+/// What would break if `name` in `file` were removed: its descriptor doc,
+/// every caller site, and every covering-test mention in the crate, each
+/// cited. Name search is word-boundary exact (`recheck(` does not cite
+/// `check`); the definition line itself is not a citation.
+pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, String> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    if rheo_reason::code_source::function_slice(&text, name).is_none() {
+        return Err(format!("`{name}` is not a function in {}", file.display()));
+    }
+    let mut out: Vec<ImpactCitation> = Vec::new();
+    if let Ok(located) = locate_one_text(&text, file, name) {
+        out.push(ImpactCitation {
+            kind: "doc",
+            cite: located.doc_cite,
+            detail: "descriptor comment states laws about this function".to_string(),
+        });
+    }
+    let needle = format!("{name}(");
+    let definition = format!("fn {name}(");
+    let root = crate_root_of(file);
+    let mut files = rust_files(&root);
+    files.sort();
+    for path in files {
+        let Ok(body) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let test_from = body
+            .lines()
+            .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
+        let in_tests_dir = path.components().any(|c| c.as_os_str() == "tests");
+        for (index, line) in body.lines().enumerate() {
+            if line.contains(&definition) {
+                continue;
+            }
+            // Word-boundary: the char before the name must not extend it.
+            let mut at = 0;
+            let mut hit = false;
+            while let Some(rel) = line[at..].find(&needle) {
+                let pos = at + rel;
+                let before_ok = pos == 0
+                    || !line[..pos]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                if before_ok {
+                    hit = true;
+                    break;
+                }
+                at = pos + needle.len();
+            }
+            if !hit {
+                continue;
+            }
+            let kind = if in_tests_dir
+                || (path == file && test_from.is_some_and(|from| index >= from))
+            {
+                "test"
+            } else {
+                "call"
+            };
+            out.push(ImpactCitation {
+                kind,
+                cite: format!("{}:{}", path.display(), index + 1),
+                detail: line.trim().chars().take(120).collect(),
+            });
+            if out.len() >= 400 {
+                break;
+            }
+        }
+    }
+    let rank = |kind: &str| match kind {
+        "doc" => 0,
+        "call" => 1,
+        _ => 2,
+    };
+    out.sort_by(|a, b| (rank(a.kind), a.cite.clone()).cmp(&(rank(b.kind), b.cite.clone())));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
