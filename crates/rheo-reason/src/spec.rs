@@ -2220,6 +2220,19 @@ pub fn condition_key(text: &str) -> String {
         let receiver = text[start..at].to_string();
         text.replace_range(start..at + ".is_none()".len(), &format!("!{receiver}"));
     }
+    // Guard triples spell relations as words (`pressure lt 10`); code spells
+    // them as symbols. One canonical form: the words become symbols here,
+    // so a triple and its code form key identically.
+    for (from, to) in [
+        (" lt ", " < "),
+        (" gt ", " > "),
+        (" le ", " <= "),
+        (" ge ", " >= "),
+        (" ne ", " != "),
+        (" eq ", " == "),
+    ] {
+        text = text.replace(from, to);
+    }
     text = text
         .replace("has no ", "!")
         .replace("is none", "!")
@@ -3737,6 +3750,8 @@ fn normalize_extracted_condition(cond: &str) -> String {
         (" is fewer than ", " < "),
         (" is below ", " < "),
         (" is under ", " < "),
+        (" is empty ", ".is_empty() "),
+        (" is present ", ".is_some() "),
     ] {
         text = text.replace(from, to);
     }

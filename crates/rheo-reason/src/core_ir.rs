@@ -405,6 +405,19 @@ pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
                     &effect.span,
                 ));
             }
+            // A dispatch arm (`arm` subject=condition, object=value) states
+            // the same guard->value law as a retif; `otherwise` is its
+            // unguarded complement.
+            "arm" => {
+                laws.push(law_node(
+                    Some(condition_key(&effect.subject)),
+                    value_key(&effect.object),
+                    &effect.span,
+                ));
+            }
+            "otherwise" => {
+                laws.push(law_node(None, value_key(&effect.object), &effect.span));
+            }
             "guard" => {
                 pending_guard = Some(match effect.relation.as_str() {
                     "when" => condition_key(&effect.subject),

@@ -114,3 +114,16 @@ fn prose_condition_compares_against_the_body_predicate() {
     assert_eq!(report.findings.len(), 1, "{report:?}");
     assert!(report.findings[0].derivation.contains("pressure"), "{report:?}");
 }
+
+#[test]
+fn prose_condition_aligns_with_the_code_guard() {
+    // Doc: prose comparative. Body: code comparison in an if/else. The
+    // shared condition-key cone aligns `is below` (extraction) and the
+    // guard triple with the code form, so the laws key identically.
+    let dir = fixture(
+        "align",
+        "/// Returns `true` when the pressure is below 10.\npub fn on(pressure: i64) -> bool {\n    if pressure < 10 { true } else { false }\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+}
