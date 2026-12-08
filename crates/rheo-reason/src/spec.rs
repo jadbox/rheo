@@ -2201,6 +2201,9 @@ pub fn canonical_state(spec: &mut Spec) {
 /// comparison keeps its `<`/`>`.
 pub fn condition_key(text: &str) -> String {
     let mut text = text.to_ascii_lowercase();
+    // Prose absence spells the `is_none` form: `cache is absent` keys as
+    // `cache.is_none()` (then `!cache` below), like the code form.
+    text = text.replace(" is absent", ".is_none()");
     for from in [
         "is_empty()",
         ".is_empty()",
@@ -3738,6 +3741,11 @@ fn guard_has_verb(text: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
 fn normalize_extracted_condition(cond: &str) -> String {
     let mut text = format!(" {} ", cond.trim());
     for (from, to) in [
+        (" is not below ", " >= "),
+        (" is not above ", " <= "),
+        (" is not at least ", " < "),
+        (" is not at most ", " > "),
+        (" is absent ", ".is_none() "),
         (" is greater than or equal to ", " >= "),
         (" is less than or equal to ", " <= "),
         (" is at least ", " >= "),

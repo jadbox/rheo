@@ -150,3 +150,22 @@ fn removal_impact_cites_doc_callers_and_tests() {
         "the definition of a same-prefix name is not a citation: {citations:?}"
     );
 }
+
+#[test]
+fn absent_and_negated_comparatives_align_with_code_forms() {
+    // `cache is absent` (prose) keys as `cache.is_none()` like the code form.
+    let dir = fixture(
+        "align-absent",
+        "/// Returns `true` when the cache is absent.\npub fn ready(cache: Option<i32>) -> bool {\n    cache.is_none()\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+
+    // `is not below` is `>=` in the cone's comparative table.
+    let dir = fixture(
+        "align-notbelow",
+        "/// Returns `true` when the pressure is not below 10.\npub fn on(pressure: i64) -> bool {\n    pressure >= 10\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+}
