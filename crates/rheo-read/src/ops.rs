@@ -1247,6 +1247,34 @@ impl CoverageCause {
     }
 }
 
+/// The one next step a coverage cause names: structural causes are
+/// correct abstentions; reader-gap causes name their candidate law;
+/// claim-shape causes are queued candidates, never admissions.
+pub fn coverage_next(cause: CoverageCause) -> &'static str {
+    match cause {
+        CoverageCause::Code
+        | CoverageCause::Table
+        | CoverageCause::Heading
+        | CoverageCause::PageFurniture => "correct structural abstention",
+        CoverageCause::NoVerb => "fragment role assignment (already assessed)",
+        CoverageCause::NoTerminal => "completeness candidate: join to the governing sentence",
+        CoverageCause::NotDeclarative => "question/imperative: clarification-oracle candidate",
+        CoverageCause::ClaimCandidate => "candidate class by design (rule 29); admission needs its own gate",
+        CoverageCause::ClaimSpeculative => "hedged claim: correct abstention unless attested elsewhere",
+        CoverageCause::ClaimNegative => "negative-shape candidate (precision-gated class)",
+        CoverageCause::ClaimRelationRefused => "relation-class candidate (precision-gated; never whole parsed set)",
+        CoverageCause::ClaimParseMissCopular
+        | CoverageCause::ClaimParseMissNegative
+        | CoverageCause::ClaimParseMissAuxiliary
+        | CoverageCause::ClaimParseMissNoShape => "parse-shape candidate (labelled sample first)",
+        CoverageCause::ClaimShapeMiss => "shape-admission candidate (precision-gated)",
+        CoverageCause::ClaimSeamMiss => "seam-resolution candidate",
+        CoverageCause::ClaimIndexMiss => "index-admission candidate",
+        CoverageCause::SubordinateClause => "subordinate-clause candidate (governing-clause trim family)",
+        CoverageCause::Other => "assess shape; no lawful conversion named",
+    }
+}
+
 pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::Code,
     CoverageCause::Table,
@@ -1932,6 +1960,12 @@ impl CompactReport {
                     "cause": count.cause.label(),
                     "sentences": count.sentences,
                     "chars": count.chars,
+                    "next": crate::ops::coverage_next(count.cause),
+                })).collect::<Vec<_>>(),
+                "dispositions": self.coverage.iter().map(|count| json!({
+                    "cause": count.cause.label(),
+                    "sentences": count.sentences,
+                    "next": crate::ops::coverage_next(count.cause),
                 })).collect::<Vec<_>>(),
                 "entailed": self.entailed_sentence_count,
             },
@@ -6758,6 +6792,18 @@ mod tests {
                 + report.unparsed_count
         );
     }
+    #[test]
+    fn every_coverage_cause_names_a_next_step() {
+        for cause in COVERAGE_CAUSES.iter().copied() {
+            assert!(!coverage_next(cause).is_empty(), "{cause:?}");
+        }
+        assert_eq!(
+            coverage_next(CoverageCause::Heading),
+            "correct structural abstention"
+        );
+        assert!(coverage_next(CoverageCause::ClaimShapeMiss).contains("candidate"));
+    }
+
     #[test]
     fn essence_prefers_definitions_lead_and_normative_sentences() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
