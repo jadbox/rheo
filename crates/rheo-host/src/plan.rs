@@ -163,9 +163,7 @@ mod tests {
 
     #[test]
     fn a_plan_carries_a_checkable_derivation() {
-        let root =
-            std::env::temp_dir().join(format!("rheo-plan-derivation-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
+        let root = crate::test_support::temp_crate("plan-derivation", &[]);
         let host = Host::new(HostOptions {
             root: root.clone(),
             cache_dir: crate::default_cache_dir(),
@@ -205,9 +203,7 @@ mod tests {
 
     #[test]
     fn a_bound_part_derivation_names_the_lsp() {
-        let root =
-            std::env::temp_dir().join(format!("rheo-plan-bind-derivation-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
+        let root = crate::test_support::temp_crate("plan-bind-derivation", &[]);
         let host = Host::new(HostOptions {
             root: root.clone(),
             cache_dir: crate::default_cache_dir(),
@@ -238,8 +234,7 @@ mod tests {
 
     #[test]
     fn a_real_plan_certificate_checks_against_its_source() {
-        let root = std::env::temp_dir().join(format!("rheo-plan-cert-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
+        let root = crate::test_support::temp_crate("plan-cert", &[]);
         let host = Host::new(HostOptions {
             root: root.clone(),
             cache_dir: crate::default_cache_dir(),
@@ -286,8 +281,7 @@ mod tests {
 
     #[test]
     fn a_code_request_resolves_its_basis_book() {
-        let root = std::env::temp_dir().join(format!("rheo-plan-basis-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
+        let root = crate::test_support::temp_crate("plan-basis", &[]);
         let host = Host::new(HostOptions {
             root: root.clone(),
             cache_dir: crate::default_cache_dir(),
@@ -323,8 +317,7 @@ mod tests {
     /// server, and a `returns` clause are all covered.
     #[test]
     fn program_creation_prompts_plan_from_their_books() {
-        let root = std::env::temp_dir().join(format!("rheo-plan-battery-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
+        let root = crate::test_support::temp_crate("plan-battery", &[]);
         let host = Host::new(HostOptions {
             root: root.clone(),
             cache_dir: crate::default_cache_dir(),
