@@ -77,10 +77,16 @@ pub fn proofs(dir: &Path) -> Vec<ContractProof> {
     report(dir).proofs
 }
 
+/// A conditional-return doc shape: `Returns `X` when/if <condition>`. The
+/// return-guard law judges these; a plain return description does not match.
+fn return_guard_shape(lower: &str) -> bool {
+    lower.contains("returns") && (lower.contains(" when ") || lower.contains(" if "))
+}
+
 /// The law a satisfied doc states: a numeric guard, panics, safety, or errors.
 fn contract_law(doc: &str) -> &'static str {
     let lower = doc.to_lowercase();
-    if doc.contains(">=") || doc.contains("<=") {
+    if doc.contains(">=") || doc.contains("<=") || return_guard_shape(&lower) {
         "guard"
     } else if lower.contains("# panics") || lower.contains("panics if") {
         "panics"
@@ -169,7 +175,8 @@ fn scan(path: &Path, report: &mut ContractReport) {
             || lower.contains("# panics")
             || lower.contains("# safety")
             || lower.contains("# errors")
-            || lower.contains("panics if"))
+            || lower.contains("panics if")
+            || return_guard_shape(&lower))
         {
             continue;
         }
@@ -262,6 +269,35 @@ mod tests {
         assert!(proofs[0].doc.contains("lib.rs:"), "{proofs:?}");
         assert!(proofs[0].body.contains("lib.rs:"), "{proofs:?}");
         assert_eq!(proofs[0].law, "guard");
+        assert!(findings(&dir).is_empty());
+    }
+
+    /// A prose return-guard with no numeric threshold and no section heading
+    /// still engages the checker: the conditional-return shape is the gate.
+    #[test]
+    fn a_prose_return_guard_engages_without_a_threshold() {
+        let dir = std::env::temp_dir().join("rheo-contracts-retguard");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} if \u{60}hit\u{60}.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n",
+        );
+        let findings = findings(&dir);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].law, "guard", "{findings:?}");
+    }
+
+    #[test]
+    fn a_prose_return_guard_can_be_satisfied() {
+        let dir = std::env::temp_dir().join("rheo-contracts-retguard-ok");
+        let _ = std::fs::remove_dir_all(&dir);
+        write(
+            &dir,
+            "/// Returns \u{60}true\u{60} if \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+        );
+        let proofs = proofs(&dir);
+        assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert_eq!(proofs[0].law, "guard", "{proofs:?}");
         assert!(findings(&dir).is_empty());
     }
 
