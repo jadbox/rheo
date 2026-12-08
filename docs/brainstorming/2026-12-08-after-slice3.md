@@ -212,3 +212,10 @@ the 33 fragment-mains and 77 scoped extractions are the only plausible
 recovery mass, each gated. Falsifier: a disposition that cannot state
 its shape and next step for every skipped doc, or a promoted law whose
 mutant survives.
+
+Landed 2026-12-08: the disposition ledger (`DriftReport.skipped_docs`:
+cite + cause + next step per skipped doc; `skipped_causes` sums to
+skipped). The census partition now reads from the ledger directly:
+projector-scoped 668, no-cue 661, extract-scoped 77, fragment-main 33,
+blob-only 12, incomparable 3. Candidate-law recovery (items 2–3 above)
+remains gated and unbuilt.

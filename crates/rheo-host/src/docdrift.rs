@@ -40,6 +40,16 @@ pub struct DriftRefusal {
     pub reason: String,
 }
 
+/// One skipped doc's assessed disposition: why it abstained and its one
+/// next step. Every skipped doc carries one (100% assessed), so the
+/// skipped denominator is a ledger, not a bucket.
+#[derive(Clone, Debug)]
+pub struct SkippedDoc {
+    pub cite: String,
+    pub cause: &'static str,
+    pub next: &'static str,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DriftReport {
     pub proofs: Vec<DriftProof>,
@@ -50,11 +60,118 @@ pub struct DriftReport {
     pub skipped: usize,
     /// Why each skipped doc abstained, by named cause. Sums to `skipped`.
     pub skipped_causes: BTreeMap<&'static str, usize>,
+    /// Per-doc dispositions behind `skipped_causes`: one row per skipped
+    /// doc, with its citation and next step.
+    pub skipped_docs: Vec<SkippedDoc>,
 }
 
-fn skip(report: &mut DriftReport, cause: &'static str) {
+/// The one next step a skipped cause names. A cause with no lawful
+/// conversion says so; it never invents work.
+fn next_step(cause: &str) -> &'static str {
+    match cause {
+        "extract_fragment_main" => {
+            "candidate body-oracle explication (gated at 90% labelled precision)"
+        }
+        "extract_scoped_no_law" => {
+            "cross-document/body join candidate; otherwise correct other-subject abstention"
+        }
+        "blob_only" => "clause decomposition candidate (governing-clause trim)",
+        "incomparable_shapes" => "shape alignment candidate (guarded vs unguarded)",
+        "pred_no_body_predicate" => "locate the body's returned predicate",
+        "pred_incomparable" => "predicate-shape alignment candidate",
+        "no_doc_laws" => "state the law in decomposed guard/value form",
+        "no_cue_no_projection" => "state a finite clause with subject and verb",
+        "projector_scoped_no_law" => {
+            "correct abstention unless the subject matches the judged body after normalization"
+        }
+        "no_sentences" => "state a checkable sentence",
+        _ => "assess shape; no lawful conversion named",
+    }
+}
+
+fn skip(report: &mut DriftReport, cause: &'static str, cite: &str) {
     report.skipped += 1;
     *report.skipped_causes.entry(cause).or_default() += 1;
+    report.skipped_docs.push(SkippedDoc {
+        cite: cite.to_string(),
+        cause,
+        next: next_step(cause),
+    });
+}
+
+/// Why one sentence yields no claim: extraction engaged but its main is
+/// a fragment, extraction/projector engaged but scoping leaves no law,
+/// or no cue and no projection at all.
+fn sentence_no_claim_cause(
+    sentence: &str,
+    label: &str,
+    expected: Option<&str>,
+) -> &'static str {
+    let mut fell_through = false;
+    if let Some(forms) = verb_forms() {
+        let is_verb = |word: &str| forms.contains(word);
+        if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb) {
+            match extracted_spec(label, &ext, &is_verb) {
+                None => return "extract_fragment_main",
+                Some(mut spec) => {
+                    subject_scoped(&mut spec, expected);
+                    if laws_from_spec(&spec).is_empty() {
+                        fell_through = true;
+                    } else {
+                        return "unexpected_nodes";
+                    }
+                }
+            }
+        }
+    }
+    match rheo_reason::spec::project_prose(label, sentence) {
+        Ok(mut spec) => {
+            subject_scoped(&mut spec, expected);
+            if laws_from_spec(&spec).is_empty() {
+                if fell_through {
+                    "extract_scoped_no_law"
+                } else {
+                    "projector_scoped_no_law"
+                }
+            } else {
+                "unexpected_nodes"
+            }
+        }
+        Err(_) => {
+            if fell_through {
+                "extract_scoped_no_law"
+            } else {
+                "no_cue_no_projection"
+            }
+        }
+    }
+}
+
+/// The dominant subcause of a doc that yielded no claims, by sentence
+/// outcome (fragment-main outranks scoped-out outranks no-projection).
+fn doc_no_claims_subcause(doc: &str, label: &str, expected: Option<&str>) -> &'static str {
+    let sentences = spec_sentences(doc);
+    if sentences.is_empty() {
+        return "no_sentences";
+    }
+    let rank = |cause: &str| match cause {
+        "extract_fragment_main" => 0,
+        "extract_scoped_no_law" => 1,
+        "projector_scoped_no_law" => 2,
+        "no_cue_no_projection" => 3,
+        _ => 4,
+    };
+    let mut best: Option<&'static str> = None;
+    for sentence in &sentences {
+        let cause = sentence_no_claim_cause(sentence, label, expected);
+        if best.is_none_or(|current| rank(cause) < rank(current)) {
+            best = Some(cause);
+        }
+        if best == Some("extract_fragment_main") {
+            break;
+        }
+    }
+    best.unwrap_or("no_cue_no_projection")
 }
 
 /// A whole-sentence blob law: the body key is (most of) the sentence
@@ -422,6 +539,7 @@ fn body_laws(text: &str, name: &str) -> Option<Vec<CoreIR>> {
 /// Judge one doc's claims against a body's laws and returned predicate.
 /// Findings outrank refusals outrank proofs; incomparable shapes are
 /// counted skipped, never guessed. An empty claim set is out of scope.
+#[allow(clippy::too_many_arguments)]
 fn judge_claims(
     name: &str,
     doc_cite: &str,
@@ -429,10 +547,11 @@ fn judge_claims(
     claims: &[DocClaim],
     body_laws: &[CoreIR],
     body_pred: Option<&str>,
+    empty_cause: &'static str,
     report: &mut DriftReport,
 ) {
     if claims.is_empty() {
-        skip(report, "no_claims");
+        skip(report, empty_cause, doc_cite);
         return;
     }
     let mut law_nodes: Vec<CoreIR> = Vec::new();
@@ -541,7 +660,7 @@ fn judge_claims(
         } else {
             law_cause.or(pred_cause).unwrap_or("incomparable")
         };
-        skip(report, cause);
+        skip(report, cause, doc_cite);
     }
 }
 
@@ -613,8 +732,10 @@ pub fn report(dir: &Path) -> DriftReport {
         };
         let mut file_body: Vec<CoreIR> = Vec::new();
         for located in &fns {
-            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(&located.name));
+            let flat = located.doc.replace('\n', " ");
+            let claims = doc_claims(&flat, &located.doc_cite, Some(&located.name));
             if claims.is_empty() {
+                let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
                 judge_claims(
                     &located.name,
                     &located.doc_cite,
@@ -622,6 +743,7 @@ pub fn report(dir: &Path) -> DriftReport {
                     &claims,
                     &[],
                     None,
+                    cause,
                     &mut report,
                 );
                 continue;
@@ -637,6 +759,7 @@ pub fn report(dir: &Path) -> DriftReport {
                 &claims,
                 &body,
                 body_pred.as_deref(),
+                "no_claims",
                 &mut report,
             );
         }
@@ -650,8 +773,15 @@ pub fn report(dir: &Path) -> DriftReport {
                 }
             }
             let cite = format!("{}:1", path.display());
-            let claims = doc_claims(&doc.replace('\n', " "), &cite, path.file_stem().and_then(|s| s.to_str()));
-            judge_claims("(file)", &cite, &cite, &claims, &union, None, &mut report);
+            let flat = doc.replace('\n', " ");
+            let stem = path.file_stem().and_then(|stem| stem.to_str());
+            let claims = doc_claims(&flat, &cite, stem);
+            let empty_cause = if claims.is_empty() {
+                doc_no_claims_subcause(&flat, &cite, stem)
+            } else {
+                "no_claims"
+            };
+            judge_claims("(file)", &cite, &cite, &claims, &union, None, empty_cause, &mut report);
         }
     }
     report
@@ -890,6 +1020,7 @@ pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
                 &claims,
                 &body,
                 body_pred.as_ref().map(|(t, _)| t.as_str()),
+                "no_claims",
                 &mut probe,
             );
         }
@@ -1143,6 +1274,7 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
                     &claims,
                     &body,
                     body_pred.as_ref().map(|(t, _)| t.as_str()),
+                    "no_claims",
                     &mut probe,
                 );
             }
@@ -1288,119 +1420,4 @@ mod tests {
         assert_eq!(civil_from_days(19_000), (2022, 1, 8));
     }
 
-    #[test]
-    #[ignore = "corpus census: run with --ignored --nocapture"]
-    fn no_claims_subcause_census_on_crates() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("crates");
-        let forms = verb_forms().expect("lexicon required for census");
-        let is_verb = |word: &str| forms.contains(word);
-        let mut counts: std::collections::BTreeMap<&'static str, usize> =
-            std::collections::BTreeMap::new();
-        let mut examples: std::collections::BTreeMap<&'static str, Vec<String>> =
-            std::collections::BTreeMap::new();
-        let mut docs = 0usize;
-        let mut visit = |doc: &str, label: &str, expected: Option<&str>| {
-            let flat = doc.replace('\n', " ");
-            if !doc_claims(&flat, label, expected).is_empty() {
-                return;
-            }
-            docs += 1;
-            let sentences = spec_sentences(&flat);
-            let cause = if sentences.is_empty() {
-                "no_sentences"
-            } else {
-                let rank = |cause: &str| match cause {
-                    "extract_fragment_main" => 0,
-                    "extract_scoped_no_law" => 1,
-                    "projector_scoped_no_law" => 2,
-                    "no_cue_no_projection" => 3,
-                    _ => 4,
-                };
-                let mut best: Option<&'static str> = None;
-                for sentence in &sentences {
-                    let mut sentence_cause = "no_cue_no_projection";
-                    let mut fell_through = false;
-                    if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb) {
-                        match extracted_spec(label, &ext, &is_verb) {
-                            None => sentence_cause = "extract_fragment_main",
-                            Some(mut spec) => {
-                                subject_scoped(&mut spec, expected);
-                                if laws_from_spec(&spec).is_empty() {
-                                    fell_through = true;
-                                } else {
-                                    sentence_cause = "unexpected_nodes";
-                                }
-                            }
-                        }
-                    }
-                    if sentence_cause == "no_cue_no_projection" {
-                        match rheo_reason::spec::project_prose(label, sentence) {
-                            Ok(mut spec) => {
-                                subject_scoped(&mut spec, expected);
-                                sentence_cause = if laws_from_spec(&spec).is_empty() {
-                                    if fell_through {
-                                        "extract_scoped_no_law"
-                                    } else {
-                                        "projector_scoped_no_law"
-                                    }
-                                } else {
-                                    "unexpected_nodes"
-                                };
-                            }
-                            Err(_) => {
-                                if fell_through {
-                                    sentence_cause = "extract_scoped_no_law";
-                                }
-                            }
-                        }
-                    }
-                    if best.is_none_or(|current| rank(sentence_cause) < rank(current)) {
-                        best = Some(sentence_cause);
-                    }
-                    if best == Some("extract_fragment_main") {
-                        break;
-                    }
-                }
-                best.unwrap_or("no_sentences")
-            };
-            *counts.entry(cause).or_default() += 1;
-            let bucket = examples.entry(cause).or_default();
-            if bucket.len() < 3 {
-                let head: String = sentences
-                    .first()
-                    .map(|sentence| sentence.chars().take(120).collect())
-                    .unwrap_or_default();
-                bucket.push(format!("{label}: {head}"));
-            }
-        };
-        for located in rheo_read::contracts::locate(&root) {
-            visit(&located.doc, &located.doc_cite, Some(&located.name));
-        }
-        for path in rheo_read::contracts::rust_files(&root) {
-            if let Ok(text) = std::fs::read_to_string(&path)
-                && let Some(doc) = file_doc(&text)
-            {
-                let cite = format!("{}:1", path.display());
-                visit(
-                    &doc,
-                    &cite,
-                    path.file_stem().and_then(|stem| stem.to_str()),
-                );
-            }
-        }
-        let mut rows: Vec<(&str, usize)> = counts.iter().map(|(c, n)| (*c, *n)).collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        for (cause, count) in &rows {
-            eprintln!("SUBCENSUS {cause} {count}");
-            if let Some(bucket) = examples.get(cause) {
-                for example in bucket {
-                    eprintln!("SUBEXAMPLE {cause} {example}");
-                }
-            }
-        }
-        eprintln!("SUBCENSUS total_no_claims={docs}");
-        assert_eq!(counts.values().sum::<usize>(), docs);
-    }
 }

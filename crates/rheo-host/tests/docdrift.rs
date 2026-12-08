@@ -68,6 +68,11 @@ fn a_plain_description_is_skipped_and_counted() {
     assert!(report.findings.is_empty(), "{report:?}");
     assert!(report.refusals.is_empty(), "{report:?}");
     assert_eq!(report.skipped, 1, "{report:?}");
+    // The skipped doc carries an assessed disposition, not a bare count.
+    assert_eq!(report.skipped_docs.len(), 1, "{report:?}");
+    assert_eq!(report.skipped_causes.values().sum::<usize>(), 1, "{report:?}");
+    assert!(!report.skipped_docs[0].next.is_empty(), "{report:?}");
+    assert!(report.skipped_docs[0].cite.contains("lib.rs"), "{report:?}");
 }
 
 #[test]
@@ -279,4 +284,14 @@ fn skipped_cause_census_on_crates() {
         report.skipped,
         "cause partition must sum to skipped"
     );
+    assert_eq!(report.skipped_docs.len(), report.skipped, "one disposition per skipped doc");
+    assert!(
+        report.skipped_docs.iter().all(|doc| !doc.next.is_empty()),
+        "every disposition names a next step"
+    );
+    for (cause, _) in &rows {
+        if let Some(doc) = report.skipped_docs.iter().find(|doc| doc.cause == *cause) {
+            eprintln!("CENSUS-EXAMPLE {cause} {} -> {}", doc.cite, doc.next);
+        }
+    }
 }
