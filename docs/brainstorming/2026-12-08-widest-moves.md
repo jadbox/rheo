@@ -192,3 +192,19 @@ sentences) plus a minority of intact claims the extractor grammar
 refuses. Verdict: subdivision shipped in the classifier
 (`other_subcause`, dispositioned via `coverage_next`); the residual is
 a corpus-quality boundary, not a named law — recorded, not forced.
+
+## Second-book census (2026-12-08) — generality confirmed
+
+*The Undivided Universe* (8248 sentences): unparsed 3916 = no_verb 1196,
+no_terminal 807, other 579 (all subcauses), claim_copula_miss 381,
+claim_relation_refused 236, claim_no_shape_miss 163,
+claim_auxiliary_miss 88, claim_negative_miss 84, not_declarative 79 —
+same shape as 1984, no new class above 5%. The disposition partition
+generalizes; the residual is corpus-quality (OCR math prose), not a
+second-book surprise.
+
+Answer batch (2026-12-08): seven further attestations retained
+(total 8). Consumption 0/8: three bodies return Option/Result
+(outside predicate space), four return bool via single-binding bodies
+the comparator cannot read. The gate is honest; reachable consumption
+today is zero — recorded, not forced.
