@@ -296,8 +296,8 @@ pub(crate) fn function_name_in_source(source: &str) -> Option<String> {
                 None => break,
             }
         }
-        // `fn` (Rust), `func` (Go), `function` (TypeScript).
-        let Some(after) = ["fn ", "func ", "function "]
+        // `fn` (Rust), `func` (Go), `function` (TypeScript), `def` (Python).
+        let Some(after) = ["fn ", "func ", "function ", "def "]
             .iter()
             .find_map(|keyword| rest.strip_prefix(keyword))
         else {

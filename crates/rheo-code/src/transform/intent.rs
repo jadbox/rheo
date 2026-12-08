@@ -26,6 +26,13 @@ pub fn parse(text: &str) -> Result<TransformIntent, Refusal> {
     let find = unquote(left).ok_or_else(shape)?;
     let replace = unquote(right).ok_or_else(shape)?;
     let (path, write) = split_write(path.trim());
+    // A path with whitespace or quotes is not a path: the ` in ` that
+    // produced it came from inside the quoted replacement (a loop body's
+    // `for w in xs`), and this prompt belongs to the code planner, whose
+    // refusal must not be pre-empted by a misparse here.
+    if path.contains(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'') {
+        return Err(shape());
+    }
     let path = PathBuf::from(path);
     if path.as_os_str().is_empty() {
         return Err(shape());

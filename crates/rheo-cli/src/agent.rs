@@ -673,19 +673,26 @@ fn run_plan(
     // Existing tests are part of verification: an edit that compiles but
     // breaks the crate's own tests reverts (see below), unless the user
     // named their own test command, whose failure keeps the old contract.
-    let auto_test = request.test.is_none()
-        && request.verify
-        && execution.verified
-        && crate_has_tests(&verify_root(request, root));
+    let auto_command = if request.test.is_none() {
+        if crate_has_tests(&verify_root(request, root)) {
+            Some("cargo test --lib --tests".to_string())
+        } else if let Some(command) = ts_test_command(&verify_root(request, root)) {
+            Some(command)
+        } else if py_has_tests(&verify_root(request, root)) {
+            Some("python3 -m unittest discover".to_string())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let auto_test = auto_command.is_some() && request.verify && execution.verified;
     let behavior: Option<BehaviorOutcome> = if request.verify
         && execution.verified
         // `--lib --tests` skips doctests: rustdoc cannot create its temp
         // directory inside the read-only sandbox, and the compile gate
         // (`cargo check --tests`) already judged lib+integration targets.
-        && let Some(command) = request
-            .test
-            .as_deref()
-            .or(auto_test.then_some("cargo test --lib --tests"))
+        && let Some(command) = request.test.as_deref().or(auto_command.as_deref())
     {
         let mut host = CliHost::new(root, request.sandbox);
         match host.run_command(command) {
@@ -1184,6 +1191,58 @@ fn crate_has_tests(root: &Path) -> bool {
         false
     }
     walk(&root.join("tests"), 2) || walk(&root.join("src"), 4)
+}
+
+/// The package's own test script, when it is one simple command
+/// (`node --test`, `bun test`): the auto-test gate runs exactly what the
+/// project declares, and nothing with shell metacharacters in it.
+fn ts_test_command(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("package.json")).ok()?;
+    let at = text.find("\"test\"")?;
+    let rest = &text[at + 6..];
+    let rest = &rest[rest.find(':')? + 1..];
+    let rest = rest.trim_start().strip_prefix('"')?;
+    let script = &rest[..rest.find('"')?];
+    if script.is_empty()
+        || !script
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.' | '/' | ':' | '=' | '@' | '+'))
+    {
+        return None;
+    }
+    Some(script.to_string())
+}
+
+/// A `test_*.py` / `*_test.py` under the root (bounded walk, build and
+/// dependency directories skipped): the Python auto-test gate's evidence.
+fn py_has_tests(root: &Path) -> bool {
+    fn walk(dir: &Path, depth: usize) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if matches!(name.as_ref(), "target" | "node_modules" | ".git" | "__pycache__") {
+                continue;
+            }
+            if path.is_dir() {
+                if walk(&path, depth - 1) {
+                    return true;
+                }
+            } else if name.starts_with("test_") && name.ends_with(".py")
+                || name.ends_with("_test.py")
+            {
+                return true;
+            }
+        }
+        false
+    }
+    walk(root, 3)
 }
 
 /// The directory whose `cargo check` judges the edited file: the crate that

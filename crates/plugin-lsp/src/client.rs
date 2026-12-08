@@ -281,6 +281,17 @@ impl Session {
         let root = root
             .canonicalize()
             .map_err(|error| format!("{}: {error}", root.display()))?;
+        // A TypeScript session without a classic tsserver.js cannot start:
+        // name the remedy before spawning a server that will only refuse.
+        if profile.name == "typescript"
+            && std::env::var_os(profile.server_env).is_none()
+            && profile::tsserver_path(&root).is_none()
+        {
+            return Err(
+                "no usable `tsserver.js` found: TypeScript 7 ships none (its `tsgo` LSP is                  not yet compatible with this client); install `typescript@5` in the workspace                  or globally (`bun add -g typescript@5`), or set RHEO_TSSERVER to a tsserver.js"
+                    .to_string(),
+            );
+        }
         let bin = std::env::var(profile.server_env).unwrap_or_else(|_| profile.server.to_string());
         let mut child = Command::new(&bin)
             .args(profile.server_args)
@@ -446,11 +457,22 @@ impl Session {
                 Value::object(vec![("workDoneProgress", Value::Bool(true))]),
             ),
         ]);
+        let initialization_options = if self.profile.name == "typescript" {
+            match profile::tsserver_path(root) {
+                Some(path) => Value::object(vec![(
+                    "tsserver",
+                    Value::object(vec![("path", Value::String(path.display().to_string()))]),
+                )]),
+                None => Value::Object(BTreeMap::new()),
+            }
+        } else {
+            Value::Object(BTreeMap::new())
+        };
         let params = Value::object(vec![
             ("processId", Value::Number(std::process::id() as f64)),
             ("rootUri", Value::String(uri)),
             ("capabilities", capabilities),
-            ("initializationOptions", Value::Object(BTreeMap::new())),
+            ("initializationOptions", initialization_options),
         ]);
         self.request("initialize", params)?;
         Ok(())

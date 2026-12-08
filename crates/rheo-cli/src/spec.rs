@@ -64,6 +64,12 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     if is_definition_prompt(&common.prompt) {
         return Ok(None);
     }
+    // A prompt the file planner detects (replace/remove/move/rename over a
+    // named file) is the planner's: its quoted body may itself carry `in`
+    // clauses that look like document mentions to the spec resolver.
+    if plugin_lsp::detects(&common.prompt) {
+        return Ok(None);
+    }
     // A code verb over a named file (`explain stats.go:top`) is the code
     // path's, not a spec prompt: the file token is an artifact, never a
     // spec root to refuse on.

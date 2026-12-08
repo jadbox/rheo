@@ -1324,23 +1324,81 @@ fn quoted_span_with_index(text: &str) -> Option<(String, usize, usize)> {
 /// the prompt escape.
 fn unescape_quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut escaped = false;
-    for ch in text.chars() {
-        if escaped {
-            // A quoted source carries its layout as escapes, so a function
-            // keeps the lines it was written with.
-            out.push(match ch {
-                'n' => '\n',
-                't' => '\t',
-                'r' => '\r',
-                other => other,
-            });
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else {
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0usize;
+    let mut in_regex = false;
+    let mut in_class = false;
+    let mut last_significant: Option<char> = None;
+    while index < chars.len() {
+        let ch = chars[index];
+        if in_regex {
             out.push(ch);
+            if ch == '\\' && index + 1 < chars.len() {
+                out.push(chars[index + 1]);
+                index += 2;
+                continue;
+            }
+            match ch {
+                '[' => in_class = true,
+                ']' => in_class = false,
+                '/' if !in_class => in_regex = false,
+                _ => {}
+            }
+            index += 1;
+            continue;
         }
+        if ch == '\\' && index + 1 < chars.len() {
+            let next = chars[index + 1];
+            // Layout escapes and the quote's own escapes unescape; every
+            // other escape (a regex `\s`, `\d`, `\w`…) is the source's
+            // own spelling and is kept verbatim.
+            match next {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                'r' => out.push('\r'),
+                '"' | '\'' | '\\' => out.push(next),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+            if !next.is_whitespace() {
+                last_significant = Some(next);
+            }
+            index += 2;
+            continue;
+        }
+        if ch == '/' {
+            let last_word: String = out
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let starts = matches!(
+                last_significant,
+                None | Some(
+                    '=' | '(' | ',' | '[' | '!' | '&' | '|' | '?' | ';' | '{' | '}' | '+' | '-'
+                    | '*' | '%' | '<' | '>' | '~' | '^' | ':'
+                )
+            ) || matches!(
+                last_word.as_str(),
+                "return" | "typeof" | "case" | "do" | "else" | "in" | "of" | "yield" | "await"
+                    | "delete" | "void" | "instanceof" | "new"
+            );
+            let next = chars.get(index + 1);
+            if starts && next != Some(&'/') && next != Some(&'*') {
+                in_regex = true;
+                in_class = false;
+            }
+        }
+        out.push(ch);
+        if !ch.is_whitespace() {
+            last_significant = Some(ch);
+        }
+        index += 1;
     }
     out
 }
@@ -1667,6 +1725,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch");
         dir
+    }
+
+    #[test]
+    fn quoted_bodies_keep_regex_escapes_and_layout() {
+        // Layout escapes unescape; regex escapes inside a literal stay
+        // verbatim (`\s`, `\d`, `\r?\n` are the body's own spelling).
+        assert_eq!(
+            unescape_quoted(r#"def f(text):\n    return text.split(/\s+/).filter(Boolean).length"#),
+            "def f(text):\n    return text.split(/\\s+/).filter(Boolean).length"
+        );
+        assert_eq!(
+            unescape_quoted(r"text.split(/\r?\n/)"),
+            r"text.split(/\r?\n/)"
+        );
+        assert_eq!(unescape_quoted(r"a\tb"), "a\tb");
+        assert_eq!(unescape_quoted(r#"say \"hi\""#), "say \"hi\"");
     }
 
     #[test]

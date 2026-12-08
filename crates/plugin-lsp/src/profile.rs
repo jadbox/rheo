@@ -6,7 +6,7 @@
 //! infrastructure, not language logic: rheo learns a language's *code* from
 //! its book, and only binds the server binary and LSP `languageId` here.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy)]
 pub struct LanguageProfile {
@@ -80,6 +80,46 @@ pub const PYTHON: LanguageProfile = LanguageProfile {
     probe_indent: "    ",
     probe_close: "    pass",
 };
+
+/// A classic `tsserver.js` for `typescript-language-server`: TypeScript 7
+/// ships none (native `tsgo` instead), so the server needs an explicit
+/// `initializationOptions.tsserver.path`. Resolution, in order: the
+/// `$RHEO_TSSERVER` override, the workspace's own `typescript`, then a
+/// global install (Bun, then nvm, then prefix locations) — each validated
+/// by the file's existence, never by guessing a version.
+pub fn tsserver_path(root: &Path) -> Option<PathBuf> {
+    fn checked(path: PathBuf) -> Option<PathBuf> {
+        path.is_file().then_some(path)
+    }
+    if let Some(path) = std::env::var_os("RHEO_TSSERVER").and_then(|path| checked(PathBuf::from(path))) {
+        return Some(path);
+    }
+    if let Some(found) = checked(root.join("node_modules/typescript/lib/tsserver.js")) {
+        return Some(found);
+    }
+    let home = std::env::var_os("HOME")?;
+    let home = PathBuf::from(home);
+    if let Some(found) = checked(
+        home.join(".bun/install/global/node_modules/typescript/lib/tsserver.js"),
+    ) {
+        return Some(found);
+    }
+    let nvm_versions = home.join(".nvm/versions/node");
+    let mut globals: Vec<PathBuf> = std::fs::read_dir(&nvm_versions)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join("lib/node_modules/typescript/lib/tsserver.js"))
+        .filter(|path| path.is_file())
+        .collect();
+    globals.sort();
+    if let Some(found) = globals.pop() {
+        return Some(found);
+    }
+    checked(PathBuf::from(
+        "/usr/local/lib/node_modules/typescript/lib/tsserver.js",
+    ))
+    .or_else(|| checked(PathBuf::from("/usr/lib/node_modules/typescript/lib/tsserver.js")))
+}
 
 pub const TYPESCRIPT: LanguageProfile = LanguageProfile {
     name: "typescript",
