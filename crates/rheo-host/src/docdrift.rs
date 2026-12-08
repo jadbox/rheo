@@ -1960,12 +1960,16 @@ mod tests {
             .filter(|word| word.len() >= 4 && word != &name.to_ascii_lowercase())
             .collect();
         impact.iter().filter(|cite| cite.kind == "call").any(|cite| {
-            // Strip the fn name call itself; remaining words must state
-            // part of the condition.
+            // Strict form (labelled sample 2026-12-08): a caller line
+            // grounds only when at least two condition content words
+            // appear in it beyond the fn name — single-word echoes are
+            // coincidences (name/argument mentions dominate the sample).
             let line = cite.detail.to_ascii_lowercase();
             cond_words
                 .iter()
-                .any(|word| line.contains(word.as_str()))
+                .filter(|word| line.contains(word.as_str()))
+                .count()
+                >= 2
         })
     }
 
