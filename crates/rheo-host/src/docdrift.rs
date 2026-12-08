@@ -90,6 +90,29 @@ fn next_step(cause: &str) -> &'static str {
     }
 }
 
+/// A typed clarification prompt for one candidate disposition. The
+/// answer, when given, is retained only as user-attested provenance —
+/// an oracle statement about the doc's intent, never an observed fact
+/// and never re-projected as a claim.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClarificationPrompt {
+    pub cite: String,
+    pub cause: &'static str,
+    /// `"lookup"` | `"probe"` | `"question"` (the engine's `Action` kinds)
+    pub kind: &'static str,
+    pub prompt: String,
+}
+
+/// An answer to one clarification prompt, retained as provenance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClarificationAnswer {
+    pub cite: String,
+    pub cause: &'static str,
+    pub kind: &'static str,
+    pub text: String,
+    pub provenance: &'static str,
+}
+
 impl DriftReport {
     /// The recoverable candidate queue: dispositions whose next step names
     /// a candidate law, join, or alignment (never correct abstentions).
@@ -111,6 +134,74 @@ impl DriftReport {
             })
             .collect()
     }
+}
+
+/// The typed clarification kind for a candidate cause: fragment mains
+/// and scoped extractions ask the author (question); blobs and shape
+/// mismatches resolve in the cited source (lookup); predicate-shape
+/// candidates are deterministic probes where the body allows.
+fn clarification_kind(cause: &str) -> &'static str {
+    match cause {
+        "extract_fragment_main" | "extract_scoped_no_law" => "question",
+        "blob_only" | "incomparable_shapes" => "lookup",
+        "pred_incomparable" | "no_doc_laws" => "probe",
+        _ => "question",
+    }
+}
+
+/// One clarification prompt per candidate doc: the cheapest typed step
+/// that could resolve its disposition, stated exactly.
+pub fn clarification_prompts(report: &DriftReport) -> Vec<ClarificationPrompt> {
+    report
+        .candidate_docs()
+        .iter()
+        .map(|doc| {
+            let kind = clarification_kind(doc.cause);
+            let prompt = match kind {
+                "lookup" => format!(
+                    "Look up the cited source at {}: state the decomposed guard/value for this doc.",
+                    doc.cite
+                ),
+                "probe" => format!(
+                    "Probe the body cited at {}: deterministic predicate comparison for this doc.",
+                    doc.cite
+                ),
+                _ => format!(
+                    "Question: at {}, what condition does this doc state ({}; role {})?",
+                    doc.cite, doc.cause, doc.role
+                ),
+            };
+            ClarificationPrompt {
+                cite: doc.cite.clone(),
+                cause: doc.cause,
+                kind,
+                prompt,
+            }
+        })
+        .collect()
+}
+
+/// Retain answers to clarification prompts as user-attested provenance.
+/// The kind/cause are taken from the prompt, never from answer text, so
+/// an answer cannot reclassify itself into a proof.
+pub fn retain_clarification_answers(
+    prompts: &[ClarificationPrompt],
+    answers: &[(String, String)],
+) -> Vec<ClarificationAnswer> {
+    answers
+        .iter()
+        .filter_map(|(cite, text)| {
+            let prompt = prompts.iter().find(|prompt| &prompt.cite == cite)?;
+            let text = text.trim();
+            (!text.is_empty()).then(|| ClarificationAnswer {
+                cite: prompt.cite.clone(),
+                cause: prompt.cause,
+                kind: prompt.kind,
+                text: text.to_string(),
+                provenance: "user_attested",
+            })
+        })
+        .collect()
 }
 
 fn skip(report: &mut DriftReport, cause: &'static str, role: &'static str, cite: &str) {
@@ -1782,6 +1873,33 @@ mod tests {
         }
         eprintln!("SEM-TOTAL docs={} ge_half={ge_half}", rows.len());
         assert!(!rows.is_empty(), "expected fragment/scoped fn docs");
+    }
+
+    #[test]
+    fn clarification_prompts_are_typed_and_answers_stay_provenance() {
+        let mut report = DriftReport::default();
+        skip(&mut report, "extract_fragment_main", "fragment", "a.rs:1");
+        skip(&mut report, "blob_only", "claim_bearing", "b.rs:1");
+        skip(&mut report, "no_cue_no_projection", "fragment", "c.rs:1");
+        let prompts = clarification_prompts(&report);
+        assert_eq!(prompts.len(), 2, "{report:?}");
+        assert_eq!(prompts[0].kind, "question", "{prompts:?}");
+        assert!(prompts[0].prompt.contains("a.rs:1"), "{prompts:?}");
+        assert_eq!(prompts[1].kind, "lookup", "{prompts:?}");
+        // Answers retain provenance and cannot self-classify: even a
+        // confident answer stays user_attested with the prompt's cause.
+        let retained = retain_clarification_answers(
+            &prompts,
+            &[
+                ("a.rs:1".to_string(), "when the prompt asks to apply edits".to_string()),
+                ("unknown.rs:9".to_string(), "ignore me".to_string()),
+                ("b.rs:1".to_string(), "  ".to_string()),
+            ],
+        );
+        assert_eq!(retained.len(), 1, "{retained:?}");
+        assert_eq!(retained[0].provenance, "user_attested");
+        assert_eq!(retained[0].cause, "extract_fragment_main");
+        assert_eq!(retained[0].kind, "question");
     }
 
     #[test]

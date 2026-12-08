@@ -326,6 +326,12 @@ fn report_json(dir: &Path) -> Result<(), String> {
         "refused": proposal.refused,
     });
     let drift = rheo_host::docdrift::report(dir);
+    let clarification_prompts = rheo_host::docdrift::clarification_prompts(&drift);
+    let mut clarifications_by_kind: std::collections::BTreeMap<&str, usize> =
+        std::collections::BTreeMap::new();
+    for prompt in &clarification_prompts {
+        *clarifications_by_kind.entry(prompt.kind).or_default() += 1;
+    }
     json["denominators"] = serde_json::json!({
         "contracts": {
             "proven": contract_report.proofs.len(),
@@ -341,6 +347,10 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "skipped": drift.skipped,
             "skipped_causes": drift.skipped_causes,
             "candidates": drift.candidate_docs().len(),
+            "clarifications": {
+                "prompts": clarification_prompts.len(),
+                "by_kind": clarifications_by_kind,
+            },
         },
     });
     println!(
