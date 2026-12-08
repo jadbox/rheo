@@ -56,8 +56,7 @@ mod tests {
             return None;
         }
         Some(
-            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir()))
-                .expect("wordnet"),
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet"),
         )
     }
 
@@ -74,8 +73,7 @@ mod tests {
                 .any(|alias| alias.from == "dog" && alias.to == "mammal"),
             "{aliases:?}"
         );
-        let pack =
-            bootstrap_aliases("taxonomy", "taxonomy.md", text, &wordnet).expect("a pack");
+        let pack = bootstrap_aliases("taxonomy", "taxonomy.md", text, &wordnet).expect("a pack");
         assert!(pack.check());
         let knowledge = rheo_reason::evaluate(&pack.program().expect("program")).expect("eval");
         let query =

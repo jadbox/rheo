@@ -370,9 +370,8 @@ fn an_adjective_syllogism_instantiates_the_property() {
         )
         .expect("compact")
     };
-    let report = run(
-        "All men are mortal.\n\nSocrates is a man.\n\nTherefore, Socrates is mortal.\n",
-    );
+    let report =
+        run("All men are mortal.\n\nSocrates is a man.\n\nTherefore, Socrates is mortal.\n");
     let edge = report
         .entailments
         .iter()
@@ -419,9 +418,8 @@ fn an_adjective_syllogism_instantiates_the_property() {
 
     // A stated collective is refused by the distributivity guard by name: no
     // edge, no cut, and the conclusion stays in the render.
-    let collective = run(
-        "All men are numerous.\n\nSocrates is a man.\n\nTherefore, Socrates is numerous.\n",
-    );
+    let collective =
+        run("All men are numerous.\n\nSocrates is a man.\n\nTherefore, Socrates is numerous.\n");
     assert!(
         collective
             .entailments
@@ -439,7 +437,6 @@ fn an_adjective_syllogism_instantiates_the_property() {
         "{:?}",
         collective.compacted_text
     );
-
 }
 
 #[test]
@@ -481,8 +478,11 @@ fn an_inflected_rule_inherits_to_its_instance_and_is_cut() {
         report.entailments
     );
     assert!(
-        report.cuts.iter().any(|cut| cut.class == SentenceClass::Entailed
-            && cut.sentence.contains("Willard wears a funny hat")),
+        report
+            .cuts
+            .iter()
+            .any(|cut| cut.class == SentenceClass::Entailed
+                && cut.sentence.contains("Willard wears a funny hat")),
         "{:?}",
         report.cuts
     );

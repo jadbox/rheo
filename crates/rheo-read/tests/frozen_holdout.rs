@@ -9,12 +9,14 @@ use std::path::PathBuf;
 const TEXT: &str = "A widget is a device.\nA gadget is a widget.\nThe rotor is a part of the gadget and is therefore a component.\nThe left valve is open.\nThe left valve is not open.\nThis may perhaps be true.\nA quiet plan\n";
 
 fn wordnet() -> Option<WordNet> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 #[test]

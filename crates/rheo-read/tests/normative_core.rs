@@ -21,7 +21,9 @@ fn wordnet() -> Option<WordNet> {
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 #[test]
@@ -67,7 +69,14 @@ fn a_normative_section_reports_its_core_and_partition() {
             .coverage
             .iter()
             .filter(|count| count.sentences > 0)
-            .map(|count| format!("{}={}/{}", count.cause.label(), count.sentences, count.chars))
+            .map(|count| {
+                format!(
+                    "{}={}/{}",
+                    count.cause.label(),
+                    count.sentences,
+                    count.chars
+                )
+            })
             .collect();
         println!(
             "S3.2 {name}: total={} essential={} admitted={admitted} entailed={entailed} roots={roots} coverage={coverage:.2}bps contradictions={contradictions} causes=[{}]",
@@ -76,7 +85,11 @@ fn a_normative_section_reports_its_core_and_partition() {
             causes.join(", ")
         );
         assert_eq!(contradictions, 0, "{name} reports a false contradiction");
-        assert_eq!(core["udr"].as_f64(), Some(0.0), "{name} dropped a non-entailed claim");
+        assert_eq!(
+            core["udr"].as_f64(),
+            Some(0.0),
+            "{name} dropped a non-entailed claim"
+        );
         // The section states its own conclusions with "therefore"; the local
         // sentence-conclusion law marks them. A different count is a new
         // measurement, not a silent widening.

@@ -1141,7 +1141,6 @@ pub fn check_structural(
     })
 }
 
-
 fn clean_policy_line(line: &str) -> String {
     line.trim()
         .trim_start_matches('>')
@@ -4001,7 +4000,9 @@ fn near_pairs(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, 
 }
 
 #[cfg(test)]
-fn near_pairs_naive(rows: &[(usize, String, BTreeSet<String>)]) -> Vec<(usize, usize, usize, usize)> {
+fn near_pairs_naive(
+    rows: &[(usize, String, BTreeSet<String>)],
+) -> Vec<(usize, usize, usize, usize)> {
     let mut pairs = Vec::new();
     for i in 0..rows.len() {
         for j in i + 1..rows.len() {
@@ -4124,7 +4125,10 @@ fn verify_with_base(
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
     let after_lp = plugin_lp::prose::audit(&after_norm);
     if profile {
-        eprintln!("  verify after (index+graph+audit): {} ms", lap.elapsed().as_millis());
+        eprintln!(
+            "  verify after (index+graph+audit): {} ms",
+            lap.elapsed().as_millis()
+        );
     }
 
     let after_claims = admitted_claim_keys(&after_graph);
@@ -5220,15 +5224,16 @@ fn compact_prose_inner(
     };
     if knowledge.is_none()
         && let Ok(reply) = consistency::check(
-        "weed",
-        Some(&slice_text),
-        &check_scope,
-        wordnet,
-        roster,
-        ConsistencyKind::List,
-    ) && let Verdict::Consistency {
-        pairs, temporal, ..
-    } = reply.verdict
+            "weed",
+            Some(&slice_text),
+            &check_scope,
+            wordnet,
+            roster,
+            ConsistencyKind::List,
+        )
+        && let Verdict::Consistency {
+            pairs, temporal, ..
+        } = reply.verdict
     {
         for p in pairs {
             // A revision candidate is a later value of one functional relation,
@@ -5276,12 +5281,16 @@ fn compact_prose_inner(
             });
         }
     }
-    for finding in knowledge.map(|knowledge| &knowledge.weed).into_iter().flatten() {
+    for finding in knowledge
+        .map(|knowledge| &knowledge.weed)
+        .into_iter()
+        .flatten()
+    {
         weed_findings.push(finding.clone());
     }
     if knowledge.is_none() {
-    for finding in &lp_audit.findings {
-        match finding {
+        for finding in &lp_audit.findings {
+            match finding {
             plugin_lp::prose::Finding::DimensionError {
                 section,
                 sentence,
@@ -5320,7 +5329,7 @@ fn compact_prose_inner(
                 })
             }
         }
-    }
+        }
     }
 
     let build_render = |spans: &[(usize, (usize, usize), SentenceClass)],
@@ -5360,7 +5369,10 @@ fn compact_prose_inner(
     let near_start = std::time::Instant::now();
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
     if profile {
-        eprintln!("profile near duplicates: {} ms", near_start.elapsed().as_millis());
+        eprintln!(
+            "profile near duplicates: {} ms",
+            near_start.elapsed().as_millis()
+        );
     }
 
     let lossless_keep = |_: usize, class: SentenceClass| {
@@ -5370,8 +5382,7 @@ fn compact_prose_inner(
         )
     };
     let mut emitted = build_render(&span_index, &lossless_keep);
-    let mut inv =
-        verify_with_base(&base, &emitted, wordnet, roster, &allowed);
+    let mut inv = verify_with_base(&base, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
         // Retain pruned sentences that supply entity mentions needed to keep
         // attested event roles admitted in the rebuilt index.
@@ -5493,8 +5504,7 @@ fn compact_prose_inner(
         }
         if changed {
             emitted = build_render(&span_index, &lossless_keep);
-            inv =
-                verify_with_base(&base, &emitted, wordnet, roster, &allowed);
+            inv = verify_with_base(&base, &emitted, wordnet, roster, &allowed);
         }
     }
     // A cut is verified per sentence: keep every entailed cut whose own render
@@ -5506,8 +5516,7 @@ fn compact_prose_inner(
         sentences[index].class = SentenceClass::Entailed;
         span_index[index].2 = SentenceClass::Entailed;
         let trial = build_render(&span_index, &lossless_keep);
-        let trial_inv =
-            verify_with_base(&base, &trial, wordnet, roster, &allowed);
+        let trial_inv = verify_with_base(&base, &trial, wordnet, roster, &allowed);
         if trial_inv.sound {
             sentences[index].reason = reason;
             sentences[index].first_page = first_page;
@@ -6312,8 +6321,8 @@ fn mark_pronoun_stated(
     };
     for derivation in derivations.iter_mut().filter(|d| !d.stated) {
         let base = rheo_reason::spec::condition_key(&derivation.consequent);
-        let resolved = resolve(&derivation.consequent)
-            .map(|text| rheo_reason::spec::condition_key(&text));
+        let resolved =
+            resolve(&derivation.consequent).map(|text| rheo_reason::spec::condition_key(&text));
         let stated = conclusions.iter().any(|(raw, key)| {
             *key == base
                 || resolved.as_deref() == Some(key.as_str())
@@ -6365,7 +6374,10 @@ mod tests {
         slow.sort();
         let only_fast: Vec<_> = fast.iter().filter(|pair| !slow.contains(pair)).collect();
         let only_slow: Vec<_> = slow.iter().filter(|pair| !fast.contains(pair)).collect();
-        assert!(only_fast.is_empty() && only_slow.is_empty(), "fast-only {only_fast:?} slow-only {only_slow:?}");
+        assert!(
+            only_fast.is_empty() && only_slow.is_empty(),
+            "fast-only {only_fast:?} slow-only {only_slow:?}"
+        );
         assert!(!fast.is_empty());
     }
 
@@ -6585,8 +6597,11 @@ mod tests {
         // CLI/host's, and the reader refuses with a concrete next.
         let moved = check_structural(&policy, &dir, true).expect("public");
         assert!(
-            moved.refused.iter().any(|(predicate, detail)| predicate == "public_tested"
-                && detail.contains("rheo report")),
+            moved
+                .refused
+                .iter()
+                .any(|(predicate, detail)| predicate == "public_tested"
+                    && detail.contains("rheo report")),
             "{moved:?}"
         );
         assert!(
@@ -6743,7 +6758,7 @@ mod tests {
                 + report.unparsed_count
         );
     }
-#[test]
+    #[test]
     fn essence_prefers_definitions_lead_and_normative_sentences() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../training/lexicons/wordnet-3.1/dict");

@@ -2,7 +2,8 @@
 //! each scoped by its guard.
 
 use rheo_read::query::prose::{
-    DeclaredInput, ScopeEntry, claim_pack, claim_pack_scope, claim_pack_with_declared, read_document,
+    DeclaredInput, ScopeEntry, claim_pack, claim_pack_scope, claim_pack_with_declared,
+    read_document,
 };
 
 fn is(word: &str) -> bool {
@@ -154,7 +155,11 @@ fn a_shared_content_key_enters_one_scope_pack_once() {
         },
     ];
     let pack = claim_pack_scope(&entries, &is, &[]);
-    assert_eq!(pack.signed_claims(), 1, "the shared content key enters once");
+    assert_eq!(
+        pack.signed_claims(),
+        1,
+        "the shared content key enters once"
+    );
 
     let declared = vec![DeclaredInput {
         subject: "door".to_string(),

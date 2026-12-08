@@ -6,12 +6,14 @@ use rheo_reason::domain_pack::{Alias, DomainPack};
 use std::path::PathBuf;
 
 fn wordnet() -> Option<WordNet> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 fn pack() -> DomainPack {
@@ -33,8 +35,8 @@ fn a_pack_alias_is_a_premise_for_a_document_claim() {
         return;
     };
     let text = "A widget is a gadget.\nA widget is a device.";
-    let bare = compact_prose(text, &wordnet, None, CompactOptions::default())
-        .expect("the bare report");
+    let bare =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("the bare report");
     assert_eq!(
         bare.entailments
             .iter()

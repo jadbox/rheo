@@ -917,7 +917,12 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.pack_mode = true;
                 index += 1;
             }
-            "--declare" => declares.push(value(args, &mut index, "--declare", "subject|predicate|polarity|modality|turn")?),
+            "--declare" => declares.push(value(
+                args,
+                &mut index,
+                "--declare",
+                "subject|predicate|polarity|modality|turn",
+            )?),
             "--span-cut" => {
                 options.span_cut_mode = true;
                 index += 1;
@@ -1064,13 +1069,8 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
     let cache_dir = cache
         .map(std::path::PathBuf::from)
         .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
-    let ledger = rheo_read::ask_ledger::load_or_build(
-        text,
-        roster,
-        None,
-        Path::new(&wordnet),
-        &cache_dir,
-    )?;
+    let ledger =
+        rheo_read::ask_ledger::load_or_build(text, roster, None, Path::new(&wordnet), &cache_dir)?;
     let graph = ledger.graph;
     let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
     if let Some(path) = &cert {
@@ -1168,13 +1168,8 @@ fn load_ask_document(
         Some(path) => Some(rheo_read::states::States::load(Path::new(path))?),
         None => None,
     };
-    let ledger = rheo_read::ask_ledger::load_or_build(
-        text,
-        roster,
-        states,
-        Path::new(wordnet),
-        &cache_dir,
-    )?;
+    let ledger =
+        rheo_read::ask_ledger::load_or_build(text, roster, states, Path::new(wordnet), &cache_dir)?;
     if let Some(reason) = &ledger.miss_reason {
         eprintln!("ledger: rebuild ({reason})");
     }
@@ -2078,10 +2073,7 @@ fn run_compact(
         eprintln!("ledger: {state}");
     }
     if cache_dir.is_some() && !slice {
-        eprintln!(
-            "knowledge: {}",
-            if cached { "cached" } else { "rebuilt" }
-        );
+        eprintln!("knowledge: {}", if cached { "cached" } else { "rebuilt" });
     }
     if json {
         println!(

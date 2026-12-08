@@ -11,7 +11,10 @@ fn a_negative_disjunction_derives_the_destructive_dilemma() {
     let doc = read_document("doc", text, &is_verb);
     let derived = destructive_dilemma_in(&doc.specs, |a, b| doc.same_block(a, b));
     assert_eq!(derived.len(), 1, "{derived:?}");
-    assert_eq!(derived[0].consequent, "not the sky is dark or not the game is on");
+    assert_eq!(
+        derived[0].consequent,
+        "not the sky is dark or not the game is on"
+    );
     assert_eq!(derived[0].extra_spans.len(), 1);
     assert_eq!(derived[0].rule, "destructive dilemma");
 }

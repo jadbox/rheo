@@ -360,7 +360,8 @@ mod tests {
 
     #[test]
     fn the_cue_and_two_code_spans_are_both_required() {
-        let text = "* `a != b` is the same as `!(a == b)`\nA plain sentence.\n* `a` is the same as\n";
+        let text =
+            "* `a != b` is the same as `!(a == b)`\nA plain sentence.\n* `a` is the same as\n";
         assert_eq!(
             equivalences("bool.md", text),
             vec![Equivalence {

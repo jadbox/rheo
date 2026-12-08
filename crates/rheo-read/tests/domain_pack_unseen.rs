@@ -15,7 +15,9 @@ fn wordnet() -> Option<WordNet> {
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 fn hiley() -> Option<String> {
@@ -50,8 +52,8 @@ fn two_unseen_domains_bootstrap_through_one_pack_law() {
                 .all(|alias| !(alias.from == "groupoid" && alias.to == "category")),
             "a qualified definition became a clean alias"
         );
-        let pack = bootstrap_aliases("hiley", "hiley.txt", &text, &wordnet)
-            .expect("the Clifford pack");
+        let pack =
+            bootstrap_aliases("hiley", "hiley.txt", &text, &wordnet).expect("the Clifford pack");
         assert!(pack.check());
         assert_eq!(
             DomainPack::parse(&pack.to_text()).expect("round trip"),
@@ -84,8 +86,7 @@ fn two_unseen_domains_bootstrap_through_one_pack_law() {
         let doc = "The wall is a surface.\nThe wall is a distinction.";
         let opts = CompactOptions::default();
         let bare = compact_prose(doc, &wordnet, None, opts.clone()).expect("bare");
-        let fed = compact_prose_with_pack(doc, &wordnet, None, opts, Some(&pack))
-            .expect("fed");
+        let fed = compact_prose_with_pack(doc, &wordnet, None, opts, Some(&pack)).expect("fed");
         let chains = |report: &rheo_read::ops::CompactReport| {
             report
                 .entailments

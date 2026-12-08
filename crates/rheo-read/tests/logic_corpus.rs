@@ -54,13 +54,15 @@ fn the_forallx_arguments_derive_the_valid_forms() {
     // asserted conclusion.
     let asserting = |d: &Derivation| matches!(d.rule, "modus ponens" | "modus tollens");
     assert!(
-        !derived.iter().any(|d| asserting(d)
-            && d.consequent.to_lowercase().contains("lincoln will not die")),
+        !derived
+            .iter()
+            .any(|d| asserting(d) && d.consequent.to_lowercase().contains("lincoln will not die")),
         "denying the antecedent derived: {derived:?}"
     );
     assert!(
-        !derived.iter().any(|d| asserting(d)
-            && d.consequent.to_lowercase().contains("the driver did it")),
+        !derived
+            .iter()
+            .any(|d| asserting(d) && d.consequent.to_lowercase().contains("the driver did it")),
         "affirming the consequent derived: {derived:?}"
     );
     // The two forallx disjunctions are elliptical (`Either the butler or the

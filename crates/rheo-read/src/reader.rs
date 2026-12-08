@@ -733,8 +733,14 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
         }
         if matches!(ch, '.' | '!' | '?') {
             let before = &text[start..index];
-            let paren_at = stack.iter().find(|(open, _)| *open == '(').map(|(_, at)| *at);
-            let bracket_at = stack.iter().find(|(open, _)| *open == '[').map(|(_, at)| *at);
+            let paren_at = stack
+                .iter()
+                .find(|(open, _)| *open == '(')
+                .map(|(_, at)| *at);
+            let bracket_at = stack
+                .iter()
+                .find(|(open, _)| *open == '[')
+                .map(|(_, at)| *at);
             // Entry brackets open right after the headword (and any
             // pronunciation group), before any finite verb: a bracket deep
             // in a prose sentence is editorial matter, not an etymology.
@@ -750,11 +756,8 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
             // one`) is list furniture, not a sentence end. The bracket
             // requirement keeps prose enumerations (`Figure 1. Shows`)
             // splitting as before.
-            let enumeration = before
-                .split_whitespace()
-                .last()
-                .is_some_and(|token| {
-                    token.len() == 1
+            let enumeration = before.split_whitespace().last().is_some_and(|token| {
+                token.len() == 1
                         && token.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
                         // A token hard against `(` is an equation reference
                         // (`(4.1) ...`), not a sense enumeration.
@@ -767,24 +770,21 @@ fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, u
                             Some(']') | Some(')') => true,
                             Some(_) => false,
                         }
-                })
-                && before.contains(['(', '[']);
-            let suppressed = entry_bracket || enumeration
+            }) && before.contains(['(', '[']);
+            let suppressed = entry_bracket
+                || enumeration
                 || paren_at.is_some_and(|at| {
                     index - at <= 200 && crate::patterns::dictionary_head_only(&text[start..at])
                 })
-                || before
-                    .split_whitespace()
-                    .last()
-                    .is_some_and(|token| {
-                        let entry_head = before
-                            .find('(')
-                            .is_some_and(|at| crate::patterns::dictionary_head_only(&before[..at]))
-                            || crate::patterns::dictionary_head_only(before);
-                        entry_head
-                            && crate::patterns::DICTIONARY_POS
-                                .contains(&token.to_ascii_lowercase().as_str())
-                    });
+                || before.split_whitespace().last().is_some_and(|token| {
+                    let entry_head = before
+                        .find('(')
+                        .is_some_and(|at| crate::patterns::dictionary_head_only(&before[..at]))
+                        || crate::patterns::dictionary_head_only(before);
+                    entry_head
+                        && crate::patterns::DICTIONARY_POS
+                            .contains(&token.to_ascii_lowercase().as_str())
+                });
 
             if suppressed {
                 index += ch.len_utf8();
@@ -1222,5 +1222,4 @@ mod tests {
             "{sentences:?}"
         );
     }
-
 }

@@ -4,9 +4,7 @@
 use std::path::Path;
 
 fn source(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name);
     std::fs::read_to_string(path).expect(name)
 }
 

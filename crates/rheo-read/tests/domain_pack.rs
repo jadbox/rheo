@@ -14,7 +14,9 @@ fn wordnet() -> Option<WordNet> {
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 #[test]
@@ -32,11 +34,7 @@ fn two_prose_domains_bootstrap_the_same_pack_law() {
         };
         let pack = bootstrap_aliases(name, file, &text, &wordnet).expect("a pack");
         let aliases = aliases(file, &text, &wordnet);
-        println!(
-            "{name}: aliases={} hash={:016x}",
-            aliases.len(),
-            pack.hash
-        );
+        println!("{name}: aliases={} hash={:016x}", aliases.len(), pack.hash);
         assert!(
             aliases.len() >= 2,
             "{name} has no definitional aliases: {aliases:?}"
@@ -46,10 +44,8 @@ fn two_prose_domains_bootstrap_the_same_pack_law() {
         assert_eq!(parsed, pack);
         let knowledge = rheo_reason::evaluate(&pack.program().expect("program")).expect("eval");
         let first = &aliases[0];
-        let query = rheo_reason::GroundAtom::new(
-            "is_a",
-            vec![first.from.clone(), first.to.clone()],
-        );
+        let query =
+            rheo_reason::GroundAtom::new("is_a", vec![first.from.clone(), first.to.clone()]);
         assert!(
             matches!(knowledge.answer(&query), rheo_reason::Answer::Proven { .. }),
             "{name}: {} is not proven",

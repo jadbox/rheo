@@ -174,13 +174,19 @@ pub fn check(
         .at(scope.clone()));
     }
     if profile {
-        eprintln!("    consistency read: {} ms", read_start.elapsed().as_millis());
+        eprintln!(
+            "    consistency read: {} ms",
+            read_start.elapsed().as_millis()
+        );
     }
     let discover_start = std::time::Instant::now();
     let groups = crate::exclusive::discover(document);
     let functional = crate::functions::discover(document);
     if profile {
-        eprintln!("    consistency discover: {} ms", discover_start.elapsed().as_millis());
+        eprintln!(
+            "    consistency discover: {} ms",
+            discover_start.elapsed().as_millis()
+        );
     }
     let analyze_start = std::time::Instant::now();
     let (pairs, temporal, contrasts) = analyze(
@@ -192,7 +198,10 @@ pub fn check(
         &functional,
     );
     if profile {
-        eprintln!("    consistency analyze: {} ms", analyze_start.elapsed().as_millis());
+        eprintln!(
+            "    consistency analyze: {} ms",
+            analyze_start.elapsed().as_millis()
+        );
     }
     let numeric_start = std::time::Instant::now();
     let pair_count = pairs.len();
@@ -203,7 +212,10 @@ pub fn check(
     numeric.extend(event_date_conflicts(document, &scope, &aliases));
     let numeric_count = numeric.len();
     if profile {
-        eprintln!("    consistency numeric: {} ms", numeric_start.elapsed().as_millis());
+        eprintln!(
+            "    consistency numeric: {} ms",
+            numeric_start.elapsed().as_millis()
+        );
     }
     let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
@@ -3191,47 +3203,50 @@ fn polarity_pairs(
     candidates.sort_unstable();
     let mut emitted: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
     for &(left, right) in &candidates {
-            let (affirmed, denied) = (&facts[left], &facts[right]);
-            if !affirmed.polarity
-                || !denied.polarity
-                || !same_entity(&affirmed.subject, &denied.subject)
-                || !(wordnet
-                    .states()
-                    .complementary(&affirmed.state, &denied.state)
-                    || wordnet.states().same_group(&affirmed.state, &denied.state)
-                    || groups
-                        .iter()
-                        .any(|group| group.contains(&affirmed.state, &denied.state)))
-                || !overlap(affirmed.year, denied.year)
-                || !same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
-                || !same_option(&affirmed.quantifier, &denied.quantifier)
-                || !same_option(&affirmed.class_scope, &denied.class_scope)
-            {
-                continue;
-            }
-            let key = if affirmed.state <= denied.state {
-                (
-                    affirmed.subject.as_str(),
-                    affirmed.state.as_str(),
-                    denied.state.as_str(),
-                )
-            } else {
-                (
-                    affirmed.subject.as_str(),
-                    denied.state.as_str(),
-                    affirmed.state.as_str(),
-                )
-            };
-            if emitted.insert(key) {
-                pairs.push(Inconsistency {
-                    positive: evidence(affirmed.page, &affirmed.sentence),
-                    negative: evidence(denied.page, &denied.sentence),
-                    revision: false,
-                });
-            }
+        let (affirmed, denied) = (&facts[left], &facts[right]);
+        if !affirmed.polarity
+            || !denied.polarity
+            || !same_entity(&affirmed.subject, &denied.subject)
+            || !(wordnet
+                .states()
+                .complementary(&affirmed.state, &denied.state)
+                || wordnet.states().same_group(&affirmed.state, &denied.state)
+                || groups
+                    .iter()
+                    .any(|group| group.contains(&affirmed.state, &denied.state)))
+            || !overlap(affirmed.year, denied.year)
+            || !same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
+            || !same_option(&affirmed.quantifier, &denied.quantifier)
+            || !same_option(&affirmed.class_scope, &denied.class_scope)
+        {
+            continue;
+        }
+        let key = if affirmed.state <= denied.state {
+            (
+                affirmed.subject.as_str(),
+                affirmed.state.as_str(),
+                denied.state.as_str(),
+            )
+        } else {
+            (
+                affirmed.subject.as_str(),
+                denied.state.as_str(),
+                affirmed.state.as_str(),
+            )
+        };
+        if emitted.insert(key) {
+            pairs.push(Inconsistency {
+                positive: evidence(affirmed.page, &affirmed.sentence),
+                negative: evidence(denied.page, &denied.sentence),
+                revision: false,
+            });
+        }
     }
     if profile {
-        eprintln!("      polarity complementary: {} ms", lap.elapsed().as_millis());
+        eprintln!(
+            "      polarity complementary: {} ms",
+            lap.elapsed().as_millis()
+        );
     }
     let lap = std::time::Instant::now();
     // A definite functional relation has one value: `the capital of
@@ -3287,7 +3302,10 @@ fn polarity_pairs(
     }
 
     if profile {
-        eprintln!("      polarity functional: {} ms", lap.elapsed().as_millis());
+        eprintln!(
+            "      polarity functional: {} ms",
+            lap.elapsed().as_millis()
+        );
     }
     let lap = std::time::Instant::now();
     // Two positive measurements of one subject, in the same unit and of the
@@ -3329,7 +3347,10 @@ fn polarity_pairs(
         }
     }
     if profile {
-        eprintln!("      polarity measurements: {} ms", lap.elapsed().as_millis());
+        eprintln!(
+            "      polarity measurements: {} ms",
+            lap.elapsed().as_millis()
+        );
     }
     pairs
 }

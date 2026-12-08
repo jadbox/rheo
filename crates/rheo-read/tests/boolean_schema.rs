@@ -4,9 +4,7 @@ use rheo_read::schemas::{Verdict, conditionals, equivalences, probe};
 use std::path::PathBuf;
 
 fn type_pack() -> rheo_reason::domain_pack::DomainPack {
-    use rheo_reason::domain_pack::{
-        DomainPack, Fact, Key, PackParts, Relation, RuleDecl, Term,
-    };
+    use rheo_reason::domain_pack::{DomainPack, Fact, Key, PackParts, Relation, RuleDecl, Term};
     DomainPack::compile_parts(
         "rust-types",
         &PackParts {
@@ -92,8 +90,8 @@ fn type_pack() -> rheo_reason::domain_pack::DomainPack {
 
 #[test]
 fn the_boolean_equivalences_are_live() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tmpagent/normative/boolean.md");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/normative/boolean.md");
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
@@ -110,8 +108,8 @@ fn the_boolean_equivalences_are_live() {
     assert_eq!(live, 4, "{schemas:?}");
 
     // The conditionals live in the expressions section, not in boolean.md.
-    let expressions = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tmpagent/normative/expressions.md");
+    let expressions =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/normative/expressions.md");
     let Ok(text) = std::fs::read_to_string(expressions) else {
         return;
     };

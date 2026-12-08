@@ -31,26 +31,14 @@ fn a_second_load_hits_the_ledger_and_a_roster_edit_misses() {
     let _ = fs::remove_dir_all(&cache);
     fs::create_dir_all(&cache).expect("cache dir");
 
-    let first = load_or_build(
-        TEXT.to_string(),
-        None,
-        None,
-        &wordnet_dir,
-        &cache,
-    )
-    .expect("first build");
+    let first =
+        load_or_build(TEXT.to_string(), None, None, &wordnet_dir, &cache).expect("first build");
     assert!(!first.hit, "a fresh cache must build");
     assert!(first.ledger_dir.join("index.manifest.tsv").is_file());
     assert!(first.ledger_dir.join("graph.manifest.tsv").is_file());
 
-    let second = load_or_build(
-        TEXT.to_string(),
-        None,
-        None,
-        &wordnet_dir,
-        &cache,
-    )
-    .expect("second load");
+    let second =
+        load_or_build(TEXT.to_string(), None, None, &wordnet_dir, &cache).expect("second load");
     assert!(second.hit, "the same document must hit the ledger");
     assert_eq!(second.ledger_dir, first.ledger_dir);
     assert_eq!(second.index.document_hash, first.index.document_hash);
@@ -58,24 +46,16 @@ fn a_second_load_hits_the_ledger_and_a_roster_edit_misses() {
 
     // Reordered roster lines are the same roster (content digest).
     let forward = roster_file(&cache, "roster.tsv", "zorblax\tZorblax\nflumby\tFlumby\n");
-    let reversed = roster_file(&cache, "roster-reversed.tsv", "flumby\tFlumby\nzorblax\tZorblax\n");
-    let with_roster = load_or_build(
-        TEXT.to_string(),
-        Some(forward),
-        None,
-        &wordnet_dir,
+    let reversed = roster_file(
         &cache,
-    )
-    .expect("roster build");
+        "roster-reversed.tsv",
+        "flumby\tFlumby\nzorblax\tZorblax\n",
+    );
+    let with_roster = load_or_build(TEXT.to_string(), Some(forward), None, &wordnet_dir, &cache)
+        .expect("roster build");
     assert!(!with_roster.hit, "a roster changes the ledger key");
-    let reordered = load_or_build(
-        TEXT.to_string(),
-        Some(reversed),
-        None,
-        &wordnet_dir,
-        &cache,
-    )
-    .expect("reordered roster load");
+    let reordered = load_or_build(TEXT.to_string(), Some(reversed), None, &wordnet_dir, &cache)
+        .expect("reordered roster load");
     assert!(reordered.hit, "a reordered roster file is the same roster");
     assert_eq!(reordered.ledger_dir, with_roster.ledger_dir);
 
@@ -85,14 +65,8 @@ fn a_second_load_hits_the_ledger_and_a_roster_edit_misses() {
         "roster-edited.tsv",
         "zorblax\tZorblax\nflumby\tFlumby\nquux\tQuux\n",
     );
-    let after_edit = load_or_build(
-        TEXT.to_string(),
-        Some(edited),
-        None,
-        &wordnet_dir,
-        &cache,
-    )
-    .expect("edited roster load");
+    let after_edit = load_or_build(TEXT.to_string(), Some(edited), None, &wordnet_dir, &cache)
+        .expect("edited roster load");
     assert!(!after_edit.hit, "an edited roster must miss the ledger");
     assert_ne!(after_edit.ledger_dir, with_roster.ledger_dir);
 

@@ -12,6 +12,9 @@ fn a_conditional_absorbs_its_antecedent() {
     let derived = absorption(&doc.specs);
     assert_eq!(derived.len(), 1, "{derived:?}");
     assert_eq!(derived[0].condition, "the sky is dark");
-    assert_eq!(derived[0].consequent, "the sky is dark and the ground is wet");
+    assert_eq!(
+        derived[0].consequent,
+        "the sky is dark and the ground is wet"
+    );
     assert_eq!(derived[0].rule, "absorption");
 }

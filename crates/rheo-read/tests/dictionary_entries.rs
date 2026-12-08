@@ -43,10 +43,7 @@ fn dictionary_entries_answer_what_is() {
     for entry in &entries {
         assert_eq!(entry.status, "admitted", "{entry:?}");
         for debris in ["[g", "hi-purp", "tendere", "overmuch", "ab-dom-in"] {
-            assert!(
-                !entry.object.to_lowercase().contains(debris),
-                "{entry:?}"
-            );
+            assert!(!entry.object.to_lowercase().contains(debris), "{entry:?}");
         }
     }
 

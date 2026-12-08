@@ -315,22 +315,38 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     let stage = std::time::Instant::now();
     let examples = example_sentences(text);
     if profile {
-        eprintln!("profile graph examples: {:?} ({} sentences)", stage.elapsed(), examples.len());
+        eprintln!(
+            "profile graph examples: {:?} ({} sentences)",
+            stage.elapsed(),
+            examples.len()
+        );
     }
     let stage = std::time::Instant::now();
     let event_parses = patterns::parse_text(text, &verbs);
     if profile {
-        eprintln!("profile graph event_parse: {:?} ({} parses)", stage.elapsed(), event_parses.len());
+        eprintln!(
+            "profile graph event_parse: {:?} ({} parses)",
+            stage.elapsed(),
+            event_parses.len()
+        );
     }
     let stage = std::time::Instant::now();
     let proposals = review::propose(&event_parses, wordnet, &roster);
     if profile {
-        eprintln!("profile graph propose: {:?} ({} proposals)", stage.elapsed(), proposals.len());
+        eprintln!(
+            "profile graph propose: {:?} ({} proposals)",
+            stage.elapsed(),
+            proposals.len()
+        );
     }
     let stage = std::time::Instant::now();
     let parses = patterns::parse_text_with_wordnet(text, &verbs, wordnet);
     if profile {
-        eprintln!("profile graph claim_parse: {:?} ({} parses)", stage.elapsed(), parses.len());
+        eprintln!(
+            "profile graph claim_parse: {:?} ({} parses)",
+            stage.elapsed(),
+            parses.len()
+        );
     }
     let stage = std::time::Instant::now();
     // A predicate is schema-defined (`0002`). `RHEO_KINDS=a,b` extends the

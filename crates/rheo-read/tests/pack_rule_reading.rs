@@ -2,18 +2,18 @@
 
 use rheo_read::ops::{CompactOptions, compact_prose, compact_prose_with_pack};
 use rheo_read::wordnet::WordNet;
-use rheo_reason::domain_pack::{
-    DomainPack, PackParts, Relation, RuleDecl,
-};
+use rheo_reason::domain_pack::{DomainPack, PackParts, Relation, RuleDecl};
 use std::path::PathBuf;
 
 fn wordnet() -> Option<WordNet> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 fn pack() -> DomainPack {

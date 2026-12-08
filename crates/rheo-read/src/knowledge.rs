@@ -48,12 +48,7 @@ impl KnowledgeKey {
     pub fn dir_name(&self) -> String {
         format!(
             "knowledge-{:016x}-{:016x}-l{:016x}-r{}-c{}-k{}",
-            self.document,
-            self.roster,
-            self.lexicon,
-            self.reader,
-            self.envelope,
-            self.knowledge
+            self.document, self.roster, self.lexicon, self.reader, self.envelope, self.knowledge
         )
     }
 
@@ -110,7 +105,10 @@ pub fn load(dir: &Path, key: &KnowledgeKey) -> Loaded {
         ("envelope", key.envelope),
         ("knowledge", key.knowledge),
     ] {
-        match manifest.get(name).and_then(|value| value.parse::<u32>().ok()) {
+        match manifest
+            .get(name)
+            .and_then(|value| value.parse::<u32>().ok())
+        {
             Some(actual) if actual == expected => {}
             _ => return Loaded::Invalid(format!("knowledge key: {name} changed")),
         }
@@ -293,7 +291,15 @@ fn parse_closure(input: &str) -> Option<ClosureReport> {
     for line in input.lines().filter(|line| !line.is_empty()) {
         let cells: Vec<&str> = line.split('\t').collect();
         match cells.as_slice() {
-            ["counts", direct, derived, covered, top, reduction, redundant] => {
+            [
+                "counts",
+                direct,
+                derived,
+                covered,
+                top,
+                reduction,
+                redundant,
+            ] => {
                 closure.direct = direct.parse().ok()?;
                 closure.derived = derived.parse().ok()?;
                 closure.covered = covered.parse().ok()?;
@@ -411,8 +417,11 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let path = key().path(&dir);
         save(&path, &key(), &fixture()).expect("save");
-        fs::write(path.join("weed.tsv"), "contradiction\t2\tforged\t2\tx\t3\ty\n")
-            .expect("tamper");
+        fs::write(
+            path.join("weed.tsv"),
+            "contradiction\t2\tforged\t2\tx\t3\ty\n",
+        )
+        .expect("tamper");
         assert!(matches!(load(&path, &key()), Loaded::Invalid(_)));
         let _ = fs::remove_dir_all(&dir);
     }

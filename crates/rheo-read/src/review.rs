@@ -99,7 +99,10 @@ pub fn propose(
     // identical at any thread count.
     let threads = rheo_effect::max_threads();
     let staged: Vec<Option<Proposal>> = if threads <= 1 || parses.len() < 256 {
-        parses.iter().map(|parse| propose_parse(parse, &roster, wordnet)).collect()
+        parses
+            .iter()
+            .map(|parse| propose_parse(parse, &roster, wordnet))
+            .collect()
     } else {
         let chunk = parses.len().div_ceil(threads);
         let mut parts: Vec<Vec<Option<Proposal>>> = Vec::new();
@@ -108,7 +111,10 @@ pub fn propose(
             let mut handles = Vec::new();
             for piece in parses.chunks(chunk) {
                 handles.push(scope.spawn(move || {
-                    piece.iter().map(|parse| propose_parse(parse, roster_ref, wordnet)).collect::<Vec<_>>()
+                    piece
+                        .iter()
+                        .map(|parse| propose_parse(parse, roster_ref, wordnet))
+                        .collect::<Vec<_>>()
                 }));
             }
             for handle in handles {

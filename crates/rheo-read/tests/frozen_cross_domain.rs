@@ -14,12 +14,14 @@ fn text() -> String {
 }
 
 fn wordnet() -> Option<WordNet> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
     if !dir.is_dir() {
         return None;
     }
-    Some(WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"))
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
 }
 
 #[test]
@@ -65,8 +67,14 @@ fn the_frozen_cross_domain_holdout_keeps_its_measurement() {
     // the second unique entailed claim, hence entailed = 2.
     assert_eq!(fnv1a64(text.as_bytes()), 0x8ddc97f993a22b02);
     assert_eq!(admitted, 8, "the admitted ledger moved");
-    assert_eq!(entailed, 2, "a derivation appeared or vanished in the holdout");
-    assert_eq!(contradictions, 1, "the sample pair is the one contradiction");
+    assert_eq!(
+        entailed, 2,
+        "a derivation appeared or vanished in the holdout"
+    );
+    assert_eq!(
+        contradictions, 1,
+        "the sample pair is the one contradiction"
+    );
     assert_eq!(report.candidate_count, 0, "a speculative sentence changed");
     assert_eq!(
         digest, 0xaf91c32310ba28d3,

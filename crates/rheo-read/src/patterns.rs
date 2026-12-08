@@ -65,9 +65,7 @@ fn parse_text_with(
             handles.push(scope.spawn(move || {
                 piece
                     .iter()
-                    .flat_map(|(page, sentence)| {
-                        parse_sentence_with(sentence, *page, verbs, nouns)
-                    })
+                    .flat_map(|(page, sentence)| parse_sentence_with(sentence, *page, verbs, nouns))
                     .collect::<Vec<_>>()
             }));
         }
@@ -114,8 +112,8 @@ fn parse_sentence_with(
 /// headword (`abdomen (ab-dom-in) n. ...`). A table, not a branch: the
 /// segmentation suppression in `reader.rs` reads the same rows.
 pub(crate) const DICTIONARY_POS: &[&str] = &[
-    "n", "adj", "v", "adv", "abbr", "pl", "sing", "pref", "suff", "num", "pron", "prep",
-    "conj", "interj",
+    "n", "adj", "v", "adv", "abbr", "pl", "sing", "pref", "suff", "num", "pron", "prep", "conj",
+    "interj",
 ];
 
 /// Whether a span is only a dictionary headword list (`hyperplas'tic`,
@@ -127,7 +125,10 @@ pub(crate) fn dictionary_head_only(span: &str) -> bool {
         return false;
     }
     // A list marker (`2.`) is not a headword.
-    if !tokens.iter().all(|token| token.chars().any(|c| c.is_alphabetic())) {
+    if !tokens
+        .iter()
+        .all(|token| token.chars().any(|c| c.is_alphabetic()))
+    {
         return false;
     }
     if is_determiner(&tokens[0]) || is_pronoun(&tokens[0]) || particular_subject(&tokens) {
@@ -360,15 +361,16 @@ fn dictionary_definitions(
         if is_determiner(&words[0]) || is_pronoun(&words[0]) || particular_subject(&words) {
             return None;
         }
-        if words.iter().any(|word| {
-            is_auxiliary(word) || is_copula_token(word) || is_clause_marker(word)
-        }) {
+        if words
+            .iter()
+            .any(|word| is_auxiliary(word) || is_copula_token(word) || is_clause_marker(word))
+        {
             return None;
         }
-        if !part
-            .split_whitespace()
-            .all(|word| word.chars().all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-')))
-        {
+        if !part.split_whitespace().all(|word| {
+            word.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-'))
+        }) {
             return None;
         }
     }
@@ -383,7 +385,10 @@ fn dictionary_definitions(
     // The fragment: the rest of the sentence, which must be a verbless
     // noun phrase (a participle opener with a prepositional continuation
     // is the dictionary shape: `Marked by ...`, `Relating to ...`).
-    let frag_start = tokens.get(idx).map(|(start, _, _)| *start).unwrap_or(text.len());
+    let frag_start = tokens
+        .get(idx)
+        .map(|(start, _, _)| *start)
+        .unwrap_or(text.len());
     let fragment = text[frag_start..].trim();
     if fragment.is_empty() {
         return None;
@@ -395,15 +400,14 @@ fn dictionary_definitions(
         let trimmed = fragment.trim();
         match trimmed.split_once(char::is_whitespace) {
             Some((first, rest))
-                if (first.ends_with('.') || first.ends_with(')'))
-                    && {
-                        let core = first.trim_matches(|c| c == '(' || c == ')' || c == '.');
-                        !core.is_empty()
-                            && core.len() <= 2
-                            && (core.chars().all(|c| c.is_ascii_digit())
-                                || (core.chars().count() == 1
-                                    && core.chars().next().is_some_and(|c| c.is_ascii_alphabetic())))
-                    } =>
+                if (first.ends_with('.') || first.ends_with(')')) && {
+                    let core = first.trim_matches(|c| c == '(' || c == ')' || c == '.');
+                    !core.is_empty()
+                        && core.len() <= 2
+                        && (core.chars().all(|c| c.is_ascii_digit())
+                            || (core.chars().count() == 1
+                                && core.chars().next().is_some_and(|c| c.is_ascii_alphabetic())))
+                } =>
             {
                 rest.trim()
             }
@@ -482,17 +486,12 @@ fn dictionary_subject(part: &str) -> String {
             // Stress marks sit mid-word (`hyperten'sion` -> `hypertension`,
             // `Par'kinson's` -> `parkinson's`); only a trailing possessive
             // `'s` is distinction-bearing and survives.
-            let (base, possessive) = match word
-                .strip_suffix("'s")
-                .or_else(|| word.strip_suffix("’s"))
-            {
-                Some(base) => (base, true),
-                None => (word, false),
-            };
-            let cleaned: String = base
-                .chars()
-                .filter(|c| *c != '\'' && *c != '’')
-                .collect();
+            let (base, possessive) =
+                match word.strip_suffix("'s").or_else(|| word.strip_suffix("’s")) {
+                    Some(base) => (base, true),
+                    None => (word, false),
+                };
+            let cleaned: String = base.chars().filter(|c| *c != '\'' && *c != '’').collect();
             if possessive {
                 format!("{cleaned}'s").to_lowercase()
             } else {
@@ -2955,24 +2954,19 @@ mod tests {
                 .iter()
                 .filter(|parse| parse.pattern == "dictionary_definition")
                 .collect();
-            assert_eq!(
-                entries.len(),
-                subjects.len(),
-                "{sentence}: {parses:?}"
-            );
+            assert_eq!(entries.len(), subjects.len(), "{sentence}: {parses:?}");
             for (entry, subject) in entries.iter().zip(subjects.iter()) {
                 assert_eq!(entry.subject, *subject, "{sentence}");
                 assert_eq!(entry.object, *object, "{sentence}");
                 assert_eq!(entry.verb, "is", "{sentence}");
                 assert!(!entry.negative, "{sentence}");
-                assert!(!entry.object.contains('[') && !entry.object.contains('('), "{sentence}");
+                assert!(
+                    !entry.object.contains('[') && !entry.object.contains('('),
+                    "{sentence}"
+                );
             }
         }
-        let abdomen = parse_sentence(
-            "abdomen (ab-dom-in) n. A part of the body.",
-            1,
-            &verbs(),
-        );
+        let abdomen = parse_sentence("abdomen (ab-dom-in) n. A part of the body.", 1, &verbs());
         let entry = abdomen
             .iter()
             .find(|parse| parse.pattern == "dictionary_definition")
@@ -3000,11 +2994,7 @@ mod tests {
             );
         }
         // A one-letter fragment is an enumeration remnant, never a definiens.
-        let remnant = parse_sentence(
-            "pneumonia (nu-mo'nJ-ah) [G. pneumdn, lung.] i.",
-            1,
-            &v,
-        );
+        let remnant = parse_sentence("pneumonia (nu-mo'nJ-ah) [G. pneumdn, lung.] i.", 1, &v);
         assert!(
             !remnant
                 .iter()
@@ -3038,5 +3028,4 @@ mod tests {
             "{parses:?}"
         );
     }
-
 }

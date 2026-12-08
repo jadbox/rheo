@@ -530,7 +530,8 @@ fn clean_noun_phrase(text: &str, max: usize, is_verb: &dyn Fn(&str) -> bool) -> 
         let lower = bare.to_ascii_lowercase();
         !matches!(
             lower.as_str(),
-            "that" | "which"
+            "that"
+                | "which"
                 | "who"
                 | "whom"
                 | "whose"
@@ -624,8 +625,7 @@ pub fn factor_document(
             continue;
         }
         let member = format!("of_{:x}", rheo_reason::fnv1a64(value.as_bytes()));
-        let mut source =
-            String::from("sort entity.\npred def(entity, entity).\n");
+        let mut source = String::from("sort entity.\npred def(entity, entity).\n");
         source.push_str(&format!("pred {member}(entity).\n"));
         let mut seen = BTreeSet::new();
         for (subject, claim) in &subjects {
@@ -648,7 +648,10 @@ pub fn factor_document(
         };
         out.push(DocumentFactoring {
             value,
-            subjects: subjects.iter().map(|(subject, _)| subject.clone()).collect(),
+            subjects: subjects
+                .iter()
+                .map(|(subject, _)| subject.clone())
+                .collect(),
             factorization,
         });
     }

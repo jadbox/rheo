@@ -36,7 +36,11 @@ fn a_negative_factive_frame_projects_the_positive() {
 
 #[test]
 fn a_contracted_inner_is_a_named_gap() {
-    let doc = read_document("doc", "It's not the case that it's not raining.\n", &is_verb);
+    let doc = read_document(
+        "doc",
+        "It's not the case that it's not raining.\n",
+        &is_verb,
+    );
     assert!(
         doc.specs.is_empty(),
         "the contracted inner is unparsed: {:?}",

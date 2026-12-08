@@ -5,8 +5,8 @@ use std::path::Path;
 
 #[test]
 fn a_closed_taxonomy_factors_losslessly() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tmpagent/closed-taxonomy/definitions.md");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/closed-taxonomy/definitions.md");
     let text = std::fs::read_to_string(path).expect("closed taxonomy");
     let is = |word: &str| matches!(word, "is" | "are");
     let document = read_document("taxonomy", &text, &is);
@@ -14,10 +14,7 @@ fn a_closed_taxonomy_factors_losslessly() {
     assert_eq!(groups.len(), 3, "{groups:?}");
     for group in &groups {
         assert!(group.factorization.is_lossless(), "{group:?}");
-        assert_eq!(
-            group.factorization.covered,
-            group.factorization.table.len()
-        );
+        assert_eq!(group.factorization.covered, group.factorization.table.len());
         assert_eq!(
             group.factorization.derivations.len(),
             group.factorization.table.len()

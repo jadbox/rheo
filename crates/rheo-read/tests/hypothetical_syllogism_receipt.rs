@@ -34,9 +34,7 @@ fn a_stated_conditional_conclusion_is_marked() {
 fn a_mismatched_middle_derives_nothing() {
     let text = "If the sky is dark, then the ground is wet.\nIf the game is lost, then the crowd is sad.\n";
     let doc = read_document("doc", text, &is_verb);
-    assert!(
-        hypothetical_syllogism_in(&doc.specs, |a, b| doc.same_block(a, b)).is_empty()
-    );
+    assert!(hypothetical_syllogism_in(&doc.specs, |a, b| doc.same_block(a, b)).is_empty());
 }
 
 #[test]

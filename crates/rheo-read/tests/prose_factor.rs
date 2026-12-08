@@ -6,13 +6,16 @@ use std::path::Path;
 use rheo_read::query::prose::{factor_document, read_document};
 
 fn is_verb(verb: &str) -> bool {
-    matches!(verb, "is" | "are" | "was" | "were" | "has" | "have" | "means")
+    matches!(
+        verb,
+        "is" | "are" | "was" | "were" | "has" | "have" | "means"
+    )
 }
 
 #[test]
 fn a_clean_prose_document_factors_its_repeated_definitions() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tmpagent/prose-set/definitions.md");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/prose-set/definitions.md");
     let text = std::fs::read_to_string(path).expect("prose fixture");
     let document = read_document("definitions", &text, &is_verb);
     let groups = factor_document(&document, &is_verb);
