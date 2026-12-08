@@ -220,6 +220,11 @@ pub fn reply_with_plugins(
         // foreign document. It is still not an entity, so a yes/no claim
         // cannot confirm on the remaining name alone.
         if clause::alias_token(index, &entity) {
+            if let Some(document) = document
+                && let Some(reply) = passage_fallback(question, document)
+            {
+                return Ok(reply.at(answer_scope));
+            }
             return Ok(Reply::unknown(
                 question,
                 format!("no entity named `{entity}` in this document{hint}"),
@@ -247,6 +252,11 @@ pub fn reply_with_plugins(
         {
             return Ok(reply.at(answer_scope));
         }
+        if let Some(document) = document
+            && let Some(reply) = passage_fallback(question, document)
+        {
+            return Ok(reply.at(answer_scope));
+        }
         return Err(format!(
             "`{entity}` is not an entity in this document{hint}; one document per question (cross-document is not supported)"
         ));
@@ -264,7 +274,16 @@ pub fn reply_with_plugins(
         .at(answer_scope));
     }
     let tokens = tokenize(&lower);
-    let reply = match classify(&lower, &tokens) {
+    let shape = classify(&lower, &tokens);
+    let yes_no_shape = matches!(shape, Shape::YesNo);
+    // A deictic who-question (`Who wrote this?`) asks about the document
+    // itself, which the ledger does not index as content: no fallback.
+    let deictic_who = lower.starts_with("who ")
+        && lower
+            .split_whitespace()
+            .last()
+            .is_some_and(|word| matches!(word, "this" | "that" | "it"));
+    let reply_result = match shape {
         Shape::YesNo => match copula_contrast(&text, &lower, document) {
             Some(reply) => Ok(reply),
             None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
@@ -292,9 +311,16 @@ pub fn reply_with_plugins(
             };
             if matches!(verdict, Verdict::Unknown(_))
                 && let Some(document) = document
-                && let Some(reply) = definition_passages(&text, document, Some(wordnet))
             {
-                return Ok(reply.at(answer_scope));
+                if let Some(reply) = definition_passages(&text, document, Some(wordnet)) {
+                    return Ok(reply.at(answer_scope));
+                }
+                // A definition-shaped question whose term the ledger does not
+                // define still deserves the document's own sentences on the
+                // words asked (an exclusions list, a term of art in a heading).
+                if let Some(reply) = passage_fallback(question, document) {
+                    return Ok(reply.at(answer_scope));
+                }
             }
             let mut reply = Reply::new(&text, verdict);
             if matches!(reply.verdict, Verdict::Known(_)) {
@@ -323,7 +349,30 @@ pub fn reply_with_plugins(
         }
         Shape::Comparison => term_comparison(&text, &lower, document, field.as_ref()),
         Shape::ProfileMatch => profile_match(question, graph, document),
-    }?;
+    };
+    // A typed route that cannot attest its kind (an `Err` from the clause
+    // grammar, or an `Unknown` verdict naming the missing kind) falls back
+    // to the document's own passages on the question's content words —
+    // labelled passages, never an invented relation.
+    let reply = match reply_result {
+        Ok(reply) => reply,
+        Err(reason) if reason.contains("no attested") && !yes_no_shape && !deictic_who => {
+            match document.and_then(|document| passage_fallback(question, document)) {
+                Some(fallback) => return Ok(fallback.at(answer_scope)),
+                None => return Err(reason),
+            }
+        }
+        Err(reason) => return Err(reason),
+    };
+    if !yes_no_shape
+        && !deictic_who
+        && !refers_to_the_document(&lower)
+        && matches!(&reply.verdict, Verdict::Unknown(reason) if (reason.contains("no attested") && reason.contains("event")) || reason.contains("no entity named"))
+        && let Some(document) = document
+        && let Some(fallback) = passage_fallback(question, document)
+    {
+        return Ok(fallback.at(answer_scope));
+    }
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
     // scopes in the verdict; everything else is scoped or whole-document.
@@ -643,6 +692,7 @@ pub fn is_property_question(question: &str) -> bool {
 }
 
 const PROPERTY_CUES: &[&str] = &[
+    "definition of ",
     "qualities of ",
     "properties of ",
     "characteristics of ",
@@ -3544,6 +3594,275 @@ fn folded_sentences(
     }
     guard.insert(key, arc.clone());
     arc
+}
+
+/// Whether a folded sentence states a duration: a number (digit or word)
+/// immediately before a time unit. The shape is syntax, not legal content:
+/// any document's `three (3) years` reads the same way.
+fn contains_duration(lower: &str) -> bool {
+    const NUMBER_WORDS: &[&str] = &[
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirty", "sixty", "ninety", "a", "an",
+    ];
+    for unit in ["year", "month", "week", "day", "hour"] {
+        for (at, _) in lower.match_indices(unit) {
+            let before = lower[..at].trim_end();
+            // The last non-empty segment before the unit (`three (3) years`
+            // ends in a separator, whose split tail is empty).
+            let token = before
+                .rsplit(|ch: char| !ch.is_ascii_alphanumeric())
+                .find(|segment| !segment.is_empty())
+                .unwrap_or("")
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+            if !token.is_empty()
+                && (token.chars().all(|ch| ch.is_ascii_digit())
+                    || NUMBER_WORDS.contains(&token))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The first calendar date in a sentence (`March 4, 2029`), verbatim.
+fn sentence_date(sentence: &str) -> Option<String> {
+    const MONTHS: &[&str] = &[
+        "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december",
+    ];
+    let lower = sentence.to_lowercase();
+    for month in MONTHS {
+        let mut search = 0usize;
+        while let Some(at) = lower[search..].find(month) {
+            let start = search + at;
+            let rest = &sentence[start + month.len()..];
+            let rest_trimmed = rest.trim_start();
+            let day_end = rest_trimmed.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(0);
+            if day_end > 0 {
+                let after_day = &rest_trimmed[day_end..];
+                let year_at = after_day.find(|ch: char| ch.is_ascii_digit());
+                if let Some(year_at) = year_at {
+                    let year_end = year_at
+                        + after_day[year_at..]
+                            .find(|ch: char| !ch.is_ascii_digit())
+                            .unwrap_or(after_day.len() - year_at);
+                    let year = &after_day[year_at..year_end];
+                    if year.len() == 4 {
+                        let end = sentence.len() - after_day.len() + year_end;
+                        return Some(sentence[start..end].to_string());
+                    }
+                }
+            }
+            search = start + month.len();
+        }
+    }
+    None
+}
+
+/// The first duration in a sentence (`three (3) years`), as `value`+`unit`.
+fn sentence_duration(sentence: &str) -> Option<(String, String)> {
+    const NUMBER_WORDS: &[&str] = &[
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirty", "sixty", "ninety", "a", "an",
+    ];
+    let lower = sentence.to_lowercase();
+    for unit in ["years", "months", "weeks", "days", "hours", "year", "month", "week", "day", "hour"] {
+        let mut search = 0usize;
+        while let Some(at) = lower[search..].find(unit) {
+            let start = search + at;
+            let before = lower[..start].trim_end();
+            let token = before
+                .rsplit(|ch: char| !ch.is_ascii_alphanumeric())
+                .find(|segment| !segment.is_empty())
+                .unwrap_or("");
+            if !token.is_empty()
+                && (token.chars().all(|ch| ch.is_ascii_digit())
+                    || NUMBER_WORDS.contains(&token))
+            {
+                // Surface value: the token as written (located from the
+                // right, since punctuation may follow it), plus the unit.
+                let surface_start = before.rfind(token).unwrap_or(0);
+                let value =
+                    sentence[surface_start..surface_start + token.len()].to_string();
+                return Some((value, unit.to_string()));
+            }
+            search = start + unit.len();
+        }
+    }
+    None
+}
+
+/// The passage fallback for a question no typed route answers (an unattested
+/// event kind, an unrecognized entity): the document's own sentences that
+/// carry the question's content words, ranked by coverage — labelled
+/// passages, never a definition and never an invented relation. A
+/// `how long` question additionally credits sentences stating a duration.
+#[cfg(test)]
+mod passage_fallback_tests {
+    use super::*;
+
+    #[test]
+    fn a_definition_cue_strips_to_the_term() {
+        assert_eq!(
+            definition_question("What is the definition of Confidential Information?")
+                .as_deref(),
+            Some("confidential information")
+        );
+    }
+
+    #[test]
+    fn how_long_answers_a_span_attested_duration() {
+        let doc = "The obligations in Section 2 apply for three (3) years from the\nEffective Date. This Agreement expires on March 4, 2029, unless terminated earlier.";
+        let reply = passage_fallback(
+            "How long does the confidentiality obligation last?",
+            doc,
+        )
+        .expect("fallback");
+        match reply.verdict {
+            Verdict::Measurement { value, unit, .. } => {
+                assert_eq!(value, "3");
+                assert_eq!(unit, "years");
+            }
+            _other => panic!("expected measurement, got a non-measurement verdict"),
+        }
+        let reply = passage_fallback("When does this agreement expire?", doc)
+            .expect("fallback");
+        match reply.verdict {
+            Verdict::Measurement { value, unit, .. } => {
+                assert_eq!(value, "March 4, 2029");
+                assert_eq!(unit, "date");
+            }
+            _other => panic!("expected measurement, got a non-measurement verdict"),
+        }
+    }
+}
+
+fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
+    let lower = question.to_lowercase();
+    let mut words: Vec<String> = tokenize(&lower)
+        .into_iter()
+        .filter(|word| word.len() >= 3 && !crate::reader::stopword(word))
+        .collect();
+    words.dedup();
+    if words.is_empty() {
+        return None;
+    }
+    let stems: Vec<String> = words
+        .iter()
+        .map(|word| {
+            if word.len() > 4 && word.ends_with('s') {
+                word[..word.len() - 1].to_string()
+            } else {
+                word.clone()
+            }
+        })
+        .collect();
+    let sentences = folded_sentences(document);
+    // Rarity weights: a stem occurring in one sentence (an `exclusions`
+    // heading) outranks common question words (`confidential`) that occur
+    // everywhere — distinct-count ties otherwise bury the defining line.
+    let document_frequency: Vec<usize> = stems
+        .iter()
+        .map(|stem| {
+            sentences
+                .iter()
+                .filter(|(_, _, _, folded_lower)| folded_lower.contains(stem.as_str()))
+                .count()
+        })
+        .collect();
+    let how_long = lower.contains("how long");
+    let mut scored: Vec<(i64, usize, usize, String, String)> = Vec::new();
+    for (page, sentence, _folded, folded_lower) in sentences.iter() {
+        let mut distinct = 0usize;
+        let mut weighted: i64 = 0;
+        let mut rarest: Option<(usize, String)> = None;
+        for (index, stem) in stems.iter().enumerate() {
+            if folded_lower.contains(stem.as_str()) {
+                distinct += 1;
+                weighted += 1000 / (document_frequency[index] as i64 + 1);
+                // The row label is the sentence's own surface token for the
+                // rarest matched stem (`obligations`, not the stem
+                // `obligation`): the support check is word-boundary exact.
+                let surface = folded_lower
+                    .split_whitespace()
+                    .find(|token| token.contains(stem.as_str()))
+                    .unwrap_or(stem.as_str())
+                    .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+                let replace = match &rarest {
+                    None => true,
+                    Some((df, _)) => document_frequency[index] < *df,
+                };
+                if replace {
+                    rarest = Some((document_frequency[index], surface.to_string()));
+                }
+            }
+        }
+        let duration = how_long && contains_duration(folded_lower);
+        let rare_locator = rarest.as_ref().is_some_and(|(df, _)| *df <= 2);
+        // A quoted defined term in the sentence (`("Acme")`, `("Party")`) is
+        // a locator even at one matched word: definitions live there.
+        let defined_term = folded_lower.contains('"');
+        let signature = lower.contains("sign") && folded_lower.contains("/s/");
+        if distinct >= 2 || (duration && distinct >= 1) || rare_locator || (defined_term && distinct >= 1) || signature {
+            if signature {
+                weighted += 2000;
+            }
+            if duration {
+                weighted += 2000;
+            }
+            if let Some((_, label)) = rarest {
+                scored.push((weighted, *page, distinct, sentence.clone(), label));
+            }
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    scored.retain(|(_, _, _, sentence, _)| seen.insert(sentence.clone()));
+    scored.truncate(3);
+    if scored.is_empty() {
+        return None;
+    }
+    // A temporal question whose top sentence states a date or duration is
+    // a measurement, not a passage: the value is span-attested and the full
+    // sentence (conditions included) rides as the evidence.
+    let when_question = lower.starts_with("when ");
+    if when_question || how_long {
+        for (_, page, _, sentence, label) in &scored {
+            let found = if when_question {
+                sentence_date(sentence).map(|value| (value, "date".to_string()))
+            } else {
+                sentence_duration(sentence)
+            };
+            if let Some((value, unit)) = found {
+                let mut reply = Reply::new(
+                    question,
+                    Verdict::Measurement {
+                        subject: label.clone(),
+                        value,
+                        unit,
+                        page: *page,
+                        sentence: sentence.clone(),
+                    },
+                );
+                reply
+                    .notes
+                    .push("measurement is span-attested, not converted".to_string());
+                return Some(reply);
+            }
+        }
+    }
+    let term = scored.first().map(|(_, _, _, _, label)| label.clone())?;
+    let rows = scored
+        .into_iter()
+        .map(|(_, page, _, sentence, label)| Row {
+            label,
+            page,
+            sentence,
+            proof: None,
+        })
+        .collect();
+    Some(Reply::new(question, Verdict::Passages { term, rows }))
 }
 
 fn passages(document: &str, term: &str) -> Vec<Row> {
