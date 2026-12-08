@@ -653,6 +653,7 @@ dependencies = [
  "plugin-lp",
  "regex",
  "rheo-effect",
+ "rheo-host",
  "rheo-math",
  "rheo-reason",
  "serde_json",
