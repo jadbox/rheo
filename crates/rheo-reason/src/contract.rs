@@ -909,7 +909,7 @@ pub fn compare_predicates(
             .any(|word| body_words.contains(&word.to_string()));
         // Object consistency: a copula doc whose object the body never
         // mentions ("warm and kindly") does not agree by subject alone.
-        let object_consistent = dq.relation.is_empty() == false
+        let object_consistent = !dq.relation.is_empty()
             || dq
                 .object
                 .split_whitespace()
