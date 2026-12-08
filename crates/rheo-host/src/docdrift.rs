@@ -47,6 +47,7 @@ pub struct DriftRefusal {
 pub struct SkippedDoc {
     pub cite: String,
     pub cause: &'static str,
+    pub role: &'static str,
     pub next: &'static str,
 }
 
@@ -112,14 +113,57 @@ impl DriftReport {
     }
 }
 
-fn skip(report: &mut DriftReport, cause: &'static str, cite: &str) {
+fn skip(report: &mut DriftReport, cause: &'static str, role: &'static str, cite: &str) {
     report.skipped += 1;
     *report.skipped_causes.entry(cause).or_default() += 1;
     report.skipped_docs.push(SkippedDoc {
         cite: cite.to_string(),
         cause,
+        role,
         next: next_step(cause),
     });
+}
+
+/// The discourse role of a no-claim doc, from surface shape only: a
+/// colon-terminated label, a short title-case heading, an imperative
+/// fragment, a verbless topic span, or a residual fragment. Roles are
+/// readability assignments, never claims.
+fn fragment_role(doc: &str) -> &'static str {
+    let sentences = spec_sentences(doc);
+    let Some(first) = sentences.first().map(|sentence| sentence.trim()) else {
+        return "empty";
+    };
+    if first.ends_with(':') {
+        return "label";
+    }
+    let words: Vec<&str> = first.split_whitespace().collect();
+    let title_case = !words.is_empty()
+        && words.len() <= 8
+        && words.iter().all(|word| {
+            word.chars()
+                .find(|ch| ch.is_ascii_alphabetic())
+                .is_some_and(|ch| ch.is_ascii_uppercase())
+        });
+    if title_case {
+        return "heading";
+    }
+    if let Some(forms) = verb_forms() {
+        let bare = |token: &str| {
+            token
+                .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+                .to_ascii_lowercase()
+        };
+        if words
+            .first()
+            .is_some_and(|token| forms.contains(&bare(token)))
+        {
+            return "imperative_fragment";
+        }
+        if !words.iter().any(|token| forms.contains(&bare(token))) {
+            return "topic_span";
+        }
+    }
+    "fragment"
 }
 
 /// Why one sentence yields no claim: extraction engaged but its main is
@@ -571,10 +615,11 @@ fn judge_claims(
     body_laws: &[CoreIR],
     body_pred: Option<&str>,
     empty_cause: &'static str,
+    empty_role: &'static str,
     report: &mut DriftReport,
 ) {
     if claims.is_empty() {
-        skip(report, empty_cause, doc_cite);
+        skip(report, empty_cause, empty_role, doc_cite);
         return;
     }
     let mut law_nodes: Vec<CoreIR> = Vec::new();
@@ -683,7 +728,7 @@ fn judge_claims(
         } else {
             law_cause.or(pred_cause).unwrap_or("incomparable")
         };
-        skip(report, cause, doc_cite);
+        skip(report, cause, "claim_bearing", doc_cite);
     }
 }
 
@@ -759,6 +804,7 @@ pub fn report(dir: &Path) -> DriftReport {
             let claims = doc_claims(&flat, &located.doc_cite, Some(&located.name));
             if claims.is_empty() {
                 let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
+                let role = fragment_role(&flat);
                 judge_claims(
                     &located.name,
                     &located.doc_cite,
@@ -767,6 +813,7 @@ pub fn report(dir: &Path) -> DriftReport {
                     &[],
                     None,
                     cause,
+                    role,
                     &mut report,
                 );
                 continue;
@@ -783,6 +830,7 @@ pub fn report(dir: &Path) -> DriftReport {
                 &body,
                 body_pred.as_deref(),
                 "no_claims",
+                "claim_bearing",
                 &mut report,
             );
         }
@@ -799,12 +847,25 @@ pub fn report(dir: &Path) -> DriftReport {
             let flat = doc.replace('\n', " ");
             let stem = path.file_stem().and_then(|stem| stem.to_str());
             let claims = doc_claims(&flat, &cite, stem);
-            let empty_cause = if claims.is_empty() {
-                doc_no_claims_subcause(&flat, &cite, stem)
+            let (empty_cause, empty_role) = if claims.is_empty() {
+                (
+                    doc_no_claims_subcause(&flat, &cite, stem),
+                    fragment_role(&flat),
+                )
             } else {
-                "no_claims"
+                ("no_claims", "claim_bearing")
             };
-            judge_claims("(file)", &cite, &cite, &claims, &union, None, empty_cause, &mut report);
+            judge_claims(
+                "(file)",
+                &cite,
+                &cite,
+                &claims,
+                &union,
+                None,
+                empty_cause,
+                empty_role,
+                &mut report,
+            );
         }
     }
     report
@@ -1044,6 +1105,7 @@ pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
                 &body,
                 body_pred.as_ref().map(|(t, _)| t.as_str()),
                 "no_claims",
+                "claim_bearing",
                 &mut probe,
             );
         }
@@ -1298,6 +1360,7 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
                     &body,
                     body_pred.as_ref().map(|(t, _)| t.as_str()),
                     "no_claims",
+                    "claim_bearing",
                     &mut probe,
                 );
             }
@@ -1436,9 +1499,9 @@ mod tests {
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();
-        skip(&mut report, "extract_fragment_main", "a.rs:1");
-        skip(&mut report, "no_cue_no_projection", "b.rs:1");
-        skip(&mut report, "blob_only", "c.rs:1");
+        skip(&mut report, "extract_fragment_main", "fragment", "a.rs:1");
+        skip(&mut report, "no_cue_no_projection", "fragment", "b.rs:1");
+        skip(&mut report, "blob_only", "claim_bearing", "c.rs:1");
         let candidates = report.candidate_docs();
         assert_eq!(candidates.len(), 2, "{report:?}");
         assert!(candidates.iter().all(|doc| doc.cause != "no_cue_no_projection"));
@@ -1525,6 +1588,16 @@ mod tests {
             "JOIN-TOTAL scoped_fn={total} joined_fn={joined_fn} joined_file={joined_file}"
         );
         assert!(total > 0, "expected scoped fn docs in crates/");
+    }
+
+    #[test]
+    fn fragment_roles_are_surface_shapes() {
+        assert_eq!(fragment_role(""), "empty");
+        assert_eq!(fragment_role("The Implicate Order."), "heading");
+        assert_eq!(
+            fragment_role("Render a branch result as a Markdown report."),
+            "imperative_fragment"
+        );
     }
 
     #[test]

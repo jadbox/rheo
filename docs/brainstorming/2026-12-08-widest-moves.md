@@ -147,3 +147,15 @@ not a relation; a real join needs subject-phrase resolution, which is
 the paraphrase problem again. Decision (1) is falsified as stated;
 scoped extractions stay candidates for the gated paraphrase sample.
 Reproduce: `cargo test -p rheo-host --lib scoped_join_trial_census -- --ignored --nocapture`.
+
+## Landed (2026-12-08) — fragment roles in the disposition ledger
+
+Every skipped doc now also carries a discourse `role` (surface-shape
+only: heading/label/imperative_fragment/topic_span/fragment/
+claim_bearing/empty). Corpus distribution: fragment 865,
+imperative_fragment 469, topic_span 106, claim_bearing 15; heading and
+label rules fired 0 times (kept as named shapes, not corpus facts).
+Gate held: proofs/findings/refusals/claims unchanged (proven 4,
+skipped counts identical by cause) — roles are assessment metadata,
+never claims. Reproduce: `cargo test -p rheo-host --test docdrift
+skipped_cause_census_on_crates -- --ignored --nocapture` (ROLE rows).

@@ -72,6 +72,7 @@ fn a_plain_description_is_skipped_and_counted() {
     assert_eq!(report.skipped_docs.len(), 1, "{report:?}");
     assert_eq!(report.skipped_causes.values().sum::<usize>(), 1, "{report:?}");
     assert!(!report.skipped_docs[0].next.is_empty(), "{report:?}");
+    assert!(!report.skipped_docs[0].role.is_empty(), "{report:?}");
     assert!(report.skipped_docs[0].cite.contains("lib.rs"), "{report:?}");
 }
 
@@ -284,6 +285,19 @@ fn skipped_cause_census_on_crates() {
         report.skipped,
         "cause partition must sum to skipped"
     );
+    assert!(
+        report.skipped_docs.iter().all(|doc| !doc.role.is_empty()),
+        "every disposition carries a role"
+    );
+    let mut roles: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for doc in &report.skipped_docs {
+        *roles.entry(doc.role).or_default() += 1;
+    }
+    let mut role_rows: Vec<(&str, usize)> = roles.iter().map(|(role, count)| (*role, *count)).collect();
+    role_rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    for (role, count) in &role_rows {
+        eprintln!("ROLE {role} {count}");
+    }
     assert_eq!(report.skipped_docs.len(), report.skipped, "one disposition per skipped doc");
     assert!(
         report.skipped_docs.iter().all(|doc| !doc.next.is_empty()),
