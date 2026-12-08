@@ -1600,6 +1600,103 @@ mod tests {
         );
     }
 
+    /// Paraphrase-overlap trial (P8 move 3 measurement, nothing wired):
+    /// for fragment-main and scoped-out fn docs, score condition words
+    /// against body-source tokens. Rows print sorted by overlap for
+    /// hand labelling; a candidate law exists only if the top rows are
+    /// genuine paraphrases at ≥90% precision. Measured 2026-12-08:
+    /// 85 docs, 24 at ≥0.5, hand-labelled genuine 10/24 (42%) — FAIL,
+    /// no wiring (param-name overlaps dominate the misses).
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn paraphrase_overlap_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let forms = verb_forms().expect("lexicon required for census");
+        let is_verb = |word: &str| forms.contains(word);
+        const STOP: &[&str] = &[
+            "the", "a", "an", "is", "are", "when", "if", "not", "no", "of", "to", "in", "on",
+            "for", "with", "its", "it", "this", "that", "there", "any", "one", "two", "other",
+            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do",
+            "did",
+        ];
+        let words_of = |text: &str| -> Vec<String> {
+            text.to_ascii_lowercase()
+                .split(|ch: char| !ch.is_ascii_alphanumeric())
+                .filter(|word| word.len() >= 3 && !STOP.contains(word))
+                .map(str::to_string)
+                .collect()
+        };
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for path in rheo_read::contracts::rust_files(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                texts.insert(path, text);
+            }
+        }
+        let mut rows: Vec<(f64, String, Vec<String>, String, String)> = Vec::new();
+        for located in rheo_read::contracts::locate(&root) {
+            let flat = located.doc.replace('\n', " ");
+            let subcause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
+            if !matches!(subcause, "extract_fragment_main" | "extract_scoped_no_law") {
+                continue;
+            }
+            if !doc_claims(&flat, &located.doc_cite, Some(&located.name)).is_empty() {
+                continue;
+            }
+            let Some(text) = texts.get(&located.path) else {
+                continue;
+            };
+            let Some(condition) = spec_sentences(&flat).iter().find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            }) else {
+                continue;
+            };
+            let Some(slice) = rheo_reason::code_source::function_slice(text, &located.name) else {
+                continue;
+            };
+            let body_words: std::collections::BTreeSet<String> =
+                words_of(slice).into_iter().collect();
+            let cond_words = words_of(&condition);
+            let overlap: Vec<String> = cond_words
+                .iter()
+                .filter(|word| body_words.contains(*word))
+                .cloned()
+                .collect();
+            let score = if cond_words.is_empty() {
+                0.0
+            } else {
+                overlap.len() as f64 / cond_words.len() as f64
+            };
+            let excerpt: String = slice
+                .chars()
+                .take(140)
+                .collect::<String>()
+                .replace('\n', " ");
+            rows.push((
+                score,
+                located.doc_cite.clone(),
+                overlap,
+                condition,
+                excerpt,
+            ));
+        }
+        rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let ge_half = rows.iter().filter(|row| row.0 >= 0.5).count();
+        let positive = rows.iter().filter(|row| row.0 > 0.0).count();
+        for (score, cite, overlap, condition, excerpt) in rows.iter().take(40) {
+            eprintln!(
+                "PARA {cite} score={score:.2} overlap={overlap:?} cond={condition:?} body={excerpt:?}"
+            );
+        }
+        eprintln!(
+            "PARA-TOTAL docs={} positive={positive} ge_half={ge_half}",
+            rows.len()
+        );
+        assert!(!rows.is_empty(), "expected fragment/scoped fn docs");
+    }
+
     #[test]
     fn blame_times_parse_to_the_newest() {
         let porcelain =

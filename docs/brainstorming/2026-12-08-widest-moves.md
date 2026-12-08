@@ -159,3 +159,16 @@ Gate held: proofs/findings/refusals/claims unchanged (proven 4,
 skipped counts identical by cause) — roles are assessment metadata,
 never claims. Reproduce: `cargo test -p rheo-host --test docdrift
 skipped_cause_census_on_crates -- --ignored --nocapture` (ROLE rows).
+
+## Measurement (2026-12-08) — paraphrase overlap fails the gate
+
+Probe (`paraphrase_overlap_census`, ignored): 85 no-claim
+fragment/scoped fn docs scored by condition-word overlap with body
+source tokens. 50 positive, 24 at ≥0.5. Hand-labelled the 24:
+**10 genuine** (42% precision) — misses are param-name overlaps
+(name/file/text/question/gate), garbled extraction conditions, and
+wrong-subject alignments. Below the ≥90% gate: **no paraphrase law
+wires**. A future attempt needs semantic alignment (WordNet
+gloss/verb-synonym) with its own labelled sample; token overlap is
+falsified as the alignment signal. Reproduce: `cargo test -p
+rheo-host --lib paraphrase_overlap_census -- --ignored --nocapture`.
