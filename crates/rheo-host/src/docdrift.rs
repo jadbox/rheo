@@ -1606,7 +1606,9 @@ mod tests {
     /// hand labelling; a candidate law exists only if the top rows are
     /// genuine paraphrases at ≥90% precision. Measured 2026-12-08:
     /// 85 docs, 24 at ≥0.5, hand-labelled genuine 10/24 (42%) — FAIL,
-    /// no wiring (param-name overlaps dominate the misses).
+    /// no wiring (param-name overlaps dominate the misses). Semantic
+    /// expansion (`semantic_paraphrase_census`, full `load` synsets):
+    /// 27 at ≥0.5, genuine ≈9/27 (33%) — worse; both signals falsified.
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn paraphrase_overlap_census() {
@@ -1694,6 +1696,91 @@ mod tests {
             "PARA-TOTAL docs={} positive={positive} ge_half={ge_half}",
             rows.len()
         );
+        assert!(!rows.is_empty(), "expected fragment/scoped fn docs");
+    }
+
+    /// Semantic-paraphrase trial (P8 move 3, second measurement):
+    /// expand condition content words through WordNet lemma/synonym sets
+    /// (param names excluded), then score against body tokens. Rows for
+    /// the 24 previously labelled candidates print for re-labelling.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn semantic_paraphrase_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let wn = rheo_read::wordnet::WordNet::load(&root.join("../training/lexicons/wordnet-3.1/dict"))
+            .expect("wordnet");
+        let forms = verb_forms().expect("lexicon required for census");
+        let is_verb = |word: &str| forms.contains(word);
+        const STOP: &[&str] = &[
+            "the", "a", "an", "is", "are", "when", "if", "not", "no", "of", "to", "in", "on",
+            "for", "with", "its", "it", "this", "that", "there", "any", "one", "two", "other",
+            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do",
+            "did",
+        ];
+        let words_of = |text: &str| -> Vec<String> {
+            text.to_ascii_lowercase()
+                .split(|ch: char| !ch.is_ascii_alphanumeric())
+                .filter(|word| word.len() >= 3 && !STOP.contains(word))
+                .map(str::to_string)
+                .collect()
+        };
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for path in rheo_read::contracts::rust_files(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                texts.insert(path, text);
+            }
+        }
+        let mut rows: Vec<(f64, String, Vec<String>, String)> = Vec::new();
+        for located in rheo_read::contracts::locate(&root) {
+            let flat = located.doc.replace('\n', " ");
+            let subcause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
+            if !matches!(subcause, "extract_fragment_main" | "extract_scoped_no_law") {
+                continue;
+            }
+            if !doc_claims(&flat, &located.doc_cite, Some(&located.name)).is_empty() {
+                continue;
+            }
+            let Some(text) = texts.get(&located.path) else {
+                continue;
+            };
+            let Some(condition) = spec_sentences(&flat).iter().find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            }) else {
+                continue;
+            };
+            let Some(slice) = rheo_reason::code_source::function_slice(text, &located.name)
+            else {
+                continue;
+            };
+            let lexical: std::collections::BTreeSet<String> =
+                words_of(&condition).into_iter().collect();
+            let body_words: std::collections::BTreeSet<String> =
+                words_of(slice).into_iter().collect();
+            let expanded: Vec<String> = lexical
+                .iter()
+                .filter(|word| {
+                    let mut related = wn.synonyms(word);
+                    related.insert(wn.lemmatize(word));
+                    related.iter().any(|syn| body_words.contains(syn))
+                })
+                .cloned()
+                .collect();
+            let score = if lexical.is_empty() {
+                0.0
+            } else {
+                expanded.len() as f64 / lexical.len() as f64
+            };
+            rows.push((score, located.doc_cite.clone(), expanded, condition));
+        }
+        rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let ge_half = rows.iter().filter(|row| row.0 >= 0.5).count();
+        for (score, cite, expanded, condition) in rows.iter().take(30) {
+            eprintln!("SEM {cite} score={score:.2} matched={expanded:?} cond={condition:?}");
+        }
+        eprintln!("SEM-TOTAL docs={} ge_half={ge_half}", rows.len());
         assert!(!rows.is_empty(), "expected fragment/scoped fn docs");
     }
 

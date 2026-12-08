@@ -172,3 +172,11 @@ wires**. A future attempt needs semantic alignment (WordNet
 gloss/verb-synonym) with its own labelled sample; token overlap is
 falsified as the alignment signal. Reproduce: `cargo test -p
 rheo-host --lib paraphrase_overlap_census -- --ignored --nocapture`.
+
+Semantic trial (2026-12-08): condition words expanded through full
+WordNet synsets (lemma + synonyms; `load_ask` leaves synsets empty by
+design — the full `load` is required). 27 candidates at ≥0.5 over 85
+docs; hand-labelled genuine ≈9/27 (33%) — below lexical overlap
+(42%). New misses are generic-word coincidences and pronoun-antecedent
+conditions. Surface alignment in both forms is falsified; remaining
+recovery is clarification-oracle resolution (item 4), not a matching law.
