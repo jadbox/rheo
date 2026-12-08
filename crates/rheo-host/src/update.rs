@@ -4577,11 +4577,15 @@ mod tests {
         };
         assert!(error.contains("write reverted"), "{error}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-        // A sentence whose body does not restate refuses before writing.
+        // A sentence whose emitted body does not restate refuses before
+        // writing: this one's synthesis does not read back at all. (The
+        // earlier `largest` case went stale when max synthesis landed —
+        // it now restates faithfully and reverts at the test gate like
+        // the value+1 case above, so it no longer selects this stage.)
         let error = match crate::update::write_py(
             &file,
             "squares",
-            Some("returns the largest of `values`."),
+            Some("sets `total` to the sum of `values`, then returns `total`."),
         ) {
             Ok(_) => panic!("a different body must refuse"),
             Err(error) => error,
