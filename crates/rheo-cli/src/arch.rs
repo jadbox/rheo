@@ -449,8 +449,8 @@ mod tests {
     #[test]
     fn every_declared_invariant_has_a_seeded_two_span_violation() {
         for (index, (sentence, from, to)) in NO_LINK.iter().enumerate() {
-            let root = std::env::temp_dir().join(format!("rheo-arch-seed-{index}-{from}-{to}"));
-            let _ = std::fs::remove_dir_all(&root);
+            let root =
+                rheo_host::test_support::temp_crate(&format!("arch-seed-{index}-{from}-{to}"), &[]);
             std::fs::create_dir_all(root.join("docs")).expect("docs");
             std::fs::create_dir_all(root.join("crates").join(from).join("src")).expect("crate");
             std::fs::write(root.join("docs/whitepaper.md"), format!("{sentence}.\n"))
@@ -508,8 +508,7 @@ mod tests {
 
     #[test]
     fn a_forbidden_dependency_is_a_two_span_finding() {
-        let root = std::env::temp_dir().join("rheo-arch-cpu-seed");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = rheo_host::test_support::temp_crate("arch-cpu-seed", &[]);
         std::fs::create_dir_all(root.join("docs")).expect("docs");
         std::fs::create_dir_all(root.join("crates/other")).expect("crate");
         std::fs::write(
@@ -534,8 +533,7 @@ mod tests {
 
     #[test]
     fn a_crate_outside_the_workspace_is_a_two_span_finding() {
-        let root = std::env::temp_dir().join("rheo-arch-orphan");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = rheo_host::test_support::temp_crate("arch-orphan", &[]);
         std::fs::create_dir_all(root.join("docs")).expect("docs");
         std::fs::create_dir_all(root.join("crates/a/src")).expect("a");
         std::fs::create_dir_all(root.join("crates/b/src")).expect("b");
@@ -617,16 +615,14 @@ mod tests {
 
     #[test]
     fn an_empty_root_has_no_findings_or_hypotheses() {
-        let root = std::env::temp_dir().join("rheo-arch-empty-root");
-        std::fs::create_dir_all(&root).expect("temp root");
+        let root = rheo_host::test_support::temp_crate("arch-empty-root", &[]);
         assert!(findings(&root).is_empty());
         assert!(hypotheses(&root).is_empty());
     }
 
     #[test]
     fn a_missing_test_is_a_two_span_finding() {
-        let root = std::env::temp_dir().join("rheo-arch-missing-test-seed");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = rheo_host::test_support::temp_crate("arch-missing-test-seed", &[]);
         std::fs::create_dir_all(root.join("docs")).expect("docs");
         std::fs::create_dir_all(root.join("crates/demo/src")).expect("crate");
         std::fs::write(
@@ -672,8 +668,7 @@ mod tests {
     }
     #[test]
     fn a_same_name_pair_in_two_files_keeps_the_untested_key() {
-        let root = std::env::temp_dir().join("rheo-arch-same-name-seed");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = rheo_host::test_support::temp_crate("arch-same-name-seed", &[]);
         std::fs::create_dir_all(root.join("docs")).expect("docs");
         std::fs::create_dir_all(root.join("src")).expect("src");
         std::fs::write(
