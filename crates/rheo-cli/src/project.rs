@@ -333,6 +333,9 @@ fn report_json(dir: &Path) -> Result<(), String> {
     for prompt in &clarification_prompts {
         *clarifications_by_kind.entry(prompt.kind).or_default() += 1;
     }
+    // Operation-in-context graph (P8.3): candidate operations collapsed by
+    // canonical identity, edges cited, attestations as rows on nodes.
+    let operation_graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
     json["denominators"] = serde_json::json!({
         "contracts": {
             "proven": contract_report.proofs.len(),
@@ -352,6 +355,18 @@ fn report_json(dir: &Path) -> Result<(), String> {
                 "prompts": clarification_prompts.len(),
                 "by_kind": clarifications_by_kind,
                 "retained": retained_answers.len(),
+            },
+            "operation_graph": {
+                "operations": operation_graph.operations.len(),
+                "with_callers": operation_graph.with_callers(),
+                "with_guards": operation_graph.with_guards(),
+                "with_refusals": operation_graph.with_refusals(),
+                "with_tests": operation_graph.with_tests(),
+                "complete_context": operation_graph.complete_context(),
+                "complete_bps": operation_graph.complete_bps(),
+                "motifs": operation_graph.motifs(),
+                "attestation_rows": operation_graph.attestation_rows(),
+                "attested_operations": operation_graph.attested_operations(),
             },
         },
     });
@@ -450,6 +465,18 @@ fn report(dir: &Path) -> Result<(), String> {
             drift.refusals.len(),
             drift.skipped
         );
+        let retained = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
+        let graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
+        if !graph.operations.is_empty() {
+            println!(
+                "  operation graph {} operations \u{b7} complete context {} ({:.2}%) \u{b7} attested {} rows on {} operations",
+                graph.operations.len(),
+                graph.complete_context(),
+                graph.complete_bps() as f64 / 100.0,
+                graph.attestation_rows(),
+                graph.attested_operations(),
+            );
+        }
     }
     // The fusion sites the census projected: a body where the e-graph can
     // prove two (or more) scans are one traversal. A site is not an applied

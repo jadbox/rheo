@@ -116,6 +116,277 @@ pub struct ClarificationAnswer {
     pub provenance: &'static str,
 }
 
+/// One operation in context (P8.3): the canonical node every doc and
+/// attestation about one fn collapses into — identity is `(file, fn)`,
+/// never a row count. Edges are cited spans: callers (who calls it),
+/// guards and refusals in its own body (what it protects/refuses), and
+/// covering tests (what verifies it). Edges are context under judgment,
+/// never verdicts by themselves; a verdict still needs agreement plus
+/// resolution plus live mutants.
+#[derive(Clone, Debug, Default)]
+pub struct OperationNode {
+    pub id: String,
+    pub file: String,
+    pub name: String,
+    pub doc_cites: Vec<String>,
+    pub causes: BTreeMap<&'static str, usize>,
+    pub callers: Vec<ImpactCitation>,
+    pub guards: Vec<ImpactCitation>,
+    pub refusals: Vec<ImpactCitation>,
+    pub tests: Vec<ImpactCitation>,
+    /// Retained attestation rows attached to this operation.
+    pub attestations: usize,
+}
+
+impl OperationNode {
+    /// Complete context: every edge kind cited at least once.
+    pub fn complete(&self) -> bool {
+        !self.callers.is_empty()
+            && !self.guards.is_empty()
+            && !self.refusals.is_empty()
+            && !self.tests.is_empty()
+    }
+
+    /// The relational motif this node instantiates (`c1g0r1t1`):
+    /// presence of callers/guards/refusals/tests. Motifs are counted
+    /// holistically; a repeated motif earns a law only behind its own
+    /// labelled precision + mutant gate, never by repetition alone.
+    pub fn motif(&self) -> String {
+        format!(
+            "c{}g{}r{}t{}",
+            self.callers.is_empty() as usize ^ 1,
+            self.guards.is_empty() as usize ^ 1,
+            self.refusals.is_empty() as usize ^ 1,
+            self.tests.is_empty() as usize ^ 1,
+        )
+    }
+}
+
+/// The operation-in-context graph over the candidate queue: one node per
+/// canonical operation, duplicate attestations collapsed onto it.
+#[derive(Clone, Debug, Default)]
+pub struct OperationGraph {
+    pub operations: Vec<OperationNode>,
+}
+
+impl OperationGraph {
+    pub fn with_callers(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| !op.callers.is_empty())
+            .count()
+    }
+    pub fn with_guards(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| !op.guards.is_empty())
+            .count()
+    }
+    pub fn with_refusals(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| !op.refusals.is_empty())
+            .count()
+    }
+    pub fn with_tests(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| !op.tests.is_empty())
+            .count()
+    }
+    pub fn complete_context(&self) -> usize {
+        self.operations.iter().filter(|op| op.complete()).count()
+    }
+    /// Complete-context coverage in basis points of the operation count.
+    pub fn complete_bps(&self) -> usize {
+        if self.operations.is_empty() {
+            0
+        } else {
+            self.complete_context() * 10_000 / self.operations.len()
+        }
+    }
+    /// Retained-answer rows attached to candidate operations.
+    pub fn attestation_rows(&self) -> usize {
+        self.operations.iter().map(|op| op.attestations).sum()
+    }
+    /// Distinct operations carrying at least one attestation — the
+    /// collapsed identity count beside the row count.
+    pub fn attested_operations(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| op.attestations > 0)
+            .count()
+    }
+    /// Motif census: relational shapes over operations, counted not promoted.
+    pub fn motifs(&self) -> BTreeMap<String, usize> {
+        let mut motifs = BTreeMap::new();
+        for op in &self.operations {
+            *motifs.entry(op.motif()).or_default() += 1;
+        }
+        motifs
+    }
+    /// The node a retained answer cites (cite formats normalized).
+    pub fn node_for_cite(&self, cite: &str) -> Option<&OperationNode> {
+        let key = cite_key(cite);
+        self.operations
+            .iter()
+            .find(|op| op.doc_cites.iter().any(|doc| cite_key(doc) == key))
+    }
+}
+
+/// A cite normalized across absolute and workspace-relative spellings:
+/// the `crates/…` tail plus the line. One operation cited two ways is
+/// one cite here, which is what makes attestation collapse lawful.
+fn cite_key(cite: &str) -> String {
+    let (path, line) = cite.rsplit_once(':').unwrap_or((cite, ""));
+    let tail = match path.rfind("/crates/") {
+        Some(at) => &path[at + 1..],
+        None => path.trim_start_matches("./"),
+    };
+    format!("{tail}:{line}")
+}
+
+/// Resolve one candidate cite to its canonical operation `(file, fn)`:
+/// the located fn whose doc cite shares the cite's line tail in that
+/// file. File-top cites resolve to the module (empty name, no edges).
+fn cited_operation(
+    root: &Path,
+    cite: &str,
+    texts: &mut BTreeMap<PathBuf, String>,
+) -> (PathBuf, String) {
+    let (file_part, line) = cite.rsplit_once(':').unwrap_or((cite, ""));
+    let trimmed = file_part.trim_start_matches("./crates/");
+    let candidates = [
+        PathBuf::from(file_part),
+        root.join(trimmed),
+        root.join(file_part),
+    ];
+    let mut resolved = candidates
+        .iter()
+        .find(|path| path.is_file())
+        .cloned()
+        .unwrap_or_else(|| candidates[1].clone());
+    if let Ok(canonical) = resolved.canonicalize() {
+        resolved = canonical;
+    }
+    let text = texts
+        .entry(resolved.clone())
+        .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default());
+    let name = rheo_read::contracts::located_in(&resolved, text)
+        .into_iter()
+        .find(|located| located.doc_cite.rsplit(':').next() == Some(line))
+        .map(|located| located.name)
+        .unwrap_or_default();
+    (resolved, name)
+}
+
+/// Body edges for one operation: guard lines (`if`/`else if`) and
+/// refusal lines (`return None`/`return Err(...)`) with true source
+/// line numbers. The refusal definition is the census's (P8.3
+/// operation-context measurement), kept so counts stay comparable.
+fn body_edges(file: &Path, text: &str, name: &str) -> (Vec<ImpactCitation>, Vec<ImpactCitation>) {
+    let (mut guards, mut refusals) = (Vec::new(), Vec::new());
+    if name.is_empty() {
+        return (guards, refusals);
+    }
+    let Some(slice) = rheo_reason::code_source::function_slice(text, name) else {
+        return (guards, refusals);
+    };
+    let offset = slice.as_ptr() as usize - text.as_ptr() as usize;
+    let start_line = text[..offset].matches('\n').count() + 1;
+    for (index, line) in slice.lines().enumerate() {
+        let trimmed = line.trim();
+        let cite = format!("{}:{}", file.display(), start_line + index);
+        let detail = trimmed.chars().take(120).collect::<String>();
+        if trimmed.starts_with("if ") || trimmed.starts_with("else if ") {
+            guards.push(ImpactCitation {
+                kind: "guard",
+                cite,
+                detail,
+            });
+        } else if trimmed.starts_with("return None")
+            || trimmed.starts_with("return Err")
+            || trimmed.contains("return Err(")
+        {
+            refusals.push(ImpactCitation {
+                kind: "refusal",
+                cite,
+                detail,
+            });
+        }
+    }
+    (guards, refusals)
+}
+
+/// Build the operation-in-context graph over the candidate queue.
+/// Duplicate cites and duplicate attestation rows collapse onto the
+/// canonical `(file, fn)` node; edges are computed once per operation,
+/// not once per row. Retaining answers stays provenance — the graph
+/// attaches them, it never upgrades them.
+pub fn operation_graph(
+    report: &DriftReport,
+    root: &Path,
+    answers: &[ClarificationAnswer],
+) -> OperationGraph {
+    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut nodes: BTreeMap<String, OperationNode> = BTreeMap::new();
+    for doc in report.candidate_docs() {
+        let (file, name) = cited_operation(root, &doc.cite, &mut texts);
+        let id = if name.is_empty() {
+            file.display().to_string()
+        } else {
+            format!("{}::{name}", file.display())
+        };
+        let node = nodes.entry(id.clone()).or_insert_with(|| OperationNode {
+            id: id.clone(),
+            file: file.display().to_string(),
+            name: name.clone(),
+            ..Default::default()
+        });
+        if !node.doc_cites.contains(&doc.cite) {
+            node.doc_cites.push(doc.cite.clone());
+        }
+        *node.causes.entry(doc.cause).or_default() += 1;
+    }
+    for node in nodes.values_mut() {
+        node.doc_cites.sort();
+        // Edges once per canonical operation, from the same cited scans
+        // every other judgment uses (`removal_impact` for callers/tests,
+        // the body slice for guards/refusals).
+        if !node.name.is_empty() {
+            let file = PathBuf::from(&node.file);
+            let impact = removal_impact(&file, &node.name).unwrap_or_default();
+            for cite in impact {
+                match cite.kind {
+                    "call" => node.callers.push(cite),
+                    "test" => node.tests.push(cite),
+                    _ => {}
+                }
+            }
+            if let Some(text) = texts.get(&file) {
+                let (guards, refusals) = body_edges(&file, text, &node.name);
+                node.guards = guards;
+                node.refusals = refusals;
+            }
+        }
+    }
+    let mut graph = OperationGraph {
+        operations: nodes.into_values().collect(),
+    };
+    for answer in answers {
+        let key = cite_key(&answer.cite);
+        if let Some(node) = graph
+            .operations
+            .iter_mut()
+            .find(|op| op.doc_cites.iter().any(|doc| cite_key(doc) == key))
+        {
+            node.attestations += 1;
+        }
+    }
+    graph.operations.sort_by(|a, b| a.id.cmp(&b.id));
+    graph
+}
+
 impl DriftReport {
     /// The recoverable candidate queue: dispositions whose next step names
     /// a candidate law, join, or alignment (never correct abstentions).
@@ -1626,14 +1897,102 @@ mod tests {
     use super::*;
 
     #[test]
+    fn operation_graph_collapses_attestations_onto_one_operation() {
+        // One canonical operation, cited edges, duplicate rows collapsed:
+        // two retained answers about one fn are rows=2 on one node.
+        let dir = std::env::temp_dir().join(format!("rheo-opgraph-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"opgraph\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "/// Returns the value when `cache` is present.\npub fn ready(cache: Option<i32>) -> Option<i32> {\n    if cache.is_none() {\n        return None;\n    }\n    cache\n}\n\npub fn caller() -> Option<i32> {\n    ready(Some(1))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ready_is_tested() {\n        assert_eq!(ready(Some(1)), Some(1));\n    }\n}\n",
+        )
+        .unwrap();
+        // The doc cite is the fn descriptor's line in the located file.
+        let cite = format!("{}:1", lib.display());
+        let mut report = DriftReport::default();
+        skip(
+            &mut report,
+            "extract_fragment_main",
+            "fragment",
+            "callers=1 tests=1".to_string(),
+            &cite,
+        );
+        skip(
+            &mut report,
+            "extract_fragment_main",
+            "fragment",
+            "callers=1 tests=1".to_string(),
+            &cite,
+        );
+        let answer = |text: &str| ClarificationAnswer {
+            cite: cite.clone(),
+            cause: "extract_fragment_main",
+            kind: "question",
+            text: text.to_string(),
+            provenance: "user_attested",
+        };
+        let answers = vec![answer("cache is present"), answer("cache is present again")];
+        let graph = operation_graph(&report, &dir, &answers);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(graph.operations.len(), 1, "{graph:?}");
+        let node = &graph.operations[0];
+        assert!(node.id.ends_with("::ready"), "{node:?}");
+        assert_eq!(node.doc_cites.len(), 1, "{node:?}");
+        assert_eq!(
+            node.causes.get("extract_fragment_main"),
+            Some(&2),
+            "{node:?}"
+        );
+        assert_eq!(node.attestations, 2, "{node:?}");
+        assert_eq!(graph.attestation_rows(), 2);
+        assert_eq!(graph.attested_operations(), 1);
+        assert!(!node.callers.is_empty(), "{node:?}");
+        assert!(!node.tests.is_empty(), "{node:?}");
+        assert!(!node.guards.is_empty(), "{node:?}");
+        assert!(!node.refusals.is_empty(), "{node:?}");
+        assert!(node.complete(), "{node:?}");
+        assert_eq!(node.motif(), "c1g1r1t1", "{node:?}");
+        assert!(graph.node_for_cite(&cite).is_some());
+    }
+
+    #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();
-        skip(&mut report, "extract_fragment_main", "fragment", "callers=0 tests=0".to_string(), "a.rs:1");
-        skip(&mut report, "no_cue_no_projection", "fragment", "callers=0 tests=0".to_string(), "b.rs:1");
-        skip(&mut report, "blob_only", "claim_bearing", "callers=0 tests=0".to_string(), "c.rs:1");
+        skip(
+            &mut report,
+            "extract_fragment_main",
+            "fragment",
+            "callers=0 tests=0".to_string(),
+            "a.rs:1",
+        );
+        skip(
+            &mut report,
+            "no_cue_no_projection",
+            "fragment",
+            "callers=0 tests=0".to_string(),
+            "b.rs:1",
+        );
+        skip(
+            &mut report,
+            "blob_only",
+            "claim_bearing",
+            "callers=0 tests=0".to_string(),
+            "c.rs:1",
+        );
         let candidates = report.candidate_docs();
         assert_eq!(candidates.len(), 2, "{report:?}");
-        assert!(candidates.iter().all(|doc| doc.cause != "no_cue_no_projection"));
+        assert!(
+            candidates
+                .iter()
+                .all(|doc| doc.cause != "no_cue_no_projection")
+        );
     }
 
     /// Join trial for scoped-out extractions (P8 widest-moves measure,
@@ -1916,9 +2275,27 @@ mod tests {
     #[test]
     fn clarification_prompts_are_typed_and_answers_stay_provenance() {
         let mut report = DriftReport::default();
-        skip(&mut report, "extract_fragment_main", "fragment", "callers=0 tests=0".to_string(), "a.rs:1");
-        skip(&mut report, "blob_only", "claim_bearing", "callers=0 tests=0".to_string(), "b.rs:1");
-        skip(&mut report, "no_cue_no_projection", "fragment", "callers=0 tests=0".to_string(), "c.rs:1");
+        skip(
+            &mut report,
+            "extract_fragment_main",
+            "fragment",
+            "callers=0 tests=0".to_string(),
+            "a.rs:1",
+        );
+        skip(
+            &mut report,
+            "blob_only",
+            "claim_bearing",
+            "callers=0 tests=0".to_string(),
+            "b.rs:1",
+        );
+        skip(
+            &mut report,
+            "no_cue_no_projection",
+            "fragment",
+            "callers=0 tests=0".to_string(),
+            "c.rs:1",
+        );
         let prompts = clarification_prompts(&report);
         assert_eq!(prompts.len(), 2, "{report:?}");
         assert_eq!(prompts[0].kind, "question", "{prompts:?}");
@@ -1929,7 +2306,10 @@ mod tests {
         let retained = retain_clarification_answers(
             &prompts,
             &[
-                (prompt_key(&prompts[0]), "when the prompt asks to apply edits".to_string()),
+                (
+                    prompt_key(&prompts[0]),
+                    "when the prompt asks to apply edits".to_string(),
+                ),
                 ("unknown.rs:9".to_string(), "ignore me".to_string()),
                 (prompt_key(&prompts[1]), "  ".to_string()),
             ],
@@ -1950,8 +2330,7 @@ mod tests {
     /// text mentions a content word of the condition *beyond* the fn
     /// name itself. Fn-name mentions alone are coincidences (labelled
     /// sample 2026-12-08: most grounded rows are name mentions).
-    fn flow_grounded(answer: &ClarificationAnswer, file: &Path, name: &str) -> bool {
-        let impact = removal_impact(file, name).unwrap_or_default();
+    fn flow_grounded(answer: &ClarificationAnswer, name: &str, edges: &[ImpactCitation]) -> bool {
         let cond_words: Vec<String> = answer
             .text
             .to_ascii_lowercase()
@@ -1959,7 +2338,7 @@ mod tests {
             .map(str::to_string)
             .filter(|word| word.len() >= 4 && word != &name.to_ascii_lowercase())
             .collect();
-        impact.iter().filter(|cite| cite.kind == "call").any(|cite| {
+        edges.iter().any(|cite| {
             // Strict form (labelled sample 2026-12-08): a caller line
             // grounds only when at least two condition content words
             // appear in it beyond the fn name — single-word echoes are
@@ -1977,7 +2356,7 @@ mod tests {
         answer: &ClarificationAnswer,
         text: &str,
         name: &str,
-        file: Option<&Path>,
+        caller_edges: Option<&[ImpactCitation]>,
     ) -> (bool, usize, usize) {
         let Some(forms) = verb_forms() else {
             return (false, 0, 0);
@@ -1996,7 +2375,11 @@ mod tests {
             let Some(signature) = rheo_reason::adapter::declared_signature(slice) else {
                 return Vec::new();
             };
-            let Some(params) = signature.split('(').nth(1).and_then(|rest| rest.split(')').next()) else {
+            let Some(params) = signature
+                .split('(')
+                .nth(1)
+                .and_then(|rest| rest.split(')').next())
+            else {
                 return Vec::new();
             };
             params
@@ -2061,11 +2444,9 @@ mod tests {
                 .collect();
             quad.subject.split_whitespace().any(|word| {
                 lowered.iter().any(|var| var == word)
-                    || (word == "self"
-                        && (body_lower.contains("self.") || slice.contains("self.")))
+                    || (word == "self" && (body_lower.contains("self.") || slice.contains("self.")))
                     || params.iter().any(|param| {
-                        body_lower.contains(param.as_str())
-                            && (word == "source" && param == "text")
+                        body_lower.contains(param.as_str()) && (word == "source" && param == "text")
                     })
             })
         };
@@ -2075,7 +2456,7 @@ mod tests {
                 rheo_reason::contract::PredicateComparison::Agree
             ) && resolves(condition)
         };
-        let flow_agrees = file.is_some_and(|path| flow_grounded(answer, path, name));
+        let flow_agrees = caller_edges.is_some_and(|edges| flow_grounded(answer, name, edges));
         let agreed = agrees(&answer.text) || (flow_agrees && resolves(&answer.text));
         let negated = format!("!({})", answer.text);
         let first_word = answer
@@ -2100,7 +2481,8 @@ mod tests {
                 let mut found = false;
                 if let Ok(files) = std::fs::read_dir(root.join("crates")) {
                     for entry in files.flatten() {
-                        let Ok(text2) = std::fs::read_to_string(entry.path().join("src/lib.rs")) else {
+                        let Ok(text2) = std::fs::read_to_string(entry.path().join("src/lib.rs"))
+                        else {
                             continue;
                         };
                         if text2.contains(&format!("{name}(")) {
@@ -2173,7 +2555,11 @@ mod tests {
                 texts.insert(path.canonicalize().unwrap_or(path), text);
             }
         }
+        // Judge in context (P8.3): caller edges come from the operation
+        // node — cited once per canonical operation — not a rescan per row.
+        let graph = operation_graph(&report(&root), &root, &answers);
         let mut consumed = 0usize;
+        let mut consumed_operations: BTreeSet<String> = BTreeSet::new();
         for answer in &answers {
             let Some((file, _line)) = answer.cite.rsplit_once(':') else {
                 eprintln!("CONSUME {} nocite", answer.cite);
@@ -2189,37 +2575,81 @@ mod tests {
             };
             let path = &resolved;
             let mut verdict = "refused";
-            for located in rheo_read::contracts::located_in(&path, text) {
                 // Ledger cites are workspace-relative (`./crates/…:n`);
                 // located cites are absolute — match on the `:line` tail
-                // within the same file.
+            // within the same file. A line cite goes stale when an edit
+            // above it shifts lines (identity is the operation, not the
+            // line): fall back to the located doc that contains the
+            // attested fragment itself, the exact text the prompt cited.
                 let tail = |cite: &str| {
                     cite.rsplit(':')
                         .next()
                         .and_then(|line| line.parse::<usize>().ok())
                 };
-                if tail(&located.doc_cite) != tail(&answer.cite) {
-                    continue;
-                }
-                let (agreed, killed, total) =
-                    clarification_consumes(answer, text, &located.name, Some(&resolved));
+            let flatten = |text: &str| -> String {
+                text.to_ascii_lowercase()
+                    .chars()
+                    .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { ' ' })
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let located_all = rheo_read::contracts::located_in(path, text);
+            let located = located_all
+                .iter()
+                .find(|located| tail(&located.doc_cite) == tail(&answer.cite))
+                .or_else(|| {
+                    let fragment = flatten(&answer.text);
+                    (!fragment.is_empty()).then(|| {
+                        located_all
+                            .iter()
+                            .find(|located| flatten(&located.doc).contains(&fragment))
+                    })?
+                });
+            if let Some(located) = located {
+                let file_tail = cite_key(&answer.cite)
+                    .rsplit_once(':')
+                    .map(|(path, _)| path.to_string())
+                    .unwrap_or_default();
+                let node = graph.node_for_cite(&answer.cite).or_else(|| {
+                    graph.operations.iter().find(|op| {
+                        op.name == located.name
+                            && cite_key(&op.id)
+                                .rsplit_once("::")
+                                .map(|(path, _)| path.to_string())
+                                .is_some_and(|path| path == file_tail)
+                    })
+                });
+                let (agreed, killed, total) = clarification_consumes(
+                    answer,
+                    text,
+                    &located.name,
+                    node.map(|node| node.callers.as_slice()),
+                );
                 eprintln!(
-                    "CONSUME {} agreed={agreed} mutants={killed}/{total}",
-                    answer.cite
+                    "CONSUME {} agreed={agreed} mutants={killed}/{total} op={}",
+                    answer.cite,
+                    node.map(|node| node.id.as_str()).unwrap_or("none")
                 );
                 if agreed && killed == total {
                     verdict = "consumed";
                     consumed += 1;
+                    if let Some(node) = node {
+                        consumed_operations.insert(node.id.clone());
+                    }
                 }
-                break;
             }
             if verdict == "refused" {
                 eprintln!("CONSUME {} -> refused", answer.cite);
             }
         }
         eprintln!(
-            "CONSUME-TOTAL retained={} consumed={consumed}",
-            answers.len()
+            "CONSUME-TOTAL retained={} consumed_rows={consumed} consumed_operations={} graph_operations={} complete_context={}",
+            answers.len(),
+            consumed_operations.len(),
+            graph.operations.len(),
+            graph.complete_context(),
         );
     }
 
