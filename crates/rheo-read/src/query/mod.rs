@@ -257,6 +257,18 @@ pub fn reply_with_plugins(
         {
             return Ok(reply.at(answer_scope));
         }
+        if let Some(document) = document
+            && let Some(terms) = is_presence_question(&check_lower)
+        {
+            let searched = folded_sentences(document).len();
+            return Ok(Reply::unknown(
+                question,
+                format!(
+                    "no attested passage for `{terms}` in this document (searched {searched} sentences)"
+                ),
+            )
+            .at(answer_scope));
+        }
         return Err(format!(
             "`{entity}` is not an entity in this document{hint}; one document per question (cross-document is not supported)"
         ));
@@ -3693,6 +3705,30 @@ fn sentence_duration(sentence: &str) -> Option<(String, String)> {
     None
 }
 
+/// A presence question (`Does this contain a non-compete clause?`): the
+/// honest negative is a searched absence over the document's sentences,
+/// never an entity error about an incidental noun.
+fn is_presence_question(lower: &str) -> Option<String> {
+    let mut tokens = lower.split_whitespace();
+    let first = tokens.next()?;
+    if !matches!(first, "does" | "is" | "are" | "has" | "have" | "do") {
+        return None;
+    }
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let at = words.iter().position(|word| {
+        ["contain", "include", "mention", "state", "have"]
+            .iter()
+            .any(|verb| word.starts_with(verb))
+    })?;
+    let rest: Vec<&str> = words[at + 1..]
+        .iter()
+        .map(|word| word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-'))
+        .filter(|word| !word.is_empty())
+        .take(4)
+        .collect();
+    (!rest.is_empty()).then(|| rest.join(" "))
+}
+
 /// The passage fallback for a question no typed route answers (an unattested
 /// event kind, an unrecognized entity): the document's own sentences that
 /// carry the question's content words, ranked by coverage — labelled
@@ -3781,6 +3817,11 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             if folded_lower.contains(stem.as_str()) {
                 distinct += 1;
                 weighted += 1000 / (document_frequency[index] as i64 + 1);
+                // An agentive match (the stem as the sentence's subject)
+                // outranks a passing mention for who/what-does questions.
+                if subject_clause(folded_lower, stem) {
+                    weighted += 250;
+                }
                 // The row label is the sentence's own surface token for the
                 // rarest matched stem (`obligations`, not the stem
                 // `obligation`): the support check is word-boundary exact.
