@@ -70,7 +70,7 @@ pub struct DriftReport {
 fn next_step(cause: &str) -> &'static str {
     match cause {
         "extract_fragment_main" => {
-            "candidate body-oracle explication (gated at 90% labelled precision)"
+            "explication candidate; strict body-oracle alignment measured 0/28"
         }
         "extract_scoped_no_law" => {
             "cross-document/body join candidate; otherwise correct other-subject abstention"
@@ -1452,6 +1452,87 @@ mod tests {
         assert_eq!(newest_blame_time("no times here\n"), None);
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_000), (2022, 1, 8));
+    }
+
+    /// Body-oracle trial for fragment-main docs (P8.1/P8.2 measurement,
+    /// nothing wired): a fragment doc's extracted condition is viable
+    /// only when it quad-aligns exactly with a guard the body states.
+    /// Prints one row per fragment-main fn doc for hand labelling.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn fragment_main_body_oracle_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let forms = verb_forms().expect("lexicon required for census");
+        let is_verb = |word: &str| forms.contains(word);
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for path in rheo_read::contracts::rust_files(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                texts.insert(path, text);
+            }
+        }
+        let (mut total, mut aligned, mut aligned_value) = (0usize, 0usize, 0usize);
+        for located in rheo_read::contracts::locate(&root) {
+            let flat = located.doc.replace('\n', " ");
+            if doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name))
+                != "extract_fragment_main"
+            {
+                continue;
+            }
+            let Some(text) = texts.get(&located.path) else {
+                continue;
+            };
+            let fragment = spec_sentences(&flat).iter().find_map(|sentence| {
+                let ext = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)?;
+                extracted_spec(&located.doc_cite, &ext, &is_verb).is_none().then_some(ext)
+            });
+            let Some(ext) = fragment else { continue };
+            total += 1;
+            let doc_quad = rheo_reason::adapter::condition_quad(&ext.condition, &is_verb);
+            let body_laws = body_laws(text, &located.name).unwrap_or_default();
+            let mut guards: Vec<String> = Vec::new();
+            let mut quad_aligned = false;
+            let mut value_aligned = false;
+            for law in &body_laws {
+                let Node::Law(inner) = &law.node else { continue };
+                let guard_raw = inner
+                    .guard
+                    .as_ref()
+                    .map(|guard| match &guard.node {
+                        Node::Atom(rheo_reason::core_ir::Atom::Lit(text)) => text.clone(),
+                        _ => guard.key(),
+                    })
+                    .unwrap_or_default();
+                if !guard_raw.is_empty() && guards.len() < 3 {
+                    guards.push(guard_raw.chars().take(48).collect());
+                }
+                let same_guard = doc_quad.is_some()
+                    && rheo_reason::adapter::condition_quad(&guard_raw, &is_verb)
+                        .is_some_and(|body_quad| Some(body_quad) == doc_quad);
+                if same_guard {
+                    quad_aligned = true;
+                    if let Some(value) = &ext.value
+                        && inner.body.key().contains(value.as_str())
+                    {
+                        value_aligned = true;
+                    }
+                }
+            }
+            aligned += quad_aligned as usize;
+            aligned_value += (quad_aligned && value_aligned) as usize;
+            eprintln!(
+                "ORACLE {} cond={:?} value={:?} main={:?} aligned={quad_aligned} value_aligned={value_aligned} guards={guards:?}",
+                located.doc_cite,
+                ext.condition,
+                ext.value,
+                ext.main
+            );
+        }
+        eprintln!(
+            "ORACLE-TOTAL fragment={total} quad_aligned={aligned} quad_and_value={aligned_value}"
+        );
+        assert!(total > 0, "expected fragment-main fn docs in crates/");
     }
 
 }

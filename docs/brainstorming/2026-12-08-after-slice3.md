@@ -219,3 +219,15 @@ skipped). The census partition now reads from the ledger directly:
 projector-scoped 668, no-cue 661, extract-scoped 77, fragment-main 33,
 blob-only 12, incomparable 3. Candidate-law recovery (items 2–3 above)
 remains gated and unbuilt.
+
+Body-oracle trial (2026-12-08, P8.1/P8.2 measurement): over the 28
+fragment-main fn docs in `crates/` (census class 33 incl. file docs),
+strict quad alignment between the doc's extracted condition and any
+body guard recovers **0** — doc conditions are prose paraphrases
+("prompt asks to apply the proposed edits") whose quads never equal
+code guards, and loosening to string similarity is the forbidden
+fallback (translator law). The body-oracle recovery path is falsified
+as stated; fragment mains stay in the candidate queue for a future
+*gated paraphrase-explication* law, which needs its own labelled
+sample before any wiring. Reproduce:
+`cargo test -p rheo-host --lib fragment_main_body_oracle_census -- --ignored --nocapture`.
