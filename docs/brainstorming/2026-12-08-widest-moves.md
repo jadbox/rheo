@@ -1,0 +1,136 @@
+# 2026-12-08 — Which widest moves make Rheo Data-grade superintelligent, and in what order?
+
+## Question
+
+Should the next superintelligence investment go to paraphrase explication,
+cross-document joins, fragment role assignment, universal disposition
+ledgers, or the verified doer-learner loop — and in what order?
+
+## Evidence
+
+- **Assessment is now complete on two surfaces.** Doc-drift: proven 4 ·
+  findings 0 · refused 0 · skipped 1455, every skipped doc carrying a
+  typed disposition + next step. Contracts: 1186 located docs, 0 engaged,
+  1186 disengaged by named cause. Report JSON publishes both ledgers and
+  the 125-doc candidate queue.
+- **The skipped mass is fragments, not failed proofs.** `no_claims`
+  subdivides to projector-scoped 668 + no-cue 661 (fragment/noun-phrase
+  docs), extract-scoped 77, extract-fragment 33; plus blob-only 12 and
+  shape-mismatch 3. Examples read as headings/labels, not clauses.
+- **Strict body-oracle alignment recovers 0/28** fragment-main fn docs:
+  prose paraphrase conditions never quad-equal code guards. Loosening
+  to string similarity is the forbidden translator fallback.
+- **Slice-3 gate is the proven method:** hand-labelled sample →
+  precision measured → law only at ≥90% (70.6% → 100% after
+  governing-clause trim + only-when refusal).
+- **Joins with two citations already work** where subjects match:
+  contract pairs, architecture contradictions, missing-test findings —
+  each a doc span + source span receipt, no new machinery concept.
+- **Suites are green** (host 89/89, serve 46/46, cli bin 108); mechanical
+  folding is exhausted (every surveyed temp cluster folded; tree-sitter
+  fold measured net +2 lines, trigger = third adapter).
+
+## Constraints
+
+One Complex, one ledger, one algebra; ≥90% labelled-precision gate
+before wiring; no similarity/stemming/embedding fallback in the
+translator; retained experience is provenance, never observed fact;
+denominators published beside counts; permanent memory remains on hold
+until explicitly lifted.
+
+## Voices
+
+### Carmack
+
+Smallest measurable first: the cross-document join trial on the 77
+scoped extractions — the two-citation join already exists, a probe
+counts joinable subjects in an afternoon, and zero is a fine answer.
+Paraphrase explication is the expensive one: it needs a labelled sample
+before anyone writes a law, and its precision is genuinely unknown.
+Universal ledgers everywhere are cost without a consumer — build them
+when a bucket blocks a decision. Falsifier: join trial recovers <5% —
+then joins are not the widest move, whatever they cost.
+
+### Hiley
+
+The whole is prior: the 1,329 fragment-class docs are not failed
+claims, they are parts awaiting their role in the whole — headings,
+labels, topics whose relation to the following claim is the fact.
+Assigning those roles (topic spans attached to the clause they
+introduce) explicates without inventing a finite verb, and improves
+every downstream projection (reading, condensation, core) at once.
+Paraphrase-to-guard is lawful only if it preserves the relation
+(condition → guard); resemblance is not relation. Falsifier: role
+assignment that changes the claim ledger — then the shadow replaced
+the relation.
+
+### Data
+
+Every number above is cited and checkable; abstention remains a result,
+not a defect. Candidates enter only with labelled precision and
+mutant kills. One underweighted oracle exists: a typed clarification
+question (Lookup → Probe → Question) answered by the author or test
+suite, retained as user-attested provenance — evidence, not inference.
+Falsifier: a disposition that cannot state its shape, evidence, and
+next step; a promoted law whose mutant survives.
+
+## Dialectic
+
+- **Agreement:** census before law; no similarity fallback; no
+  manufactured proofs; memory stays provenance-labelled; denominators
+  always published.
+- **Disagreement:** order. Carmack: join trial first (cheapest, infra
+  exists). Hiley: fragment roles first (largest class, whole-relative).
+  Data: whichever produces a labelled measurement first; clarification
+  questions may shortcut both where an author oracle exists.
+- **What settles it:** the join-trial count (days) and the fragment-role
+  ledger check (does role assignment leave claims untouched?).
+
+## Critique
+
+All three initially optimized *proven count*. The census says proven is
+the wrong shadow: most skipped items state no judgementable relation,
+so the widest helpfulness may be (a) giving fragments their correct
+discourse role and (b) asking one typed question that resolves a whole
+cluster — neither moves proven, both move understanding. Unexamined
+assumption surfaced: that assessment must end in a verdict on the doc.
+
+## Decision
+
+Measure, ranked: **(1) cross-document join trial** on the 77 scoped
+extractions (probe only; two-citation receipts required). **(2)
+Fragment role assignment** as a readability projection (topic/label
+spans; claim ledger must be byte-identical). **(3) Paraphrase-explication
+labelled sample** (fragment mains + scoped conditions; ≥90% gate before
+any wiring). **(4) Clarification-oracle design** (typed questions with
+user-attested provenance) feeding (1)–(3) where an author/test oracle
+exists. **Defer:** universal ledgers to remaining surfaces (trigger:
+opaque bucket blocks a decision), permanent memory (on hold),
+tree-sitter fold (third adapter). **Losers recorded:** strict quad
+body-oracle (measured 0/28), string-similarity alignment, proven-count
+chasing, memory-as-truth.
+
+## Tasks
+
+- [ ] Join trial: count scoped extractions whose subject joins a body
+  in-file/cross-file with two citations; publish count + method.
+- [ ] Fragment roles: assign heading/label/topic roles to the fragment
+  classes as a projection; gate = claim ledger unchanged.
+- [ ] Paraphrase sample: label fragment-main + scoped conditions;
+  candidate law only at ≥90% precision with mutant kills.
+- [ ] Clarification oracle: typed Lookup/Probe/Question consumption of
+  the candidate queue, answers retained as user-attested provenance.
+
+## Falsifier
+
+Join trial <5% recoverable *and* paraphrase sample <90% precision
+*and* role assignment moves the claim ledger — then the widest honest
+move is (4) asking well, and P8 becomes assessment-only by measurement.
+
+## Sources
+
+`report ./crates` denominators + JSON ledgers (2026-12-08);
+`docs/brainstorming/2026-12-08-after-slice3.md` (census, slice-3 gate,
+body-oracle 0/28); tasks.md P7/P8 records; suites host 89/89, serve
+46/46, cli bin 108. Personas are reconstructions per
+`docs/brainstorming.md`, not quotations.
