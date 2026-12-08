@@ -2216,6 +2216,47 @@ mod tests {
         assert!(graph.node_for_cite(&cite).is_some());
     }
 
+    /// The in-situ flow sample stays below the gate (P8.3 priority 1,
+    /// measured 2026-12-08): over 46 deduped caller/callee lines from
+    /// retained answers, hand-labelled genuine (the line alone states
+    /// the condition beyond name/args) = 3. The strict grounding rule
+    /// (call line, ≥2 condition words) fires on 7 lines, 1 genuine
+    /// (14%); the refined guard rule (guard token + a condition word
+    /// before the call) fires on 4, 2 genuine (50%). Both < 90%, so
+    /// flow-aware agreement is not wired wider; flow stays context
+    /// under agreement+resolution+mutants. Pins the refusal: if the
+    /// sample is re-labelled, these counts must be re-measured first.
+    #[test]
+    fn flow_label_sample_stays_below_the_gate() {
+        let gold = include_str!("../tests/gold/flow-labels.tsv");
+        let rows: Vec<Vec<&str>> = gold
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .map(|line| line.split('\t').collect())
+            .collect();
+        assert_eq!(rows.len(), 46, "{rows:?}");
+        let genuine = rows.iter().filter(|row| row[6] == "G").count();
+        assert_eq!(genuine, 3, "{rows:?}");
+        let strict: Vec<_> = rows
+            .iter()
+            .filter(|row| row[2] == "call" && row[3].parse::<usize>().unwrap_or(0) >= 2)
+            .collect();
+        let strict_genuine = strict.iter().filter(|row| row[6] == "G").count();
+        assert_eq!((strict.len(), strict_genuine), (7, 1), "{strict:?}");
+        assert!(strict_genuine * 10 < strict.len() * 9, "strict rule must stay below 90%");
+        let refined: Vec<_> = rows
+            .iter()
+            .filter(|row| {
+                row[2] == "call"
+                    && row[5] == "true"
+                    && row[4].parse::<usize>().unwrap_or(0) >= 1
+            })
+            .collect();
+        let refined_genuine = refined.iter().filter(|row| row[6] == "G").count();
+        assert_eq!((refined.len(), refined_genuine), (4, 2), "{refined:?}");
+        assert!(refined_genuine * 10 < refined.len() * 9, "refined rule must stay below 90%");
+    }
+
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();

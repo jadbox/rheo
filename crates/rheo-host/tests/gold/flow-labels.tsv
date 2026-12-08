@@ -1,0 +1,50 @@
+# Flow-grounding labelled sample (P8.3 in-situ trial, 2026-12-08).
+# Label G = the caller/callee line alone states the attested condition
+# beyond the callee name and call arguments; E = name/argument echo.
+# Columns: cite, fn, kind, hits, prefix_hits, guard, label, line, cond
+./crates/rheo-build/src/lib.rs:376	apply_followup	callee	1	0	false	E	let page = value_slot(previous)?;	the old value is omitted (`make it say hello cat`) it is rea
+./crates/rheo-build/src/lib.rs:376	apply_followup	callee	1	0	false	E	let slot = value_slot(previous)?;	the old value is omitted (`make it say hello cat`) it is rea
+./crates/rheo-build/src/lib.rs:376	apply_followup	callee	1	0	true	E	if !same_value(&old, &slot) {	the old value is omitted (`make it say hello cat`) it is rea
+./crates/rheo-build/src/lib.rs:81	needs_scope	call	1	1	true	G	if !request.source.needs_scope() {	self names a source kind but not its document
+./crates/rheo-build/src/lib.rs:81	needs_scope	call	1	1	true	G	let basis = if source.needs_scope() {	self names a source kind but not its document
+./crates/rheo-code/src/code_reader.rs:304	name_hint	call	1	0	false	E	match name_hint(language, source, name) {	the bare name is itself a function
+./crates/rheo-code/src/code_reader.rs:304	name_hint	callee	2	0	false	E	let names = function_names(language, source);	the bare name is itself a function
+./crates/rheo-host/src/soft.rs:303	known_or_conflict	callee	1	0	false	E	conflict(text, assertion).is_some()	source already states the assertion
+./crates/rheo-library/src/dir.rs:20	ledger_dir	callee	1	0	false	E	let dir = library_dir();	`RHEO_LIBRARY_DIR` is set, the parent of that directory is
+./crates/rheo-library/src/ledger.rs:117	load_default	call	1	1	false	E	let after = ledger::load_default().unwrap();	ledger is missing
+./crates/rheo-library/src/ledger.rs:117	load_default	call	1	1	false	E	let mut ledger = ledger::load_default()?;	ledger is missing
+./crates/rheo-library/src/ledger.rs:117	load_default	call	1	1	false	E	let noted = ledger::load_default().unwrap();	ledger is missing
+./crates/rheo-library/src/ops.rs:21	sync_entries	callee	1	0	false	E	sync_loaded(filter, false).map(|(outcome, _ledger)| outcome)	filter is set
+./crates/rheo-read/src/closure.rs:31	is_function_word	call	2	1	true	E	!stopword(last) && !crate::closure::is_function_word(last)	token is a function word
+./crates/rheo-read/src/closure.rs:31	is_function_word	call	3	0	false	E	crate::closure::is_function_word(token)	token is a function word
+./crates/rheo-read/src/closure.rs:31	is_function_word	callee	1	0	true	E	is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)	token is a function word
+./crates/rheo-read/src/layout.rs:51	parse	call	1	1	false	E	.and_then(|line| line.parse().ok())	text is the markers between line headers
+./crates/rheo-read/src/layout.rs:51	parse	call	2	1	false	E	let lines = parse(text);	text is the markers between line headers
+./crates/rheo-read/src/query/clause.rs:552	entity_match_matrix	callee	2	0	false	E	.find(|(_, start, _)| !inside_relative(tokens, *start, kind))	every mention is inside the relative clause
+./crates/rheo-read/src/query/mod.rs:54	reply_scoped	call	2	0	false	G	reply_scoped(question, index, graph, wordnet, None)	question with an optional scope
+./crates/rheo-read/src/query/mod.rs:54	reply_scoped	callee	2	0	false	E	reply_with_text(question, index, graph, wordnet, flag, None)	question with an optional scope
+./crates/rheo-read/src/query/multidoc.rs:389	verify_certificate	call	1	0	false	E	match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {	sources is provided
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	call	1	0	false	E	let Some(offset) = cue_offset(tokens, index) else {	token is an arithmetic cue
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	call	1	0	true	E	if super::numeric::cue_offset(tokens, index)	token is an arithmetic cue
+./crates/rheo-read/src/query/reply.rs:172	retry_support	callee	1	0	false	E	retry_labels(rows, profile.as_ref(), &mut self.retries);	one row for an answer label is supported
+./crates/rheo-read/src/query/reply.rs:172	retry_support	callee	1	0	true	E	if !seen.insert(label.clone()) { => /home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-read/src/	one row for an answer label is supported
+./crates/rheo-read/src/query/reply.rs:172	retry_support	callee	2	0	false	E	.push(format!(\"{label}: kept supported candidate\")); => /home/jdunlap/github/jadbox/implicate_order/rheo-llm/c	one row for an answer label is supported
+./crates/rheo-reason/src/code_source.rs:509	forwarder	callee	1	0	false	E	let at = function_entries(source)	function is not a forwarder
+./crates/rheo-reason/src/code_source.rs:509	forwarder	callee	1	0	false	E	let slice = cut_function(source, at)?;	function is not a forwarder
+./crates/rheo-reason/src/code_source.rs:540	identity	callee	1	0	false	E	let at = function_entries(source)	function body is not its sole parameter
+./crates/rheo-reason/src/code_source.rs:540	identity	callee	1	0	false	E	let body = crate::prose::flatten(&slice[open + 1..close]); => /home/jdunlap/github/jadbox/implicate_order/rheo	function body is not its sole parameter
+./crates/rheo-reason/src/code_source.rs:540	identity	callee	1	0	false	E	let slice = cut_function(source, at)?;	function body is not its sole parameter
+./crates/rheo-reason/src/complex.rs:210	insert	call	1	0	false	E	let source = \"    let dims = [20usize, 15, 20];\\n    let mut complex = f(HolonSupport::new(dims, min, cell)?);	complex changed
+./crates/rheo-reason/src/factoring.rs:34	is_lossless	call	1	0	true	E	if factorization.is_lossless() {	factoring is lossless when every declared member is re-deriv
+./crates/rheo-reason/src/optimize.rs:3906	rescan_to_histogram	callee	1	0	false	E	rescan_with(text, rescan_certificate)	per-class rescan is one histogram
+./crates/rheo-reason/src/project_complex.rs:85	signed_claim	call	1	0	false	E	let Some(mut claim) = signed_claim(spec) else {	spec carries no predicate
+./crates/rheo-reason/src/project_complex.rs:85	signed_claim	callee	1	0	false	E	let claim = claim_effect(spec)?; => /home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/sr	spec carries no predicate
+./crates/rheo-reason/src/project_complex.rs:85	signed_claim	callee	1	0	false	E	let predicate = signed_predicate(object); => /home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-	spec carries no predicate
+./crates/rheo-reason/src/reason.rs:809	is_shared	call	1	1	false	E	outcome.shared = held.iter().filter(|view| view.is_shared()).count();	branch is a shared delta over the base rather than a copy
+./crates/rheo-reason/src/reason.rs:809	is_shared	call	1	1	false	E	shared: view.is_shared(),	branch is a shared delta over the base rather than a copy
+./crates/rheo-reason/src/sequence.rs:12	sequence_spec	callee	1	0	false	E	let clauses = split_clauses(without_name(text)?);	any clause is outside the grammar
+./crates/rheo-reason/src/sequence.rs:12	sequence_spec	callee	1	0	false	E	let flat_arm = crate::prose::split_outside_fences(trimmed, \", then \") => /home/jdunlap/github/jadbox/implicate	any clause is outside the grammar
+./crates/rheo-reason/src/spec.rs:10429	bridge_relation	call	1	0	true	E	if bridge_relation(&action.relation) {	relation carries an object
+./crates/rheo-simplify/src/intent.rs:157	wants_apply	call	2	0	true	E	|| crate::intent::wants_apply(req.prompt)	prompt asks to apply the proposed edits
+./crates/rheo-simplify/src/intent.rs:174	wants_overwrite	call	2	1	false	E	let overwrite = crate::intent::wants_overwrite(req.prompt)	prompt asks to overwrite in place rather than save a copy
+./crates/rheo-simplify/src/intent.rs:364	wants_page_numbers	call	3	1	true	E	let display_text = if crate::intent::wants_page_numbers(req.prompt) {	prompt explicitly asks to keep page markers in the display o
