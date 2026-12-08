@@ -1669,19 +1669,6 @@ impl Server {
                 )));
             }
         }
-        if documents.is_empty()
-            && !user.contains('@')
-            && let Some(combined) = Self::clarification_continuation(messages)
-            && let Some(intent) = self.inquiry_answer(&combined)
-        {
-            return Ok(intent);
-        }
-        if documents.is_empty()
-            && !user.contains('@')
-            && let Some(intent) = self.inquiry_answer(&user)
-        {
-            return Ok(intent);
-        }
         if let Some(intent) = self.spec_answer(&user) {
             return Ok(intent);
         }
@@ -2072,6 +2059,26 @@ impl Server {
                 }
                 Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
             };
+        }
+        // Last resort: an essence/similarity/attribution inquiry delegated
+        // to the CLI. This sits after the deterministic local branches
+        // (pragmatic file verbs, simplify, profile, reader, library scope)
+        // because those own their shapes — `explain <file>` is an audit and
+        // `summarize this file` is a simplify, not an essence question,
+        // however the inquiry parser's prefixes spell them. Delegation
+        // without a local owner is the fallback, never the preemptor. It
+        // also respects the configured scope: with the library disabled
+        // (and no documents, profile, or reader — all handled above) the
+        // CLI child must not answer from its own default library.
+        if documents.is_empty() && !user.contains('@') && self.host.library_enabled() {
+            if let Some(combined) = Self::clarification_continuation(messages)
+                && let Some(intent) = self.inquiry_answer(&combined)
+            {
+                return Ok(intent);
+            }
+            if let Some(intent) = self.inquiry_answer(&user) {
+                return Ok(intent);
+            }
         }
         Ok(Intent::Refuse(
             "rheo-llm is an exact engine, not a generative model. Send a JSON \
