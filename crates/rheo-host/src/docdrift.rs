@@ -658,7 +658,7 @@ pub fn suggestion(
         Some((
             FixDirection::Comment,
             format!(
-                "body changed {} stands newer than the comment ({})",
+                "body changed {} stands newer than the comment ({}); newer is not righter — tests decide",
                 fmt(body_time),
                 fmt(doc_time)
             ),
@@ -667,7 +667,7 @@ pub fn suggestion(
         Some((
             FixDirection::Code,
             format!(
-                "comment changed {} stands newer than the body ({})",
+                "comment changed {} stands newer than the body ({}); newer is not righter — tests decide",
                 fmt(doc_time),
                 fmt(body_time)
             ),
