@@ -520,8 +520,9 @@ pub fn report(dir: &Path) -> DriftReport {
 }
 
 /// A windowed unified diff: common head/tail are context (2 lines), the
-/// changed middle is `-`/`+`. Returns the diff text.
-fn unified_diff(path: &Path, before: &str, after: &str) -> String {
+/// changed middle is `-`/`+`. Returns the diff text. Shared by every apply
+/// path so a write always shows what it changed.
+pub fn unified_diff(path: &Path, before: &str, after: &str) -> String {
     let old: Vec<&str> = before.trim_matches('\n').lines().collect();
     let new: Vec<&str> = after.trim_matches('\n').lines().collect();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();

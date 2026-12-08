@@ -257,3 +257,35 @@ fn removal_impact_lists_citations_and_removes_nothing() {
     assert!(shown.contains("test:"), "{shown}");
     assert_eq!(fs::read_to_string(&file).unwrap(), before, "nothing removed");
 }
+
+#[test]
+fn update_verb_prints_the_applied_diff() {
+    let dir = std::env::temp_dir()
+        .join(format!("rheo-update-diff-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"probe-update\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("update")
+        .arg("--root")
+        .arg(&dir)
+        .arg("src/lib.rs")
+        .arg("update function total in src/lib.rs to return the product of xs")
+        .arg("--change")
+        .arg("old_tests")
+        .output()
+        .expect("run rheo update");
+    assert!(out.status.success(), "update applies");
+    let shown = String::from_utf8_lossy(&out.stdout);
+    assert!(shown.contains("--- a/"), "apply prints its diff:\n{shown}");
+    assert!(shown.contains("product"), "diff shows the new body:\n{shown}");
+}

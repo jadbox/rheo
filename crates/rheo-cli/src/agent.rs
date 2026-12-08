@@ -1343,6 +1343,24 @@ fn verify_and_repair(
 }
 
 /// Write a certified function into `src/` and report the claim and path.
+/// Print a unified diff, capped: insight into what an apply changed
+/// without flooding the transcript on large generations.
+pub(crate) fn print_diff_capped(diff: &str) {
+    const MAX: usize = 60;
+    let lines: Vec<&str> = diff.lines().collect();
+    if lines.len() <= MAX {
+        print!("{diff}");
+        if !diff.ends_with('\n') {
+            println!();
+        }
+        return;
+    }
+    for line in &lines[..MAX] {
+        println!("{line}");
+    }
+    println!("… ({} more diff lines)", lines.len() - MAX);
+}
+
 fn write_construct(
     root: &Path,
     extension: &str,
@@ -1385,6 +1403,30 @@ fn write_construct(
                 path.display()
             ));
         }
+        // A composed source opens with its type declaration; appending a
+        // second one shadows silently, so the duplicate refuses by name.
+        let type_name = source.lines().next().and_then(|first| {
+            let first = first.trim();
+            ["pub struct ", "export class ", "class ", "struct "]
+                .iter()
+                .find_map(|prefix| first.strip_prefix(prefix))
+                .map(|rest| {
+                    rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                        .next()
+                        .unwrap_or_default()
+                        .to_string()
+                })
+        });
+        if let Some(ty) = type_name
+            && !ty.is_empty()
+            && (existing.contains(&format!("struct {ty}"))
+                || existing.contains(&format!("class {ty}")))
+        {
+            return Err(format!(
+                "`{ty}` is already in {}; refuse to duplicate it",
+                path.display()
+            ));
+        }
         let backup = path.with_extension(format!(
             "{}.rheo-backup",
             path.extension()
@@ -1396,6 +1438,7 @@ fn write_construct(
         // An import the file already declares is not repeated: the construct's
         // own import would shadow it and the compiler rejects the duplicate.
         let source = without_duplicate_imports(source, &existing);
+        let before = existing.clone();
         let mut text = existing;
         if !text.ends_with('\n') {
             text.push('\n');
@@ -1406,6 +1449,7 @@ fn write_construct(
         if !text.ends_with('\n') {
             text.push('\n');
         }
+        let diff = rheo_host::docdrift::unified_diff(&path, &before, &text);
         std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         let detail = format!(
             "appended to {} (backup {})",
@@ -1417,9 +1461,11 @@ fn write_construct(
         } else {
             println!("claim: {explanation}");
             println!("{detail}");
+            print_diff_capped(&diff);
         }
         return Ok(path);
     }
+    let diff = rheo_host::docdrift::unified_diff(&path, "", source);
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
     let detail = format!("wrote {}", path.display());
     if json {
@@ -1427,6 +1473,7 @@ fn write_construct(
     } else {
         println!("claim: {explanation}");
         println!("{detail}");
+        print_diff_capped(&diff);
     }
     Ok(path)
 }

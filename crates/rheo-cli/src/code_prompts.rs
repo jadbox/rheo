@@ -2126,6 +2126,16 @@ pub(crate) fn maybe_update_function(
         )?
     };
     println!("updated `{}`; backup {}", applied.name, applied.backup.display());
+    if let (Ok(before), Ok(after)) = (
+        fs::read_to_string(&applied.backup),
+        fs::read_to_string(root.join(&file)),
+    ) {
+        crate::agent::print_diff_capped(&rheo_host::docdrift::unified_diff(
+            &root.join(&file),
+            &before,
+            &after,
+        ));
+    }
     Ok(Some(ExitCode::SUCCESS))
 }
 
