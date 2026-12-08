@@ -238,7 +238,7 @@ pub struct ComposedSpec {
 /// Split a spec text into sentences: a `.` ends a sentence when the next
 /// character is whitespace or the end; a `.` between digits (a decimal)
 /// never does.
-fn spec_sentences(text: &str) -> Vec<String> {
+pub fn spec_sentences(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut sentences = Vec::new();
     let mut current = String::new();

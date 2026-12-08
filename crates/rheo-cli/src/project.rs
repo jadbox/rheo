@@ -462,6 +462,36 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // Doc drift (P5.2b prose path): descriptor and file-top comments are
+    // claims; the explained body must state the same laws.
+    let drift = rheo_host::docdrift::report(dir);
+    if !drift.proofs.is_empty() || !drift.findings.is_empty() || !drift.refusals.is_empty() {
+        println!(
+            "doc drift: {} proven, {} findings, {} refusals, {} skipped",
+            drift.proofs.len(),
+            drift.findings.len(),
+            drift.refusals.len(),
+            drift.skipped
+        );
+        for proof in drift.proofs.iter().take(5) {
+            println!(
+                "  proven: {} {} vs {} ({} laws)",
+                proof.name, proof.doc, proof.body, proof.laws
+            );
+        }
+        for finding in drift.findings.iter().take(5) {
+            println!(
+                "  drift: {} {} vs {} ({})",
+                finding.name, finding.doc, finding.body, finding.derivation
+            );
+        }
+        for refusal in drift.refusals.iter().take(5) {
+            println!(
+                "  drift refused: {} vs {} ({})",
+                refusal.doc, refusal.body, refusal.reason
+            );
+        }
+    }
     // The exact quotient is every built body, typed by artifact, owner, and
     // return (rule 236); an operation-only key hid the non-operation groups
     // and printed none.

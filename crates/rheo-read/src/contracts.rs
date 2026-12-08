@@ -120,10 +120,31 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn scan(path: &Path, report: &mut ContractReport) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return;
-    };
+/// One located public function and its doc block: the locator's output,
+/// shared by the contract scan and the doc-drift prose path.
+#[derive(Clone, Debug)]
+pub struct LocatedFunction {
+    pub path: PathBuf,
+    pub name: String,
+    /// The doc block text, lines joined without the `///` markers.
+    pub doc: String,
+    pub doc_cite: String,
+    pub fn_cite: String,
+}
+
+/// Every public function with a doc block under dir, in file order.
+pub fn locate(dir: &Path) -> Vec<LocatedFunction> {
+    let mut out = Vec::new();
+    for file in rust_files(dir) {
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            out.extend(located_in(&file, &text));
+        }
+    }
+    out
+}
+
+fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
+    let mut out = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
@@ -167,6 +188,30 @@ fn scan(path: &Path, report: &mut ContractReport) {
         }
         doc_lines.reverse();
         let doc = doc_lines.join("\n");
+        out.push(LocatedFunction {
+            path: path.to_path_buf(),
+            name: name.to_string(),
+            doc,
+            doc_cite: format!("{}:{}", path.display(), doc_line + 1),
+            fn_cite: format!("{}:{}", path.display(), index + 1),
+        });
+    }
+    out
+}
+
+fn scan(path: &Path, report: &mut ContractReport) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    for located in located_in(path, &text) {
+        let LocatedFunction {
+            name,
+            doc,
+            doc_cite: doc_span,
+            fn_cite: body,
+            ..
+        } = located;
+        let name = &name;
         // Only a doc that states a contract-shaped obligation is checked. A
         // plain return description is not a refusal; it is out of scope.
         let lower = doc.to_lowercase();
@@ -180,9 +225,7 @@ fn scan(path: &Path, report: &mut ContractReport) {
         {
             continue;
         }
-        let doc_span = format!("{}:{}", path.display(), doc_line + 1);
         let verdict = rheo_reason::contract::check_in_file(&doc, &text, name, &doc_span);
-        let body = format!("{}:{}", path.display(), index + 1);
         let law = match &verdict {
             rheo_reason::contract::Verdict::Violated { law, .. } => (*law).to_string(),
             rheo_reason::contract::Verdict::Refused(reason) => {

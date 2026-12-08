@@ -15,3 +15,4 @@ plugin-lsp = { path = "../plugin-lsp" }
 rheo-library = { path = "../rheo-library" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-py = { path = "../rheo-py" }
+rheo-read = { path = "../rheo-read" }

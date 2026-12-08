@@ -1,0 +1,76 @@
+//! Doc-drift factoring: a descriptor comment the body contradicts is a
+//! two-citation finding (or a named refusal when no shared guard exists); a
+//! comment the body states is a proof; a comment stating no checkable law
+//! is counted as skipped, never silently dropped.
+
+use rheo_host::docdrift;
+use std::fs;
+use std::path::PathBuf;
+
+fn fixture(tag: &str, source: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-docdrift-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rs"), source).unwrap();
+    dir
+}
+
+const BODY: &str = "pub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n";
+
+#[test]
+fn a_descriptor_the_body_states_is_a_proof() {
+    let doc = "/// `check` returns `\"undeclared\"` when `!declaration`; otherwise `\"\"`.\n";
+    let dir = fixture("proof", &format!("{doc}{BODY}"));
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+    assert_eq!(report.proofs[0].name, "check");
+    assert!(report.findings.is_empty(), "{report:?}");
+}
+
+#[test]
+fn a_descriptor_the_body_contradicts_is_named() {
+    // Doc says the absent case returns "missing"; the body returns
+    // "undeclared". Same guard, different value: a finding when the guard
+    // is shared, otherwise a named refusal — never silence.
+    let doc = "/// `check` returns `\"missing\"` when `!declaration`; otherwise `\"\"`.\n";
+    let dir = fixture("drift", &format!("{doc}{BODY}"));
+    let report = docdrift::report(&dir);
+    assert!(
+        report.findings.len() + report.refusals.len() == 1,
+        "{report:?}"
+    );
+    assert!(report.proofs.is_empty(), "{report:?}");
+    let row = report
+        .findings
+        .first()
+        .map(|finding| finding.derivation.clone())
+        .unwrap_or_else(|| report.refusals[0].reason.clone());
+    assert!(
+        row.contains("undeclared") || row.contains("missing"),
+        "{row}"
+    );
+}
+
+#[test]
+fn file_top_claims_are_factored_against_the_files_bodies() {
+    let doc = "//! `check` returns `\"undeclared\"` when `!declaration`; otherwise `\"\"`.\n";
+    let dir = fixture("file", &format!("{doc}{BODY}"));
+    let report = docdrift::report(&dir);
+    assert!(
+        report.proofs.iter().any(|proof| proof.name == "(file)"),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_plain_description_is_skipped_and_counted() {
+    let dir = fixture(
+        "plain",
+        "/// Cleaves the crystal.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert!(report.proofs.is_empty(), "{report:?}");
+    assert!(report.findings.is_empty(), "{report:?}");
+    assert!(report.refusals.is_empty(), "{report:?}");
+    assert_eq!(report.skipped, 1, "{report:?}");
+}

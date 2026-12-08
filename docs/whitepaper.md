@@ -1522,6 +1522,18 @@ across the two projections, not a natural-prose derivation and not a cut; the
 condensation and the natural core are separate projections, and their measured
 state is in `tasks.md`.
 
+**Comments are claims; drift names both repairs.** Function descriptor
+comments and file-top scripter comments are factored like guide claims: each
+sentence projects to `Law`s through the one clause law, the explained body
+projects to the same laws, and the comparison is a proof (every doc law
+stated), a finding (a shared guard stated with different values), a named
+refusal, or a counted skip (no checkable law, or incomparable law shapes).
+Drift is symmetric: the comment may be wrong or the code may be. Naming the
+drift never chooses the side — updating a comment goes through the preview
+gate with the suite as oracle, and updating code goes through the
+covering-test gate; without an oracle that names the authoritative side, the
+repair refuses by name.
+
 **A sequence is a composition, not a distinction.** A guide-named body whose
 census class is a sequence is read through its composed prose into the one
 `Spec`; its operation clauses are the distinctions and the sequence is their
