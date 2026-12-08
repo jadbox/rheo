@@ -9,6 +9,15 @@ use std::process::Command;
 
 const SRC: &str = "/// `check` returns `\"missing\"` when `!declaration`; otherwise `\"\"`.\npub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn absent() {\n        assert_eq!(check(false), \"undeclared\");\n        assert_eq!(check(true), \"\");\n    }\n}\n";
 
+fn fixture_two(tag: &str) -> PathBuf {
+    let dir = fixture(tag);
+    let second = "/// `check` returns `\"missing\"` when `!declaration`; otherwise `\"\"`.\npub fn verify(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n";
+    let mut src = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    src.push_str(second);
+    fs::write(dir.join("src/lib.rs"), src).unwrap();
+    dir
+}
+
 fn fixture(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rheo-drift-fix-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -120,7 +129,11 @@ fn undecided_previews_both_directions_and_writes_nothing() {
     let shown = String::from_utf8_lossy(&preview.stdout);
     assert!(shown.contains("--- fix the comment ---"), "{shown}");
     assert!(shown.contains("--- fix the code ---"), "{shown}");
-    assert!(shown.contains("choose:"), "{shown}");
+    assert!(shown.contains("tip: apply a direction"), "{shown}");
+    assert!(
+        shown.contains("fix drift comment "),
+        "tip names the follow-up prompts:\n{shown}"
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         before,
@@ -149,4 +162,65 @@ fn a_test_naming_the_code_side_refuses_the_code_fix() {
         before,
         "a refused fix leaves the file untouched"
     );
+}
+
+#[test]
+fn batch_comment_fix_previews_all_then_applies_atomically() {
+    let dir = fixture_two("batch-comment");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+
+    let preview = run(
+        &dir,
+        &format!("fix drift comments {}", file.display()),
+        false,
+    );
+    assert!(preview.status.success(), "batch preview succeeds");
+    let shown = String::from_utf8_lossy(&preview.stdout);
+    assert!(shown.contains("2 functions"), "{shown}");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before,
+        "preview writes nothing"
+    );
+
+    let applied = run(
+        &dir,
+        &format!("fix drift comments {}", file.display()),
+        true,
+    );
+    assert!(applied.status.success(), "batch apply succeeds");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("`verify` returns"),
+        "second descriptor fixed:\n{after}"
+    );
+    assert!(
+        !after.contains("\"missing\"` when"),
+        "no drifting sentence left:\n{after}"
+    );
+    assert!(
+        shown.contains("--- a/") && String::from_utf8_lossy(&applied.stdout).contains("--- a/"),
+        "diffs print on preview and apply alike"
+    );
+}
+
+#[test]
+fn batch_undecided_previews_and_refuses_apply() {
+    let dir = fixture_two("batch-undecided");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let preview = run(&dir, &format!("fix drift {}", file.display()), false);
+    assert!(preview.status.success(), "batch dual preview succeeds");
+    let shown = String::from_utf8_lossy(&preview.stdout);
+    assert!(shown.contains("--- fix the comments ---"), "{shown}");
+    assert!(shown.contains("tip: apply a direction"), "{shown}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    let refused = run(&dir, &format!("fix drift {}", file.display()), true);
+    assert!(
+        !refused.status.success(),
+        "directionless batch apply refuses"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
 }

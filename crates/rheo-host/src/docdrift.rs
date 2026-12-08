@@ -8,7 +8,7 @@
 //! gate with an oracle, never here.
 
 use rheo_reason::adapter::spec_sentences;
-use rheo_reason::core_ir::{CoreIR, Node, laws_from_spec};
+use rheo_reason::core_ir::{Node, laws_from_spec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -321,6 +321,23 @@ fn unified_diff(path: &Path, before: &str, after: &str) -> String {
     out
 }
 
+/// Locate one documented function in supplied text.
+fn locate_one_text(
+    text: &str,
+    file: &Path,
+    name: &str,
+) -> Result<rheo_read::contracts::LocatedFunction, String> {
+    rheo_read::contracts::located_in(file, text)
+        .into_iter()
+        .find(|item| item.name == name)
+        .ok_or_else(|| {
+            format!(
+                "no documented public function `{name}` in {}",
+                file.display()
+            )
+        })
+}
+
 /// Locate one documented function in one file, with its text.
 fn locate_one(
     file: &Path,
@@ -328,16 +345,7 @@ fn locate_one(
 ) -> Result<(String, rheo_read::contracts::LocatedFunction), String> {
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let parent = file.parent().unwrap_or(Path::new("."));
-    let located = rheo_read::contracts::locate(parent)
-        .into_iter()
-        .find(|item| item.path == file && item.name == name)
-        .ok_or_else(|| {
-            format!(
-                "no documented public function `{name}` in {}",
-                file.display()
-            )
-        })?;
+    let located = locate_one_text(&text, file, name)?;
     Ok((text, located))
 }
 
@@ -350,9 +358,10 @@ fn body_sentence(text: &str, name: &str) -> Result<(String, Vec<LawRow>), String
     Ok((sentence, law_rows(&spec)))
 }
 
-/// The doc sentences that drift: a sentence whose laws the body does not
-/// state. Returns (drifting sentence, body sentence, body laws, located).
-fn drifting_sentences(
+/// The doc sentences that drift in supplied text: a sentence whose laws the
+/// body does not state. Returns (drifting, body sentence, body laws, located).
+fn drifting_sentences_text(
+    text: &str,
     file: &Path,
     name: &str,
 ) -> Result<
@@ -361,12 +370,11 @@ fn drifting_sentences(
         String,
         Vec<LawRow>,
         rheo_read::contracts::LocatedFunction,
-        String,
     ),
     String,
 > {
-    let (text, located) = locate_one(file, name)?;
-    let (body_sentence, body) = body_sentence(&text, name)?;
+    let located = locate_one_text(text, file, name)?;
+    let (body_sentence, body) = body_sentence(text, name)?;
     let body_keys: BTreeSet<&str> = body.iter().map(|(_, key, _)| key.as_str()).collect();
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
@@ -381,6 +389,26 @@ fn drifting_sentences(
             drifting.push(sentence);
         }
     }
+    Ok((drifting, body_sentence, body, located))
+}
+
+/// `drifting_sentences_text` against the file on disk, with its text.
+fn drifting_sentences(
+    file: &Path,
+    name: &str,
+) -> Result<
+    (
+        Vec<String>,
+        String,
+        Vec<LawRow>,
+        rheo_read::contracts::LocatedFunction,
+        String,
+    ),
+    String,
+> {
+    let text =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let (drifting, body_sentence, body, located) = drifting_sentences_text(&text, file, name)?;
     Ok((drifting, body_sentence, body, located, text))
 }
 
@@ -395,7 +423,15 @@ pub struct CommentFix {
 /// sound sentences kept verbatim. A doctest-bearing comment refuses (manual
 /// review), as does a comment that already agrees.
 pub fn comment_fix(file: &Path, name: &str) -> Result<CommentFix, String> {
-    let (drifting, body_sentence, body, located, text) = drifting_sentences(file, name)?;
+    let text =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    comment_fix_text(file, name, &text)
+}
+
+/// `comment_fix` against supplied text (batch application evolves the text
+/// in memory; the file on disk is untouched until the batch applies).
+fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, String> {
+    let (drifting, body_sentence, body, located) = drifting_sentences_text(text, file, name)?;
     if located.doc.contains("```") {
         return Err("the comment carries a doctest; update it by hand".to_string());
     }
@@ -676,6 +712,102 @@ pub fn apply_code_fix(file: &Path, name: &str) -> Result<crate::update::WriteRep
         ));
     };
     crate::update::write_rust(file, name, Some(sentence))
+}
+
+/// Names of documented functions in `text` whose comments drift.
+fn drifted_in(text: &str, file: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for located in rheo_read::contracts::located_in(file, text) {
+        if let Ok((drifting, _, _, _)) = drifting_sentences_text(text, file, &located.name)
+            && !drifting.is_empty()
+        {
+            out.push(located.name);
+        }
+    }
+    out
+}
+
+/// Names of documented functions in the file whose comments drift.
+pub fn drifted_functions(file: &Path) -> Result<Vec<String>, String> {
+    let text =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    Ok(drifted_in(&text, file))
+}
+
+/// Batch comment repair preview: every drifting descriptor in the file,
+/// repaired in memory in file order, as one combined diff. File-top (`//!`)
+/// drift has no single body sentence to rewrite from and is not batched;
+/// per-function prompts name it.
+pub fn comments_fix_preview(file: &Path) -> Result<String, String> {
+    let original =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let names = drifted_in(&original, file);
+    if names.is_empty() {
+        return Err(format!("no drift in {}", file.display()));
+    }
+    let mut cur = original.clone();
+    for name in &names {
+        cur = comment_fix_text(file, name, &cur)?.after;
+    }
+    Ok(unified_diff(file, &original, &cur))
+}
+
+/// Apply the batch comment repair atomically: one write of the fully
+/// repaired text, every repaired descriptor re-judged to a proof, or the
+/// original file restored. Returns the backup path.
+pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
+    let original =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let names = drifted_in(&original, file);
+    if names.is_empty() {
+        return Err(format!("no drift in {}", file.display()));
+    }
+    let mut cur = original.clone();
+    for name in &names {
+        cur = comment_fix_text(file, name, &cur)?.after;
+    }
+    let backup = file.with_extension("rs.rheo-backup");
+    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &cur).map_err(|error| format!("{}: {error}", file.display()))?;
+    // Re-judge every repaired descriptor in the final text.
+    let mut probe = DriftReport::default();
+    for name in &names {
+        if let Ok(located) = locate_one_text(&cur, file, name) {
+            let doc = doc_laws(&located.doc.replace('\n', " "), &located.doc_cite);
+            if let Ok((_, body)) = body_sentence(&cur, name) {
+                judge(
+                    name,
+                    &located.doc_cite,
+                    &located.fn_cite,
+                    &doc,
+                    &body,
+                    &mut probe,
+                );
+            }
+        }
+    }
+    let proven: BTreeSet<&str> = probe
+        .proofs
+        .iter()
+        .map(|proof| proof.name.as_str())
+        .collect();
+    let unproven: Vec<&String> = names
+        .iter()
+        .filter(|name| !proven.contains(name.as_str()))
+        .collect();
+    if !unproven.is_empty() {
+        std::fs::write(file, &original).map_err(|error| format!("{}: {error}", file.display()))?;
+        return Err(format!(
+            "repaired comments do not all hold ({}); restored {}",
+            unproven
+                .iter()
+                .map(|name| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            file.display()
+        ));
+    }
+    Ok(backup)
 }
 
 #[cfg(test)]

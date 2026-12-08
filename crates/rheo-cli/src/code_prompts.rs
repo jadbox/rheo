@@ -2129,14 +2129,25 @@ pub(crate) fn maybe_update_function(
     Ok(Some(ExitCode::SUCCESS))
 }
 
-/// Parse `fix drift [comment|code] <file>:<fn>` into its parts. No
-/// direction word means undecided: both previews, no apply.
-fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, String)> {
+/// Parse `fix drift [comment|code] <file>[:<fn>]` into its parts. A colon
+/// names one function; without one the target is the whole file. No
+/// direction word means undecided: previews only, never an apply.
+fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, Option<String>)> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_ascii_lowercase();
-    let (comment, rest) = if let Some(rest) = lower.strip_prefix("fix drift comment ") {
+    let (direction, rest) = if let Some(rest) = lower.strip_prefix("fix drift comments ") {
         (
             Some(true),
+            &trimmed[trimmed.len() - rest.len()..],
+        )
+    } else if let Some(rest) = lower.strip_prefix("fix drift comment ") {
+        (
+            Some(true),
+            &trimmed[trimmed.len() - rest.len()..],
+        )
+    } else if let Some(rest) = lower.strip_prefix("fix drift codes ") {
+        (
+            Some(false),
             &trimmed[trimmed.len() - rest.len()..],
         )
     } else if let Some(rest) = lower.strip_prefix("fix drift code ") {
@@ -2150,29 +2161,49 @@ fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, String)> {
         return None;
     };
     let rest = rest.trim();
-    let (file, name) = rest.rsplit_once(':')?;
-    let name = name.trim();
-    if file.trim().is_empty()
-        || name.is_empty()
-        || !name
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
+    if rest.is_empty() {
         return None;
     }
-    Some((comment, file.trim().to_string(), name.to_string()))
+    match rest.rsplit_once(':') {
+        Some((file, name))
+            if !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_') =>
+        {
+            Some((direction, file.trim().to_string(), Some(name.to_string())))
+        }
+        _ => Some((direction, rest.to_string(), None)),
+    }
 }
 
-/// `fix drift comment|code <file>:<fn>`: repair one doc/body drift, the
+/// The follow-up tip both preview paths end with: the two exact apply
+/// commands for this target.
+fn print_drift_tip(file: &str, name: Option<&str>) {
+    println!("tip: apply a direction with --yes:");
+    match name {
+        Some(name) => {
+            println!("  rheo -p \"fix drift comment {file}:{name}\" --yes");
+            println!("  rheo -p \"fix drift code {file}:{name}\" --yes");
+        }
+        None => {
+            println!("  rheo -p \"fix drift comments {file}\" --yes");
+            println!("  rheo -p \"fix drift code {file}\" --yes");
+        }
+    }
+}
+
+/// `fix drift [comment|code] <file>[:<fn>]`: repair doc/body drift, the
 /// comment rewritten to the body's laws or the body rewritten to the
-/// comment's sentence. Preview (a unified diff) by default; `--yes` applies
-/// through the same gates as every other write (re-judged comment, guarded
-/// code write with crate tests and revert).
+/// comment's sentence. A colon targets one function; without one the whole
+/// file's drifted descriptors are the target. The proposed diff always
+/// prints — preview and apply alike — and applying needs a direction word
+/// plus `--yes`, through the same gates as every other write.
 pub(crate) fn maybe_fix_drift(
     args: &[String],
     prompt: &str,
 ) -> Result<Option<ExitCode>, String> {
-    let Some((comment, file, name)) = parse_fix_drift(prompt) else {
+    let Some((direction, file, name)) = parse_fix_drift(prompt) else {
         return Ok(None);
     };
     let common = crate::route::parse_common(args)?;
@@ -2189,60 +2220,168 @@ pub(crate) fn maybe_fix_drift(
             root.join(candidate)
         }
     };
-    // No direction: show both previews (and the evidence suggestion when git
-    // has one) and let the user choose; applying needs a direction word.
-    if comment.is_none() {
+    // One function, direction chosen: diff always, apply with --yes.
+    if let (Some(true), Some(name)) = (direction, &name) {
+        let fix = rheo_host::docdrift::comment_fix(&path, name)?;
+        println!("plan: fix drift comment {file}:{name}");
+        print!("{}", fix.diff);
+        if !yes {
+            println!("preview only; re-run with --yes to apply");
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        let backup = rheo_host::docdrift::apply_comment_fix(&path, name)?;
+        println!("comment updated on `{name}`; backup {}", backup.display());
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    if let (Some(false), Some(name)) = (direction, &name) {
+        let diff = rheo_host::docdrift::code_fix_preview(&path, name)?;
+        println!("plan: fix drift code {file}:{name}");
+        print!("{diff}");
+        if !yes {
+            println!(
+                "preview only; re-run with --yes to apply (guarded by the crate's tests)"
+            );
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        let applied = rheo_host::docdrift::apply_code_fix(&path, name)?;
+        println!(
+            "updated `{}`; backup {}",
+            applied.name,
+            applied.backup.display()
+        );
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    // One function, undecided: both previews side by side, never an apply.
+    if let Some(name) = &name {
         if yes {
             return Err(format!(
                 "choose a direction: re-run with `fix drift comment {file}:{name}` or `fix drift code {file}:{name}` plus --yes"
             ));
         }
         println!("plan: fix drift {file}:{name}");
-        match rheo_host::docdrift::suggestion_for(&path, &name) {
+        match rheo_host::docdrift::suggestion_for(&path, name) {
             Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
                 println!("suggest: fix the comment ({evidence})");
             }
             Some((rheo_host::docdrift::FixDirection::Code, evidence)) => {
                 println!("suggest: fix the code ({evidence})");
             }
-            None => println!("suggest: no evidence either way; choose by which side is authoritative"),
+            None => {
+                println!("suggest: no evidence either way; choose by which side is authoritative")
+            }
         }
         println!("--- fix the comment ---");
-        match rheo_host::docdrift::comment_fix(&path, &name) {
+        match rheo_host::docdrift::comment_fix(&path, name) {
             Ok(fix) => print!("{}", fix.diff),
             Err(reason) => println!("refused: {reason}"),
         }
         println!("--- fix the code ---");
-        match rheo_host::docdrift::code_fix_preview(&path, &name) {
+        match rheo_host::docdrift::code_fix_preview(&path, name) {
             Ok(diff) => print!("{diff}"),
             Err(reason) => println!("refused: {reason}"),
         }
-        println!(
-            "choose: re-run with `fix drift comment {file}:{name}` or `fix drift code {file}:{name}`, plus --yes to apply"
-        );
+        print_drift_tip(&file, Some(name));
         return Ok(Some(ExitCode::SUCCESS));
     }
-    let comment = comment.unwrap();
-    if comment {
-        let fix = rheo_host::docdrift::comment_fix(&path, &name)?;
-        if !yes {
-            println!("plan: fix drift comment {file}:{name}");
-            print!("{}", fix.diff);
-            println!("preview only; re-run with --yes to apply");
-            return Ok(Some(ExitCode::SUCCESS));
-        }
-        let backup = rheo_host::docdrift::apply_comment_fix(&path, &name)?;
-        println!("comment updated on `{name}`; backup {}", backup.display());
-    } else {
-        if !yes {
-            let diff = rheo_host::docdrift::code_fix_preview(&path, &name)?;
-            println!("plan: fix drift code {file}:{name}");
+    // Whole file.
+    let names = rheo_host::docdrift::drifted_functions(&path)?;
+    if names.is_empty() {
+        println!("no drift in {file}");
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    match direction {
+        Some(true) => {
+            let diff = rheo_host::docdrift::comments_fix_preview(&path)?;
+            println!(
+                "plan: fix drift comments {file} ({} functions)",
+                names.len()
+            );
             print!("{diff}");
-            println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
-            return Ok(Some(ExitCode::SUCCESS));
+            if !yes {
+                println!("preview only; re-run with --yes to apply");
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            let backup = rheo_host::docdrift::apply_comments_fix(&path)?;
+            println!("comments updated; backup {}", backup.display());
         }
-        let applied = rheo_host::docdrift::apply_code_fix(&path, &name)?;
-        println!("updated `{}`; backup {}", applied.name, applied.backup.display());
+        Some(false) => {
+            let mut refused = 0usize;
+            for name in &names {
+                match rheo_host::docdrift::code_fix_preview(&path, name) {
+                    Ok(diff) => {
+                        println!("plan: fix drift code {file}:{name}");
+                        print!("{diff}");
+                    }
+                    Err(reason) => {
+                        println!("plan: fix drift code {file}:{name}\nrefused: {reason}");
+                        refused += 1;
+                        continue;
+                    }
+                }
+                if yes {
+                    match rheo_host::docdrift::apply_code_fix(&path, name) {
+                        Ok(applied) => println!(
+                            "updated `{}`; backup {}",
+                            applied.name,
+                            applied.backup.display()
+                        ),
+                        Err(reason) => {
+                            println!("refused `{name}`: {reason}");
+                            refused += 1;
+                        }
+                    }
+                }
+            }
+            if !yes {
+                println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
+            }
+            return Ok(Some(if refused == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }));
+        }
+        None => {
+            if yes {
+                return Err(format!(
+                    "choose a direction: re-run with `fix drift comments {file}` or `fix drift code {file}` plus --yes"
+                ));
+            }
+            println!(
+                "plan: fix drift {file} ({} drifted functions)",
+                names.len()
+            );
+            for name in &names {
+                match rheo_host::docdrift::suggestion_for(&path, name) {
+                    Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
+                        println!("suggest {name}: fix the comment ({evidence})");
+                    }
+                    Some((rheo_host::docdrift::FixDirection::Code, evidence)) => {
+                        println!("suggest {name}: fix the code ({evidence})");
+                    }
+                    None => println!("suggest {name}: no evidence either way"),
+                }
+            }
+            println!("--- fix the comments ---");
+            match rheo_host::docdrift::comments_fix_preview(&path) {
+                Ok(diff) => print!("{diff}"),
+                Err(reason) => println!("refused: {reason}"),
+            }
+            println!("--- fix the code (per function) ---");
+            for name in names.iter().take(8) {
+                match rheo_host::docdrift::code_fix_preview(&path, name) {
+                    Ok(diff) => {
+                        println!("{name}:");
+                        print!("{diff}");
+                    }
+                    Err(reason) => println!("{name}: refused: {reason}"),
+                }
+            }
+            if names.len() > 8 {
+                println!("… and {} more (code previews capped at 8)", names.len() - 8);
+            }
+            print_drift_tip(&file, None);
+        }
     }
     Ok(Some(ExitCode::SUCCESS))
 }

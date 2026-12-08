@@ -146,7 +146,7 @@ pub fn locate(dir: &Path) -> Vec<LocatedFunction> {
     out
 }
 
-fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
+pub fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
     let mut out = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
     for (index, line) in lines.iter().enumerate() {

@@ -1543,7 +1543,11 @@ directionless `fix drift <file>:<fn>` previews both repairs side by side and
 refuses to apply without a direction word; where git history speaks, the
 listing and the preview carry an evidence suggestion (the side that changed
 more recently is the one that moved, leaving the other stale) — a suggestion
-with its dates cited, never a silent choice.
+with its dates cited, never a silent choice. The target may be one function
+(`<file>:<fn>`) or the whole file (every drifted descriptor): batch comment
+repairs apply atomically behind one backup with every descriptor re-judged,
+batch code repairs stay per-function gated with each outcome reported, and
+every apply — preview or `--yes` — prints its diff first.
 
 **A sequence is a composition, not a distinction.** A guide-named body whose
 census class is a sequence is read through its composed prose into the one
