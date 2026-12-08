@@ -742,6 +742,58 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let line = line.trim();
         !line.is_empty() && !line.starts_with("//")
     })?;
+    // Early-return guard form, read on the original lines (the join
+    // below would collapse the whole body into one line): a bool body
+    // with a literal tail whose every early exit returns the opposite
+    // literal reads as the conjunction of the negated guard conditions.
+    // `for` bodies keep their loop semantics and never qualify.
+    {
+        let tail_trim = lines[_tail_at].trim().trim_end_matches(';').trim();
+        let tail_value = tail_trim
+            .strip_prefix("return ")
+            .map(str::trim)
+            .unwrap_or(tail_trim)
+            .trim_end_matches(';')
+            .trim();
+        if matches!(tail_value, "true" | "false")
+            && source[at..open].contains("-> bool")
+        {
+            let opposite = format!(
+                "return {};",
+                if tail_value == "true" { "false" } else { "true" }
+            );
+            let mut guards: Vec<String> = Vec::new();
+            for line in &lines[.._tail_at] {
+                let trimmed = line.trim();
+                if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
+                    guards.push(cond.trim().to_string());
+                }
+                if trimmed.starts_with("let Some(")
+                    && let Some(eq) = trimmed.find(") = ")
+                {
+                    let callee = trimmed[eq + 4..].trim_end_matches(" else {").trim();
+                    if !callee.is_empty() {
+                        guards.push(format!("{callee}.is_some()"));
+                    }
+                }
+            }
+            let loop_at = lines[.._tail_at]
+                .iter()
+                .position(|line| line.trim_start().starts_with("for "));
+            let saw_opposite = lines[.._tail_at]
+                .iter()
+                .take(loop_at.unwrap_or(_tail_at))
+                .any(|line| line.trim() == opposite);
+            if saw_opposite && !guards.is_empty() {
+                let mut parts: Vec<String> =
+                    guards.iter().map(|g| format!("!({g})")).collect();
+                if tail_value == "false" {
+                    parts.push("false".to_string());
+                }
+                return Some((parts.join(" && "), body_line));
+            }
+        }
+    }
     // The tail may be a multi-line chain (`x\n .method()`) or a
     // bracket-led literal followed by its chain: join continuation
     // lines (starting with `.`) and lines following a line that ends
@@ -3169,6 +3221,17 @@ impl WorkspaceFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_return_guards_read_as_negated_conjunction() {
+        // Pre-loop guards only; the loop body's own check is not read.
+        let source = "pub fn ready(cache: Option<i32>) -> bool {\n    if cache.is_none() {\n        return false;\n    }\n    true\n}\n";
+        let (pred, _) = returned_predicate(source, "ready").expect("early-return guards read");
+        assert!(pred.contains("!(cache.is_none())"), "{pred}");
+        // A loop before any guard keeps its loop semantics: no read.
+        let looping = "pub fn scan(xs: &[i32]) -> bool {\n    for x in xs {\n        if *x < 0 {\n            return false;\n        }\n    }\n    true\n}\n";
+        assert!(returned_predicate(looping, "scan").map(|(p, _)| p).is_none_or(|p| !p.contains("return false")));
+    }
 
     #[test]
     fn an_errors_section_needs_a_return_obligation() {
