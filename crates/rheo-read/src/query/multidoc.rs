@@ -1209,6 +1209,11 @@ pub struct CrossCandidate {
     pub right_sentence: String,
     pub left_mentions: usize,
     pub right_mentions: usize,
+    /// `acronym` when a majority of mentions on *both* sides spell the name
+    /// all-caps — an orthographic class (standards, organizations), measured
+    /// 9/9 same-referent on the gold — else `exact`. Only the acronym tier
+    /// may join; every other candidate stays labelled a candidate.
+    pub tier: &'static str,
 }
 
 /// Function words that head admitted "entities" without being referents:
@@ -1243,6 +1248,30 @@ fn capitalized_majority(entity: &crate::index::Entity) -> bool {
         })
         .count();
     good * 2 >= entity.mentions.len()
+}
+
+/// At least half the mentions spell the name all-caps (≥2 letters): the
+/// acronym orthographic class. Both sides must hold it for the tier — a
+/// one-sided all-caps heading (`home`, `code`) is not a referent.
+fn acronym_majority(entity: &crate::index::Entity) -> bool {
+    if entity.mentions.is_empty() {
+        return false;
+    }
+    let hits = entity
+        .mentions
+        .iter()
+        .filter(|mention| {
+            let letters: String = mention
+                .surface
+                .trim()
+                .trim_matches(['\'', '’'])
+                .chars()
+                .filter(|ch| ch.is_alphabetic())
+                .collect();
+            letters.len() >= 2 && letters.chars().all(|ch| ch.is_uppercase())
+        })
+        .count();
+    hits * 2 >= entity.mentions.len()
 }
 
 pub fn cross_document_candidates(
@@ -1292,6 +1321,11 @@ pub fn cross_document_candidates(
                     right_sentence: right_mention.sentence.clone(),
                     left_mentions: left_entity.mentions.len(),
                     right_mentions: right_entity.mentions.len(),
+                    tier: if acronym_majority(left_entity) && acronym_majority(right_entity) {
+                        "acronym"
+                    } else {
+                        "exact"
+                    },
                 });
             }
         }
@@ -1366,7 +1400,11 @@ pub fn ask_scope(
                     sentence: format!("{} — {}", candidate.name, sentence),
                     proof: None,
                     tier: Tier::Observed,
-                    kind: "candidate",
+                    kind: if candidate.tier == "acronym" {
+                        "identity"
+                    } else {
+                        "candidate"
+                    },
                 });
             }
         }

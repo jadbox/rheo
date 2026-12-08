@@ -84,12 +84,18 @@ fn cross_document_candidates_match_the_labelled_gold() {
     let gold_path = root().join("crates/rheo-reason/tests/gold/entity-identity.tsv");
     let gold_text = fs::read_to_string(&gold_path).expect("entity gold");
     let mut gold: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut gold_same: BTreeSet<(String, String, String)> = BTreeSet::new();
     let mut same_count = 0usize;
     for line in gold_text.lines().skip(1) {
         let fields: Vec<&str> = line.split('\t').collect();
         assert_eq!(fields.len(), 6, "gold row: {line}");
         if fields[3] == "1" {
             same_count += 1;
+            gold_same.insert((
+                fields[0].to_string(),
+                fields[1].to_string(),
+                fields[2].to_string(),
+            ));
         }
         gold.insert((
             fields[0].to_string(),
@@ -125,6 +131,20 @@ fn cross_document_candidates_match_the_labelled_gold() {
         "entity-identity precision: {same_count}/{} candidate pairs same-referent",
         candidates.len()
     );
+    // The acronym tier (both-sides all-caps majority) is the one sub-population
+    // that clears the joining bar on this gold: 9/9 same-referent. It is the
+    // only tier the overlap projection may present as joined identity.
+    let acronym: Vec<_> = candidates
+        .iter()
+        .filter(|c| c.tier == "acronym")
+        .collect();
+    assert_eq!(acronym.len(), 9, "{acronym:?}");
+    for candidate in &acronym {
+        assert!(
+            gold_same.contains(&(candidate.left_doc.clone(), candidate.right_doc.clone(), candidate.name.clone())),
+            "acronym tier joined a false pair: {candidate:?}"
+        );
+    }
 
     // The overlap question projects candidates (two witnesses each), kind
     // `candidate` — never a joined answer.
@@ -154,7 +174,14 @@ fn cross_document_candidates_match_the_labelled_gold() {
     match &reply.verdict {
         ScopeVerdict::Exists { witnesses } => {
             assert_eq!(witnesses.len(), candidates.len() * 2);
-            assert!(witnesses.iter().all(|w| w.kind == "candidate"));
+            assert_eq!(
+                witnesses.iter().filter(|w| w.kind == "identity").count(),
+                acronym.len() * 2,
+                "only the acronym tier joins"
+            );
+            assert!(witnesses
+                .iter()
+                .all(|w| w.kind == "candidate" || w.kind == "identity"));
             assert!(witnesses
                 .iter()
                 .any(|w| w.sentence.starts_with("quantum mechanics —")));
