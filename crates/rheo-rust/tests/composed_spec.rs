@@ -6,7 +6,7 @@
 //! clause carries no action, so no method name is statable for it — refused
 //! by name, recorded here as the boundary.)
 
-use rheo_reason::adapter::{project_composed, project_prose};
+use rheo_reason::adapter::{project_composed, project_composed_with_verbs, project_prose};
 use rheo_rust::spec_rust::{synth_composed, synth_with};
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,6 +14,19 @@ use std::process::Command;
 const SPEC: &str = "If the compiler finds no declaration, it reports an undeclared error. \
 The compiler turns on when the pressure is below 10. \
 The compiler runs every 2 seconds.";
+
+const SPEC_GUARD_ONLY: &str = "If the compiler finds no declaration, it reports an undeclared error. \
+The compiler turns on when the pressure is below 10. \
+The compiler runs every 2 seconds. \
+The compiler skips when the cache is absent.";
+
+/// The fixture verbs, as the lexicon's finite forms would answer.
+fn fixture_verbs(word: &str) -> bool {
+    matches!(
+        word,
+        "skip" | "turn" | "run" | "find" | "report" | "start" | "is" | "are" | "has" | "have"
+    )
+}
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rheo-composed-{}-{tag}", std::process::id()));
@@ -149,7 +162,8 @@ The compiler runs every 2 seconds.";
     assert!(error.contains("at least two"), "{error}");
     refused += 1;
 
-    // A guard-only clause carries no action to name a method: refused by name.
+    // A guard-only clause without a verb selector cannot recover its
+    // subject: refused by name (the pre-existing boundary).
     let with_guard_only = format!("{SPEC} The compiler skips when the cache is absent.");
     let error = project_composed("spec", &with_guard_only).expect_err("guard-only clause refuses");
     assert!(
@@ -158,6 +172,34 @@ The compiler runs every 2 seconds.";
     );
     refused += 1;
 
-    // The denominator, published with the result: 4 accepted, 4 refused.
-    assert_eq!((accepted, refused), (4, 4));
+    // With the verb selector the same clause composes (boolean-state naming).
+    let composed = project_composed_with_verbs("spec", &with_guard_only, &fixture_verbs)
+        .expect("guard-only clause composes with verbs");
+    assert_eq!(composed.clauses.len(), 4);
+    accepted += 1;
+
+    // The denominator, published with the result: 5 accepted, 4 refused.
+    assert_eq!((accepted, refused), (5, 4));
+}
+
+#[test]
+fn a_guard_only_clause_composes_as_a_named_predicate() {
+    let composed = project_composed_with_verbs("spec", SPEC_GUARD_ONLY, &fixture_verbs)
+        .expect("four clauses project");
+    let made = rheo_rust::synth_composed(&composed).expect("four clauses compose");
+    assert!(
+        made.source.contains("compiler_cache_absent"),
+        "boolean-state naming law names the predicate:\n{}",
+        made.source
+    );
+    assert!(
+        compiled_and_green("guard-only", &made.source),
+        "four-clause program must compile and pass:\n{}",
+        made.source
+    );
+    let mutant = made.source.replacen("!cache", "cache", 1);
+    assert!(
+        !compiled_and_green("guard-only-mut", &mutant),
+        "the inverted guard mutant must die"
+    );
 }

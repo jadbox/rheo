@@ -5414,15 +5414,16 @@ pub fn synth_composed(
         let action = spec
             .effects
             .iter()
-            .find(|effect| effect.kind == "action")
-            .ok_or_else(|| format!("clause {clause}: no action to synthesize"))?;
+            .find(|effect| effect.kind == "action");
         let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
-        let target = ident(&action.subject);
-        let positive = action.object == "true";
-        let mut name = format!("{target}_{}", state_name(&action.relation, positive));
         let mut params: Vec<String> = Vec::new();
         let mut ret = "boolean";
         let body_lines: Vec<String>;
+        let mut name: String;
+        if let Some(action) = action {
+            let target = ident(&action.subject);
+            let positive = action.object == "true";
+            name = format!("{target}_{}", state_name(&action.relation, positive));
         if let Some(guard) = guard
             && matches!(guard.relation.as_str(), "absent" | "present")
         {
@@ -5474,6 +5475,42 @@ pub fn synth_composed(
                     let text = relation.replace('"', "");
                     ret = "string";
                     body_lines = vec![format!("return \"{text}\";")];
+                }
+            }
+        }
+        } else {
+            // Boolean-state naming (shared law): a guard-only clause states
+            // a predicate; name it from subject + guard, spell it here.
+            let guard = guard.ok_or_else(|| {
+                format!("clause {clause}: no action to synthesize")
+            })?;
+            if spec.effects.iter().filter(|effect| effect.kind == "guard").count() > 1 {
+                return Err(format!(
+                    "clause {clause}: multiple guards carry no single predicate"
+                ));
+            }
+            name = rheo_reason::adapter::guard_clause_name(&subject, guard);
+            if matches!(guard.relation.as_str(), "absent" | "present") {
+                let thing = ident(&guard.subject);
+                let present = guard.relation == "present";
+                params.push(format!("{thing}: boolean"));
+                body_lines = vec![format!(
+                    "return {};",
+                    if present { thing.clone() } else { format!("!{thing}") }
+                )];
+            } else {
+                let operator = composed_guard_operator(guard).ok_or_else(|| {
+                    format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
+                })?;
+                let gsubject = ident(&guard.subject);
+                if let Ok(threshold) = guard.object.parse::<i64>() {
+                    params.push(format!("{gsubject}: number"));
+                    body_lines = vec![format!("return {gsubject} {operator} {threshold};")];
+                } else {
+                    let object = ident(&guard.object);
+                    params.push(format!("{gsubject}: number"));
+                    params.push(format!("{object}: number"));
+                    body_lines = vec![format!("return {gsubject} {operator} {object};")];
                 }
             }
         }

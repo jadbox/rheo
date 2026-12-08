@@ -2555,6 +2555,92 @@ fn struct_name(subject: &str) -> String {
 /// verbatim (each clause synthesized by the one clause law, then seated),
 /// and one generated test per clause. A clause that refuses, or two clauses
 /// naming the same method, refuses the whole composition by name.
+/// A guard-only clause's predicate function (the boolean-state naming law
+/// spelled in Rust): named by `guard_clause_name`, body is the guard.
+fn guard_only_generated(
+    spec: &Spec,
+    subject: &str,
+) -> Result<Generated, String> {
+    let guard = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "guard")
+        .ok_or("guard-only clause has no guard")?;
+    let name = rheo_reason::adapter::guard_clause_name(subject, guard);
+    let (params, body, tests) = if matches!(guard.relation.as_str(), "absent" | "present") {
+        let thing = ident(&guard.subject);
+        let present = guard.relation == "present";
+        let expr = if present {
+            thing.clone()
+        } else {
+            format!("!{thing}")
+        };
+        let (input, other) = if present { (true, false) } else { (false, true) };
+        (
+            vec![format!("{thing}: bool")],
+            expr.clone(),
+            format!(
+                "        assert!( {name}({input}) );\n        assert!( !{name}({other}) );\n"
+            ),
+        )
+    } else {
+        let operator = guard_operator(guard)
+            .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
+        let gsubject = ident(&guard.subject);
+        if let Ok(threshold) = guard.object.parse::<i64>() {
+            let (input, other) = match operator {
+                "<" => (threshold - 1, threshold + 1),
+                ">" => (threshold + 1, threshold - 1),
+                "!=" => (threshold + 1, threshold),
+                _ => (threshold, threshold + 1),
+            };
+            (
+                vec![format!("{gsubject}: i64")],
+                format!("{gsubject} {operator} {threshold}"),
+                format!(
+                    "        assert!( {name}({input}) == true );\n        assert!( {name}({other}) == false );\n"
+                ),
+            )
+        } else {
+            let object = ident(&guard.object);
+            let (first, second, expected, miss) = match operator {
+                "<" => (9, 10, true, (11, 10)),
+                "<=" => (10, 10, true, (11, 10)),
+                ">" => (9, 10, false, (11, 10)),
+                ">=" => (10, 10, true, (11, 10)),
+                "!=" => (9, 10, true, (10, 10)),
+                _ => (10, 10, true, (11, 10)),
+            };
+            (
+                vec![format!("{gsubject}: i64"), format!("{object}: i64")],
+                format!("{gsubject} {operator} {object}"),
+                format!(
+                    "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}({}, {}) == {} );\n",
+                    miss.0,
+                    miss.1,
+                    !expected
+                ),
+            )
+        }
+    };
+    let param_names: Vec<String> = params
+        .iter()
+        .map(|param| param.split(':').next().unwrap_or(param).trim().to_string())
+        .collect();
+    let source = format!(
+        "pub fn {name}({}) -> bool {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n",
+        params.join(", ")
+    );
+    Ok(Generated {
+        source,
+        name,
+        body,
+        params: param_names,
+        sample: vec![0],
+        expected: true,
+    })
+}
+
 pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
     let subject = ident(&composed.subject);
     let ty = struct_name(&subject);
@@ -2563,8 +2649,13 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
     let mut bodies: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for (index, spec) in composed.clauses.iter().enumerate() {
-        let made = synth_with(spec, None)
-            .map_err(|error| format!("clause {}: {error}", index + 1))?;
+        let made = if spec.effects.iter().all(|effect| effect.kind == "guard") {
+            guard_only_generated(spec, &subject)
+                .map_err(|error| format!("clause {}: {error}", index + 1))?
+        } else {
+            synth_with(spec, None)
+                .map_err(|error| format!("clause {}: {error}", index + 1))?
+        };
         if seen.contains(&made.name) {
             return Err(format!(
                 "clause {} repeats method `{}`",

@@ -267,12 +267,76 @@ pub fn spec_sentences(text: &str) -> Vec<String> {
     sentences
 }
 
+/// The subject of a main clause: the tokens before its first verb, articles
+/// stripped. `None` for a fragment main (no verb, or verb-first).
+pub fn clause_subject(main: &str, is_verb: &dyn Fn(&str) -> bool) -> Option<String> {
+    let tokens: Vec<&str> = main.split_whitespace().collect();
+    let vpos = tokens.iter().position(|token| {
+        let bare = token
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+            .to_ascii_lowercase();
+        !bare.is_empty() && (auxiliary(&bare) || is_verb_form(&bare, is_verb))
+    })?;
+    if vpos == 0 {
+        return None;
+    }
+    let subject = tokens[..vpos]
+        .iter()
+        .filter(|token| {
+            !matches!(
+                token.to_ascii_lowercase().as_str(),
+                "the" | "a" | "an"
+            )
+        })
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!subject.is_empty()).then_some(subject)
+}
+
+/// The boolean-state naming law: a guard-only clause (a condition with no
+/// action) names its predicate method from the shared subject, the guard's
+/// subject, and the guard's relation word — `compiler_cache_absent`,
+/// `compiler_pressure_below`. One name law for every adapter.
+pub fn guard_clause_name(subject: &str, guard: &Effect) -> String {
+    let relation = match guard.relation.as_str() {
+        "absent" => "absent".to_string(),
+        "present" => "present".to_string(),
+        "lt" => "below".to_string(),
+        "gt" => "above".to_string(),
+        "le" => "at_most".to_string(),
+        "ge" => "at_least".to_string(),
+        "eq" => "equal".to_string(),
+        "ne" => "not_equal".to_string(),
+        other => ident(other),
+    };
+    format!(
+        "{}_{}_{}",
+        ident(subject),
+        ident(&guard.subject),
+        relation
+    )
+}
+
 /// Project a multi-sentence spec as one conjunction over a shared subject.
 /// Every clause must project through the one clause law and carry only the
-/// composable device shapes (`guard`/`action`/`period`) with an action; a
-/// clause that does not, or that changes the subject, refuses the whole
-/// composition by name. One clause is not a composition.
+/// composable device shapes (`guard`/`action`/`period`); an action clause
+/// names the subject, a guard-only clause takes it from its sentence's main
+/// clause (the boolean-state naming law). A clause that does not compose,
+/// or that changes the subject, refuses the whole composition by name. One
+/// clause is not a composition.
 pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String> {
+    project_composed_with_verbs(label, text, &|_| false)
+}
+
+/// `project_composed` with the lexicon's verb forms, so guard-only clauses
+/// can recover their subject. Without a verb selector those clauses refuse
+/// by name (no action, no subject) — the pre-existing boundary.
+pub fn project_composed_with_verbs(
+    label: &str,
+    text: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Result<ComposedSpec, String> {
     let sentences = spec_sentences(text);
     if sentences.len() < 2 {
         return Err(format!(
@@ -286,24 +350,43 @@ pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String>
         let spec = project_prose(label, sentence)
             .map_err(|error| format!("clause {} (`{sentence}`): {error}", index + 1))?;
         let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        let guard_only = kinds.iter().all(|kind| *kind == "guard");
         if !kinds
             .iter()
             .all(|kind| matches!(*kind, "guard" | "action" | "period"))
-            || !kinds.contains(&"action")
+            || (!kinds.contains(&"action") && !guard_only)
         {
             return Err(format!(
                 "clause {} (`{sentence}`) is not composable: effects {kinds:?}",
                 index + 1
             ));
         }
-        let action_subject = ident(
-            &spec
-                .effects
-                .iter()
-                .find(|effect| effect.kind == "action")
-                .map(|effect| effect.subject.clone())
-                .unwrap_or_default(),
-        );
+        let action_subject = if guard_only {
+            // Boolean-state naming: the subject is the sentence main
+            // clause's subject, recovered by decomposition.
+            let ext = extract_guard_sentence(sentence, is_verb).ok_or_else(|| {
+                format!(
+                    "clause {} (`{sentence}`) is not composable: guard-only clause with no extractable subject",
+                    index + 1
+                )
+            })?;
+            let subject = clause_subject(&ext.main, is_verb).ok_or_else(|| {
+                format!(
+                    "clause {} (`{sentence}`) is not composable: guard-only clause with no extractable subject",
+                    index + 1
+                )
+            })?;
+            ident(&subject)
+        } else {
+            ident(
+                &spec
+                    .effects
+                    .iter()
+                    .find(|effect| effect.kind == "action")
+                    .map(|effect| effect.subject.clone())
+                    .unwrap_or_default(),
+            )
+        };
         match &subject {
             None => subject = Some(action_subject),
             Some(existing) if *existing != action_subject => {
@@ -3852,13 +3935,23 @@ pub fn condition_quad(
         }
         let subject = tokens[..at]
             .iter()
-            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .filter(|token| {
+                !matches!(
+                    token.to_ascii_lowercase().as_str(),
+                    "the" | "a" | "an"
+                )
+            })
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
         let object = tokens[idx..]
             .iter()
-            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .filter(|token| {
+                !matches!(
+                    token.to_ascii_lowercase().as_str(),
+                    "the" | "a" | "an"
+                )
+            })
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
@@ -3884,7 +3977,12 @@ pub fn condition_quad(
     Some(ConditionQuad {
         subject: tokens[..verb_at]
             .iter()
-            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .filter(|token| {
+                !matches!(
+                    token.to_ascii_lowercase().as_str(),
+                    "the" | "a" | "an"
+                )
+            })
             .cloned()
             .collect::<Vec<_>>()
             .join(" "),
@@ -3894,7 +3992,12 @@ pub fn condition_quad(
             .to_ascii_lowercase(),
         object: tokens[verb_at + 1..]
             .iter()
-            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .filter(|token| {
+                !matches!(
+                    token.to_ascii_lowercase().as_str(),
+                    "the" | "a" | "an"
+                )
+            })
             .cloned()
             .collect::<Vec<_>>()
             .join(" "),

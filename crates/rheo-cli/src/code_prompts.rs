@@ -620,7 +620,7 @@ fn claim_wordnet() -> Option<&'static rheo_read::wordnet::WordNet> {
 /// The finite verbs of the declared lexicon, loaded once. `None` means no
 /// lexicon is installed; the numeric audit still runs, but a surface it cannot
 /// bind is not silently called consistent.
-fn claim_verbs() -> Option<&'static std::collections::BTreeSet<String>> {
+pub(crate) fn claim_verbs() -> Option<&'static std::collections::BTreeSet<String>> {
     static FINITE: std::sync::OnceLock<Option<std::collections::BTreeSet<String>>> =
         std::sync::OnceLock::new();
     FINITE

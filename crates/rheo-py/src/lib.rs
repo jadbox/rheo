@@ -2540,15 +2540,16 @@ pub fn synth_composed(
         let action = spec
             .effects
             .iter()
-            .find(|effect| effect.kind == "action")
-            .ok_or_else(|| format!("clause {clause}: no action to synthesize"))?;
+            .find(|effect| effect.kind == "action");
         let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
-        let target = ident(&action.subject);
-        let positive = action.object == "true";
-        let mut name = format!("{target}_{}", state_name(&action.relation, positive));
         let mut params: Vec<String> = Vec::new();
         let mut body_lines: Vec<String>;
         let mut asserts: Vec<String> = Vec::new();
+        let mut name: String;
+        if let Some(action) = action {
+            let target = ident(&action.subject);
+            let positive = action.object == "true";
+            name = format!("{target}_{}", state_name(&action.relation, positive));
         if let Some(guard) = guard
             && matches!(guard.relation.as_str(), "absent" | "present")
         {
@@ -2667,6 +2668,75 @@ pub fn synth_composed(
                     let text = relation.replace('"', "");
                     body_lines = vec![format!("return \"{text}\"")];
                     asserts.push(format!("self.assertEqual({ty}.{name}(), \"{text}\")"));
+                }
+            }
+        }
+        } else {
+            // Boolean-state naming (shared law): a guard-only clause states
+            // a predicate; name it from subject + guard, spell it here.
+            let guard = guard.ok_or_else(|| {
+                format!("clause {clause}: no action to synthesize")
+            })?;
+            if spec.effects.iter().filter(|effect| effect.kind == "guard").count() > 1 {
+                return Err(format!(
+                    "clause {clause}: multiple guards carry no single predicate"
+                ));
+            }
+            name = rheo_reason::adapter::guard_clause_name(&subject, guard);
+            if matches!(guard.relation.as_str(), "absent" | "present") {
+                let thing = ident(&guard.subject);
+                let present = guard.relation == "present";
+                params.push(thing.clone());
+                body_lines = vec![format!(
+                    "return {}",
+                    if present { thing.clone() } else { format!("not {thing}") }
+                )];
+                if present {
+                    asserts.push(format!("self.assertTrue({ty}.{name}(True))"));
+                    asserts.push(format!("self.assertFalse({ty}.{name}(False))"));
+                } else {
+                    asserts.push(format!("self.assertTrue({ty}.{name}(False))"));
+                    asserts.push(format!("self.assertFalse({ty}.{name}(True))"));
+                }
+            } else {
+                let operator = guard_operator_py(guard).ok_or_else(|| {
+                    format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
+                })?;
+                let gsubject = ident(&guard.subject);
+                if let Ok(threshold) = guard.object.parse::<i64>() {
+                    params.push(gsubject.clone());
+                    body_lines = vec![format!("return {gsubject} {operator} {threshold}")];
+                    let (input, other) = match operator {
+                        "<" => (threshold - 1, threshold + 1),
+                        ">" => (threshold + 1, threshold - 1),
+                        "!=" => (threshold + 1, threshold),
+                        _ => (threshold, threshold + 1),
+                    };
+                    asserts.push(format!("self.assertTrue({ty}.{name}({input}))"));
+                    asserts.push(format!("self.assertFalse({ty}.{name}({other}))"));
+                } else {
+                    let object = ident(&guard.object);
+                    params.push(gsubject.clone());
+                    params.push(object.clone());
+                    body_lines = vec![format!("return {gsubject} {operator} {object}")];
+                    let (first, second, expected, miss) = match operator {
+                        "<" => (9, 10, true, (11, 10)),
+                        "<=" => (10, 10, true, (11, 10)),
+                        ">" => (9, 10, false, (11, 10)),
+                        ">=" => (10, 10, true, (11, 10)),
+                        "!=" => (9, 10, true, (10, 10)),
+                        _ => (10, 10, true, (11, 10)),
+                    };
+                    asserts.push(format!(
+                        "self.assertEqual({ty}.{name}({first}, {second}), {})",
+                        py_literal(bool_str(expected))
+                    ));
+                    asserts.push(format!(
+                        "self.assertEqual({ty}.{name}({}, {}), {})",
+                        miss.0,
+                        miss.1,
+                        py_literal(bool_str(!expected))
+                    ));
                 }
             }
         }
