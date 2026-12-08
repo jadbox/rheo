@@ -6,7 +6,7 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
-    ComposedSpec, Effect, Generated, Spec, bridge_relation, declared_signature, guard_operator, pascal_case, ident,
+    ComposedSpec, DeviceBody, PlanLit, device_clause_plan, Effect, Generated, Spec, bridge_relation, declared_signature, guard_operator, pascal_case, ident,
     identifier as is_identifier, literal_kind, normalize_mechanism, plain_ident, project_prose,
     render_prose, slot_name, state_guard, state_name, type_kind,
 };
@@ -2521,92 +2521,6 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
 /// verbatim (each clause synthesized by the one clause law, then seated),
 /// and one generated test per clause. A clause that refuses, or two clauses
 /// naming the same method, refuses the whole composition by name.
-/// A guard-only clause's predicate function (the boolean-state naming law
-/// spelled in Rust): named by `guard_clause_name`, body is the guard.
-fn guard_only_generated(
-    spec: &Spec,
-    subject: &str,
-) -> Result<Generated, String> {
-    let guard = spec
-        .effects
-        .iter()
-        .find(|effect| effect.kind == "guard")
-        .ok_or("guard-only clause has no guard")?;
-    let name = rheo_reason::adapter::guard_clause_name(subject, guard);
-    let (params, body, tests) = if matches!(guard.relation.as_str(), "absent" | "present") {
-        let thing = ident(&guard.subject);
-        let present = guard.relation == "present";
-        let expr = if present {
-            thing.clone()
-        } else {
-            format!("!{thing}")
-        };
-        let (input, other) = if present { (true, false) } else { (false, true) };
-        (
-            vec![format!("{thing}: bool")],
-            expr.clone(),
-            format!(
-                "        assert!( {name}({input}) );\n        assert!( !{name}({other}) );\n"
-            ),
-        )
-    } else {
-        let operator = guard_operator(guard)
-            .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
-        let gsubject = ident(&guard.subject);
-        if let Ok(threshold) = guard.object.parse::<i64>() {
-            let (input, other) = match operator {
-                "<" => (threshold - 1, threshold + 1),
-                ">" => (threshold + 1, threshold - 1),
-                "!=" => (threshold + 1, threshold),
-                _ => (threshold, threshold + 1),
-            };
-            (
-                vec![format!("{gsubject}: i64")],
-                format!("{gsubject} {operator} {threshold}"),
-                format!(
-                    "        assert!( {name}({input}) == true );\n        assert!( {name}({other}) == false );\n"
-                ),
-            )
-        } else {
-            let object = ident(&guard.object);
-            let (first, second, expected, miss) = match operator {
-                "<" => (9, 10, true, (11, 10)),
-                "<=" => (10, 10, true, (11, 10)),
-                ">" => (9, 10, false, (11, 10)),
-                ">=" => (10, 10, true, (11, 10)),
-                "!=" => (9, 10, true, (10, 10)),
-                _ => (10, 10, true, (11, 10)),
-            };
-            (
-                vec![format!("{gsubject}: i64"), format!("{object}: i64")],
-                format!("{gsubject} {operator} {object}"),
-                format!(
-                    "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}({}, {}) == {} );\n",
-                    miss.0,
-                    miss.1,
-                    !expected
-                ),
-            )
-        }
-    };
-    let param_names: Vec<String> = params
-        .iter()
-        .map(|param| param.split(':').next().unwrap_or(param).trim().to_string())
-        .collect();
-    let source = format!(
-        "pub fn {name}({}) -> bool {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n",
-        params.join(", ")
-    );
-    Ok(Generated {
-        source,
-        name,
-        body,
-        params: param_names,
-        sample: vec![0],
-        expected: true,
-    })
-}
-
 pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
     let subject = ident(&composed.subject);
     let ty = pascal_case(&subject);
@@ -2615,26 +2529,83 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
     let mut bodies: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for (index, spec) in composed.clauses.iter().enumerate() {
-        let made = if spec.effects.iter().all(|effect| effect.kind == "guard") {
-            guard_only_generated(spec, &subject)
-                .map_err(|error| format!("clause {}: {error}", index + 1))?
-        } else {
-            synth_with(spec, None)
-                .map_err(|error| format!("clause {}: {error}", index + 1))?
-        };
-        if seen.contains(&made.name) {
+        let plan = device_clause_plan(spec, &subject)
+            .map_err(|error| format!("clause {}: {error}", index + 1))?;
+        if seen.contains(&plan.name) {
             return Err(format!(
                 "clause {} repeats method `{}`",
                 index + 1,
-                made.name
+                plan.name
             ));
         }
-        seen.push(made.name.clone());
-        let (head, tail) = match made.source.split_once("\n#[cfg(test)]") {
-            Some((head, tail)) => (head, tail),
-            None => (made.source.as_str(), ""),
+        seen.push(plan.name.clone());
+        let lit = |lit: &PlanLit| match lit {
+            PlanLit::Bool(b) => b.to_string(),
+            PlanLit::Int(n) => n.to_string(),
+            PlanLit::Str(text) => format!("\"{text}\""),
         };
-        let seated = head
+        let params: Vec<String> = plan
+            .params
+            .iter()
+            .map(|(name, kind)| {
+                format!("{name}: {}", if *kind == "bool" { "bool" } else { "i64" })
+            })
+            .collect();
+        let (ret, body_text) = match &plan.body {
+            DeviceBody::Identity(name) => ("bool", name.clone()),
+            DeviceBody::Negated(name) => ("bool", format!("!{name}")),
+            DeviceBody::Compare { lhs, op, rhs } => ("bool", format!("{lhs} {op} {rhs}")),
+            DeviceBody::ReportIf {
+                subject,
+                negated,
+                value,
+            } => (
+                "&'static str",
+                format!(
+                    "if {}{subject} {{ \"{value}\" }} else {{ \"\" }}",
+                    if *negated { "!" } else { "" }
+                ),
+            ),
+            DeviceBody::ConstBool(value) => ("bool", value.to_string()),
+            DeviceBody::ConstStr(text) => ("&'static str", format!("\"{text}\"")),
+        };
+        let mut fn_src = format!(
+            "pub fn {}({}) -> {} {{\n    {}\n}}",
+            plan.name,
+            params.join(", "),
+            ret,
+            body_text
+        );
+        let mut asserts: Vec<String> = plan
+            .asserts
+            .iter()
+            .map(|(inputs, expected)| {
+                let call_args = inputs.iter().map(lit).collect::<Vec<_>>().join(", ");
+                format!(
+                    "assert!( {ty}::{}({call_args}) == {} );",
+                    plan.name,
+                    lit(expected)
+                )
+            })
+            .collect();
+        if let Some(seconds) = plan.period {
+            let pname = format!("{}_period", plan.name);
+            if seen.contains(&pname) {
+                return Err(format!("clause {} repeats method `{pname}`", index + 1));
+            }
+            seen.push(pname.clone());
+            fn_src.push_str(&format!(
+                "\npub fn {pname}() -> u32 {{\n    {seconds}\n}}"
+            ));
+            asserts.push(format!("assert!( {ty}::{pname}() == {seconds} );"));
+        }
+        if asserts.is_empty() {
+            return Err(format!(
+                "clause {} synthesized no test to compose",
+                index + 1
+            ));
+        }
+        let seated = fn_src
             .trim_end()
             .lines()
             .map(|line| {
@@ -2647,25 +2618,6 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
             .collect::<Vec<_>>()
             .join("\n");
         methods.push(seated);
-        let names = [made.name.clone(), format!("{}_period", made.name)];
-        let asserts: Vec<String> = tail
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with("assert!("))
-            .map(|line| {
-                let mut rewritten = line.to_string();
-                for name in &names {
-                    rewritten = rewritten.replace(&format!("{name}("), &format!("{ty}::{name}("));
-                }
-                rewritten
-            })
-            .collect();
-        if asserts.is_empty() {
-            return Err(format!(
-                "clause {} synthesized no test to compose",
-                index + 1
-            ));
-        }
         tests.push(format!(
             "    #[test]\n    fn clause_{}() {{\n{}\n    }}",
             index + 1,
@@ -2675,7 +2627,7 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
-        bodies.push(made.body.clone());
+        bodies.push(body_text);
     }
     let source = format!(
         "pub struct {ty};\n\nimpl {ty} {{\n{}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n{}\n}}\n",

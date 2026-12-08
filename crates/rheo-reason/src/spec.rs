@@ -318,6 +318,277 @@ pub fn guard_clause_name(subject: &str, guard: &Effect) -> String {
     )
 }
 
+/// One literal in a device plan's test vectors.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlanLit {
+    Bool(bool),
+    Int(i64),
+    Str(String),
+}
+
+/// The body shape a device clause spells, language-neutrally. Adapters
+/// render it; the decision (which shape, which name, which test vectors)
+/// is made once here.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeviceBody {
+    /// `return <expr>` where expr is a bare name.
+    Identity(String),
+    /// `return !<expr>`.
+    Negated(String),
+    /// `return <lhs> <op> <rhs>`.
+    Compare {
+        lhs: String,
+        op: String,
+        rhs: String,
+    },
+    /// Return `value` when the subject condition holds, else `""`.
+    ReportIf {
+        subject: String,
+        negated: bool,
+        value: String,
+    },
+    ConstBool(bool),
+    ConstStr(String),
+}
+
+/// The engine's device-clause plan: name, typed params, body shape, and
+/// the test vectors that kill its mutants. One decision site for every
+/// adapter (the boolean-state naming law included).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DevicePlan {
+    pub name: String,
+    /// (param name, kind word: "bool" | "int")
+    pub params: Vec<(String, &'static str)>,
+    pub body: DeviceBody,
+    /// (inputs, expected) pairs the generated tests assert.
+    pub asserts: Vec<(Vec<PlanLit>, PlanLit)>,
+    /// Period seconds when the clause carries one (the adapter seats the
+    /// `{name}_period` function).
+    pub period: Option<u32>,
+}
+
+fn plan_threshold_asserts(
+    operator: &str,
+    threshold: Option<i64>,
+) -> Vec<(Vec<PlanLit>, PlanLit)> {
+    match threshold {
+        Some(t) => {
+            let (input, other) = match operator {
+                "<" => (t - 1, t + 1),
+                ">" => (t + 1, t - 1),
+                "!=" => (t + 1, t),
+                _ => (t, t + 1),
+            };
+            vec![
+                (vec![PlanLit::Int(input)], PlanLit::Bool(true)),
+                (vec![PlanLit::Int(other)], PlanLit::Bool(false)),
+            ]
+        }
+        None => {
+            let (first, second, expected, miss) = match operator {
+                "<" => (9, 10, true, (11, 10)),
+                "<=" => (10, 10, true, (11, 10)),
+                ">" => (9, 10, false, (11, 10)),
+                ">=" => (10, 10, true, (11, 10)),
+                "!=" => (9, 10, true, (10, 10)),
+                _ => (10, 10, true, (11, 10)),
+            };
+            vec![
+                (
+                    vec![PlanLit::Int(first), PlanLit::Int(second)],
+                    PlanLit::Bool(expected),
+                ),
+                (
+                    vec![PlanLit::Int(miss.0), PlanLit::Int(miss.1)],
+                    PlanLit::Bool(!expected),
+                ),
+            ]
+        }
+    }
+}
+
+/// Plan one device clause (guard/action/period effects) for spelling by an
+/// adapter. `subject` is the composed spec's shared subject. Errors name
+/// the clause shape that refuses.
+pub fn device_clause_plan(spec: &Spec, subject: &str) -> Result<DevicePlan, String> {
+    let period = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "period")
+        .map(|effect| {
+            effect
+                .object
+                .trim_end_matches('s')
+                .parse::<u32>()
+                .map_err(|_| "bad period".to_string())
+        })
+        .transpose()?;
+    let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
+    let action = spec.effects.iter().find(|effect| effect.kind == "action");
+    let finish = |name: String,
+                  params: Vec<(String, &'static str)>,
+                  body: DeviceBody,
+                  asserts: Vec<(Vec<PlanLit>, PlanLit)>| {
+        Ok(DevicePlan {
+            name,
+            params,
+            body,
+            asserts,
+            period,
+        })
+    };
+    if let Some(action) = action {
+        let target = ident(&action.subject);
+        let positive = action.object == "true";
+        let mut name = format!("{target}_{}", state_name(&action.relation, positive));
+        if let Some(guard) = guard
+            && matches!(guard.relation.as_str(), "absent" | "present")
+        {
+            let thing = ident(&guard.subject);
+            let present = guard.relation == "present";
+            let params = vec![(thing.clone(), "bool")];
+            if let Some(error) = action.relation.strip_prefix("report ") {
+                let error = error.replace('"', "").trim().to_string();
+                name = format!("{target}__{}", ident(&action.relation));
+                let (input, other) = if present { (true, false) } else { (false, true) };
+                return finish(
+                    name,
+                    params,
+                    DeviceBody::ReportIf {
+                        subject: thing.clone(),
+                        negated: !present,
+                        value: error.clone(),
+                    },
+                    vec![
+                        (vec![PlanLit::Bool(input)], PlanLit::Str(error)),
+                        (vec![PlanLit::Bool(other)], PlanLit::Str(String::new())),
+                    ],
+                );
+            }
+            name = format!("{target}_{}", ident(&action.relation));
+            let (body, asserts) = if present {
+                (
+                    DeviceBody::Identity(thing.clone()),
+                    vec![
+                        (vec![PlanLit::Bool(true)], PlanLit::Bool(true)),
+                        (vec![PlanLit::Bool(false)], PlanLit::Bool(false)),
+                    ],
+                )
+            } else {
+                (
+                    DeviceBody::Negated(thing.clone()),
+                    vec![
+                        (vec![PlanLit::Bool(false)], PlanLit::Bool(true)),
+                        (vec![PlanLit::Bool(true)], PlanLit::Bool(false)),
+                    ],
+                )
+            };
+            return finish(name, params, body, asserts);
+        }
+        if let Some(guard) = guard {
+            let operator = guard_operator(guard)
+                .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
+            let gsubject = ident(&guard.subject);
+            if bridge_relation(&action.relation) {
+                name = format!("{target}__{}", ident(&action.relation));
+            }
+            if let Ok(threshold) = guard.object.parse::<i64>() {
+                return finish(
+                    name,
+                    vec![(gsubject.clone(), "int")],
+                    DeviceBody::Compare {
+                        lhs: gsubject,
+                        op: operator.to_string(),
+                        rhs: threshold.to_string(),
+                    },
+                    plan_threshold_asserts(operator, Some(threshold)),
+                );
+            }
+            let object = ident(&guard.object);
+            return finish(
+                name,
+                vec![(gsubject.clone(), "int"), (object.clone(), "int")],
+                DeviceBody::Compare {
+                    lhs: gsubject,
+                    op: operator.to_string(),
+                    rhs: object,
+                },
+                plan_threshold_asserts(operator, None),
+            );
+        }
+        return finish(
+            name.clone(),
+            Vec::new(),
+            match action.relation.as_str() {
+                "on" | "open" | "run" => DeviceBody::ConstBool(true),
+                relation => DeviceBody::ConstStr(relation.replace('"', "")),
+            },
+            vec![match action.relation.as_str() {
+                "on" | "open" | "run" => (vec![], PlanLit::Bool(true)),
+                relation => (
+                    vec![],
+                    PlanLit::Str(relation.replace('"', "")),
+                ),
+            }],
+        );
+    }
+    // Boolean-state naming law: a guard-only clause states a predicate.
+    let guard = guard.ok_or_else(|| "no action to synthesize".to_string())?;
+    if spec.effects.iter().filter(|effect| effect.kind == "guard").count() > 1 {
+        return Err("multiple guards carry no single predicate".to_string());
+    }
+    let name = guard_clause_name(subject, guard);
+    if matches!(guard.relation.as_str(), "absent" | "present") {
+        let thing = ident(&guard.subject);
+        let present = guard.relation == "present";
+        let (body, asserts) = if present {
+            (
+                DeviceBody::Identity(thing.clone()),
+                vec![
+                    (vec![PlanLit::Bool(true)], PlanLit::Bool(true)),
+                    (vec![PlanLit::Bool(false)], PlanLit::Bool(false)),
+                ],
+            )
+        } else {
+            (
+                DeviceBody::Negated(thing.clone()),
+                vec![
+                    (vec![PlanLit::Bool(false)], PlanLit::Bool(true)),
+                    (vec![PlanLit::Bool(true)], PlanLit::Bool(false)),
+                ],
+            )
+        };
+        return finish(name, vec![(thing, "bool")], body, asserts);
+    }
+    let operator = guard_operator(guard)
+        .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
+    let gsubject = ident(&guard.subject);
+    if let Ok(threshold) = guard.object.parse::<i64>() {
+        finish(
+            name,
+            vec![(gsubject.clone(), "int")],
+            DeviceBody::Compare {
+                lhs: gsubject,
+                op: operator.to_string(),
+                rhs: threshold.to_string(),
+            },
+            plan_threshold_asserts(operator, Some(threshold)),
+        )
+    } else {
+        let object = ident(&guard.object);
+        finish(
+            name,
+            vec![(gsubject.clone(), "int"), (object.clone(), "int")],
+            DeviceBody::Compare {
+                lhs: gsubject,
+                op: operator.to_string(),
+                rhs: object,
+            },
+            plan_threshold_asserts(operator, None),
+        )
+    }
+}
+
 /// Project a multi-sentence spec as one conjunction over a shared subject.
 /// Every clause must project through the one clause law and carry only the
 /// composable device shapes (`guard`/`action`/`period`); an action clause

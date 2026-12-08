@@ -29,7 +29,7 @@
 //! The span is provenance, not identity: `key()` ignores it.
 
 use crate::block::{Cond, Expr, Stmt};
-use crate::spec::{Span, Spec, condition_key};
+use crate::spec::{Span, Spec};
 use crate::synth_body::{Body, Filter, LeafArg, Reduction, StateGuard, StateRelation, Transform};
 
 /// A `CoreIR` node with optional provenance. The span is traceability, not

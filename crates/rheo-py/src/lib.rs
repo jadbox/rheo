@@ -2465,15 +2465,6 @@ pub fn synthesize_spec_with(
 /// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
 
 
-fn py_literal(value: &str) -> String {
-    if value == "true" {
-        "True".to_string()
-    } else if value == "false" {
-        "False".to_string()
-    } else {
-        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-    }
-}
 
 /// Compose clause specs about one subject into one Python program (P6.2):
 /// the same `ComposedSpec` the Rust adapter seats as associated functions,
@@ -2484,7 +2475,7 @@ fn py_literal(value: &str) -> String {
 pub fn synth_composed(
     composed: &rheo_reason::adapter::ComposedSpec,
 ) -> Result<GeneratedPy, String> {
-    use rheo_reason::adapter::{bridge_relation, ident, state_name};
+    use rheo_reason::adapter::ident;
     let subject = ident(&composed.subject);
     let ty = rheo_reason::adapter::pascal_case(&subject);
     let mut methods: Vec<String> = Vec::new();
@@ -2503,215 +2494,73 @@ pub fn synth_composed(
     };
     for (index, spec) in composed.clauses.iter().enumerate() {
         let clause = index + 1;
-        let action = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "action");
-        let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
-        let mut params: Vec<String> = Vec::new();
-        let body_lines: Vec<String>;
-        let mut asserts: Vec<String> = Vec::new();
-        let mut name: String;
-        if let Some(action) = action {
-            let target = ident(&action.subject);
-            let positive = action.object == "true";
-            name = format!("{target}_{}", state_name(&action.relation, positive));
-        if let Some(guard) = guard
-            && matches!(guard.relation.as_str(), "absent" | "present")
-        {
-            let thing = ident(&guard.subject);
-            let present = guard.relation == "present";
-            params.push(thing.clone());
-            if let Some(error) = action.relation.strip_prefix("report ") {
-                let error = error.replace('"', "").trim().to_string();
-                name = format!("{target}__{}", ident(&action.relation));
-                let cond = if present {
-                    thing.clone()
-                } else {
-                    format!("not {thing}")
-                };
-                body_lines = vec![
-                    format!("if {cond}:"),
-                    format!("    return \"{error}\""),
-                    "return \"\"".to_string(),
-                ];
-                let (input, other) = if present {
-                    (true, false)
-                } else {
-                    (false, true)
-                };
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({}), \"{error}\")",
-                    py_literal(bool_str(input))
-                ));
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({}), \"\")",
-                    py_literal(bool_str(other))
-                ));
-            } else {
-                name = format!("{target}_{}", ident(&action.relation));
-                let expr = if present {
-                    thing.clone()
-                } else {
-                    format!("not {thing}")
-                };
-                body_lines = vec![format!("return {expr}")];
-                let (first, second) = if present {
-                    (true, false)
-                } else {
-                    (false, true)
-                };
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({}), {})",
-                    py_literal(bool_str(first)),
-                    py_literal(bool_str(true))
-                ));
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({}), {})",
-                    py_literal(bool_str(second)),
-                    py_literal(bool_str(false))
-                ));
-            }
-        } else if let Some(guard) = guard {
-            let operator = rheo_reason::adapter::guard_operator(guard).ok_or_else(|| {
-                format!(
-                    "clause {clause}: unsupported guard relation `{}`",
-                    guard.relation
-                )
-            })?;
-            let gsubject = ident(&guard.subject);
-            if bridge_relation(&action.relation) {
-                name = format!("{target}__{}", ident(&action.relation));
-            }
-            if let Ok(threshold) = guard.object.parse::<i64>() {
-                params.push(gsubject.clone());
-                body_lines = vec![format!("return {gsubject} {operator} {threshold}")];
-                let (input, other) = match operator {
-                    "<" => (threshold - 1, threshold + 1),
-                    ">" => (threshold + 1, threshold - 1),
-                    "!=" => (threshold + 1, threshold),
-                    _ => (threshold, threshold + 1),
-                };
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({input}), {})",
-                    py_literal(bool_str(true))
-                ));
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({other}), {})",
-                    py_literal(bool_str(false))
-                ));
-            } else {
-                let object = ident(&guard.object);
-                params.push(gsubject.clone());
-                params.push(object.clone());
-                body_lines = vec![format!("return {gsubject} {operator} {object}")];
-                let (first, second, expected, miss) = match operator {
-                    "<" => (9, 10, true, (11, 10)),
-                    "<=" => (10, 10, true, (11, 10)),
-                    ">" => (9, 10, false, (11, 10)),
-                    ">=" => (10, 10, true, (11, 10)),
-                    "!=" => (9, 10, true, (10, 10)),
-                    _ => (10, 10, true, (11, 10)),
-                };
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({first}, {second}), {})",
-                    py_literal(bool_str(expected))
-                ));
-                asserts.push(format!(
-                    "self.assertEqual({ty}.{name}({}, {}), {})",
-                    miss.0,
-                    miss.1,
-                    py_literal(bool_str(!expected))
-                ));
-            }
-        } else {
-            match action.relation.as_str() {
-                "on" | "open" | "run" => {
-                    body_lines = vec!["return True".to_string()];
-                    asserts.push(format!("self.assertTrue({ty}.{name}())"));
-                }
-                relation => {
-                    let text = relation.replace('"', "");
-                    body_lines = vec![format!("return \"{text}\"")];
-                    asserts.push(format!("self.assertEqual({ty}.{name}(), \"{text}\")"));
-                }
-            }
-        }
-        } else {
-            // Boolean-state naming (shared law): a guard-only clause states
-            // a predicate; name it from subject + guard, spell it here.
-            let guard = guard.ok_or_else(|| {
-                format!("clause {clause}: no action to synthesize")
-            })?;
-            if spec.effects.iter().filter(|effect| effect.kind == "guard").count() > 1 {
-                return Err(format!(
-                    "clause {clause}: multiple guards carry no single predicate"
-                ));
-            }
-            name = rheo_reason::adapter::guard_clause_name(&subject, guard);
-            if matches!(guard.relation.as_str(), "absent" | "present") {
-                let thing = ident(&guard.subject);
-                let present = guard.relation == "present";
-                params.push(thing.clone());
-                body_lines = vec![format!(
-                    "return {}",
-                    if present { thing.clone() } else { format!("not {thing}") }
-                )];
-                if present {
-                    asserts.push(format!("self.assertTrue({ty}.{name}(True))"));
-                    asserts.push(format!("self.assertFalse({ty}.{name}(False))"));
-                } else {
-                    asserts.push(format!("self.assertTrue({ty}.{name}(False))"));
-                    asserts.push(format!("self.assertFalse({ty}.{name}(True))"));
-                }
-            } else {
-                let operator = rheo_reason::adapter::guard_operator(guard).ok_or_else(|| {
-                    format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
-                })?;
-                let gsubject = ident(&guard.subject);
-                if let Ok(threshold) = guard.object.parse::<i64>() {
-                    params.push(gsubject.clone());
-                    body_lines = vec![format!("return {gsubject} {operator} {threshold}")];
-                    let (input, other) = match operator {
-                        "<" => (threshold - 1, threshold + 1),
-                        ">" => (threshold + 1, threshold - 1),
-                        "!=" => (threshold + 1, threshold),
-                        _ => (threshold, threshold + 1),
-                    };
-                    asserts.push(format!("self.assertTrue({ty}.{name}({input}))"));
-                    asserts.push(format!("self.assertFalse({ty}.{name}({other}))"));
-                } else {
-                    let object = ident(&guard.object);
-                    params.push(gsubject.clone());
-                    params.push(object.clone());
-                    body_lines = vec![format!("return {gsubject} {operator} {object}")];
-                    let (first, second, expected, miss) = match operator {
-                        "<" => (9, 10, true, (11, 10)),
-                        "<=" => (10, 10, true, (11, 10)),
-                        ">" => (9, 10, false, (11, 10)),
-                        ">=" => (10, 10, true, (11, 10)),
-                        "!=" => (9, 10, true, (10, 10)),
-                        _ => (10, 10, true, (11, 10)),
-                    };
-                    asserts.push(format!(
-                        "self.assertEqual({ty}.{name}({first}, {second}), {})",
-                        py_literal(bool_str(expected))
-                    ));
-                    asserts.push(format!(
-                        "self.assertEqual({ty}.{name}({}, {}), {})",
-                        miss.0,
-                        miss.1,
-                        py_literal(bool_str(!expected))
-                    ));
-                }
-            }
-        }
+        let plan = rheo_reason::adapter::device_clause_plan(spec, &subject)
+            .map_err(|error| format!("clause {clause}: {error}"))?;
+        let name = plan.name.clone();
         if seen.contains(&name) {
             return Err(format!("clause {clause} repeats method `{name}`"));
         }
         seen.push(name.clone());
+        let params: Vec<String> = plan.params.iter().map(|(n, _)| n.clone()).collect();
+        let lit = |lit: &rheo_reason::adapter::PlanLit| match lit {
+            rheo_reason::adapter::PlanLit::Bool(b) => {
+                if *b { "True".to_string() } else { "False".to_string() }
+            }
+            rheo_reason::adapter::PlanLit::Int(n) => n.to_string(),
+            rheo_reason::adapter::PlanLit::Str(text) => format!("\"{text}\""),
+        };
+        let body_lines: Vec<String> = match &plan.body {
+            rheo_reason::adapter::DeviceBody::Identity(x) => vec![format!("return {x}")],
+            rheo_reason::adapter::DeviceBody::Negated(x) => vec![format!("return not {x}")],
+            rheo_reason::adapter::DeviceBody::Compare { lhs, op, rhs } => {
+                vec![format!("return {lhs} {op} {rhs}")]
+            }
+            rheo_reason::adapter::DeviceBody::ReportIf {
+                subject,
+                negated,
+                value,
+            } => vec![
+                format!(
+                    "if {}:",
+                    if *negated {
+                        format!("not {subject}")
+                    } else {
+                        subject.clone()
+                    }
+                ),
+                format!("    return \"{value}\""),
+                "return \"\"".to_string(),
+            ],
+            rheo_reason::adapter::DeviceBody::ConstBool(b) => {
+                vec![format!("return {}", if *b { "True" } else { "False" })]
+            }
+            rheo_reason::adapter::DeviceBody::ConstStr(text) => {
+                vec![format!("return \"{text}\"")]
+            }
+        };
+        let mut asserts: Vec<String> = plan
+            .asserts
+            .iter()
+            .map(|(inputs, expected)| {
+                let args: Vec<String> = inputs.iter().map(lit).collect();
+                format!(
+                    "self.assertEqual({ty}.{name}({}), {})",
+                    args.join(", "),
+                    lit(expected)
+                )
+            })
+            .collect();
         methods.push(seat(&name, &params, &body_lines));
         bodies.push(body_lines.join("\n"));
+        if let Some(seconds) = plan.period {
+            let pname = format!("{name}_period");
+            if seen.contains(&pname) {
+                return Err(format!("clause {clause} repeats method `{pname}`"));
+            }
+            seen.push(pname.clone());
+            methods.push(seat(&pname, &[], &[format!("return {seconds}")]));
+            asserts.push(format!("self.assertEqual({ty}.{pname}(), {seconds})"));
+        }
         tests.push(format!(
             "    def test_clause_{clause}(self):\n{}",
             asserts
@@ -2720,22 +2569,6 @@ pub fn synth_composed(
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
-        if let Some(period) = spec.effects.iter().find(|effect| effect.kind == "period") {
-            let seconds: u32 = period
-                .object
-                .trim_end_matches('s')
-                .parse()
-                .map_err(|_| format!("clause {clause}: bad period"))?;
-            let period_name = format!("{name}_period");
-            if seen.contains(&period_name) {
-                return Err(format!("clause {clause} repeats method `{period_name}`"));
-            }
-            seen.push(period_name.clone());
-            methods.push(seat(&period_name, &[], &[format!("return {seconds}")]));
-            tests.push(format!(
-                "    def test_clause_{clause}_period(self):\n        self.assertEqual({ty}.{period_name}(), {seconds})"
-            ));
-        }
     }
     let mut source = format!("class {ty}:\n{}\n", methods.join("\n"));
     source.push_str(&format!(
@@ -2749,9 +2582,6 @@ pub fn synth_composed(
     })
 }
 
-fn bool_str(value: bool) -> &'static str {
-    if value { "true" } else { "false" }
-}
 
 /// A function's text dedented by its head's own line indentation. Prose is
 /// context-free: a method inside a class is read and written at column 0, so
