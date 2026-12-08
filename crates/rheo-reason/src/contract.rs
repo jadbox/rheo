@@ -748,6 +748,54 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let line = line.trim();
         !line.is_empty() && !line.starts_with("//")
     })?;
+    // Option early-return form (P8 widening): an `Option` body whose
+    // guards all `return None` and whose tail constructs `Some(…)`
+    // reads as the conjunction of the negated guard conditions — the
+    // presence condition. Only pre-loop guards qualify (loop bodies
+    // keep their semantics), mirroring the bool form below.
+    if source[at..open].contains("-> Option<") {
+        let mut guards: Vec<String> = Vec::new();
+        let mut saw_none = false;
+        let mut saw_some = false;
+        for line in &lines[.._tail_at] {
+            let trimmed = line.trim();
+            if trimmed == "return None;" {
+                saw_none = true;
+            }
+            if trimmed.starts_with("Some(") {
+                saw_some = true;
+            }
+            if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
+                guards.push(cond.trim().to_string());
+            }
+            if trimmed.starts_with("let Some(")
+                && let Some(eq) = trimmed.find(") = ")
+            {
+                let callee = trimmed[eq + 4..].trim_end_matches(" else {").trim();
+                if !callee.is_empty() {
+                    guards.push(format!("{callee}.is_some()"));
+                }
+            }
+        }
+        let loop_at = lines[.._tail_at]
+            .iter()
+            .position(|line| line.trim_start().starts_with("for "));
+        let pre_loop = &lines[..loop_at.unwrap_or(_tail_at)];
+        let guards_pre_loop: Vec<String> = guards
+            .iter()
+            .filter(|guard| {
+                pre_loop
+                    .iter()
+                    .any(|line| line.contains(guard.as_str()))
+            })
+            .cloned()
+            .collect();
+        if saw_none && saw_some && !guards_pre_loop.is_empty() {
+            let parts: Vec<String> =
+                guards_pre_loop.iter().map(|g| format!("!({g})")).collect();
+            return Some((parts.join(" && "), body_line));
+        }
+    }
     // Early-return guard form, read on the original lines (the join
     // below would collapse the whole body into one line): a bool body
     // with a literal tail whose every early exit returns the opposite
