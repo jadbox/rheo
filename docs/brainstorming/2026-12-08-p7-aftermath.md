@@ -157,3 +157,39 @@ and after the temp migration (stash-verified identical); host lib failure
 output (`update.rs` restate stage); P6.1 sample in tasks.md;
 `../The_Undivided_universe.md:1035-1069` (implicate/explicate framing —
 constraint, not proof).
+
+## Measurement (2026-12-08) — slice 3 gate run, nothing wired
+
+Method: the current `extract_guard_sentence` pipeline over the P6.1
+labelled sample (50 cue-bearing doc sentences from `crates/`,
+`tmpagent/p61-sample.tsv`), outputs labelled by hand
+(`tmpagent/p61-slice3-labels.tsv`). DECOMPOSED = extraction returns a
+split; CORRECT = the condition genuinely conditions the extracted main's
+head assertion in the source (partial extractions count correct);
+prose subset = condition surface carries no fence and no code operator.
+
+- Coverage: 22/50 decomposed (44%). The 28 abstentions are no-cue
+  declaratives (~23) and multi-cue/fenced-cue refusals (~5: ids 1, 39,
+  40, 43, 44) — correct abstentions, not extraction failures.
+- **Precision, prose conditions: 12/17 = 70.6% — below the ≥90% gate.**
+  Overall: 15/22 = 68%. **Verdict: FAIL. Nothing is wired.**
+- Wrong classes (all general shapes, no entity hacks):
+  1. *Head-unconditional main* (ids 16, 18, 23, 38, 42): a trailing
+     `when` clause is extracted, but the main text includes preceding
+     unconditional clauses (`;`/colon-joined), so the law conditions a
+     head assertion the source states unconditionally.
+  2. *Only-when inversion* (ids 27, 29): "join only when C" is a
+     necessary condition; extraction reads it as a sufficient guard.
+  3. *Else-branch absorption* (id 29): a dash contrast clause after the
+     condition is swallowed into the condition text.
+
+Named next law (its own slice, re-measured on this sample before any
+docdrift wiring): trim the extracted main to its governing clause (the
+nearest complete clause the `when` attaches to — the same nearest-clause
+principle as `This implies that` antecedents, rule 334) or refuse when
+the main's head clause is separated from the condition by an independent
+clause; refuse `only when/if` trailing conditions by name. Predicted
+effect on this sample: the 7 wrong extractions become abstentions,
+precision 15/15 on the remainder at 30% coverage — a prediction to
+verify, not a claim. Falsifier: after the law, precision <90% or the
+drift denominators regress (proven 4 must not drop).
