@@ -183,10 +183,21 @@ fn subject_scoped(spec: &mut rheo_reason::spec::Spec, expected: Option<&str>) {
     let Some(expected) = expected else { return };
     let expected = rheo_reason::adapter::ident(expected);
     spec.effects.retain(|effect| {
-        effect.kind != "predicate"
-            || rheo_reason::adapter::ident(&effect.subject)
-                .split('_')
-                .any(|token| token == expected)
+        if effect.kind != "predicate" {
+            return true;
+        }
+        let subject = rheo_reason::adapter::ident(&effect.subject);
+        let tokens: Vec<&str> = subject.split('_').filter(|t| !t.is_empty()).collect();
+        // Identity statements about the judged thing itself ("the notebook
+        // does not solve...", "the rows an agent can cite") define it; no
+        // body states a definition, so they are out of scope here.
+        let first = tokens
+            .iter()
+            .find(|token| !matches!(**token, "the" | "a" | "an"));
+        if first.is_some_and(|token| *token == expected) {
+            return false;
+        }
+        tokens.iter().any(|token| *token == expected)
     });
 }
 
