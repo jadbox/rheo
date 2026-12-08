@@ -953,7 +953,8 @@ pub fn compare_predicates(
         let subject_consistent = dq.subject == bq.subject
             || dq.subject.split_whitespace().all(|word| {
                 body_words.contains(&word.to_ascii_lowercase())
-            });
+            })
+            || dq.subject.replace('.', " ") == bq.subject.replace('.', " ");
         let shared_word = dq
             .object
             .split_whitespace()

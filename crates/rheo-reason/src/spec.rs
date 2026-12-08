@@ -4185,9 +4185,34 @@ pub fn condition_quad(
         let subject = inner.split(',').next().unwrap_or(inner).trim();
         if !subject.is_empty() {
             return Some(ConditionQuad {
-                subject: subject.to_string(),
+                subject: subject.replace('.', " "),
                 negated,
                 relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+    }
+    // Disjunctive contains-chain: `haystack.contains(a) || haystack.contains(b)`
+    // reads as contains over the shared haystack.
+    if rest.contains("||") && rest.contains(".contains(") && !rest.contains("&&") {
+        let unwrapped = rest.trim().trim_start_matches('(').trim_end_matches(')');
+        let arms: Vec<&str> = unwrapped
+            .split("||")
+            .map(|part| part.trim().trim_start_matches('(').trim_end_matches(')').trim())
+            .collect();
+        let haystack_of = |arm: &str| -> Option<String> {
+            let at = arm.find(".contains(")?;
+            let haystack = arm[..at].trim();
+            (!haystack.is_empty()).then(|| haystack.to_string())
+        };
+        if arms.len() >= 2
+            && let Some(first) = haystack_of(arms[0])
+            && arms[1..].iter().all(|arm| haystack_of(arm).as_deref() == Some(first.as_str()))
+        {
+            return Some(ConditionQuad {
+                subject: first,
+                negated,
+                relation: "contains".to_string(),
                 object: String::new(),
             });
         }
