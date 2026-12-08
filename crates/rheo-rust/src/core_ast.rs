@@ -48,6 +48,43 @@ pub fn expression_body(source: &str) -> Result<Body, String> {
     body_from_ast(&wrapped, "__expression")
 }
 
+/// The precise guard/statement span around a byte offset: the
+/// condition of the enclosing `if`/`while`, the scrutinee of the
+/// enclosing `match`, or else the smallest enclosing statement
+/// (`let`, expression, `return`). The adapter owns this syntax; what
+/// the span *states* is judged by the consumer. `None` when the file
+/// does not parse or no such ancestor exists.
+pub fn guard_span(source: &str, at: usize) -> Option<String> {
+    let tree = tree(source)?;
+    let mut node = tree
+        .root_node()
+        .named_descendant_for_byte_range(at, at)?;
+    loop {
+        let parent = node.parent()?;
+        match parent.kind() {
+            "if_expression" | "while_expression" => {
+                if let Some(condition) = parent.child_by_field_name("condition") {
+                    if condition.byte_range().contains(&at) {
+                        return Some(text(source, condition).trim().to_string());
+                    }
+                }
+            }
+            "match_expression" => {
+                if let Some(scrutinee) = parent.child_by_field_name("scrutinee") {
+                    if scrutinee.byte_range().contains(&at) {
+                        return Some(text(source, scrutinee).trim().to_string());
+                    }
+                }
+            }
+            "let_declaration" | "expression_statement" | "return_statement" => {
+                return Some(text(source, parent).trim().to_string());
+            }
+            _ => {}
+        }
+        node = parent;
+    }
+}
+
 /// The same body lowered to the one algebra.
 pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())

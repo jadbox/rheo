@@ -1,0 +1,29 @@
+# AST guard-span sample (P8.3 priority 1d, 2026-12-08): tree-sitter
+# guard_span over graph caller sites of retained answers (condition /
+# scrutinee / smallest enclosing statement), hand-labelled.
+# G = span alone states the condition beyond name/args; E = echo.
+# Columns: cite, fn, hits, outside_hits, guard, label, span, cond
+./crates/rheo-build/src/lib.rs:81	needs_scope	1	0	true	G	!request.source.needs_scope()	self names a source kind but not its document
+./crates/rheo-build/src/lib.rs:81	needs_scope	1	0	true	G	source.needs_scope()	self names a source kind but not its document
+./crates/rheo-code/src/code_reader.rs:304	name_hint	1	0	false	E	match name_hint(language, source, name) { Some(hint) => format!("{base}; {hint}"), None => base, }	the bare name is itself a function
+./crates/rheo-code/src/code_reader.rs:346	not_a_function	1	1	true	E	match language { Language::Rust => rheo_reason::adapter::function_slice(source, name) .ok_or_else(|| not_a_function(language, source, name, "the file")) .and_then(rheo_rust::code_prose::explain_function), Language::TypeScript => rheo_ts::ex	the adapter can see it, the qualified
+./crates/rheo-host/src/docdrift.rs:2064	removal_impact	2	0	false	E	let impact = removal_impact(&file, &node.name).unwrap_or_default();	name in file were removed
+./crates/rheo-host/src/docdrift.rs:2064	removal_impact	2	0	false	E	match removal_impact(file, name) { Ok(cites) => { let callers = cites.iter().filter(|cite| cite.kind == "call").count(); let tests = cites.iter().filter(|cite| cite.kind == "test").count(); format!("callers={callers} tests={tests}") } Err(_	name in file were removed
+./crates/rheo-library/src/ledger.rs:117	load_default	1	0	false	E	let after = ledger::load_default().unwrap();	ledger is missing
+./crates/rheo-library/src/ledger.rs:117	load_default	1	0	false	E	let mut ledger = ledger::load_default()?;	ledger is missing
+./crates/rheo-read/src/closure.rs:31	is_function_word	2	0	true	E	let content: Vec<usize> = all .iter() .copied() .filter(|at| { let last = &words[*at - 1]; !stopword(last) && !crate::closure::is_function_word(last) }) .collect();	token is a function word
+./crates/rheo-read/src/layout.rs:132	term_view	1	0	true	E	let Some(view) = rheo_read::layout::term_view(&text, &question, &source)	term occurs in a region
+./crates/rheo-read/src/layout.rs:51	parse	1	1	false	E	claims.push(ClaimRow { id: decode_cell(&line[0]), pattern: decode_cell(&line[1]), subject: decode_cell(&line[2]), verb: decode_cell(&line[3]), object: decode_cell(&line[4]), page: line[5] .parse() .map_err(|_| format!("claims.tsv:{}: invali	text is the markers between line headers
+./crates/rheo-read/src/layout.rs:51	parse	1	1	false	E	events.push(EventRow { id: decode_cell(&line[0]), kind: decode_cell(&line[1]), page: line[2] .parse() .map_err(|_| format!("events.tsv:{}: invalid page", index + 1))?, voice: decode_cell(&line[3]), status: decode_cell(&line[4]), roles, sent	text is the markers between line headers
+./crates/rheo-read/src/query/multidoc.rs:389	verify_certificate	1	0	false	E	match query::multidoc::verify_certificate(&certificate, sources.as_deref()) { Ok(()) => { if json { println!("{}", serde_json::json!({"ok": true})); } else { println!("scope certificate: ok"); } Ok(ExitCode::SUCCESS) } Err(error) => { if js	sources is provided
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	1	0	false	E	let Some(offset) = cue_offset(tokens, index) else { index += 1; continue; };	token is an arithmetic cue
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	1	0	true	E	super::numeric::cue_offset(tokens, index) .is_some_and(|offset| super::numeric::number_at(tokens, index + offset).is_some())	token is an arithmetic cue
+./crates/rheo-reason/src/complex.rs:210	insert	1	0	false	E	let source = " let dims = [20usize, 15, 20];\n let mut complex = f(HolonSupport::new(dims, min, cell)?);\n for y in 0..dims[1] {\n complex.insert(y);\n }\n";	complex changed
+./crates/rheo-reason/src/factoring.rs:34	is_lossless	1	0	true	E	factorization.is_lossless()	factoring is lossless when every declared member is re-
+./crates/rheo-reason/src/project_complex.rs:85	signed_claim	1	0	false	E	let Some(mut claim) = signed_claim(spec) else { return false; };	spec carries no predicate
+./crates/rheo-reason/src/reason.rs:809	is_shared	1	0	false	E	outcome.shared = held.iter().filter(|view| view.is_shared()).count();	branch is a shared delta over the base rather than a co
+./crates/rheo-reason/src/reason.rs:809	is_shared	1	0	false	E	return Ok(Abduction::Found { missing: combo, consequence: tier, shared: view.is_shared(), });	branch is a shared delta over the base rather than a co
+./crates/rheo-reason/src/spec.rs:10429	bridge_relation	1	0	true	E	bridge_relation(&action.relation)	relation carries an object
+./crates/rheo-simplify/src/intent.rs:157	wants_apply	2	0	true	E	let apply = (overwrite || crate::intent::wants_apply(req.prompt) || req .rest .iter() .any(|arg| matches!(arg.as_str(), "--apply" | "--write" | "--yes" | "-y"))) && report.compile_errors.is_empty();	prompt asks to apply the proposed edits
+./crates/rheo-simplify/src/intent.rs:174	wants_overwrite	2	0	true	E	let overwrite = crate::intent::wants_overwrite(req.prompt) || req.rest.iter().any(|arg| arg == "--overwrite");	prompt asks to overwrite in place rather than save a co
+./crates/rheo-simplify/src/intent.rs:364	wants_page_numbers	2	0	true	E	crate::intent::wants_page_numbers(req.prompt)	prompt explicitly asks to keep page markers in the disp

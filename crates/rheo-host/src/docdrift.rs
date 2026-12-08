@@ -2381,6 +2381,41 @@ mod tests {
         assert!(refined.is_empty(), "{refined:?}");
     }
 
+    /// The AST guard-span sample also stays below the gate (P8.3
+    /// priority 1d, measured 2026-12-08): 24 deduped tree-sitter
+    /// spans (condition / scrutinee / smallest enclosing statement)
+    /// over graph caller sites, hand-labelled genuine = 2 (the
+    /// needs_scope conditions, already genuine at line level).
+    /// Strict rule (hits≥2): 0/6 genuine; refined rule (guard + a
+    /// condition word outside the call line): 0/1. Precise parsing
+    /// changed the instrument, not the verdict — genuine conditions
+    /// are rare because callers delegate to the predicate by name.
+    /// No AST span edges wired; fourth pinned refusal in the series.
+    #[test]
+    fn flow_ast_sample_stays_below_the_gate() {
+        let gold = include_str!("../tests/gold/flow-ast-labels.tsv");
+        let rows: Vec<Vec<&str>> = gold
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .map(|line| line.split('\t').collect())
+            .collect();
+        assert_eq!(rows.len(), 24, "{rows:?}");
+        let genuine = rows.iter().filter(|row| row[5] == "G").count();
+        assert_eq!(genuine, 2, "{rows:?}");
+        let strict: Vec<_> = rows
+            .iter()
+            .filter(|row| row[2].parse::<usize>().unwrap_or(0) >= 2)
+            .collect();
+        let strict_genuine = strict.iter().filter(|row| row[5] == "G").count();
+        assert_eq!((strict.len(), strict_genuine), (6, 0), "{strict:?}");
+        let refined: Vec<_> = rows
+            .iter()
+            .filter(|row| row[4] == "true" && row[3].parse::<usize>().unwrap_or(0) >= 1)
+            .collect();
+        let refined_genuine = refined.iter().filter(|row| row[5] == "G").count();
+        assert_eq!((refined.len(), refined_genuine), (1, 0), "{refined:?}");
+    }
+
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();

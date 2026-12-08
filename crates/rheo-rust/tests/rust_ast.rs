@@ -41,3 +41,20 @@ fn a_string_build_is_refused() {
         "a string build is a render, not a Vec map"
     );
 }
+
+#[test]
+fn guard_span_is_the_condition_statement_or_let() {
+    let source = "fn f(source: Option<i32>) -> i32 {\n    if !source.is_none() {\n        return source.unwrap();\n    }\n    let basis = if source.is_none() { 0 } else { 1 };\n    basis\n}\n";
+    let at_if = source.find("is_none").expect("call site");
+    assert_eq!(
+        rheo_rust::core_ast::guard_span(source, at_if).as_deref(),
+        Some("!source.is_none()")
+    );
+    let at_let = source.rfind("is_none").expect("second call site");
+    // The innermost guard wins: a call in an `if` condition inside a
+    // `let` spans the condition, not the whole declaration.
+    assert_eq!(
+        rheo_rust::core_ast::guard_span(source, at_let).as_deref(),
+        Some("source.is_none()")
+    );
+}
