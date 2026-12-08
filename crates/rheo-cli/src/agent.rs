@@ -102,6 +102,12 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
             }
         }
         Ok(_) => {}
+        // A multi-sentence spec is the composed construct's (P5.1 slice 2):
+        // the LSP mutation reads one mechanism, so its refusal must not
+        // pre-empt the composition law, which refuses by clause name itself.
+        Err(reason) if composed_remainder(&request.prompt).is_some() => {
+            let _ = reason;
+        }
         Err(reason) => return Err(format!("refused: {reason}")),
     }
     let registry = CliRegistry::load();
@@ -1838,6 +1844,71 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
         .replace("Rust function", "function")
         .replace("rust function", "function")
         .replace("returns a string that contains ", "returns ");
+    // A multi-sentence spec composes (P5.1 slice 2): `add a function that
+    // <clause>. <clause>. <clause>.` Every clause is projected by the one
+    // clause law; a clause that refuses refuses the whole request by name —
+    // never a fall-through to a single-clause guess at the first sentence.
+    if let Some(rest) = composed_remainder(&prompt) {
+        let composed = rheo_reason::adapter::project_composed("request", &rest)
+            .map_err(|reason| format!("composed spec refused: {reason}"))?;
+        let made = rheo_rust::synth_composed(&composed)
+            .map_err(|reason| format!("composed spec refused: {reason}"))?;
+        let explanation = composed
+            .clauses
+            .iter()
+            .filter_map(|spec| rheo_reason::adapter::render_prose(spec).ok())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let path = target
+            .as_ref()
+            .map(|target| {
+                let path = Path::new(target);
+                if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    root.join(path)
+                }
+            })
+            .unwrap_or_else(|| root.join("src").join(format!("{}.rs", made.name)));
+        // Appending a second `pub struct` of the same name would not compile;
+        // the duplicate is refused by name before verification, not discovered
+        // as a broken crate after the write.
+        let struct_name = made
+            .source
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("pub struct "))
+            .map(|rest| rest.trim_end_matches(';').trim().to_string());
+        if let (Some(ty), Ok(existing)) = (&struct_name, std::fs::read_to_string(&path))
+            && existing.contains(&format!("pub struct {ty}"))
+        {
+            return Err(format!(
+                "`{ty}` is already in {}; refuse to duplicate it",
+                path.display()
+            ));
+        }
+        verify_rust_in_crate(&made.source, Some(&path))?;
+        if let Some(code) = construct_preview_gate(
+            request,
+            &root,
+            target.as_deref(),
+            &made.name,
+            "rs",
+            &made.source,
+            &explanation,
+        ) {
+            return Ok(Some(code));
+        }
+        write_construct(
+            &root,
+            "rs",
+            &made.name,
+            &made.source,
+            &explanation,
+            target.as_deref(),
+            request.json,
+        )?;
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     let rust = rheo_rust::request_loop(&prompt);
     if let Err(reason) = &rust
         && prompt.to_ascii_lowercase().contains("function named")
@@ -2080,6 +2151,25 @@ fn without_destination(prompt: &str, target: Option<&str>) -> String {
         }
     }
     before.to_string()
+}
+
+/// The clause text after the request's first `that`, when it carries at
+/// least two sentence terminators — the composed-spec trigger. One sentence
+/// stays the single-mechanism request it always was.
+fn composed_remainder(prompt: &str) -> Option<String> {
+    let lowered = prompt.to_ascii_lowercase();
+    let at = lowered.find(" that ")?;
+    let rest = prompt[at + " that ".len()..].trim();
+    let terminators = rest
+        .match_indices('.')
+        .filter(|(index, _)| {
+            rest[*index + 1..]
+                .chars()
+                .next()
+                .is_none_or(|next| next.is_whitespace())
+        })
+        .count();
+    (terminators >= 2).then(|| rest.to_string())
 }
 
 fn construct_target(prompt: &str) -> Option<String> {

@@ -1784,7 +1784,13 @@ condition fails exactly its own generated test. The acceptance battery
 publishes its denominator (accepted/refused counts, named refusals
 included). This is the composition law over the existing shapes, not a wider
 template catalog; a clause outside the lexicon refuses the spec, it is never
-approximated.
+approximated. The CLI surface is the multi-sentence request (`add a function
+that <clause>. <clause>. …`): the composed construct owns such prompts end to
+end — the single-mechanism LSP rewrite is bypassed for them, a refusing
+clause refuses the request by name, and a duplicate struct in the target file
+refuses before verification. Composition is Rust today; a TypeScript or
+Python target takes the single-clause path and refuses by name rather than
+approximating the composition.
 
 **Code → prose (seed).** `code_prose::explain_function` reads a body by syntax: a
 **conditional value chain** (`if <cond> { <then> } else if … else { <else> }`; a
