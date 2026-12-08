@@ -732,7 +732,13 @@ fn partial_difference(doc: &Pred, body: &Pred) -> Option<String> {
 /// or the single binding the tail names. The line is the binding
 /// line, not the `fn` line and not the tail.
 fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
-    let at = source.find(&format!("fn {name}"))?;
+    // Prefer the LAST definition of the name (a helper may share it);
+    // fall back to the first when there is only one.
+    let needle = format!("fn {name}");
+    let at = source.rfind(&needle).unwrap_or_else(|| source.find(&needle).unwrap_or(usize::MAX));
+    if at == usize::MAX {
+        return None;
+    }
     let open = at + source[at..].find('{')?;
     let close = matching_brace_ignoring_comments(source, open)?;
     let body = &source[open + 1..close];
@@ -811,7 +817,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     let mut depth = 0i32;
     for line in &lines {
         let trimmed = line.trim();
-        let continues = depth > 0 || trimmed.starts_with('.');
+        let continues = depth > 0 || trimmed.starts_with('.') || trimmed.starts_with("&&");
         depth = (depth + bracket_depth(line)).max(0);
         if continues
             && let Some(last) = joined.last_mut()
