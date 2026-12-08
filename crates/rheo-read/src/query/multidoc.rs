@@ -1190,6 +1190,132 @@ fn term_comparison_scope(
 
 /// Fold one question over the scope. The caller resolves the members; this
 /// never ranks, samples, or reads an ambient document.
+/// One cross-document identity candidate: the same normalized admitted
+/// entity name in two documents, with a witness mention on each side. A
+/// candidate is *not* a joining: the entity-precision gold
+/// (`entity-identity.tsv`, 65 labelled pairs over Bohm/Hiley/Go/HTML5)
+/// measures this generator at 37/65 same-referent precision — below the
+/// joining bar — so candidates stay a labelled projection until a tier
+/// clears it (L4.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrossCandidate {
+    pub left_doc: String,
+    pub right_doc: String,
+    /// The normalized shared name.
+    pub name: String,
+    pub left_page: usize,
+    pub right_page: usize,
+    pub left_sentence: String,
+    pub right_sentence: String,
+    pub left_mentions: usize,
+    pub right_mentions: usize,
+}
+
+/// Function words that head admitted "entities" without being referents:
+/// discourse markers, scaffolding nouns, and connective adverbs. A closed
+/// grammatical class, like the reader's stopwords — never entity names.
+const IDENTITY_DISCOURSE: &[&str] = &[
+    "again", "also", "consider", "indeed", "furthermore", "here", "let", "once", "note",
+    "finally", "essentially", "clearly", "nevertheless", "rather", "recall", "instead",
+    "otherwise", "further", "generally", "typically", "ultimately", "meanwhile", "however",
+    "therefore", "thus", "hence", "accordingly", "consequently", "chapter", "contents",
+    "introduction", "preface", "figure", "section", "page", "given", "using", "having",
+    "above", "later", "leaving", "throughout", "thereafter", "ideally", "assuming", "adding",
+    "close", "different", "similar", "various", "first", "see", "like", "everything",
+    "nothing", "something", "according", "alternatively", "beyond", "inside", "outside",
+    "secondly", "summary", "table", "title", "pass", "search", "set", "space",
+];
+
+/// A name is proper-looking when at least half its mentions are capitalized
+/// away from sentence start (sentence-initial capitals are orthography, not
+/// evidence) — the cheapest signal the admission pass leaves behind.
+fn capitalized_majority(entity: &crate::index::Entity) -> bool {
+    if entity.mentions.is_empty() {
+        return false;
+    }
+    let good = entity
+        .mentions
+        .iter()
+        .filter(|mention| {
+            let surface = mention.surface.trim().trim_matches(['\'', '’']);
+            surface.chars().next().is_some_and(|ch| ch.is_uppercase())
+                && mention.sentence.find(surface).is_some_and(|at| at > 0)
+        })
+        .count();
+    good * 2 >= entity.mentions.len()
+}
+
+pub fn cross_document_candidates(
+    docs: &[(String, &IndexReport)],
+) -> Vec<CrossCandidate> {
+    let mut by_doc: Vec<BTreeMap<String, &crate::index::Entity>> = Vec::with_capacity(docs.len());
+    for (_, index) in docs {
+        let mut names: BTreeMap<String, &crate::index::Entity> = BTreeMap::new();
+        for entity in &index.entities {
+            // The generator's own evidence bar (mentions + capitalization
+            // below), independent of the index admission tier: that tier
+            // turns WordNet-content proper names (Bohr) into candidates,
+            // which is a reader projection choice, not identity evidence.
+            if entity.mentions.len() < 2 {
+                continue;
+            }
+            let name = crate::index::normalize(&entity.display);
+            if name.chars().count() < 3 || IDENTITY_DISCOURSE.contains(&name.as_str()) {
+                continue;
+            }
+            if !capitalized_majority(entity) {
+                continue;
+            }
+            names.entry(name).or_insert(entity);
+        }
+        by_doc.push(names);
+    }
+    let mut out = Vec::new();
+    for left in 0..docs.len() {
+        for right in left + 1..docs.len() {
+            for (name, left_entity) in &by_doc[left] {
+                let Some(right_entity) = by_doc[right].get(name) else {
+                    continue;
+                };
+                let (Some(left_mention), Some(right_mention)) =
+                    (left_entity.mentions.first(), right_entity.mentions.first())
+                else {
+                    continue;
+                };
+                out.push(CrossCandidate {
+                    left_doc: docs[left].0.clone(),
+                    right_doc: docs[right].0.clone(),
+                    name: name.clone(),
+                    left_page: left_mention.page,
+                    right_page: right_mention.page,
+                    left_sentence: left_mention.sentence.clone(),
+                    right_sentence: right_mention.sentence.clone(),
+                    left_mentions: left_entity.mentions.len(),
+                    right_mentions: right_entity.mentions.len(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// `which entities appear in multiple documents` and kin: the overlap
+/// question the candidate projection answers.
+pub fn is_entity_overlap_question(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    [
+        "appear in multiple",
+        "appears in multiple",
+        "in multiple documents",
+        "in both documents",
+        "shared entities",
+        "entities in common",
+        "across documents",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
 pub fn ask_scope(
     question: &str,
     documents: &[ScopedDocument<'_>],
@@ -1207,6 +1333,74 @@ pub fn ask_scope(
                 reason: format!("the scope `{scope}` is empty"),
             },
             answer_kind: None,
+            answer_term: None,
+            assumption: None,
+        };
+    }
+    // The entity-overlap question: candidate pairs, labelled as candidates
+    // (the gold precision is below the joining bar — see
+    // `cross_document_candidates`), never joined answers.
+    if documents.len() >= 2 && is_entity_overlap_question(question) {
+        let docs: Vec<(String, &IndexReport)> = documents
+            .iter()
+            .map(|document| (document.id.clone(), document.index))
+            .collect();
+        let mut candidates = cross_document_candidates(&docs);
+        // Strongest evidence first: the projection shows a handful of
+        // witnesses, so rank by combined mention count (then name).
+        candidates.sort_by(|a, b| {
+            (b.left_mentions + b.right_mentions)
+                .cmp(&(a.left_mentions + a.right_mentions))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let mut witnesses: Vec<ScopeWitness> = Vec::new();
+        for candidate in &candidates {
+            for (document, page, sentence) in [
+                (&candidate.left_doc, candidate.left_page, &candidate.left_sentence),
+                (&candidate.right_doc, candidate.right_page, &candidate.right_sentence),
+            ] {
+                witnesses.push(ScopeWitness {
+                    document: document.clone(),
+                    page,
+                    range_end: page,
+                    sentence: format!("{} — {}", candidate.name, sentence),
+                    proof: None,
+                    tier: Tier::Observed,
+                    kind: "candidate",
+                });
+            }
+        }
+        let members = documents
+            .iter()
+            .map(|document| {
+                let (status, reason) = if !document.indexed {
+                    (MemberStatus::Unindexed, Some("not indexed".to_string()))
+                } else if candidates.iter().any(|candidate| {
+                    candidate.left_doc == document.id || candidate.right_doc == document.id
+                }) {
+                    (MemberStatus::Witness, None)
+                } else {
+                    (
+                        MemberStatus::NoWitness,
+                        Some("no cross-document entity candidate".to_string()),
+                    )
+                };
+                ScopeMember {
+                    id: document.id.clone(),
+                    status,
+                    pages: document.index.pages,
+                    witnesses: Vec::new(),
+                    reason,
+                }
+            })
+            .collect();
+        return ScopeReply {
+            question: question.to_string(),
+            quantifier,
+            scope: scope.to_string(),
+            members,
+            verdict: ScopeVerdict::Exists { witnesses },
+            answer_kind: Some("candidate"),
             answer_term: None,
             assumption: None,
         };
