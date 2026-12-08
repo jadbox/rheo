@@ -13,6 +13,7 @@
 mod agent;
 mod arch;
 mod ask;
+mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
 mod crawl;
@@ -119,6 +120,7 @@ fn run() -> Result<ExitCode, String> {
                  rheo ask <source> \"<question>\""
             ));
         }
+        Some("clarify") => return clarify_cmd::clarify_command(&raw[1..]),
         Some("doctor") => {
             let root = std::env::current_dir().map_err(|error| error.to_string())?;
             let report = doctor::run(&doctor::Probe {

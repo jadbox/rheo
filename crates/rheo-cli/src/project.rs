@@ -327,6 +327,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
     });
     let drift = rheo_host::docdrift::report(dir);
     let clarification_prompts = rheo_host::docdrift::clarification_prompts(&drift);
+    let retained_answers = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
     let mut clarifications_by_kind: std::collections::BTreeMap<&str, usize> =
         std::collections::BTreeMap::new();
     for prompt in &clarification_prompts {
@@ -350,6 +351,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "clarifications": {
                 "prompts": clarification_prompts.len(),
                 "by_kind": clarifications_by_kind,
+                "retained": retained_answers.len(),
             },
         },
     });

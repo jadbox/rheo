@@ -181,6 +181,12 @@ pub fn clarification_prompts(report: &DriftReport) -> Vec<ClarificationPrompt> {
         .collect()
 }
 
+/// The intake key for one prompt: `{cause}@{cite}`. Stable across runs
+/// while the doc and its cause are stable; answers are matched by key.
+pub fn prompt_key(prompt: &ClarificationPrompt) -> String {
+    format!("{}@{}", prompt.cause, prompt.cite)
+}
+
 /// Retain answers to clarification prompts as user-attested provenance.
 /// The kind/cause are taken from the prompt, never from answer text, so
 /// an answer cannot reclassify itself into a proof.
@@ -190,8 +196,8 @@ pub fn retain_clarification_answers(
 ) -> Vec<ClarificationAnswer> {
     answers
         .iter()
-        .filter_map(|(cite, text)| {
-            let prompt = prompts.iter().find(|prompt| &prompt.cite == cite)?;
+        .filter_map(|(key, text)| {
+            let prompt = prompts.iter().find(|prompt| prompt_key(prompt) == *key)?;
             let text = text.trim();
             (!text.is_empty()).then(|| ClarificationAnswer {
                 cite: prompt.cite.clone(),
@@ -1891,9 +1897,9 @@ mod tests {
         let retained = retain_clarification_answers(
             &prompts,
             &[
-                ("a.rs:1".to_string(), "when the prompt asks to apply edits".to_string()),
+                (prompt_key(&prompts[0]), "when the prompt asks to apply edits".to_string()),
                 ("unknown.rs:9".to_string(), "ignore me".to_string()),
-                ("b.rs:1".to_string(), "  ".to_string()),
+                (prompt_key(&prompts[1]), "  ".to_string()),
             ],
         );
         assert_eq!(retained.len(), 1, "{retained:?}");

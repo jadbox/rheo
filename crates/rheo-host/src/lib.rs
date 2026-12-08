@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod clarify;
 pub mod cmd_help;
 pub mod docdrift;
 #[cfg(feature = "test-support")]
