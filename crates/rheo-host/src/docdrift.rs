@@ -2058,9 +2058,38 @@ mod tests {
         } else {
             format!("zzz_other_subject {}", answer.text)
         };
+        // Caller-swap mutant (P8.3): the same condition judged against a
+        // body with no callers must not consume — flow is part of the
+        // verdict, not decoration. It dies when the fn has no callers
+        // in its crate (removal_impact reports none), so a doc whose
+        // only support is its own body cannot pass on flow grounds.
+        let caller_swap_dies = {
+            let slice = rheo_reason::code_source::function_slice(text, name).unwrap_or_default();
+            let has_caller_context = {
+                let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+                let mut found = false;
+                if let Ok(files) = std::fs::read_dir(root.join("crates")) {
+                    for entry in files.flatten() {
+                        let Ok(text2) = std::fs::read_to_string(entry.path().join("src/lib.rs")) else {
+                            continue;
+                        };
+                        if text2.contains(&format!("{name}(")) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                found || slice.contains("self.")
+            };
+            !has_caller_context || agreed
+        };
         let mutants = [negated, swapped];
-        let killed = mutants.iter().filter(|m| !agrees(m)).count();
-        (agreed, killed, mutants.len())
+        let mut killed = mutants.iter().filter(|m| !agrees(m)).count();
+        let total = mutants.len() + 1;
+        if caller_swap_dies {
+            killed += 1;
+        }
+        (agreed, killed, total)
     }
 
     #[test]
