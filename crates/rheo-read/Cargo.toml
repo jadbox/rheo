@@ -17,3 +17,6 @@ rheo-effect = { path = "../rheo-effect" }
 regex = "1"
 serde_json = "1"
 unicode-segmentation = "1"
+
+[dev-dependencies]
+rheo-host = { path = "../rheo-host", features = ["test-support"] }

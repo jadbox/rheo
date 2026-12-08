@@ -277,18 +277,11 @@ fn scan(path: &Path, report: &mut ContractReport) {
 mod tests {
     use super::*;
 
-    fn write(dir: &Path, source: &str) {
-        std::fs::create_dir_all(dir.join("src")).expect("src");
-        std::fs::write(dir.join("src/lib.rs"), source).expect("lib");
-    }
-
     #[test]
     fn a_doc_body_threshold_mismatch_is_a_two_span_finding() {
-        let dir = std::env::temp_dir().join("rheo-contracts-fixture");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-fixture",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n")],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -302,11 +295,9 @@ mod tests {
 
     #[test]
     fn a_satisfied_pair_is_silent() {
-        let dir = std::env::temp_dir().join("rheo-contracts-satisfied");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-satisfied",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
         );
         assert!(findings(&dir).is_empty());
     }
@@ -315,11 +306,9 @@ mod tests {
     /// meets it. Both sides are cited; this is a proof, not a finding.
     #[test]
     fn a_satisfied_pair_cites_both_sides() {
-        let dir = std::env::temp_dir().join("rheo-contracts-proof");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-proof",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -334,11 +323,9 @@ mod tests {
     /// still engages the checker: the conditional-return shape is the gate.
     #[test]
     fn a_prose_return_guard_engages_without_a_threshold() {
-        let dir = std::env::temp_dir().join("rheo-contracts-retguard");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}hit\u{60}.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-retguard",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}hit\u{60}.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n")],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -347,11 +334,9 @@ mod tests {
 
     #[test]
     fn a_prose_return_guard_can_be_satisfied() {
-        let dir = std::env::temp_dir().join("rheo-contracts-retguard-ok");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-retguard-ok",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n")],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -363,21 +348,17 @@ mod tests {
     /// condition with `when` engages exactly as `if` does.
     #[test]
     fn a_when_return_guard_is_judged_both_ways() {
-        let dir = std::env::temp_dir().join("rheo-contracts-when");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-when",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n")],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
         assert_eq!(proofs[0].law, "guard", "{proofs:?}");
 
-        let dir = std::env::temp_dir().join("rheo-contracts-when-bad");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 2.0\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-when-bad",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 2.0\n}\n")],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -388,11 +369,9 @@ mod tests {
     /// contract; Clifford's `# Panics`/`# Safety` docs sit behind it.
     #[test]
     fn a_doc_attribute_does_not_hide_the_contract() {
-        let dir = std::env::temp_dir().join("rheo-contracts-attr");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\n#[inline]\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-attr",
+            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\n#[inline]\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -405,11 +384,9 @@ mod tests {
     /// Doc-drift judges that shape.
     #[test]
     fn a_non_boolean_return_doc_is_out_of_contract_scope() {
-        let dir = std::env::temp_dir().join("rheo-contracts-scope");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-scope",
+            &[("src/lib.rs", "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n")],
         );
         let report = report(&dir);
         assert!(report.proofs.is_empty(), "{report:?}");
@@ -421,11 +398,9 @@ mod tests {
     /// checker still answers for it.
     #[test]
     fn a_panics_section_doc_stays_engaged() {
-        let dir = std::env::temp_dir().join("rheo-contracts-panics-scope");
-        let _ = std::fs::remove_dir_all(&dir);
-        write(
-            &dir,
-            "/// # Panics\n/// Panics if the value is empty.\npub fn need(value: &str) -> bool {\n    !value.is_empty()\n}\n",
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-panics-scope",
+            &[("src/lib.rs", "/// # Panics\n/// Panics if the value is empty.\npub fn need(value: &str) -> bool {\n    !value.is_empty()\n}\n")],
         );
         let report = report(&dir);
         assert_eq!(
