@@ -2532,14 +2532,11 @@ mod tests {
 
     #[test]
     fn a_new_ts_target_imports_the_declaring_module() {
-        let dir = std::env::temp_dir().join(format!("rheo-ts-import-{}", std::process::id()));
+        let dir = rheo_host::test_support::temp_crate(
+            "ts-import",
+            &[("src/expenses.ts", "export type Expense = { amount: number };\n")],
+        );
         let src = dir.join("src");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(
-            src.join("expenses.ts"),
-            "export type Expense = { amount: number };\n",
-        )
-        .unwrap();
         let source =
             "export function cheap(expenses: Expense[]): Expense[] {\n  return expenses;\n}\n";
         let with = ts_with_imports(source, None, &dir);
@@ -2644,15 +2641,16 @@ mod verify_root_tests {
 
     #[test]
     fn a_target_in_another_crate_is_checked_there() {
-        let dir = std::env::temp_dir().join(format!("rheo-verify-root-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("app/src")).unwrap();
-        fs::write(
-            dir.join("app/Cargo.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )
-        .unwrap();
-        fs::write(dir.join("app/src/lib.rs"), "pub fn f() {}\n").unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "verify-root",
+            &[
+                (
+                    "app/Cargo.toml",
+                    "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                ("app/src/lib.rs", "pub fn f() {}\n"),
+            ],
+        );
         let prompt = format!(
             "add a function named g() -> i64 that returns 1 to {}",
             dir.join("app/src/lib.rs").display()
