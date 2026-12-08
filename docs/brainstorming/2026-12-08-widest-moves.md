@@ -208,3 +208,19 @@ Answer batch (2026-12-08): seven further attestations retained
 (outside predicate space), four return bool via single-binding bodies
 the comparator cannot read. The gate is honest; reachable consumption
 today is zero — recorded, not forced.
+
+## Measurement (2026-12-08) — judgment widening falsified at the quad layer
+
+Labelled admitted-shape set (7): wants_apply, wants_apply-neg,
+wants_overwrite, known_or_conflict (+neg), is_shared, adjacent.
+Genuine-positive ≈3/7. Root cause found by probe: `condition_quad`
+returns `None` for all prose conditions tried ("prompt asks to apply
+the proposed edits", "source already states the assertion") — no
+copula, and the lexical-verb fallback requires a lexicon verb the
+prose subjects don't always supply in decomposable position. A
+comparator widening keyed on quads therefore cannot honestly agree
+prose with code bodies; the admitted-leaf block was written, measured
+(still Incomparable everywhere), and **removed** rather than shipped
+dead. Consumption remains 0/8. The lawful unlock is a doc-side
+decomposition law (finite-clause → quad) with its own labelled sample —
+the same shape problem as paraphrase explication, now located precisely.
