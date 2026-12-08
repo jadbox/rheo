@@ -756,6 +756,21 @@ pub fn compare_predicates(
     {
         return PredicateComparison::Differ(diff);
     }
+    // Legacy single-leaf difference: a code-shaped leaf doc (one token, no
+    // prose spaces) against a single-leaf body states a difference the
+    // checker has always reported. Prose leaves stay incomparable.
+    let mut doc_leaves = Vec::new();
+    flatten_or(&doc, &mut doc_leaves);
+    let mut body_leaves = Vec::new();
+    flatten_or(&body, &mut body_leaves);
+    let doc_code_shaped = matches!(&doc, Pred::Leaf(t) if !t.contains(' ') && !t.is_empty());
+    if doc_leaves.len() == 1
+        && !body_leaves.is_empty()
+        && (doc_code_shaped || structured(&doc))
+        && let Some(diff) = predicate_difference(&doc, &body)
+    {
+        return PredicateComparison::Differ(diff);
+    }
     if let (Some(dq), Some(bq)) = (
         crate::spec::condition_quad(doc_expr, is_verb),
         crate::spec::condition_quad(body_expr, is_verb),
@@ -786,15 +801,28 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     };
     let doc_pred = Pred::parse(&found.expr);
     let body_pred = Pred::parse(&body_text);
-    let difference = if found.partial {
-        partial_difference(&doc_pred, &body_pred)
+    // The full-predicate path delegates to the one comparison law
+    // (`compare_predicates`, shared with doc-drift); the partial path keeps
+    // its stricter shared-threshold-only semantics.
+    let (difference, refused) = if found.partial {
+        match partial_difference(&doc_pred, &body_pred) {
+            None => (
+                None,
+                Some("the doc's prose part is not a closed boolean form".to_string()),
+            ),
+            Some(difference) => (Some(difference), None),
+        }
     } else {
-        predicate_difference(&doc_pred, &body_pred)
+        match compare_predicates(&found.expr, &body_text, &|_| false) {
+            PredicateComparison::Agree => (None, None),
+            PredicateComparison::Differ(difference) => (Some(difference), None),
+            PredicateComparison::Incomparable(reason) => (None, Some(reason)),
+        }
     };
+    if let Some(reason) = refused {
+        return Some(Verdict::Refused(reason));
+    }
     match difference {
-        None if found.partial => Some(Verdict::Refused(
-            "the doc's prose part is not a closed boolean form".to_string(),
-        )),
         None => Some(Verdict::Satisfied),
         Some(difference) => {
             let doc_line = found.line;
