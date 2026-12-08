@@ -639,7 +639,7 @@ fn report(dir: &Path) -> Result<(), String> {
         for group in workspace_dups.iter().take(5) {
             let key: String = group.key.chars().take(60).collect();
             println!(
-                "  duplicate {}: {} copies across {} — fold candidate if a shared home exists (see workspace duplicates)",
+                "  duplicate {}: {} copies across {} — fold candidate if a shared home exists (accepted refusals: tasks.md P7.1)",
                 key,
                 group.members.len(),
                 group.artifacts.join(",")
