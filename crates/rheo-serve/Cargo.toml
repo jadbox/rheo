@@ -27,3 +27,6 @@ rheo-read = { path = "../rheo-read" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-simplify = { path = "../rheo-simplify" }
 serde_json = "1"
+
+[dev-dependencies]
+rheo-host = { path = "../rheo-host", features = ["test-support"] }

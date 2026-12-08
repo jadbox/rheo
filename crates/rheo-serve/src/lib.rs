@@ -6018,9 +6018,7 @@ mod tests {
 
     #[test]
     fn codegen_gate_names_unsupported_languages() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-gate-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-gate", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6092,24 +6090,23 @@ mod tests {
 
     #[test]
     fn join_tool_cites_a_document_quantity_and_a_constant() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-join-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("doc.txt"),
-            "=== page 1 ===\nThe retry budget is three.\nThe request timeout is 30 seconds.\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.join("consts.rs"),
-            "const RETRY_BUDGET: u32 = 3;\nconst TIMEOUT_SECS: u64 = 60;\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.join("map.tsv"),
-            "retry budget\tRETRY_BUDGET\nrequest timeout\tTIMEOUT_SECS\n",
-        )
-        .unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-join",
+            &[
+                (
+                    "doc.txt",
+                    "=== page 1 ===\nThe retry budget is three.\nThe request timeout is 30 seconds.\n",
+                ),
+                (
+                    "consts.rs",
+                    "const RETRY_BUDGET: u32 = 3;\nconst TIMEOUT_SECS: u64 = 60;\n",
+                ),
+                (
+                    "map.tsv",
+                    "retry budget\tRETRY_BUDGET\nrequest timeout\tTIMEOUT_SECS\n",
+                ),
+            ],
+        );
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6145,10 +6142,10 @@ mod tests {
 
     #[test]
     fn a_pragmatic_turn_is_answered_like_the_cli() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-pragmatic-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("a.rs"), "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-pragmatic",
+            &[("a.rs", "fn main() {\n    println!(\"hi\");\n}\n")],
+        );
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6214,9 +6211,7 @@ mod tests {
 
     #[test]
     fn a_chat_followup_revises_the_previous_construction() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-followup-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-followup", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6274,9 +6269,7 @@ mod tests {
 
     #[test]
     fn a_code_revision_outside_the_grammar_refuses() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-revision-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-revision", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6320,8 +6313,7 @@ mod tests {
 
     #[test]
     fn the_chat_compact_cache_is_the_service_reader_cache() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-cache-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = rheo_host::test_support::temp_crate("serve-cache", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6343,9 +6335,7 @@ mod tests {
 
     #[test]
     fn a_soft_assertion_survives_turns_and_answers_a_related_question() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-soft-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-soft", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6439,11 +6429,11 @@ mod tests {
 
     #[test]
     fn an_update_request_returns_a_proposal_without_writing() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-update-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("src")).unwrap();
         let original = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
-        fs::write(dir.join("src/lib.rs"), original).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-update",
+            &[("src/lib.rs", original)],
+        );
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6491,9 +6481,7 @@ mod tests {
 
     #[test]
     fn a_dynamic_page_is_refused_not_staticized() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-dynamic-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-dynamic", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6551,9 +6539,7 @@ mod tests {
 
     #[test]
     fn a_web_server_artifact_is_fenced_and_names_the_page() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-construct-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-construct", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6595,20 +6581,16 @@ mod tests {
 
     #[test]
     fn simplify_prompt_in_chat_returns_full_text_and_ask_user_save_flow() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-simplify-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let rhl = dir.join("logic.rhl");
-        fs::write(
-            &rhl,
-            "sort item.\n\
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-simplify",
+            &[("logic.rhl", "sort item.\n\
              pred p(item).\n\
              pred q(item).\n\
              fact @src(\"f1\") p(a).\n\
              rule @src(\"r1\") q(?x) :- p(?x).\n\
-             rule @src(\"r2\") q(?y) :- p(?y).\n",
-        )
-        .unwrap();
+             rule @src(\"r2\") q(?y) :- p(?y).\n")],
+        );
+        let rhl = dir.join("logic.rhl");
 
         let service = Server {
             host: Host::new(HostOptions {
@@ -6751,9 +6733,7 @@ mod tests {
 
     #[test]
     fn last_documents_survive_a_reload() {
-        let dir = std::env::temp_dir().join(format!("rheo-last-docs-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("last-docs", &[]);
         let host = Host::new(HostOptions {
             root: dir.clone(),
             cache_dir: dir.join("cache"),
@@ -6777,9 +6757,7 @@ mod tests {
 
     #[test]
     fn a_negative_declaration_answers_no_to_the_positive_question() {
-        let dir = std::env::temp_dir().join(format!("rheo-negative-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("negative", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6822,9 +6800,7 @@ mod tests {
 
     #[test]
     fn the_service_reader_pack_is_live() {
-        let dir = std::env::temp_dir().join(format!("rheo-pack-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("pack", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -6870,13 +6846,12 @@ mod tests {
     #[test]
     fn a_shared_content_key_enters_the_service_pack_once() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-shared-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "shared",
+            &[("library/door.md", "The door is not red.\n")],
+        );
         let library_dir = dir.join("library");
-        fs::create_dir_all(&library_dir).unwrap();
         let library_path = library_dir.join("door.md");
-        fs::write(&library_path, "The door is not red.\n").unwrap();
         unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
         let service = Server {
             host: Host::new(HostOptions {
@@ -6925,12 +6900,11 @@ mod tests {
     #[test]
     fn an_automatic_library_entry_is_the_pack_scope() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-auto-lib-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "auto-lib",
+            &[("library/door.md", "The door is not red.\n")],
+        );
         let library_dir = dir.join("library");
-        fs::create_dir_all(&library_dir).unwrap();
-        fs::write(library_dir.join("door.md"), "The door is not red.\n").unwrap();
         unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
         let service = Server {
             host: Host::new(HostOptions {
@@ -6978,12 +6952,11 @@ mod tests {
     #[test]
     fn a_plain_question_answers_from_the_automatic_library_entry() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-auto-answer-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "auto-answer",
+            &[("library/door.md", "The door is open.\n")],
+        );
         let library_dir = dir.join("library");
-        fs::create_dir_all(&library_dir).unwrap();
-        fs::write(library_dir.join("door.md"), "The door is open.\n").unwrap();
         unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
         let service = Server {
             host: Host::new(HostOptions {
@@ -7030,12 +7003,11 @@ mod tests {
     #[test]
     fn the_json_automatic_library_answer_names_the_entry_in_its_basis() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-auto-json-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "auto-json",
+            &[("library/door.md", "The door is open.\n")],
+        );
         let library_dir = dir.join("library");
-        fs::create_dir_all(&library_dir).unwrap();
-        fs::write(library_dir.join("door.md"), "The door is open.\n").unwrap();
         unsafe { std::env::set_var("RHEO_LIBRARY_DIR", &library_dir) };
         let service = Server {
             host: Host::new(HostOptions {
@@ -7081,10 +7053,10 @@ mod tests {
 
     #[test]
     fn a_declared_fact_that_contradicts_the_document_is_a_two_citation_receipt() {
-        let dir = std::env::temp_dir().join(format!("rheo-declared-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("door.txt"), "The door is not red.\n").unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "declared",
+            &[("door.txt", "The door is not red.\n")],
+        );
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7136,9 +7108,7 @@ mod tests {
 
     #[test]
     fn a_named_session_persists_its_documents_and_knowledge_keys() {
-        let dir = std::env::temp_dir().join(format!("rheo-session-docs-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("session-docs", &[]);
         let host = Host::new(HostOptions {
             root: dir.clone(),
             cache_dir: dir.join("cache"),
@@ -7186,8 +7156,7 @@ mod tests {
 
     #[test]
     fn the_reader_commands_carry_the_service_cache() {
-        let dir = std::env::temp_dir().join(format!("rheo-commands-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = rheo_host::test_support::temp_crate("commands", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7360,12 +7329,12 @@ mod tests {
 
     #[test]
     fn the_debug_clear_endpoint_drops_the_document_cache() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-clear-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-clear",
+            &[("cache/reader/index", "x")],
+        );
         let cache = dir.join("cache");
-        fs::create_dir_all(cache.join("reader")).unwrap();
         fs::write(cache.join(LAST_DOCUMENTS), "[]").unwrap();
-        fs::write(cache.join("reader").join("index"), "x").unwrap();
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7428,10 +7397,7 @@ mod tests {
 
     #[test]
     fn a_chat_clear_command_drops_earlier_facts() {
-        let dir =
-            std::env::temp_dir().join(format!("rheo-serve-clear-chat-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-clear-chat", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7488,9 +7454,7 @@ mod tests {
 
     #[test]
     fn a_clear_command_drops_earlier_attachments() {
-        let dir = std::env::temp_dir().join(format!("rheo-serve-clear-doc-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("serve-clear-doc", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7540,9 +7504,7 @@ mod tests {
     #[test]
     fn a_form_attested_only_by_unconverted_sources_names_the_remedy() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-form-unreadable-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("form-unreadable", &[]);
         let library_dir = dir.join("library");
         let books = dir.join("books");
         fs::create_dir_all(&library_dir).unwrap();
@@ -7580,9 +7542,7 @@ mod tests {
     #[test]
     fn a_form_attested_by_an_unconverted_source_converts_on_demand() {
         let _env = LIBRARY_ENV.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("rheo-form-convert-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = rheo_host::test_support::temp_crate("form-convert", &[]);
         let library_dir = dir.join("library");
         let books = dir.join("books");
         fs::create_dir_all(&library_dir).unwrap();
