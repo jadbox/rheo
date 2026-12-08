@@ -272,7 +272,11 @@ fn narrow_report(
 
 /// One body has one verdict, not a census: the counts in `print_check` are the
 /// file's, and borrowing them for a selection would misattribute them.
-fn print_check_named(label: &str, report: &rheo_host::update::CheckReport) {
+fn print_check_named(
+    label: &str,
+    report: &rheo_host::update::CheckReport,
+    contract: Option<&str>,
+) {
     if !report.exact.is_empty() {
         println!("{label}: exact");
     }
@@ -285,6 +289,13 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport) {
     for (_, reason) in &report.unread {
         println!("{label}: unread: {reason}");
     }
+    // The round-trip verdict above says the body re-emits; the contract
+    // verdict says it satisfies its own doc. Agents read `exact` as the
+    // second — so both are printed, labelled, whenever a doc contract
+    // exists (the explain surface's law, on the check surface too).
+    if let Some(contract) = contract {
+        println!("  contract: {contract}");
+    }
 }
 
 /// The one-body report's prose label: the name first, the file that holds it.
@@ -295,6 +306,7 @@ fn named_label(file: &str, name: &str) -> String {
 fn check_named_envelope(
     label: &str,
     report: &rheo_host::update::CheckReport,
+    contract: Option<&str>,
 ) -> rheo_effect::Envelope {
     let mut rows = Vec::new();
     if !report.exact.is_empty() {
@@ -312,6 +324,9 @@ fn check_named_envelope(
     for (_, reason) in &report.unread {
         rows.push(rheo_effect::row(label, format!("unread: {reason}")));
     }
+    if let Some(contract) = contract {
+        rows.push(rheo_effect::row(label, format!("contract: {contract}")));
+    }
     let mut envelope = rheo_effect::Envelope::rows(
         Some(label.to_string()),
         rheo_effect::Basis::Explicit {
@@ -319,6 +334,8 @@ fn check_named_envelope(
         },
         rows,
     );
+    let contract_failed = contract
+        .is_some_and(|line| line.starts_with("violated") || line.starts_with("refused"));
     if !report.refused.is_empty() {
         envelope = envelope.with_status(rheo_effect::Status::Refused);
         envelope.reason_code = "refused_bodies".to_string();
@@ -326,6 +343,13 @@ fn check_named_envelope(
     } else if !report.not_exact.is_empty() {
         envelope.reason_code = "not_exact".to_string();
         envelope.reason = "1 body re-emits differently".to_string();
+    }
+    if contract_failed {
+        envelope = envelope.with_status(rheo_effect::Status::Refused);
+        if report.refused.is_empty() && report.not_exact.is_empty() {
+            envelope.reason_code = "contract_violated".to_string();
+            envelope.reason = "the body violates its documented contract".to_string();
+        }
     }
     envelope
 }
@@ -399,11 +423,26 @@ pub(crate) fn check_named(
             "`{printed}` names a body the check pass did not read in {file_label}"
         ));
     }
-    let code = check_exit(&narrowed);
-    if json {
-        println!("{}", check_named_envelope(&target, &narrowed).render());
+    let contract = contract_line(language, &source, &printed, file).map(|line| match line {
+        ContractLine::Holds => "holds".to_string(),
+        ContractLine::Violated(detail) => format!("violated {detail}"),
+        ContractLine::Refused(reason) => format!("refused: {reason}"),
+    });
+    let contract_failed = contract
+        .as_deref()
+        .is_some_and(|line| line.starts_with("violated") || line.starts_with("refused"));
+    let code = if contract_failed {
+        ExitCode::FAILURE
     } else {
-        print_check_named(&label, &narrowed);
+        check_exit(&narrowed)
+    };
+    if json {
+        println!(
+            "{}",
+            check_named_envelope(&target, &narrowed, contract.as_deref()).render()
+        );
+    } else {
+        print_check_named(&label, &narrowed, contract.as_deref());
     }
     Ok(code)
 }
@@ -2504,7 +2543,28 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 None => (false, trimmed["check ".len()..].trim()),
             };
             if !path.is_empty() {
-                match resolve_target(path)? {
+                // `--root <dir>` names the workspace a relative target is
+                // resolved under (the service passes its root this way).
+                let resolved = match resolve_target(path) {
+                    Ok(target) => Ok(target),
+                    Err(error) => {
+                        let root = args
+                            .windows(2)
+                            .find(|pair| pair[0] == "--root")
+                            .map(|pair| pair[1].as_str())
+                            .or_else(|| {
+                                args.iter()
+                                    .find_map(|arg| arg.strip_prefix("--root="))
+                            });
+                        match root {
+                            Some(root) if !Path::new(path).is_absolute() => {
+                                resolve_target(&format!("{root}/{path}")).map_err(|_| error)
+                            }
+                            _ => Err(error),
+                        }
+                    }
+                };
+                match resolved? {
                     Target::Function { file, name } => {
                         return Ok(Some(check_named(
                             &file.to_string_lossy(),

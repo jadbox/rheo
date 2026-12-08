@@ -54,6 +54,7 @@ const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
+const TOOL_CONTRACT: &str = "rheo_contract_check";
 
 pub mod tooling;
 
@@ -170,7 +171,7 @@ Options:
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
 Prose: with --reader NAME, a normal question goes to rheo-read (same as the CLI).
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
-Tools: rheo_query, rheo_check, rheo_read_resource, rheo_list_resources,
+Tools: rheo_query, rheo_check, rheo_contract_check, rheo_read_resource, rheo_list_resources,
        rheo_plan (returns commands only; the client executes them).
 Uploaded text, Markdown, and PDF files become resources; an uploaded .rhl can
 supply the program. Unknown explicitly requested facts can call a declared
@@ -1666,6 +1667,14 @@ impl Server {
         if let Some(intent) = self.spec_answer(&user) {
             return Ok(intent);
         }
+        // A `check <path>:<fn>` prompt is the verifier surface agents gate
+        // writes on: delegate to the CLI's own check (round-trip exact plus
+        // the labelled contract verdict) so every surface answers alike.
+        if documents.is_empty()
+            && let Some(intent) = self.check_answer(&user)
+        {
+            return Ok(intent);
+        }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
         let request = match shared_request(&user) {
@@ -3046,19 +3055,39 @@ impl Server {
         if !markers.iter().any(|marker| prior.contains(marker)) {
             return None;
         }
-        let question = messages[..assistant]
-            .iter()
-            .rev()
-            .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
-            .and_then(|message| message.get("content").and_then(Value::as_str))?;
-        if !question.contains('?') {
+        // The original question is the nearest user turn *with a question*
+        // before the disconnect: assertion turns carry no `?`, so walking
+        // back past them reaches across a clarification chain. Every
+        // assertion since that question re-enters together, each still
+        // cited at its own turn — a two-premise disconnect resolves over
+        // two turns instead of stalling after the first.
+        let question_at = (0..assistant).rev().find(|&index| {
+            messages[index].get("role").and_then(Value::as_str) == Some("user")
+                && messages[index]
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .is_some_and(|content| content.contains('?'))
+        })?;
+        let question = messages[question_at]["content"].as_str()?;
+        let mut assertions: Vec<String> = Vec::new();
+        for message in &messages[question_at + 1..=last_user] {
+            if message.get("role").and_then(Value::as_str) != Some("user") {
+                continue;
+            }
+            let Some(content) = message.get("content").and_then(Value::as_str) else {
+                continue;
+            };
+            if !rheo_reason::inquiry::parse_kind_assertions(content).is_empty() {
+                let text = content.trim().trim_end_matches('.').trim();
+                if !text.is_empty() {
+                    assertions.push(text.to_string());
+                }
+            }
+        }
+        if assertions.is_empty() {
             return None;
         }
-        Some(format!(
-            "{}. {}",
-            answer.trim().trim_end_matches('.'),
-            question.trim()
-        ))
+        Some(format!("{}. {}", assertions.join(". "), question.trim()))
     }
 
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
@@ -3111,6 +3140,75 @@ impl Server {
             for step in next.iter().filter_map(Value::as_str) {
                 if !step.is_empty() {
                     lines.push(format!("next: {step}"));
+                }
+            }
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        Some(Intent::Observed(lines.join("\n")))
+    }
+
+    /// The `check <path>:<fn>` envelope from the CLI binary at the service
+    /// root (one checker on every surface). `relative` is root-relative.
+    fn cli_check_envelope(&self, relative: &std::path::Path, name: &str) -> Option<Value> {
+        let binary = rheo_binary()?;
+        let prompt = format!("check {}:{name}", relative.display());
+        let output = std::process::Command::new(binary)
+            .current_dir(self.host.root())
+            .args(["ask", "--json"])
+            .arg(prompt)
+            .output()
+            .ok()?;
+        if output.stdout.is_empty() {
+            return None;
+        }
+        serde_json::from_slice(&output.stdout).ok()
+    }
+
+    /// `check <path>:<fn>` delegated to the CLI binary under the service
+    /// root (one checker, identical envelopes on every surface). Only a
+    /// path naming a real file inside the root is delegated; anything else
+    /// falls through to the ordinary routes.
+    fn check_answer(&self, user: &str) -> Option<Intent> {
+        let trimmed = user.trim();
+        if !trimmed.to_ascii_lowercase().starts_with("check ") {
+            return None;
+        }
+        let rest = trimmed.get(6..)?.trim();
+        if rest.starts_with("--") {
+            return None;
+        }
+        let (file_part, name) = rest.rsplit_once(':')?;
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '#'))
+        {
+            return None;
+        }
+        let root = self.host.root();
+        let candidate = root.join(file_part.trim());
+        let canonical = candidate.canonicalize().ok()?;
+        let root_canonical = root.canonicalize().ok()?;
+        if !canonical.starts_with(&root_canonical) || !canonical.is_file() {
+            return None;
+        }
+        let relative = canonical.strip_prefix(&root_canonical).ok()?;
+        let value = self.cli_check_envelope(relative, name)?;
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+            for row in rows {
+                let detail = row.get("detail").and_then(Value::as_str).unwrap_or("");
+                if detail.is_empty() {
+                    continue;
+                }
+                match row.get("label").and_then(Value::as_str) {
+                    Some(label) if !label.is_empty() => {
+                        lines.push(format!("{label}: {detail}"))
+                    }
+                    _ => lines.push(detail.to_string()),
                 }
             }
         }
@@ -3711,6 +3809,32 @@ impl Server {
                     .map(|_| json!({"status":"valid"}))
                     .map_err(|error| (-32603, error))
             }
+            TOOL_CONTRACT => {
+                let path = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
+                let root = self.host.root();
+                let candidate = root.join(path);
+                let canonical = candidate
+                    .canonicalize()
+                    .map_err(|_| (-32602, format!("`{path}` is not a file in the workspace")))?;
+                let root_canonical = root
+                    .canonicalize()
+                    .map_err(|error| (-32603, error.to_string()))?;
+                if !canonical.starts_with(&root_canonical) || !canonical.is_file() {
+                    return Err((-32602, "path is outside the workspace root".to_string()));
+                }
+                let relative = canonical
+                    .strip_prefix(&root_canonical)
+                    .map_err(|error| (-32603, error.to_string()))?;
+                self.cli_check_envelope(relative, name)
+                    .ok_or_else(|| (-32603, "the check pass produced no envelope".to_string()))
+            }
             TOOL_PLAN => {
                 let prompt = args
                     .get("prompt")
@@ -3990,6 +4114,8 @@ impl Completion {
 fn tool_base(name: &str) -> &'static str {
     if name.ends_with(TOOL_QUERY) {
         TOOL_QUERY
+    } else if name.ends_with(TOOL_CONTRACT) {
+        TOOL_CONTRACT
     } else if name.ends_with(TOOL_CHECK) {
         TOOL_CHECK
     } else if name.ends_with(TOOL_READ) {
@@ -4033,6 +4159,18 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {"path": {"type":"string"}},
                 "required": ["path"]
+            }
+        },
+        {
+            "name": TOOL_CONTRACT,
+            "description": "Check one function against its documented contract (and round-trip fidelity) in the workspace. Returns the check envelope; a violated contract is status refused. Writes nothing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type":"string", "description":"workspace-relative source path"},
+                    "name": {"type":"string", "description":"function name as printed by audit/explain"}
+                },
+                "required": ["path", "name"]
             }
         },
         {
@@ -5646,7 +5784,14 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_BUILD, TOOL_HELP, TOOL_PLAN, TOOL_JOIN,
+                TOOL_QUERY,
+                TOOL_CHECK,
+                TOOL_CONTRACT,
+                TOOL_READ,
+                TOOL_BUILD,
+                TOOL_HELP,
+                TOOL_PLAN,
+                TOOL_JOIN,
                 TOOL_LIST
             ]
         );
@@ -5656,6 +5801,11 @@ mod tests {
     fn tool_names_may_be_prefixed() {
         assert_eq!(tool_base("rheo_rheo_query"), TOOL_QUERY);
         assert_eq!(tool_base("other_rheo_check"), TOOL_CHECK);
+        // The contract tool must not collapse into the certificate check:
+        // `rheo_contract_check` does not end with `rheo_check`, and the
+        // contract branch is matched first regardless.
+        assert_eq!(tool_base("rheo_contract_check"), TOOL_CONTRACT);
+        assert_eq!(tool_base("x_rheo_contract_check"), TOOL_CONTRACT);
     }
 
     #[test]
@@ -6021,6 +6171,25 @@ mod tests {
             {"role": "user", "content": "A quokka is an animal."}
         ]);
         assert!(Server::clarification_continuation(proven.as_array().expect("messages")).is_none());
+    }
+
+    #[test]
+    fn a_clarification_chain_accumulates_assertions_to_the_original_question() {
+        // Two premises, two turns: the second disconnect still carries the
+        // first assertion into the re-ask instead of losing it.
+        let messages = json!([
+            {"role": "user", "content": "Why is a raven like a quokka?"},
+            {"role": "assistant", "content": "I have no admitted kind for quokka, so no property of quokka can be demonstrated from the premises.\nnext: Supply an admitted kind for quokka"},
+            {"role": "user", "content": "A quokka is an animal."},
+            {"role": "assistant", "content": "I have no admitted kind for raven, so no property of raven can be demonstrated from the premises.\nnext: Supply an admitted kind for raven"},
+            {"role": "user", "content": "A raven is a bird."}
+        ]);
+        let combined = Server::clarification_continuation(messages.as_array().expect("messages"))
+            .expect("continuation");
+        assert_eq!(
+            combined,
+            "A quokka is an animal. A raven is a bird. Why is a raven like a quokka?"
+        );
     }
 
     #[test]

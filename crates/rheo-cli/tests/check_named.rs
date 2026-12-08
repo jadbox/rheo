@@ -52,6 +52,30 @@ fn check_without_a_name_still_reports_every_body() {
 }
 
 #[test]
+fn check_reports_the_contract_verdict_beside_round_trip() {
+    // `exact` alone is the round-trip verdict (the body re-emits); agents
+    // read it as "contract holds". The labelled contract line is the
+    // second verdict, and a violated contract fails the check.
+    let dir = std::env::temp_dir().join(format!("rheo-check-contract-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("lib.rs");
+    let red = "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n";
+    fs::write(&file, red).unwrap();
+    let (ok, text) = run(&format!("check {}:cleave", file.display()));
+    assert!(!ok, "{text}");
+    assert!(text.contains(": exact"), "{text}");
+    assert!(text.contains("contract: violated"), "{text}");
+    assert!(text.contains("1.8"), "{text}");
+    let green = "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.8\n}\n";
+    fs::write(&file, green).unwrap();
+    let (ok, text) = run(&format!("check {}:cleave", file.display()));
+    assert!(ok, "{text}");
+    assert!(text.contains("contract: holds"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_missing_name_is_not_a_function() {
     let file = temp_file("miss", SAMPLE);
     let (ok, text) = run(&format!("check {}:nope", file.display()));

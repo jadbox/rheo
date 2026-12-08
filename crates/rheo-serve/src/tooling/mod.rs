@@ -7,10 +7,12 @@
 pub use rheo_tool::{catalog, policy, schema};
 
 use crate::{
-    TOOL_BUILD, TOOL_CHECK, TOOL_HELP, TOOL_JOIN, TOOL_LIST, TOOL_PLAN, TOOL_QUERY, TOOL_READ,
+    TOOL_BUILD, TOOL_CHECK, TOOL_CONTRACT, TOOL_HELP, TOOL_JOIN, TOOL_LIST, TOOL_PLAN, TOOL_QUERY,
+    TOOL_READ,
 };
 
 /// The engine's own tool names, in the catalog's declaration order.
-pub const NATIVE: [&str; 8] = [
-    TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_LIST, TOOL_PLAN, TOOL_HELP, TOOL_BUILD, TOOL_JOIN,
+pub const NATIVE: [&str; 9] = [
+    TOOL_QUERY, TOOL_CHECK, TOOL_CONTRACT, TOOL_READ, TOOL_LIST, TOOL_PLAN, TOOL_HELP, TOOL_BUILD,
+    TOOL_JOIN,
 ];
