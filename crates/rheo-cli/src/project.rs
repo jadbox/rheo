@@ -325,6 +325,20 @@ fn report_json(dir: &Path) -> Result<(), String> {
         "generate": generate,
         "refused": proposal.refused,
     });
+    let drift = rheo_host::docdrift::report(dir);
+    json["denominators"] = serde_json::json!({
+        "contracts": {
+            "proven": contract_report.proofs.len(),
+            "findings": contract_report.findings.len(),
+            "refused": contract_report.refusals.len(),
+        },
+        "doc_drift": {
+            "proven": drift.proofs.len(),
+            "findings": drift.findings.len(),
+            "refused": drift.refusals.len(),
+            "skipped": drift.skipped,
+        },
+    });
     println!(
         "{}",
         serde_json::to_string(&json).map_err(|error| error.to_string())?
@@ -371,6 +385,56 @@ fn report(dir: &Path) -> Result<(), String> {
         summary.distinct_keys(),
         summary.fusion_count(),
     );
+    // P6.3 denominators: one line per surface, up top, so calibration is
+    // seen before detail. Computed once here; the sections below reuse.
+    let contract_report = rheo_read::contracts::report(dir);
+    let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
+    for finding in &contract_report.findings {
+        let doc_guard = finding
+            .receipt
+            .left
+            .as_ref()
+            .map(|citation| citation.quote.clone())
+            .unwrap_or_default();
+        let body_guard = finding
+            .receipt
+            .right
+            .as_ref()
+            .map(|citation| citation.quote.clone())
+            .unwrap_or_default();
+        contract_program.add_contract_pair(
+            &finding.doc,
+            &doc_guard,
+            &finding.body,
+            &body_guard,
+            &finding.law,
+        );
+    }
+    let pairs = contract_program.contract_pairs();
+    let drift = rheo_host::docdrift::report(dir);
+    let any_denominators = !(contract_report.proofs.is_empty()
+        && contract_report.findings.is_empty()
+        && contract_report.refusals.is_empty()
+        && drift.proofs.is_empty()
+        && drift.findings.is_empty()
+        && drift.refusals.is_empty()
+        && drift.skipped == 0);
+    if any_denominators {
+        println!("denominators:");
+        println!(
+            "  contracts proven {} \u{b7} pairs {} \u{b7} refused {}",
+            contract_report.proofs.len(),
+            pairs.len(),
+            contract_report.refusals.len()
+        );
+        println!(
+            "  doc drift proven {} \u{b7} findings {} \u{b7} refused {} \u{b7} skipped {}",
+            drift.proofs.len(),
+            drift.findings.len(),
+            drift.refusals.len(),
+            drift.skipped
+        );
+    }
     // The fusion sites the census projected: a body where the e-graph can
     // prove two (or more) scans are one traversal. A site is not an applied
     // rewrite; the covering test and the writer are separate gates.
@@ -408,37 +472,12 @@ fn report(dir: &Path) -> Result<(), String> {
         }
     }
     // S4.1: a doc/body contract pair is a finding with two citations. The
-    // locator is in rheo-read; the law is the contract checker's.
-    let contract_report = rheo_read::contracts::report(dir);
+    // locator is in rheo-read; the law is the contract checker's. The pair
+    // was proved in the one ComplexProgram above (the guards and the
+    // contract oracle's weaker fact joined by a rule).
     let contracts = &contract_report.findings;
     let refusals = &contract_report.refusals;
     let proofs = &contract_report.proofs;
-    // The pair is proved in the one ComplexProgram: the guards and the
-    // contract oracle's weaker fact joined by a rule. The locator only finds
-    // the spans.
-    let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
-    for finding in contracts {
-        let doc_guard = finding
-            .receipt
-            .left
-            .as_ref()
-            .map(|citation| citation.quote.clone())
-            .unwrap_or_default();
-        let body_guard = finding
-            .receipt
-            .right
-            .as_ref()
-            .map(|citation| citation.quote.clone())
-            .unwrap_or_default();
-        contract_program.add_contract_pair(
-            &finding.doc,
-            &doc_guard,
-            &finding.body,
-            &body_guard,
-            &finding.law,
-        );
-    }
-    let pairs = contract_program.contract_pairs();
     if !pairs.is_empty() || !refusals.is_empty() || !proofs.is_empty() {
         println!(
             "contracts: {} proven, {} pairs, {} refusals",
@@ -464,7 +503,6 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     // Doc drift (P5.2b prose path): descriptor and file-top comments are
     // claims; the explained body must state the same laws.
-    let drift = rheo_host::docdrift::report(dir);
     if !drift.proofs.is_empty() || !drift.findings.is_empty() || !drift.refusals.is_empty() {
         println!(
             "doc drift: {} proven, {} findings, {} refusals, {} skipped",

@@ -224,3 +224,21 @@ fn batch_undecided_previews_and_refuses_apply() {
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
 }
+
+#[test]
+fn report_json_publishes_denominators() {
+    let dir = fixture("denominators");
+    let out = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("--json")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(format!("report {}", dir.display()))
+        .output()
+        .expect("run rheo");
+    assert!(out.status.success(), "report --json succeeds");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("\"denominators\""), "{text}");
+    assert!(text.contains("\"doc_drift\""), "{text}");
+    assert!(text.contains("\"findings\":1"), "the drift fixture is one finding:\n{text}");
+}
