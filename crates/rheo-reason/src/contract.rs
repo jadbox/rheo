@@ -603,9 +603,9 @@ pub fn states_return_predicate(doc: &str) -> bool {
     RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))
 }
 
-/// The doc's return predicate: `returns true if <fenced expr>`, or prose with
-/// fenced thresholds.
-fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
+/// The text after a `returns true when/if/iff` cue, joined over wrapped
+/// doc lines until the sentence period. `None` when no cue is present.
+fn return_cue_rest(doc: &str) -> Option<(String, usize)> {
     let lines: Vec<&str> = doc.lines().collect();
     let strip = |line: &str| {
         line.trim()
@@ -637,26 +637,62 @@ fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
             rest.push_str(&continuation);
             next += 1;
         }
-        let spans = fenced_spans(&rest);
-        if spans.is_empty() {
-            return Err("the doc predicate is not a fenced expression".to_string());
-        }
-        let outside = outside_fences(&rest);
-        let whole = spans.len() == 1
-            && outside
-                .chars()
-                .all(|ch| ch.is_whitespace() || ch.is_ascii_punctuation());
-        return Ok(Some(DocPredicate {
-            expr: if whole {
-                spans[0].clone()
-            } else {
-                spans.join(" || ")
-            },
-            line: index + 1,
-            partial: !whole,
-        }));
+        return Some((rest, index));
     }
-    Ok(None)
+    None
+}
+
+/// Whether a predicate rest is code-shaped: a comparison operator or a
+/// boolean join, the fragment the checker compares. Prose conditions
+/// ("the complex changed") carry none of these and state no predicate
+/// the checker can judge — they are another judge's fragment.
+fn code_shaped(rest: &str) -> bool {
+    rest.contains('<')
+        || rest.contains('>')
+        || rest.contains('=')
+        || rest.contains("&&")
+        || rest.contains("||")
+}
+
+/// Whether a doc's boolean return predicate is judgeable: a cue whose
+/// condition is fenced or code-shaped. A prose condition behind a cue
+/// ("returns true when the complex changed") states internal state no
+/// param predicate can express; engaging it would publish a refusal
+/// for a shape outside the fragment, so scans disengage instead.
+pub fn has_judgeable_return_predicate(doc: &str) -> bool {
+    return_cue_rest(doc).is_some_and(|(rest, _)| !fenced_spans(&rest).is_empty() || code_shaped(&rest))
+}
+
+/// The doc's return predicate: `returns true if <fenced expr>`, or prose with
+/// fenced thresholds. A prose condition behind the cue is out of
+/// fragment (`Ok(None)`); a code-shaped but unfenced one is the named
+/// refusal below.
+fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
+    let Some((rest, at)) = return_cue_rest(doc) else {
+        return Ok(None);
+    };
+    let spans = fenced_spans(&rest);
+    if spans.is_empty() {
+        return if code_shaped(&rest) {
+            Err("the doc predicate is not a fenced expression".to_string())
+        } else {
+            Ok(None)
+        };
+    }
+    let outside = outside_fences(&rest);
+    let whole = spans.len() == 1
+        && outside
+            .chars()
+            .all(|ch| ch.is_whitespace() || ch.is_ascii_punctuation());
+    Ok(Some(DocPredicate {
+        expr: if whole {
+            spans[0].clone()
+        } else {
+            spans.join(" || ")
+        },
+        line: at + 1,
+        partial: !whole,
+    }))
 }
 
 /// Only a shared-lhs/op threshold with a different value is a finding in a
@@ -3714,6 +3750,10 @@ mod guard_tests {
 
     #[test]
     fn a_prose_predicate_is_unknown() {
+        // A prose condition behind the cue is out of fragment: the
+        // predicate parse abstains, so the check refuses at the section
+        // gate instead of judging a predicate it cannot read. Scans
+        // disengage such docs entirely (`has_judgeable_return_predicate`).
         let source = "/// Returns `true` if the strike is bad.\npub fn cleave(hit: bool) -> bool {\n    hit\n}\n";
         match check(
             "Returns `true` if the strike is bad.",
@@ -3721,10 +3761,24 @@ mod guard_tests {
             "cleave",
             "src.rs",
         ) {
-            Verdict::Refused(reason) => {
-                assert!(reason.contains("fenced"), "{reason}");
-            }
+            Verdict::Refused(_) => {}
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn judgeable_predicate_shapes_are_fenced_or_code_shaped() {
+        assert!(has_judgeable_return_predicate(
+            "Returns `true` when `energy > 1.0`."
+        ));
+        assert!(has_judgeable_return_predicate(
+            "Returns true when energy > 1.0."
+        ));
+        assert!(!has_judgeable_return_predicate(
+            "Returns true when the complex changed."
+        ));
+        assert!(!has_judgeable_return_predicate(
+            "Returns the changed flag."
+        ));
     }
 }

@@ -236,7 +236,7 @@ fn scan(path: &Path, report: &mut ContractReport) {
             || lower.contains("# errors")
             || lower.contains("panics if")
             || lower.contains("panics when")
-            || rheo_reason::contract::states_return_predicate(&doc))
+            || rheo_reason::contract::has_judgeable_return_predicate(&doc))
         {
             continue;
         }
@@ -387,6 +387,21 @@ mod tests {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-scope",
             &[("src/lib.rs", "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n")],
+        );
+        let report = report(&dir);
+        assert!(report.proofs.is_empty(), "{report:?}");
+        assert!(report.findings.is_empty(), "{report:?}");
+        assert!(report.refusals.is_empty(), "{report:?}");
+    }
+
+    /// A boolean cue over a prose condition (internal state the param
+    /// fragment cannot express) is disengaged, not refused: no verdict
+    /// at all, like the non-boolean shapes.
+    #[test]
+    fn a_prose_condition_behind_a_cue_is_out_of_contract_scope() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-prose-scope",
+            &[("src/lib.rs", "/// Returns true when the complex changed: a new atom or a new interval.\npub fn insert(changed: bool) -> bool {\n    changed\n}\n")],
         );
         let report = report(&dir);
         assert!(report.proofs.is_empty(), "{report:?}");
