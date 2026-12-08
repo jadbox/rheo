@@ -5,29 +5,10 @@
 //! reduction, filter, map, early return, and accumulator loop mean the same
 //! thing in `sumOf` and `sum_of`.
 
-use rheo_reason::adapter::{fence, identifier as simple, opens_regex, skip_regex};
+use rheo_reason::adapter::{
+    fence, guard_operator, identifier as simple, opens_regex, pascal_case, skip_regex,
+};
 
-/// A guard's operator: the source's own spelling when it wrote one (a
-/// comparison surface), the relation's otherwise. `form` also carries a
-/// guard's brace shape (`flat`), which is not a spelling.
-fn guard_operator(guard: &rheo_reason::adapter::Effect) -> Option<&str> {
-    let fallback = match guard.relation.as_str() {
-        "lt" => "<",
-        "gt" => ">",
-        "eq" => "==",
-        "ne" => "!=",
-        "ge" => ">=",
-        "le" => "<=",
-        _ => return None,
-    };
-    Some(
-        if guard.form.is_empty() || guard.form.chars().any(char::is_alphanumeric) {
-            fallback
-        } else {
-            guard.form.as_str()
-        },
-    )
-}
 
 thread_local! {
     /// Whether a plain `.join(` is read as a collection join. It is a render
@@ -5357,43 +5338,7 @@ pub fn synthesize_spec_in(
 }
 
 /// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
-fn composed_struct_name(subject: &str) -> String {
-    subject
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect()
-}
 
-fn composed_guard_operator(
-    guard: &rheo_reason::adapter::Effect,
-) -> Option<&'static str> {
-    if ["<=", ">=", "==", "!=", "<", ">"].contains(&guard.form.as_str()) {
-        return Some(match guard.form.as_str() {
-            "<=" => "<=",
-            ">=" => ">=",
-            "==" => "==",
-            "!=" => "!=",
-            "<" => "<",
-            _ => ">",
-        });
-    }
-    match guard.relation.as_str() {
-        "lt" => Some("<"),
-        "gt" => Some(">"),
-        "eq" => Some("=="),
-        "ne" => Some("!="),
-        "le" => Some("<="),
-        "ge" => Some(">="),
-        _ => None,
-    }
-}
 
 /// Compose clause specs about one subject into one TypeScript program
 /// (P6.2): the same `ComposedSpec` the Rust and Python adapters seat,
@@ -5405,7 +5350,7 @@ pub fn synth_composed(
 ) -> Result<GeneratedTs, String> {
     use rheo_reason::adapter::{bridge_relation, ident, state_name};
     let subject = ident(&composed.subject);
-    let ty = composed_struct_name(&subject);
+    let ty = pascal_case(&subject);
     let mut methods: Vec<String> = Vec::new();
     let mut bodies: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -5450,7 +5395,7 @@ pub fn synth_composed(
                 }
             }
         } else if let Some(guard) = guard {
-            let operator = composed_guard_operator(guard).ok_or_else(|| {
+            let operator = guard_operator(guard).ok_or_else(|| {
                 format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
             })?;
             let gsubject = ident(&guard.subject);
@@ -5499,7 +5444,7 @@ pub fn synth_composed(
                     if present { thing.clone() } else { format!("!{thing}") }
                 )];
             } else {
-                let operator = composed_guard_operator(guard).ok_or_else(|| {
+                let operator = guard_operator(guard).ok_or_else(|| {
                     format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
                 })?;
                 let gsubject = ident(&guard.subject);

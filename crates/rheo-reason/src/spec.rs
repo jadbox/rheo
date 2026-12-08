@@ -8925,7 +8925,7 @@ fn operator_spelling<'a>(surface: &'a str, relation: &'a str) -> Option<&'a str>
 
 /// A guard's operator: the source's own spelling when it wrote one, the
 /// relation's otherwise.
-pub(crate) fn guard_operator(guard: &Effect) -> Option<&str> {
+pub fn guard_operator(guard: &Effect) -> Option<&str> {
     operator_spelling(&guard.form, &guard.relation)
 }
 
@@ -9670,6 +9670,22 @@ fn binder_slot(text: &str) -> String {
     } else {
         ident(text)
     }
+}
+
+/// PascalCase a snake_case identifier for a type spelling: the one naming
+/// law every adapter seats composed subjects with (`compiler` -> `Compiler`).
+pub fn pascal_case(subject: &str) -> String {
+    subject
+        .split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
 }
 
 pub fn ident(text: &str) -> String {

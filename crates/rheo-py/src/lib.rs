@@ -2463,41 +2463,7 @@ pub fn synthesize_spec_with(
 }
 
 /// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
-fn struct_name(subject: &str) -> String {
-    subject
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect()
-}
 
-fn guard_operator_py(guard: &rheo_reason::adapter::Effect) -> Option<&'static str> {
-    if ["<=", ">=", "==", "!=", "<", ">"].contains(&guard.form.as_str()) {
-        return Some(match guard.form.as_str() {
-            "<=" => "<=",
-            ">=" => ">=",
-            "==" => "==",
-            "!=" => "!=",
-            "<" => "<",
-            _ => ">",
-        });
-    }
-    match guard.relation.as_str() {
-        "lt" => Some("<"),
-        "gt" => Some(">"),
-        "eq" => Some("=="),
-        "ne" => Some("!="),
-        "le" => Some("<="),
-        "ge" => Some(">="),
-        _ => None,
-    }
-}
 
 fn py_literal(value: &str) -> String {
     if value == "true" {
@@ -2520,7 +2486,7 @@ pub fn synth_composed(
 ) -> Result<GeneratedPy, String> {
     use rheo_reason::adapter::{bridge_relation, ident, state_name};
     let subject = ident(&composed.subject);
-    let ty = struct_name(&subject);
+    let ty = rheo_reason::adapter::pascal_case(&subject);
     let mut methods: Vec<String> = Vec::new();
     let mut tests: Vec<String> = Vec::new();
     let mut bodies: Vec<String> = Vec::new();
@@ -2607,7 +2573,7 @@ pub fn synth_composed(
                 ));
             }
         } else if let Some(guard) = guard {
-            let operator = guard_operator_py(guard).ok_or_else(|| {
+            let operator = rheo_reason::adapter::guard_operator(guard).ok_or_else(|| {
                 format!(
                     "clause {clause}: unsupported guard relation `{}`",
                     guard.relation
@@ -2699,7 +2665,7 @@ pub fn synth_composed(
                     asserts.push(format!("self.assertFalse({ty}.{name}(True))"));
                 }
             } else {
-                let operator = guard_operator_py(guard).ok_or_else(|| {
+                let operator = rheo_reason::adapter::guard_operator(guard).ok_or_else(|| {
                     format!("clause {clause}: unsupported guard relation `{}`", guard.relation)
                 })?;
                 let gsubject = ident(&guard.subject);

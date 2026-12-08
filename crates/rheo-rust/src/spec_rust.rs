@@ -6,33 +6,12 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
-    ComposedSpec, Effect, Generated, Spec, bridge_relation, declared_signature, ident,
+    ComposedSpec, Effect, Generated, Spec, bridge_relation, declared_signature, guard_operator, pascal_case, ident,
     identifier as is_identifier, literal_kind, normalize_mechanism, plain_ident, project_prose,
     render_prose, slot_name, state_guard, state_name, type_kind,
 };
 use std::collections::BTreeMap;
 
-/// A guard's operator: the source's own spelling when it wrote one (a
-/// comparison surface), the relation's otherwise. `form` also carries a
-/// guard's brace shape (`flat`), which is not a spelling.
-fn guard_operator(guard: &Effect) -> Option<&str> {
-    let fallback = match guard.relation.as_str() {
-        "lt" => "<",
-        "gt" => ">",
-        "eq" => "==",
-        "ne" => "!=",
-        "ge" => ">=",
-        "le" => "<=",
-        _ => return None,
-    };
-    Some(
-        if guard.form.is_empty() || guard.form.chars().any(char::is_alphanumeric) {
-            fallback
-        } else {
-            guard.form.as_str()
-        },
-    )
-}
 
 /// Synthesize a leaf operation from its engine-side argument layout.
 fn synth_rust_leaf(
@@ -2536,19 +2515,6 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
 }
 
 /// PascalCase the subject for its struct spelling: `compiler` -> `Compiler`.
-fn struct_name(subject: &str) -> String {
-    subject
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect()
-}
 
 /// Compose clause specs about one subject into one program: a marker struct
 /// plus an `impl` block whose associated functions are the clause bodies
@@ -2643,7 +2609,7 @@ fn guard_only_generated(
 
 pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
     let subject = ident(&composed.subject);
-    let ty = struct_name(&subject);
+    let ty = pascal_case(&subject);
     let mut methods: Vec<String> = Vec::new();
     let mut tests: Vec<String> = Vec::new();
     let mut bodies: Vec<String> = Vec::new();
