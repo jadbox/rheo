@@ -49,6 +49,22 @@ and a language model may all **propose** structure; a source or lexicon gate
 process. The CLI is the impure boundary that reads files, approves plans, runs
 commands in a sandbox, and observes effects.
 
+### Where Rheo is structurally ahead
+
+Rheo is not a competitor to a language model at generation. It is a
+different category of artifact: where an LLM produces text, Rheo produces
+certificates a third party can check without trusting Rheo.
+
+| Capability | LLM failure mode | Rheo's proof |
+|---|---|---|
+| **Cited answers** (exact spans, page+sentence) | Fluent paraphrase, invented quotes | Quote is a substring of the source at a named span, or a named refusal |
+| **Contradiction receipts** (doc vs code, guide vs manifest) | "Looks consistent to me" | Two-citation receipt — both spans, derivation stated |
+| **Certified rewrites** (e-graph proof + compiled differential + mutant kills) | Plausible code, untested | Accepted only if the proof replays, compiled cases agree, seeded mutants die |
+| **Exact probability** (finite-world enumeration) | Arithmetic vibes ("about 60%") | Exact `(favourable, total)` over surviving worlds |
+| **Lossless compaction** | Summary silently drops or invents facts | Re-read ledger diff of zero claims/events/numbers, or the cut is refused |
+| **Named refusals** | Confabulation under uncertainty | Closed disconnect kind + coverage + one typed next step |
+| **Determinism** | Same prompt, different answer tomorrow | Hashes and digests; replays are byte-identical |
+
 ## Inspiration
 
 - **David Bohm's implicate and explicate order** ([`docs/philosophy.md`](./docs/philosophy.md)).
