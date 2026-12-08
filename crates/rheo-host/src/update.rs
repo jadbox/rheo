@@ -4446,15 +4446,14 @@ mod tests {
 
     #[test]
     fn two_names_for_one_body_in_a_module_are_a_group() {
-        let dir = std::env::temp_dir().join(format!("rheo-dup-a-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "dup-a",
+            &[(
+                "a.ts",
+                "export function a(): number {\n  return this.x;\n}\nexport function b(): number {\n  return this.x;\n}\nexport function c(): number {\n  return 2;\n}\n",
+            )],
+        );
         let file = dir.join("a.ts");
-        std::fs::write(
-            &file,
-            "export function a(): number {\n  return this.x;\n}\nexport function b(): number {\n  return this.x;\n}\nexport function c(): number {\n  return 2;\n}\n",
-        )
-        .unwrap();
         let groups = super::duplicate_ts_bodies(std::slice::from_ref(&file));
         assert_eq!(groups.len(), 1, "{groups:?}");
         assert_eq!(groups[0].names, vec!["a".to_string(), "b".to_string()]);
@@ -4465,15 +4464,13 @@ mod tests {
 
     #[test]
     fn the_same_body_in_two_modules_is_not_a_duplicate() {
-        let dir = std::env::temp_dir().join(format!("rheo-dup-b-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("one")).unwrap();
-        std::fs::create_dir_all(dir.join("two")).unwrap();
+        let body = "export const load = async ({ fetch }) => {\n  await check(fetch);\n};\n";
+        let dir = crate::test_support::temp_crate(
+            "dup-b",
+            &[("one/+page.ts", body), ("two/+page.ts", body)],
+        );
         let one = dir.join("one/+page.ts");
         let two = dir.join("two/+page.ts");
-        let body = "export const load = async ({ fetch }) => {\n  await check(fetch);\n};\n";
-        std::fs::write(&one, body).unwrap();
-        std::fs::write(&two, body).unwrap();
         let groups = super::duplicate_ts_bodies(&[one, two]);
         assert!(groups.is_empty(), "{groups:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -4536,15 +4533,14 @@ mod tests {
 
     #[test]
     fn a_python_write_needs_a_covering_test_and_reverts_a_new_failure() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-pywrite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-pywrite",
+            &[(
+                "sample.py",
+                "def squares(values):\n    return [value * value for value in values]\n",
+            )],
+        );
         let file = dir.join("sample.py");
-        std::fs::write(
-            &file,
-            "def squares(values):\n    return [value * value for value in values]\n",
-        )
-        .unwrap();
         // No test covers the function: refused before writing.
         let error = match crate::update::write_py(&file, "squares", None) {
             Ok(_) => panic!("a write without a covering test must refuse"),
@@ -4634,15 +4630,16 @@ mod tests {
         // Two failing tests are not one failure: TAP's `code:` separates an
         // assertion from a runtime error, so a rewrite cannot trade one for
         // the other.
-        let dir = std::env::temp_dir().join(format!("rheo-host-tap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("package.json"), "{\"type\":\"module\"}").unwrap();
-        std::fs::write(
-            dir.join("t.test.mjs"),
-            "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\n\ntest(\"adds\", () => {\n  assert.equal(1, 2);\n});\n\ntest(\"errors\", () => {\n  throw new ReferenceError(\"boom\");\n});\n",
-        )
-        .unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-tap",
+            &[
+                ("package.json", "{\"type\":\"module\"}"),
+                (
+                    "t.test.mjs",
+                    "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\n\ntest(\"adds\", () => {\n  assert.equal(1, 2);\n});\n\ntest(\"errors\", () => {\n  throw new ReferenceError(\"boom\");\n});\n",
+                ),
+            ],
+        );
         let failures = crate::update::node_test_failures(&dir).expect("tap");
         assert_eq!(failures.len(), 2, "{failures:?}");
         assert!(
@@ -4663,15 +4660,14 @@ mod tests {
         // A test that failed with `AssertionError` before a write and fails
         // with `NameError` after it is a *new* failure: the signature carries
         // the exception kind, not only the test's name.
-        let dir = std::env::temp_dir().join(format!("rheo-host-pykind-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-pykind",
+            &[(
+                "test_sample.py",
+                "import unittest\n\nclass T(unittest.TestCase):\n    def test_thing(self):\n        self.assertEqual(1, 2)\n",
+            )],
+        );
         let test_file = dir.join("test_sample.py");
-        std::fs::write(
-            &test_file,
-            "import unittest\n\nclass T(unittest.TestCase):\n    def test_thing(self):\n        self.assertEqual(1, 2)\n",
-        )
-        .unwrap();
         let (before, ran) = crate::update::py_unittest_report(&dir).unwrap();
         assert_eq!(ran, 1, "{before:?}");
         assert!(
@@ -4700,20 +4696,20 @@ mod tests {
 
     #[test]
     fn a_python_optimize_rewrites_a_loop_the_tests_cover() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-pyopt-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-pyopt",
+            &[
+                (
+                    "sample.py",
+                    "def total(prices):\n    total = 0\n    for price in prices:\n        total += price\n    return total\n",
+                ),
+                (
+                    "test_sample.py",
+                    "import unittest\nfrom sample import total\n\nclass T(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n",
+                ),
+            ],
+        );
         let file = dir.join("sample.py");
-        std::fs::write(
-            &file,
-            "def total(prices):\n    total = 0\n    for price in prices:\n        total += price\n    return total\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("test_sample.py"),
-            "import unittest\nfrom sample import total\n\nclass T(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n",
-        )
-        .unwrap();
         let report = crate::update::optimize_py(&file).expect("optimize");
         assert_eq!(report.rewritten, vec!["total".to_string()], "{report:?}");
         let text = std::fs::read_to_string(&file).unwrap();
@@ -4726,11 +4722,11 @@ mod tests {
 
     #[test]
     fn a_python_check_and_optimize_name_the_reader() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-py-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-py",
+            &[("account.py", "def deposit(amount):\n    return amount\n")],
+        );
         let file = dir.join("account.py");
-        std::fs::write(&file, "def deposit(amount):\n    return amount\n").unwrap();
         // `check` is a Python pass now: the body re-emits from its own
         // sentence.
         let report = check_file(&file).unwrap();
@@ -4798,17 +4794,18 @@ mod tests {
 
     #[test]
     fn a_python_write_resolves_a_class_method_name() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-pymethod-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("sample.py");
         let source = "class A:\n    def plain(self):\n        return 1\n";
-        std::fs::write(&file, source).unwrap();
-        std::fs::write(
-            dir.join("test_sample.py"),
-            "import unittest\nfrom sample import A\n\nclass T(unittest.TestCase):\n    def test_plain(self):\n        self.assertEqual(A().plain(), 1)\n",
-        )
-        .unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-pymethod",
+            &[
+                ("sample.py", source),
+                (
+                    "test_sample.py",
+                    "import unittest\nfrom sample import A\n\nclass T(unittest.TestCase):\n    def test_plain(self):\n        self.assertEqual(A().plain(), 1)\n",
+                ),
+            ],
+        );
+        let file = dir.join("sample.py");
         let report = crate::update::write_py(&file, "A.plain", Some("returns `1`."))
             .expect("a printed class method name is accepted");
         assert!(report.unchanged, "{}", report.name);
@@ -4818,11 +4815,8 @@ mod tests {
 
     #[test]
     fn an_unread_source_is_named_by_its_language() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-go-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate("host-go", &[("stats.go", "package main\n")]);
         let file = dir.join("stats.go");
-        std::fs::write(&file, "package main\n").unwrap();
         assert_eq!(
             check_file(&file).unwrap_err(),
             "`check` has no Go pass yet; Go has no adapter yet"
@@ -4858,19 +4852,16 @@ mod tests {
 
     #[test]
     fn a_value_flag_match_is_previewed_with_its_helper_and_rows() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-arms-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            r#"[package]
-name = "arms-probe"
-version = "0.1.0"
-edition = "2021"
-"#,
-        )
-        .unwrap();
-        std::fs::write(dir.join("src/lib.rs"), ARMS).unwrap();
+        let dir = crate::test_support::temp_crate(
+            "host-arms",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"arms-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                ("src/lib.rs", ARMS),
+            ],
+        );
         let report = crate::update::preview_file(&dir.join("src/lib.rs")).expect("preview");
         assert!(
             report
@@ -4894,24 +4885,21 @@ edition = "2021"
 
     #[test]
     fn a_value_flag_fold_needs_a_covering_test() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-arms-bare-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            r#"[package]
-name = "arms-bare"
-version = "0.1.0"
-edition = "2021"
-"#,
-        )
-        .unwrap();
         let bare = ARMS.replace(
             "#[cfg(test)]\nmod tests {\n    #[test]\n    fn parse_binds() {\n        let args: Vec<String> = [\"--path\", \"a\", \"--other\", \"b\"]\n            .into_iter()\n            .map(str::to_string)\n            .collect();\n        let (path, other, _) = super::parse(&args).expect(\"parse\");\n        assert_eq!(path.as_deref(), Some(\"a\"));\n        assert_eq!(other.as_deref(), Some(\"b\"));\n    }\n}\n",
             "",
         );
+        let dir = crate::test_support::temp_crate(
+            "host-arms-bare",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"arms-bare\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                ("src/lib.rs", &bare),
+            ],
+        );
         let file = dir.join("src/lib.rs");
-        std::fs::write(&file, &bare).unwrap();
         let preview = crate::update::preview_file(&file).expect("preview");
         assert!(
             preview
@@ -4932,18 +4920,6 @@ edition = "2021"
 
     #[test]
     fn a_line_growing_fold_is_refused() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-arms-grow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            r#"[package]
-name = "arms-grow"
-version = "0.1.0"
-edition = "2021"
-"#,
-        )
-        .unwrap();
         // One-line arms: the helper costs more lines than the arms it replaces.
         let source = r#"pub fn parse(args: &[String]) -> Result<(), String> {
     let mut a = None;
@@ -4961,8 +4937,17 @@ edition = "2021"
     Ok(())
 }
 "#;
+        let dir = crate::test_support::temp_crate(
+            "host-arms-grow",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"arms-grow\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                ("src/lib.rs", source),
+            ],
+        );
         let file = dir.join("src/lib.rs");
-        std::fs::write(&file, source).unwrap();
         let report = crate::update::preview_file(&file).expect("preview");
         assert!(
             report
@@ -5035,18 +5020,6 @@ mod tests {
 
     #[test]
     fn a_rust_const_is_not_a_source_law_substitution() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-const-law-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            r#"[package]
-name = "const-law-probe"
-version = "0.1.0"
-edition = "2021"
-"#,
-        )
-        .unwrap();
         let source = "pub fn divmod100(value: u32) -> (u32, u32) {
     debug_assert!(value < 10_000);
     const EXP: u32 = 19;
@@ -5063,8 +5036,17 @@ pub fn divmod100_let(value: u32) -> (u32, u32) {
     (div, value - div * 100)
 }
 ";
+        let dir = crate::test_support::temp_crate(
+            "host-const-law",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"const-law-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                ("src/lib.rs", source),
+            ],
+        );
         let file = dir.join("src/lib.rs");
-        std::fs::write(&file, source).unwrap();
         let report = crate::update::preview_file(&file).expect("preview");
         // The const body is preserved: no law substitutes it, and the sentence
         // writer has no candidate that carries the const's name.
@@ -5086,20 +5068,16 @@ pub fn divmod100_let(value: u32) -> (u32, u32) {
 
     #[test]
     fn a_ts_const_is_still_a_local_for_the_source_laws() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-const-ts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        let file = dir.join("src/lib.ts");
-        std::fs::write(
-            &file,
-            "export function divmod100(value: number): number {
+        let dir = crate::test_support::temp_crate(
+            "host-const-ts",
+            &[("src/lib.ts", "export function divmod100(value: number): number {
   const SIG = 4;
   const div = (value * SIG) / 2;
   return div;
 }
-",
-        )
-        .unwrap();
+")],
+        );
+        let file = dir.join("src/lib.ts");
         let report = crate::update::preview_ts(&file).expect("preview");
         assert!(
             report.edits.iter().any(|edit| edit.name == "divmod100"),
@@ -5175,14 +5153,13 @@ mod test_runner_tests {
 
     #[test]
     fn a_declared_test_script_and_its_manager_are_read() {
-        let dir = std::env::temp_dir().join(format!("rheo-runner-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
-        std::fs::write(
-            dir.join("package.json"),
-            "{\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"build\": \"tsc\"\n  }\n}\n",
-        )
-        .expect("package.json");
+        let dir = crate::test_support::temp_crate(
+            "runner",
+            &[(
+                "package.json",
+                "{\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"build\": \"tsc\"\n  }\n}\n",
+            )],
+        );
         assert_eq!(test_script(&dir).as_deref(), Some("node --test"));
         assert_eq!(package_manager(&dir), "npm");
         std::fs::write(dir.join("bun.lock"), "").expect("bun.lock");
