@@ -4192,6 +4192,104 @@ pub fn condition_quad(
             });
         }
     }
+    // Conjunctive call-chain: `f(a) && g(a) && …` over one shared
+    // argument reads as present over that argument.
+    if rest.contains("&&") && !rest.contains("||") {
+        fn strip_one(text: &str) -> &str {
+            let text = text.trim();
+            let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else {
+                return text;
+            };
+            let mut depth = 0i32;
+            for ch in inner.chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth < 0 {
+                            return text;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if depth == 0 { inner } else { text }
+        }
+        let unwrapped = strip_one(rest);
+        let arms: Vec<&str> = unwrapped
+            .split("&&")
+            .map(|part| strip_one(strip_one(part.trim())))
+            .collect();
+        let call_shape = |call: &str| -> Option<(String, String)> {
+            let call = call.trim().trim_start_matches('(').trim_end_matches(')');
+            let open = call.find('(')?;
+            let base = call[..open].trim();
+            let arg = call[open + 1..call.rfind(')')?].trim();
+            // Shared argument: the receiver's tail field or the single arg.
+            let shared = arg
+                .rsplit('.')
+                .next()
+                .unwrap_or(arg)
+                .trim_matches(|ch: char| ch == '(' || ch == ')');
+            let shared = if shared.is_empty() { arg } else { shared };
+            (!base.is_empty() && !shared.is_empty()).then(|| (base.to_string(), shared.to_string()))
+        };
+        if arms.len() >= 2
+            && let Some((_, first_arg)) = call_shape(arms[0])
+            && arms[1..]
+                .iter()
+                .all(|arm| call_shape(arm).is_some_and(|(_, arg)| arg == first_arg))
+        {
+            return Some(ConditionQuad {
+                subject: first_arg,
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+        // Receiver-pair form: every arm mentions both members of a
+        // receiver pair (`self.x`/`other.x`, or args `self.x, other.x`)
+        // — the conjunction reads as present over the pair subject.
+        let pair_of = |arm: &str| -> Option<String> {
+            ["self", "other"]
+                .iter()
+                .all(|name| arm.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').any(|tok| tok == *name))
+                .then(|| "self other".to_string())
+        };
+        if arms.len() >= 2
+            && let Some(first) = pair_of(arms[0])
+            && arms[1..]
+                .iter()
+                .all(|arm| pair_of(arm).as_deref() == Some(first.as_str()))
+        {
+            return Some(ConditionQuad {
+                subject: first,
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+        // Receiver form: every arm mentions the same receiver head
+        // (`self.x`, `x.y`, …) — present over that receiver.
+        let receiver_of = |arm: &str| -> Option<String> {
+            let head = arm.split('(').next()?.trim();
+            let receiver = head.split('.').next()?.trim();
+            (!receiver.is_empty()).then(|| receiver.to_string())
+        };
+        if arms.len() >= 2
+            && let Some(first) = receiver_of(arms[0])
+            && arms[1..]
+                .iter()
+                .all(|arm| receiver_of(arm).as_deref() == Some(first.as_str()))
+        {
+            return Some(ConditionQuad {
+                subject: first,
+                negated,
+                relation: "present".to_string(),
+                object: String::new(),
+            });
+        }
+    }
     // Disjunctive contains-chain: `haystack.contains(a) || haystack.contains(b)`
     // reads as contains over the shared haystack.
     if rest.contains("||") && rest.contains(".contains(") && !rest.contains("&&") {
@@ -4220,8 +4318,23 @@ pub fn condition_quad(
     if rest.contains("||") && !rest.contains("&&") {
         fn strip_one(text: &str) -> &str {
             let text = text.trim();
-            let text = text.strip_prefix('(').unwrap_or(text);
-            text.strip_suffix(')').unwrap_or(text)
+            let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else {
+                return text;
+            };
+            let mut depth = 0i32;
+            for ch in inner.chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth < 0 {
+                            return text;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if depth == 0 { inner } else { text }
         }
         let unwrapped = strip_one(rest);
         let calls: Vec<&str> = unwrapped
@@ -11109,6 +11222,14 @@ mod finite_clause_quad_tests {
         .expect("is_some_and decomposes");
         assert_eq!(present.relation, "present", "{present:?}");
         assert_eq!(present.subject, "self.shared.get()");
+        // Receiver-pair conjunction: present over `self other`.
+        let pair = condition_quad(
+            "self.a.x(other.a) && opt(self.b, other.b) && opt(self.c, other.c)",
+            &is_verb,
+        )
+        .expect("receiver-pair conjunction decomposes");
+        assert_eq!(pair.subject, "self other", "{pair:?}");
+        assert_eq!(pair.relation, "present");
         // A bare contains call is not an admitted leaf.
         assert!(condition_quad("lower.contains(cue)", &is_verb).is_none());
         // Mutants: haystack swap and polarity flip change the quad.
