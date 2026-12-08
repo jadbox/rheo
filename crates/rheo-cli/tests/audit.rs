@@ -38,20 +38,17 @@ fn plan_selects_components_by_effect_signature() {
 // craft: the optimizer edits the source, so the rewrite must come from a law.
 #[test]
 fn optimize_folds_a_covered_loop_in_one_prompt() {
-    let dir = std::env::temp_dir().join(format!("rheo-opt-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )
-    .unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "opt",
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("case")),
+            (
+                "src/lib.rs",
+                "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n",
+            ),
+        ],
+    );
     let lib = dir.join("src/lib.rs");
-    fs::write(
-        &lib,
-        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n",
-    )
-    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("optimize {} and overwrite", lib.display()))
@@ -69,15 +66,11 @@ fn optimize_folds_a_covered_loop_in_one_prompt() {
 
 #[test]
 fn optimize_routes_a_typescript_file_to_its_own_pass() {
-    let dir = std::env::temp_dir().join(format!("rheo-opt-ts-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "opt-ts",
+        &[("lib.ts", "export function sumOf(xs: number[]): number {\n  return 0;\n}\n")],
+    );
     let file = dir.join("lib.ts");
-    fs::write(
-        &file,
-        "export function sumOf(xs: number[]): number {\n  return 0;\n}\n",
-    )
-    .unwrap();
     // A preview routes to the TypeScript pass and needs no package: nothing is
     // written and nothing runs.
     let preview = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -104,21 +97,21 @@ fn optimize_routes_a_typescript_file_to_its_own_pass() {
 
 #[test]
 fn optimize_rewrites_a_typescript_source_binding() {
-    let dir = std::env::temp_dir().join(format!("rheo-opt-ts-src-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "opt-ts-src",
+        &[
+            ("package.json", "{\"type\":\"module\"}\n"),
+            (
+                "lib.ts",
+                "function paint(_value: number): void {}\n\nexport function draw(width: number): void {\n  const w = width;\n  paint(w);\n}\n",
+            ),
+            (
+                "lib.test.ts",
+                "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { draw } from \"./lib.ts\";\ntest(\"draw\", () => { assert.equal(draw(-3), undefined); });\n",
+            ),
+        ],
+    );
     let file = dir.join("lib.ts");
-    fs::write(
-        &file,
-        "function paint(_value: number): void {}\n\nexport function draw(width: number): void {\n  const w = width;\n  paint(w);\n}\n",
-    )
-    .unwrap();
-    fs::write(
-        dir.join("lib.test.ts"),
-        "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { draw } from \"./lib.ts\";\ntest(\"draw\", () => { assert.equal(draw(-3), undefined); });\n",
-    )
-    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("optimize {} and overwrite", file.display()))
@@ -134,19 +127,16 @@ fn optimize_rewrites_a_typescript_source_binding() {
 
 #[test]
 fn audit_of_a_directory_summarises_each_file_and_the_total() {
-    let dir = std::env::temp_dir().join(format!("rheo-audit-dir-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("math.ts"),
-        "export function sumOf(values: number[]): number {\n  let total = 0;\n  for (const value of values) {\n    total += value;\n  }\n  return total;\n}\n",
-    )
-    .unwrap();
-    fs::write(
-        dir.join("more.py"),
-        "def sum_of(values):\n    return sum(values)\n",
-    )
-    .unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "audit-dir",
+        &[
+            (
+                "math.ts",
+                "export function sumOf(values: number[]): number {\n  let total = 0;\n  for (const value of values) {\n    total += value;\n  }\n  return total;\n}\n",
+            ),
+            ("more.py", "def sum_of(values):\n    return sum(values)\n"),
+        ],
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("review {}", dir.display()))
@@ -171,13 +161,11 @@ fn audit_of_a_directory_summarises_each_file_and_the_total() {
 
 #[test]
 fn audit_lists_every_function_with_a_verdict() {
-    let dir = std::env::temp_dir().join(format!("rheo-audit-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("math.ts");
-    fs::write(
-        &path,
-        r#"export function sumOf(values: number[]): number {
+    let dir = rheo_host::test_support::temp_crate(
+        "audit",
+        &[(
+            "math.ts",
+            r#"export function sumOf(values: number[]): number {
   let total = 0;
   for (const value of values) {
     total += value;
@@ -189,8 +177,9 @@ export function opaque(text: string): number {
   return text.split("\n").length - 1;
 }
 "#,
-    )
-    .unwrap();
+        )],
+    );
+    let path = dir.join("math.ts");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("audit {}", path.display()))
@@ -223,11 +212,11 @@ export function opaque(text: string): number {
 
 #[test]
 fn explain_and_summarize_a_code_path_are_the_audit() {
-    let dir = std::env::temp_dir().join(format!("rheo-audit-alias-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "audit-alias",
+        &[("a.rs", "fn main() {\n    println!(\"hi\");\n}\n")],
+    );
     let path = dir.join("a.rs");
-    fs::write(&path, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
     let run = |verb: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
             .arg("ask")
@@ -256,26 +245,20 @@ fn explain_and_summarize_a_code_path_are_the_audit() {
 }
 
 fn target_fixture(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-target-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::create_dir_all(dir.join("tests")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"targetfix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    rheo_host::test_support::temp_crate(
+        &format!("target-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("targetfix")),
+            (
+                "src/lib.rs",
+                "fn paint(_value: i64) {}\n\npub fn draw(width: i64) {\n    let w = width;\n    paint(w);\n}\n",
+            ),
+            (
+                "tests/run.rs",
+                "#[test]\nfn draw_runs() {\n    targetfix::draw(3);\n}\n",
+            ),
+        ],
     )
-    .unwrap();
-    fs::write(
-        dir.join("src/lib.rs"),
-        "fn paint(_value: i64) {}\n\npub fn draw(width: i64) {\n    let w = width;\n    paint(w);\n}\n",
-    )
-    .unwrap();
-    fs::write(
-        dir.join("tests/run.rs"),
-        "#[test]\nfn draw_runs() {\n    targetfix::draw(3);\n}\n",
-    )
-    .unwrap();
-    dir
 }
 
 #[test]
@@ -329,15 +312,13 @@ fn check_accepts_a_function_target() {
 
 #[test]
 fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
-    let dir = std::env::temp_dir().join(format!("rheo-audit-explain-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("lib.rs"),
-        "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
-    )
-    .unwrap();
-    fs::write(dir.join("notes.md"), "# notes\n").unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "audit-explain",
+        &[
+            ("lib.rs", "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"),
+            ("notes.md", "# notes\n"),
+        ],
+    );
     let run = |verb: &str, explain: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rheo"));
         command.arg("ask").arg(format!("{verb} {}", dir.display()));
@@ -370,20 +351,15 @@ fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
 
 #[test]
 fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
-    let dir = std::env::temp_dir().join(format!("rheo-opt-prose-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )
-    .unwrap();
-    fs::write(
-        dir.join("src/lib.rs"),
-        "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
-    )
-    .unwrap();
-    fs::write(dir.join("notes.md"), "the value is 1.\nthe value is 2.\n").unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "opt-prose",
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("case")),
+            ("src/lib.rs", "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"),
+            ("notes.md", "the value is 1.\nthe value is 2.\n"),
+        ],
+    );
+
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("optimize {} and overwrite", dir.display()))
@@ -400,14 +376,13 @@ fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
 
 #[test]
 fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
-    let dir = std::env::temp_dir().join(format!("rheo-check-refused-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("src/lib.rs"),
-        "pub fn h() {\n    let _x = { a(); b() };\n}\n",
-    )
-    .unwrap();
+    let dir = rheo_host::test_support::temp_crate(
+        "check-refused",
+        &[
+            ("src/lib.rs", "pub fn h() {\n    let _x = { a(); b() };\n}\n"),
+            ("prose/README.md", "# notes\n"),
+        ],
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("check {}", dir.join("src/lib.rs").display()))
@@ -415,8 +390,6 @@ fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
         .expect("run");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let prose = dir.join("prose");
-    fs::create_dir_all(&prose).unwrap();
-    fs::write(prose.join("README.md"), "# notes\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("check {}", prose.display()))
@@ -430,8 +403,7 @@ fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
 
 #[test]
 fn audit_names_a_body_the_writer_would_refuse() {
-    let dir = std::env::temp_dir().join(format!("rheo-audit-emit-{}", std::process::id()));
-    let _ = fs::create_dir_all(&dir);
+    let dir = rheo_host::test_support::temp_crate("audit-emit", &[]);
     let file = dir.join("lib.rs");
     fs::write(
         &file,

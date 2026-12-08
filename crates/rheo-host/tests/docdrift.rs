@@ -4,7 +4,6 @@
 //! is counted as skipped, never silently dropped.
 
 use rheo_host::docdrift;
-use std::fs;
 use std::path::PathBuf;
 
 fn fixture(tag: &str, source: &str) -> PathBuf {
@@ -184,4 +183,42 @@ fn copula_conditions_align_structurally_with_code_predicates() {
     );
     let report = docdrift::report(&dir);
     assert_eq!(report.findings.len(), 1, "{report:?}");
+}
+
+#[test]
+fn a_question_mark_bind_states_its_failure_law() {
+    // `let x = may_fail()?;` in a Result function returns Err when
+    // `may_fail` is Err: the doc's canonical condition proves.
+    let dir = fixture(
+        "question-proof",
+        "/// Returns `Err` only when `may_fail` is `Err`.\npub fn run() -> Result<i64, String> {\n    let value = may_fail()?;\n    Ok(value)\n}\nfn may_fail() -> Result<i64, String> { Ok(1) }\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+    assert_eq!(report.proofs[0].name, "run");
+}
+
+#[test]
+fn a_question_mark_bind_with_the_wrong_value_is_a_finding() {
+    // Same callee condition, different value: the shared guard with a
+    // different return is a two-citation finding, never a proof.
+    let dir = fixture(
+        "question-drift",
+        "/// Returns `Ok(())` only when `may_fail` is `Err`.\npub fn run() -> Result<i64, String> {\n    let value = may_fail()?;\n    Ok(value)\n}\nfn may_fail() -> Result<i64, String> { Ok(1) }\n",
+    );
+    let report = docdrift::report(&dir);
+    assert!(report.proofs.is_empty(), "{report:?}");
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert!(report.findings[0].derivation.contains("Err"), "{report:?}");
+}
+
+#[test]
+fn a_question_mark_bind_for_another_callee_is_not_a_proof() {
+    let dir = fixture(
+        "question-other",
+        "/// Returns `Err` only when `other_fail` is `Err`.\npub fn run() -> Result<i64, String> {\n    let value = may_fail()?;\n    Ok(value)\n}\nfn may_fail() -> Result<i64, String> { Ok(1) }\n",
+    );
+    let report = docdrift::report(&dir);
+    assert!(report.proofs.is_empty(), "{report:?}");
+    assert!(report.findings.is_empty(), "{report:?}");
 }

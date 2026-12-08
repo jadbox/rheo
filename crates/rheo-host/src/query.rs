@@ -189,10 +189,10 @@ mod tests {
         assert!(query(PROGRAM, "parent(?x)", None, false).is_err());
         assert!(query(PROGRAM, "parent(a)", None, false).is_ok());
 
-        let root = std::env::temp_dir().join(format!("rheo-host-query-{}", std::process::id()));
+        let root = crate::test_support::temp_crate("host-query", &[]);
         let host = crate::Host::new(crate::HostOptions {
             root,
-            cache_dir: std::env::temp_dir().join("cache"),
+            cache_dir: crate::test_support::temp_crate("host-query-cache", &[]),
             pdf_script: std::path::PathBuf::from("pdf.sh"),
             library: false,
         });

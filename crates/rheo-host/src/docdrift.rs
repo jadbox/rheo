@@ -291,32 +291,125 @@ fn doc_claims(doc: &str, label: &str, expected: Option<&str>) -> Vec<DocClaim> {
         .collect()
 }
 
+/// The failure value a `?` propagates for this signature: `Err` for a
+/// `Result` return, `None` for an `Option` return. `?` on the other
+/// family does not compile, so the signature decides which law a `?`
+/// bind states; a signature the reader cannot see states none.
+fn fail_value_of(slice: &str) -> Option<&'static str> {
+    let header = rheo_reason::adapter::declared_signature(slice)?;
+    if header.contains("-> Result") {
+        Some("Err")
+    } else if header.contains("-> Option") {
+        Some("None")
+    } else {
+        None
+    }
+}
+
+/// The laws a `?` bind states: `let x = callee(args)?;` in a function
+/// returning `Result`/`Option` returns the failure value when the callee
+/// is the failure (`callee is Err` / `callee is None`). Bare calls only:
+/// a method `?` names its receiver, which the explained sentence does not
+/// carry as this function's own condition, so it states no law here.
+fn question_mark_laws(sentence: &str, fail: &str) -> Vec<CoreIR> {
+    use rheo_reason::spec::{Effect, Span, Spec};
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut open: Option<usize> = None;
+    for (index, ch) in sentence.char_indices() {
+        if ch == '`' {
+            match open.take() {
+                Some(start) => spans.push((start, index)),
+                None => open = Some(index),
+            }
+        }
+    }
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::new();
+    for (start, end) in spans {
+        let content = sentence[start + 1..end].trim();
+        let Some(call) = content.strip_suffix('?') else {
+            continue;
+        };
+        if !call.ends_with(')') {
+            continue;
+        }
+        let Some(paren) = call.find('(') else {
+            continue;
+        };
+        let callee = &call[..paren];
+        if callee.is_empty()
+            || !callee
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
+            || !seen.insert(callee.to_string())
+        {
+            continue;
+        }
+        let span = Span {
+            source: "body".to_string(),
+            line: 1,
+        };
+        let spec = Spec {
+            claim: String::new(),
+            effects: vec![
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: String::new(),
+                    kind: "guard",
+                    subject: format!("{callee} is {fail}"),
+                    relation: "when".to_string(),
+                    object: "true".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: String::new(),
+                    kind: "return",
+                    subject: String::new(),
+                    relation: fail.to_string(),
+                    object: String::new(),
+                    span,
+                },
+            ],
+        };
+        out.extend(laws_from_spec(&spec));
+    }
+    out
+}
+
 /// The laws a body sentence states: the mechanism projector first, then
 /// the same guard extraction the doc side gets — early-return and
 /// conditional bodies explain to sentences the mechanism projector reads
 /// as quotes, but whose condition/message decomposition is still stated.
-fn body_sentence_laws(sentence: &str) -> Vec<CoreIR> {
+/// `?` binds state their failure laws under `fail` (see `fail_value_of`).
+fn body_sentence_laws(sentence: &str, fail: Option<&str>) -> Vec<CoreIR> {
+    let mut laws = Vec::new();
     if let Ok(spec) = rheo_reason::spec::project_prose("body", sentence) {
-        let laws = laws_from_spec(&spec);
-        if !laws.is_empty() {
-            return laws;
-        }
+        laws = laws_from_spec(&spec);
     }
-    if let Some(forms) = verb_forms() {
+    if laws.is_empty()
+        && let Some(forms) = verb_forms()
+    {
         let is_verb = |word: &str| forms.contains(word);
         if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
             && let Some(spec) = extracted_spec("body", &ext, &is_verb)
         {
-            return laws_from_spec(&spec);
+            laws = laws_from_spec(&spec);
         }
     }
-    Vec::new()
+    if let Some(fail) = fail {
+        laws.extend(question_mark_laws(sentence, fail));
+    }
+    laws
 }
 
 fn body_laws(text: &str, name: &str) -> Option<Vec<CoreIR>> {
     let slice = rheo_reason::code_source::function_slice(text, name)?;
+    let fail = fail_value_of(slice);
     let sentence = rheo_rust::code_prose::explain_function(slice).ok()?;
-    Some(body_sentence_laws(&sentence))
+    Some(body_sentence_laws(&sentence, fail))
 }
 
 /// Judge one doc's claims against a body's laws and returned predicate.
@@ -591,8 +684,9 @@ fn locate_one(
 fn body_sentence(text: &str, name: &str) -> Result<(String, Vec<CoreIR>), String> {
     let slice = rheo_reason::code_source::function_slice(text, name)
         .ok_or_else(|| format!("`{name}` is not a function in the file"))?;
+    let fail = fail_value_of(slice);
     let sentence = rheo_rust::code_prose::explain_function(slice)?;
-    Ok((sentence.clone(), body_sentence_laws(&sentence)))
+    Ok((sentence.clone(), body_sentence_laws(&sentence, fail)))
 }
 
 /// The doc sentences that drift in supplied text: a sentence whose laws the

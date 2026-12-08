@@ -703,7 +703,7 @@ impl Lexicon {
     }
 }
 
-/// Parse one declarative definition sentence./// Parse one declarative definition sentence./// Parse one declarative definition sentence. The cue is explicit; there is no
+/// Parse one declarative definition sentence. The cue is explicit; there is no
 /// similarity or model. Returns `None` when the sentence has no definition cue
 /// or the value is not an identifier.
 pub fn discover_definition(

@@ -236,7 +236,8 @@ impl Executor {
         }
     }
 
-    /// Run one step. Returns `Err` only when the sandbox itself cannot start.
+    /// Run one step. Returns `Err` only when `run_sandboxed` is `Err`.
+    /// That is, when the sandbox itself cannot start.
     pub fn run_step(&mut self, root: &Path, step: &Step) -> Result<(), String> {
         let output = run_sandboxed(root, &self.cwd, &step.command, self.policy)?;
         self.exit = output.status.code().unwrap_or(1);

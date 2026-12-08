@@ -4310,9 +4310,10 @@ fn normalize_extracted_condition(cond: &str) -> String {
 }
 
 /// Decompose one conditional sentence at its single cue (`If/When C, M` or
-/// `M when/if C`) into condition + main clause. Refuses (returns `None`)
-/// when the split is ambiguous (more than one cue), the condition carries
-/// no verb/copula/fence, or the main clause carries no verb. This is the
+/// `M when/if C`) into condition + main clause. `cue_count` is how many
+/// cues the sentence carries (leading plus trailing). Refuses (returns
+/// `None`) when `cue_count != 1`; the condition carries no verb/copula/
+/// fence, or the main clause carries no verb. This is the
 /// decomposition step neither projector performs on natural sentences;
 /// precision is gated by a labelled sample before any judge consumes it.
 pub fn extract_guard_sentence(
@@ -4422,7 +4423,7 @@ pub fn extract_guard_sentence(
             .to_ascii_lowercase();
         (matches!(verb.as_str(), "returns" | "return") && pair[1].starts_with('`')).then(|| {
             pair[1]
-                .trim_end_matches([';', ','])
+                .trim_end_matches([';', ',', ')', '.'])
                 .trim_matches('`')
                 .trim()
                 .to_string()
@@ -10729,5 +10730,25 @@ mod noun_phrase_tests {
         assert!(!is_noun_phrase("The plan is quiet.", &is_verb));
         assert!(!is_noun_phrase("A plan exists.", &is_verb));
         assert!(!is_noun_phrase("They plan a trip.", &is_verb));
+    }
+}
+
+#[cfg(test)]
+mod guard_extraction_value_tests {
+    use super::extract_guard_sentence;
+
+    #[test]
+    fn a_parenthesized_returns_value_trims_its_punctuation() {
+        let is_verb = |word: &str| matches!(word, "refuses" | "returns" | "is");
+        let ext = extract_guard_sentence(
+            "Refuses (returns `None`) when `cue_count != 1`.",
+            &is_verb,
+        )
+        .expect("extracted");
+        assert_eq!(ext.value.as_deref(), Some("None"));
+        // A call-shaped value keeps its own parentheses: only the token's
+        // trailing sentence punctuation comes off.
+        let ext = extract_guard_sentence("Returns `f(x)` when `c`.", &is_verb).expect("extracted");
+        assert_eq!(ext.value.as_deref(), Some("f(x)"));
     }
 }
