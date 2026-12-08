@@ -3738,6 +3738,169 @@ fn guard_has_verb(text: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
 /// Normalize a prose condition toward code spelling: declared comparative
 /// rows only — `is below` is `<`, `is at least` is `>=` — plus the leading
 /// article dropped. Everything else is kept verbatim for `condition_key`.
+/// One condition decomposed structurally: subject, polarity, relation,
+/// object. The alignment cone's canonical form — prose conditions and code
+/// conditions meet here component-wise instead of by spelling accident.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionQuad {
+    pub subject: String,
+    pub negated: bool,
+    pub relation: String,
+    pub object: String,
+}
+
+fn quad_code_relation(method: &str) -> Option<&'static str> {
+    match method {
+        "is_empty" => Some("empty"),
+        "is_none" => Some("absent"),
+        "is_some" => Some("present"),
+        _ => None,
+    }
+}
+
+/// Decompose a condition (prose or code-shaped) into its quad. Prose goes
+/// through the extraction normalizer first, so `is below`/`is empty`/
+/// `is absent` arrive as code forms; copula-only relations canonicalize to
+/// the empty relation with the classification as object, matching the
+/// `is_<noun>(arg)` code form. `None` when no relation structure exists.
+pub fn condition_quad(
+    text: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<ConditionQuad> {
+    let normalized = normalize_extracted_condition(text);
+    let t = normalized.trim().trim_matches('`').trim();
+    if t.is_empty() {
+        return None;
+    }
+    // Code forms first: `!x`, `x.method()`, `f(x)`, `x <op> y`.
+    let (negated, rest) = match t.strip_prefix('!') {
+        Some(rest) => (true, rest.trim().trim_matches(|ch| ch == '(' || ch == ')')),
+        None => (false, t),
+    };
+    if let Some(open) = rest.find('(') {
+        let (head, tail) = rest.split_at(open);
+        let arg = tail.trim_matches(|ch| ch == '(' || ch == ')').trim();
+        if quad_code_relation(head).is_some() {
+            // A bare method call names no subject of its own; the dotted
+            // form below owns that shape.
+            return None;
+        }
+        if let Some(object) = head.strip_prefix("is_") {
+            return Some(ConditionQuad {
+                subject: arg.to_string(),
+                negated,
+                relation: String::new(),
+                object: object.trim().to_string(),
+            });
+        }
+        let _ = arg;
+    }
+    if let Some(method_at) = rest.find('.') {
+        let (subject, tail) = rest.split_at(method_at);
+        let method = tail.trim_start_matches('.').trim_end_matches("()");
+        if let Some(relation) = quad_code_relation(method) {
+            return Some(ConditionQuad {
+                subject: subject.trim().trim_matches('`').to_string(),
+                negated,
+                relation: relation.to_string(),
+                object: String::new(),
+            });
+        }
+        return None;
+    }
+    for op in ["<=", ">=", "==", "!=", "<", ">"] {
+        if let Some((subject, object)) = rest.split_once(op) {
+            let subject = subject.trim().trim_matches('`').trim();
+            let object = object.trim().trim_matches('`').trim();
+            if !subject.is_empty() && !object.is_empty() {
+                let _ = is_verb;
+                return Some(ConditionQuad {
+                    subject: subject.to_string(),
+                    negated,
+                    relation: op.to_string(),
+                    object: object.to_string(),
+                });
+            }
+        }
+    }
+    if negated && !rest.contains(' ') && !rest.contains('.') {
+        return Some(ConditionQuad {
+            subject: rest.trim().to_string(),
+            negated: true,
+            relation: String::new(),
+            object: String::new(),
+        });
+    }
+    // Prose fallback: <subject> [not] <copula> [relation] <object>, or a
+    // lexical verb as the relation.
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let copula_at = tokens.iter().position(|token| {
+        matches!(
+            token.trim_matches(|ch: char| !ch.is_ascii_alphabetic()),
+            "is" | "are" | "was" | "were"
+        )
+    });
+    if let Some(at) = copula_at {
+        if at == 0 {
+            return None;
+        }
+        let mut idx = at + 1;
+        let mut neg = negated;
+        if tokens.get(idx).is_some_and(|token| *token == "not") {
+            neg = !neg;
+            idx += 1;
+        }
+        let subject = tokens[..at]
+            .iter()
+            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let object = tokens[idx..]
+            .iter()
+            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if subject.is_empty() || object.is_empty() {
+            return None;
+        }
+        return Some(ConditionQuad {
+            subject,
+            negated: neg,
+            relation: String::new(),
+            object,
+        });
+    }
+    let verb_at = tokens.iter().position(|token| {
+        let bare = token
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+            .to_ascii_lowercase();
+        is_verb(&bare)
+    })?;
+    if verb_at == 0 {
+        return None;
+    }
+    Some(ConditionQuad {
+        subject: tokens[..verb_at]
+            .iter()
+            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" "),
+        negated,
+        relation: tokens[verb_at]
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+            .to_ascii_lowercase(),
+        object: tokens[verb_at + 1..]
+            .iter()
+            .filter(|token| !matches!(**token, "the" | "a" | "an"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" "),
+    })
+}
+
 fn normalize_extracted_condition(cond: &str) -> String {
     let mut text = format!(" {} ", cond.trim());
     for (from, to) in [

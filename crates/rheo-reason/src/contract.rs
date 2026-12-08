@@ -733,8 +733,15 @@ pub enum PredicateComparison {
 /// Compare a doc condition expression with a body predicate expression:
 /// equal predicates agree; a shared threshold with a different value (or
 /// two structured predicates the full difference can state) differs;
-/// anything else is incomparable rather than guessed.
-pub fn compare_predicates(doc_expr: &str, body_expr: &str) -> PredicateComparison {
+/// otherwise the structural quad fallback compares subject/relation/
+/// polarity component-wise — agreement needs every component equal, a
+/// difference needs subject and relation shared. Anything else is
+/// incomparable rather than guessed.
+pub fn compare_predicates(
+    doc_expr: &str,
+    body_expr: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> PredicateComparison {
     let doc = Pred::parse(doc_expr);
     let body = Pred::parse(body_expr);
     if doc == body {
@@ -748,6 +755,20 @@ pub fn compare_predicates(doc_expr: &str, body_expr: &str) -> PredicateCompariso
         && let Some(diff) = predicate_difference(&doc, &body)
     {
         return PredicateComparison::Differ(diff);
+    }
+    if let (Some(dq), Some(bq)) = (
+        crate::spec::condition_quad(doc_expr, is_verb),
+        crate::spec::condition_quad(body_expr, is_verb),
+    ) {
+        if dq == bq {
+            return PredicateComparison::Agree;
+        }
+        if dq.subject == bq.subject && dq.relation == bq.relation {
+            return PredicateComparison::Differ(format!(
+                "subject `{}`: doc `{doc_expr}`, body `{body_expr}`",
+                dq.subject
+            ));
+        }
     }
     PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))
 }

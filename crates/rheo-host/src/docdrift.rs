@@ -349,7 +349,10 @@ fn judge_claims(
                 } else {
                     format!("!({condition})")
                 };
-                match rheo_reason::contract::compare_predicates(&expr, body_text) {
+                let is_verb = |word: &str| {
+                    verb_forms().is_some_and(|forms| forms.contains(word))
+                };
+                match rheo_reason::contract::compare_predicates(&expr, body_text, &is_verb) {
                     rheo_reason::contract::PredicateComparison::Agree => proven += 1,
                     rheo_reason::contract::PredicateComparison::Differ(difference) => {
                         finding = Some(format!("doc `{expr}`: {difference}"));

@@ -32,8 +32,8 @@ pub use crate::prose::{
 };
 pub use crate::sequence::compound_place_clause;
 pub use crate::spec::{
-    ComposedSpec, Effect, ExtractedGuard, Generated, Span, Spec, bridge_relation, certify_body,
-    certify_mechanism, extract_guard_sentence,
+    ComposedSpec, ConditionQuad, Effect, ExtractedGuard, Generated, Span, Spec, bridge_relation,
+    certify_body, certify_mechanism, condition_quad, extract_guard_sentence,
     declared_signature, has_place_element, ident, is_binder_pattern, is_construction,
     is_name_product, is_target_pattern, is_value_product, literal_kind, normalize_mechanism,
     plain_ident, project_composed, project_prose, project_request, project_request_with_signature,

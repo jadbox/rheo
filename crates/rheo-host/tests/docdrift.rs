@@ -169,3 +169,23 @@ fn absent_and_negated_comparatives_align_with_code_forms() {
     let report = docdrift::report(&dir);
     assert_eq!(report.proofs.len(), 1, "{report:?}");
 }
+
+#[test]
+fn copula_conditions_align_structurally_with_code_predicates() {
+    // Prose copula (`the value is an identifier`) and code form
+    // (`is_identifier(value)`) decompose to the same quad: agreement.
+    let dir = fixture(
+        "quad-agree",
+        "/// Returns `true` when the value is an identifier.\npub fn ok(value: &str) -> bool {\n    is_identifier(value)\n}\nfn is_identifier(value: &str) -> bool {\n    !value.is_empty() && value.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.proofs.len(), 1, "{report:?}");
+
+    // Polarity flip under the same subject/relation is a stated difference.
+    let dir = fixture(
+        "quad-differ",
+        "/// Returns `true` when the value is an identifier.\npub fn ok(value: &str) -> bool {\n    !is_identifier(value)\n}\nfn is_identifier(value: &str) -> bool {\n    !value.is_empty()\n}\n",
+    );
+    let report = docdrift::report(&dir);
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+}
