@@ -350,8 +350,8 @@ mod tests {
 
     #[test]
     fn the_cache_key_ignores_mtime() {
-        let path = std::env::temp_dir().join(format!("rheo-key-{}.pdf", std::process::id()));
-        fs::write(&path, b"first body").expect("write");
+        let dir = crate::test_support::temp_crate("key", &[("key.pdf", "first body")]);
+        let path = dir.join("key.pdf");
         let first = file_key(&path).expect("key");
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(&path, b"other body").expect("rewrite");
@@ -363,9 +363,7 @@ mod tests {
 
     #[test]
     fn layout_uses_its_own_cache_entry() {
-        let dir = std::env::temp_dir().join(format!("rheo-layout-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("dir");
+        let dir = crate::test_support::temp_crate("layout", &[]);
         let pdf = dir.join("resume.pdf");
         fs::write(&pdf, b"not a real pdf").expect("pdf");
         let script = dir.join("pdf.sh");
@@ -395,9 +393,7 @@ mod tests {
 
     #[test]
     fn trim_evicts_the_oldest_entries_first() {
-        let cache = std::env::temp_dir().join(format!("rheo-trim-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&cache);
-        fs::create_dir_all(&cache).expect("cache");
+        let cache = crate::test_support::temp_crate("trim", &[]);
         for (name, size) in [("old.txt", 600usize), ("new.txt", 600), ("keep.txt", 100)] {
             fs::write(cache.join(name), vec![b'x'; size]).expect("entry");
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -418,11 +414,8 @@ mod tests {
 
     #[test]
     fn a_text_document_loads_directly_and_a_missing_path_refuses() {
-        let dir = std::env::temp_dir().join(format!("rheo-host-doc-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::temp_crate("host-doc", &[("notes.txt", "hello\n")]);
         let path = dir.join("notes.txt");
-        fs::write(&path, "hello\n").unwrap();
         let text = load_document(
             path.to_str().unwrap(),
             None,
