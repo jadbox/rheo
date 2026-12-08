@@ -129,8 +129,11 @@ denominator is the only guard, and it must be counted, not asserted.
    architecture contradiction; the missing-test law turning the guide's
    test obligation into a 474-item worklist, each item citing the guide
    line and the untested `fn`; a crate absent from workspace `members` as
-   an orphan; a doc guard (`energy >= 1.8`) disagreeing with its body
-   (`1.75`) before any test runs. In one sentence: it is the difference
+   an orphan. (A doc guard (`energy >= 1.8`) disagreeing with its body
+   (`1.75`) is *already* caught by the contract checker — `check
+   <path>:<fn>`'s contract verdict and `contracts::report`; P5.2's
+   increment is yield: 0 pairs / 7 refusals on `crates/` today, widened
+   by L4.4 extraction, not existence.) In one sentence: it is the difference
    between docs that *assert* the code behaves and a checker that proves
    the assertion against the code, the manifest, and the test suite —
    or refuses by name.
