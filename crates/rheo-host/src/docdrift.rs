@@ -1444,6 +1444,89 @@ mod tests {
         assert!(candidates.iter().all(|doc| doc.cause != "no_cue_no_projection"));
     }
 
+    /// Join trial for scoped-out extractions (P8 widest-moves measure,
+    /// nothing wired): prints head-token hits against pub fn names and
+    /// file stems for hand labelling. Measured 2026-12-08: 8/68 raw hits,
+    /// 0 genuine joins — every hit is a generic-word coincidence
+    /// (prose/key/context/text), so a head-token join is not a relation.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn scoped_join_trial_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let forms = verb_forms().expect("lexicon required for census");
+        let is_verb = |word: &str| forms.contains(word);
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        let mut fn_index: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut stem_index: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for path in rheo_read::contracts::rust_files(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    stem_index
+                        .entry(rheo_reason::adapter::ident(stem))
+                        .or_default()
+                        .push(path.clone());
+                }
+                for name in pub_fn_names(&text) {
+                    fn_index
+                        .entry(rheo_reason::adapter::ident(&name))
+                        .or_default()
+                        .push(format!("{}:{name}", path.display()));
+                }
+                texts.insert(path, text);
+            }
+        }
+        let (mut total, mut joined_fn, mut joined_file) = (0usize, 0usize, 0usize);
+        for located in rheo_read::contracts::locate(&root) {
+            let flat = located.doc.replace('\n', " ");
+            if doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name))
+                != "extract_scoped_no_law"
+            {
+                continue;
+            }
+            let Some(subject) = spec_sentences(&flat).iter().find_map(|sentence| {
+                let ext = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)?;
+                let spec = extracted_spec(&located.doc_cite, &ext, &is_verb)?;
+                spec.effects
+                    .iter()
+                    .find(|effect| effect.kind != "guard")
+                    .map(|effect| effect.subject.clone())
+            }) else {
+                continue;
+            };
+            total += 1;
+            let head = if subject.trim().is_empty() {
+                String::new()
+            } else {
+                rheo_reason::adapter::ident(&subject.to_ascii_lowercase())
+                    .split('_')
+                    .find(|token| !matches!(*token, "the" | "a" | "an" | ""))
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let fn_hit = fn_index.get(&head).and_then(|hits| {
+                hits.iter()
+                    .find(|hit| !hit.ends_with(&format!(":{}", located.name)))
+            });
+            let file_hit = stem_index
+                .get(&head)
+                .and_then(|hits| hits.iter().find(|hit| **hit != located.path));
+            joined_fn += fn_hit.is_some() as usize;
+            joined_file += file_hit.is_some() as usize;
+            eprintln!(
+                "JOIN {} subject={subject:?} head={head:?} fn={:?} file={:?}",
+                located.doc_cite,
+                fn_hit,
+                file_hit.map(|path| path.display().to_string())
+            );
+        }
+        eprintln!(
+            "JOIN-TOTAL scoped_fn={total} joined_fn={joined_fn} joined_file={joined_file}"
+        );
+        assert!(total > 0, "expected scoped fn docs in crates/");
+    }
+
     #[test]
     fn blame_times_parse_to_the_newest() {
         let porcelain =

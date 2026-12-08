@@ -134,3 +134,16 @@ move is (4) asking well, and P8 becomes assessment-only by measurement.
 body-oracle 0/28); tasks.md P7/P8 records; suites host 89/89, serve
 46/46, cli bin 108. Personas are reconstructions per
 `docs/brainstorming.md`, not quotations.
+
+## Measurement (2026-12-08) — join trial falsified as stated
+
+Probe (`scoped_join_trial_census`, ignored): over the 68 scoped-out
+fn docs in `crates/` (census class 77 incl. file docs), head-token
+hits against pub fn names/file stems: 5 fn-hits, 6 file-hits, 8 docs
+with any raw hit. Hand labelling: **0 genuine joins** — every hit is a
+generic-word coincidence (`prose`, `key`, `context`, `text`,
+`refusal`, `measurement`, `proposal`). A head token is a resemblance,
+not a relation; a real join needs subject-phrase resolution, which is
+the paraphrase problem again. Decision (1) is falsified as stated;
+scoped extractions stay candidates for the gated paraphrase sample.
+Reproduce: `cargo test -p rheo-host --lib scoped_join_trial_census -- --ignored --nocapture`.
