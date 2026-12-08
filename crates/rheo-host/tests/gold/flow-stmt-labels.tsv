@@ -1,0 +1,27 @@
+# Balance-parsed statement-span sample (P8.3 priority 1c, 2026-12-08):
+# caller call sites extended only while brackets stay open or a line
+# ends in a continuation operator; comments stripped. Hand-labelled:
+# G = span alone states the condition beyond name/args; E = echo.
+# Columns: cite, fn, hits, outside_hits, guard, label, span, cond
+./crates/rheo-build/src/lib.rs:81	needs_scope	1	0	false	G	let basis = if source.needs_scope() {	self names a source kind but not its document
+./crates/rheo-build/src/lib.rs:81	needs_scope	1	0	true	G	if !request.source.needs_scope() {	self names a source kind but not its document
+./crates/rheo-code/src/code_reader.rs:304	name_hint	1	0	true	E	match name_hint(language, source, name) {	the bare name is itself a function
+./crates/rheo-library/src/ledger.rs:117	load_default	1	0	false	E	let after = ledger::load_default().unwrap();	ledger is missing
+./crates/rheo-library/src/ledger.rs:117	load_default	1	0	false	E	let mut ledger = ledger::load_default()?;	ledger is missing
+./crates/rheo-read/src/closure.rs:31	is_function_word	2	0	true	E	!stopword(last) && !crate::closure::is_function_word(last)	token is a function word
+./crates/rheo-read/src/closure.rs:31	is_function_word	3	0	false	E	crate::closure::is_function_word(token)	token is a function word
+./crates/rheo-read/src/layout.rs:51	parse	2	0	false	E	let lines = parse(text);	text is the markers between line headers
+./crates/rheo-read/src/query/mod.rs:54	reply_scoped	2	0	false	G	reply_scoped(question, index, graph, wordnet, None)	question with an optional scope
+./crates/rheo-read/src/query/multidoc.rs:389	verify_certificate	1	0	true	E	match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {	sources is provided
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	1	0	false	E	let Some(offset) = cue_offset(tokens, index) else {	token is an arithmetic cue
+./crates/rheo-read/src/query/numeric.rs:215	cue_offset	1	0	true	E	if super::numeric::cue_offset(tokens, index)	token is an arithmetic cue
+./crates/rheo-reason/src/complex.rs:210	insert	1	0	false	E	let source = "    let dims = [20usize, 15, 20];\n    let mut complex = f(HolonSupport::new(dims, min, cell)?);\n    for y in 0..dims[1] {\n        complex.insert(y);\n    }\n";	complex changed
+./crates/rheo-reason/src/factoring.rs:34	is_lossless	1	0	true	E	if factorization.is_lossless() {	factoring is lossless when every declared member is re-
+./crates/rheo-reason/src/project_complex.rs:85	signed_claim	1	0	false	E	let Some(mut claim) = signed_claim(spec) else {	spec carries no predicate
+./crates/rheo-reason/src/reason.rs:809	is_shared	1	0	false	E	missing: combo, consequence: tier, shared: view.is_shared(), });	branch is a shared delta over the base rather than a co
+./crates/rheo-reason/src/reason.rs:809	is_shared	1	0	false	E	outcome.shared = held.iter().filter(|view| view.is_shared()).count();	branch is a shared delta over the base rather than a co
+./crates/rheo-reason/src/spec.rs:10429	bridge_relation	1	0	true	E	if bridge_relation(&action.relation) {	relation carries an object
+./crates/rheo-simplify/src/intent.rs:157	wants_apply	2	0	true	E	|| crate::intent::wants_apply(req.prompt)	prompt asks to apply the proposed edits
+./crates/rheo-simplify/src/intent.rs:174	wants_overwrite	2	0	false	E	let overwrite = crate::intent::wants_overwrite(req.prompt)	prompt asks to overwrite in place rather than save a co
+./crates/rheo-simplify/src/intent.rs:364	wants_page_numbers	3	0	false	E	let display_text = if crate::intent::wants_page_numbers(req.prompt) {	prompt explicitly asks to keep page markers in the disp
+./crates/rheo-tool/src/catalog.rs:103	external	1	1	false	E	); for (index, step) in selection.steps.iter().enumerate() { let (capability, executor) = match catalog.get(&step.call.name) { Ok(spec) => ( spec.capability.label().to_string(), if spec.external() { "agent" } else { "loc	self capability is external provenance

@@ -2345,6 +2345,42 @@ mod tests {
         assert!(refined_genuine * 10 < refined.len() * 9);
     }
 
+    /// The balance-parsed statement-span sample also stays below the
+    /// gate (P8.3 priority 1c, measured 2026-12-08): 22 deduped
+    /// caller spans (extended only while brackets stay open or a line
+    /// ends in a continuation; comments stripped), hand-labelled
+    /// genuine = 3 — the same needs_scope/reply_scoped lines as the
+    /// line sample. Spans collapse to the call line (outside_hits = 0
+    /// almost everywhere; one over-extension through a struct-literal
+    /// arm shows the span algorithm's own risk). Strict rule
+    /// (hits≥2): 1/7 genuine (14%); refined rule (guard + a condition
+    /// word outside the call line) fires on 0 spans. No span edges
+    /// wired; third pinned refusal in the flow series.
+    #[test]
+    fn flow_stmt_sample_stays_below_the_gate() {
+        let gold = include_str!("../tests/gold/flow-stmt-labels.tsv");
+        let rows: Vec<Vec<&str>> = gold
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .map(|line| line.split('\t').collect())
+            .collect();
+        assert_eq!(rows.len(), 22, "{rows:?}");
+        let genuine = rows.iter().filter(|row| row[5] == "G").count();
+        assert_eq!(genuine, 3, "{rows:?}");
+        let strict: Vec<_> = rows
+            .iter()
+            .filter(|row| row[2].parse::<usize>().unwrap_or(0) >= 2)
+            .collect();
+        let strict_genuine = strict.iter().filter(|row| row[5] == "G").count();
+        assert_eq!((strict.len(), strict_genuine), (7, 1), "{strict:?}");
+        assert!(strict_genuine * 10 < strict.len() * 9);
+        let refined: Vec<_> = rows
+            .iter()
+            .filter(|row| row[4] == "true" && row[3].parse::<usize>().unwrap_or(0) >= 1)
+            .collect();
+        assert!(refined.is_empty(), "{refined:?}");
+    }
+
     #[test]
     fn candidate_queue_names_only_recoverable_dispositions() {
         let mut report = DriftReport::default();
