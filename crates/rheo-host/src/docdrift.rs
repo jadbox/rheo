@@ -1908,6 +1908,127 @@ mod tests {
         assert_eq!(retained[0].kind, "question");
     }
 
+    /// Clarification consumption trial (P8.2, nothing auto-wired): an
+    /// attested answer consumes a candidate only when the engine's one
+    /// predicate law agrees it with against the cited body's returned
+    /// predicate. Mutants (negated condition, subject swap) must not
+    /// agree. Returns `(agreed, mutants_killed, mutants_total)`.
+    fn clarification_consumes(
+        answer: &ClarificationAnswer,
+        text: &str,
+        name: &str,
+    ) -> (bool, usize, usize) {
+        let Some(forms) = verb_forms() else {
+            return (false, 0, 0);
+        };
+        let is_verb = |word: &str| forms.contains(word);
+        let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(text, name) else {
+            return (false, 0, 0);
+        };
+        let agrees = |condition: &str| {
+            matches!(
+                rheo_reason::contract::compare_predicates(condition, &body_pred, &is_verb),
+                rheo_reason::contract::PredicateComparison::Agree
+            )
+        };
+        let agreed = agrees(&answer.text);
+        let negated = format!("!({})", answer.text);
+        let swapped = answer.text.replace("cache", "zzz_other_subject");
+        let mutants = [negated, swapped];
+        let killed = mutants.iter().filter(|m| !agrees(m)).count();
+        (agreed, killed, mutants.len())
+    }
+
+    #[test]
+    fn clarification_consumption_is_gated_by_alignment_and_mutants() {
+        // A fragment-main fn whose body states a guard the attested
+        // condition quad-matches consumes; mutants must die.
+        let source = "/// Returns `true` when the cache is present.\npub fn ready(cache: Option<i32>) -> bool {\n    cache.is_some()\n}\n";
+        let right = ClarificationAnswer {
+            cite: "lib.rs:1".to_string(),
+            cause: "extract_fragment_main",
+            kind: "question",
+            text: "cache is present".to_string(),
+            provenance: "user_attested",
+        };
+        let (aligned, killed, total) = clarification_consumes(&right, source, "ready");
+        assert!(aligned, "attested condition must align with the body guard");
+        assert_eq!(killed, total, "both mutants must die");
+        // A wrong attestation (the live-session failure mode) consumes
+        // nothing: it must not align with this body at all.
+        let wrong = ClarificationAnswer {
+            text: "when the prompt asks to apply the proposed edits".to_string(),
+            ..right.clone()
+        };
+        let (aligned, _, _) = clarification_consumes(&wrong, source, "ready");
+        assert!(!aligned, "a wrong attestation must not consume");
+        // An unattested fragment still consumes nothing.
+        let fragment = ClarificationAnswer {
+            text: "the cache is warm and kindly".to_string(),
+            ..right
+        };
+        let (aligned, _, _) = clarification_consumes(&fragment, source, "ready");
+        assert!(!aligned);
+    }
+
+    /// Live consumption trial over the retained-answer ledger: each
+    /// retained answer is checked against its cited body; consumed
+    /// only on predicate agreement with all mutants dead. Measured
+    /// 2026-12-08: retained=1 consumed=0 (the one live answer was a
+    /// wrong attestation — refused, correctly).
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn retained_answer_consumption_trial() {
+        let cache = crate::default_cache_dir();
+        let answers = crate::clarify::load_answers(&cache);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for path in rheo_read::contracts::rust_files(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                texts.insert(path, text);
+            }
+        }
+        let mut consumed = 0usize;
+        for answer in &answers {
+            let Some((file, _line)) = answer.cite.rsplit_once(':') else {
+                eprintln!("CONSUME {} nocite", answer.cite);
+                continue;
+            };
+            let resolved = root.join(file.trim_start_matches("./crates/"));
+            let Some(text) = texts.get(&resolved) else {
+                eprintln!("CONSUME {} nofile", answer.cite);
+                continue;
+            };
+            let path = &resolved;
+            let mut verdict = "refused";
+            for located in rheo_read::contracts::located_in(&path, text) {
+                if located.doc_cite != answer.cite {
+                    continue;
+                }
+                let (agreed, killed, total) =
+                    clarification_consumes(answer, text, &located.name);
+                if agreed && killed == total {
+                    verdict = "consumed";
+                    consumed += 1;
+                }
+                eprintln!(
+                    "CONSUME {} agreed={agreed} mutants={killed}/{total} -> {verdict}",
+                    answer.cite
+                );
+                break;
+            }
+            if verdict == "refused" {
+                eprintln!("CONSUME {} -> refused", answer.cite);
+            }
+        }
+        eprintln!(
+            "CONSUME-TOTAL retained={} consumed={consumed}",
+            answers.len()
+        );
+    }
+
     #[test]
     fn blame_times_parse_to_the_newest() {
         let porcelain =
