@@ -97,7 +97,8 @@ fn contract_law(doc: &str) -> &'static str {
     }
 }
 
-fn rust_files(dir: &Path) -> Vec<PathBuf> {
+/// Every `.rs` file under dir, vendored/generated directories skipped.
+pub fn rust_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return out;

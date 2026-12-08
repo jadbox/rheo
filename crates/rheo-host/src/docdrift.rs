@@ -323,28 +323,6 @@ fn judge_claims(
     }
 }
 
-fn rust_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(rheo_reason::adapter::skipped_dir)
-            {
-                continue;
-            }
-            out.extend(rust_files(&path));
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-            out.push(path);
-        }
-    }
-    out
-}
 
 /// The names of a file's public functions, for the file-level union.
 fn pub_fn_names(text: &str) -> Vec<String> {
@@ -395,7 +373,7 @@ pub fn report(dir: &Path) -> DriftReport {
         by_file.entry(item.path.clone()).or_default().push(item);
     }
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-    for path in rust_files(dir) {
+    for path in rheo_read::contracts::rust_files(dir) {
         if let Ok(text) = std::fs::read_to_string(&path) {
             texts.insert(path, text);
         }
@@ -1015,7 +993,7 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
     let needle = format!("{name}(");
     let definition = format!("fn {name}(");
     let root = crate_root_of(file);
-    let mut files = rust_files(&root);
+    let mut files = rheo_read::contracts::rust_files(&root);
     files.sort();
     for path in files {
         let Ok(body) = std::fs::read_to_string(&path) else {
