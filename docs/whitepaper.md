@@ -1532,7 +1532,13 @@ Drift is symmetric: the comment may be wrong or the code may be. Naming the
 drift never chooses the side — updating a comment goes through the preview
 gate with the suite as oracle, and updating code goes through the
 covering-test gate; without an oracle that names the authoritative side, the
-repair refuses by name.
+repair refuses by name. Both directions are prompt surfaces
+(`fix drift comment|code <file>:<fn>`): a unified-diff preview by default, and
+`--yes` applies through the same gates — a rebuilt comment must re-judge to a
+proof or the file is restored, and a rewritten body must pass the crate's
+tests or the write reverts. A finding's listing prints every finding (the
+actionable class), while refusals and proofs are capped samples over
+published counts.
 
 **A sequence is a composition, not a distinction.** A guide-named body whose
 census class is a sequence is read through its composed prose into the one

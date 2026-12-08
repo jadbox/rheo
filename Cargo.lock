@@ -598,6 +598,7 @@ dependencies = [
  "rheo-code",
  "rheo-library",
  "rheo-py",
+ "rheo-read",
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",

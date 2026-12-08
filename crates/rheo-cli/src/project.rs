@@ -479,7 +479,7 @@ fn report(dir: &Path) -> Result<(), String> {
                 proof.name, proof.doc, proof.body, proof.laws
             );
         }
-        for finding in drift.findings.iter().take(5) {
+        for finding in drift.findings.iter() {
             println!(
                 "  drift: {} {} vs {} ({})",
                 finding.name, finding.doc, finding.body, finding.derivation

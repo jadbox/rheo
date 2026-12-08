@@ -130,6 +130,9 @@ pub struct LocatedFunction {
     pub doc: String,
     pub doc_cite: String,
     pub fn_cite: String,
+    /// 0-based first and last line indices of the doc block in the file.
+    pub doc_start_line: usize,
+    pub doc_end_line: usize,
 }
 
 /// Every public function with a doc block under dir, in file order.
@@ -168,10 +171,15 @@ fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
         }
         let mut doc_lines = Vec::new();
         let mut doc_line = index;
+        let mut doc_end_line = index;
         let mut cursor = index;
         while cursor > 0 {
             let above = lines[cursor - 1].trim_start();
             if let Some(doc) = above.strip_prefix("///") {
+                if doc_lines.is_empty() {
+                    // The walk meets the block's last line first.
+                    doc_end_line = cursor - 1;
+                }
                 doc_lines.push(doc.trim());
                 doc_line = cursor - 1;
                 cursor -= 1;
@@ -194,6 +202,8 @@ fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
             doc,
             doc_cite: format!("{}:{}", path.display(), doc_line + 1),
             fn_cite: format!("{}:{}", path.display(), index + 1),
+            doc_start_line: doc_line,
+            doc_end_line,
         });
     }
     out

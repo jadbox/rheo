@@ -1,0 +1,128 @@
+//! Drift fixes by prompt: `fix drift comment|code <file>:<fn>` previews a
+//! unified diff by default and applies only with `--yes`, through the same
+//! gates as every other write. A test naming the code side refuses a code
+//! fix (the write reverts); the comment fix re-judges to a proof.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+const SRC: &str = "/// `check` returns `\"missing\"` when `!declaration`; otherwise `\"\"`.\npub fn check(declaration: bool) -> &'static str {\n    if !declaration { \"undeclared\" } else { \"\" }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn absent() {\n        assert_eq!(check(false), \"undeclared\");\n        assert_eq!(check(true), \"\");\n    }\n}\n";
+
+fn fixture(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-drift-fix-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"probe-drift\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/lib.rs"), SRC).unwrap();
+    dir
+}
+
+fn run(dir: &PathBuf, prompt: &str, yes: bool) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rheo"));
+    if yes {
+        command.arg("-y");
+    }
+    command
+        .arg("--root")
+        .arg(dir)
+        .arg("-p")
+        .arg(prompt)
+        .output()
+        .expect("run rheo")
+}
+
+#[test]
+fn comment_fix_previews_then_applies_and_rejudges() {
+    let dir = fixture("comment");
+    let file = dir.join("src/lib.rs");
+    let prompt = format!("fix drift comment {}:check", file.display());
+
+    let preview = run(&dir, &prompt, false);
+    assert!(preview.status.success(), "preview succeeds");
+    let shown = String::from_utf8_lossy(&preview.stdout);
+    assert!(
+        shown.contains("--- a/"),
+        "preview prints a unified diff:\n{shown}"
+    );
+    assert!(
+        shown.contains("-/// `check` returns `\"missing\"`"),
+        "{shown}"
+    );
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("\"missing\"` when"),
+        "preview writes nothing"
+    );
+
+    let applied = run(&dir, &prompt, true);
+    assert!(applied.status.success(), "apply succeeds");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("\"undeclared\"` when"),
+        "comment now states the body:\n{after}"
+    );
+    assert!(
+        dir.join("src/lib.rs.rheo-backup").exists(),
+        "backup kept beside the file"
+    );
+}
+
+#[test]
+fn code_fix_previews_then_applies_gated_by_the_covering_test() {
+    let dir = fixture("code");
+    let file = dir.join("src/lib.rs");
+    // The test names the doc side authoritative here: expect "missing".
+    let mut src = fs::read_to_string(&file).unwrap();
+    src = src.replace(
+        "assert_eq!(check(false), \"undeclared\")",
+        "assert_eq!(check(false), \"missing\")",
+    );
+    fs::write(&file, &src).unwrap();
+    let prompt = format!("fix drift code {}:check", file.display());
+
+    let preview = run(&dir, &prompt, false);
+    assert!(preview.status.success(), "preview succeeds");
+    let shown = String::from_utf8_lossy(&preview.stdout);
+    assert!(
+        shown.contains("\"missing\""),
+        "preview diff states the doc value:\n{shown}"
+    );
+
+    let applied = run(&dir, &prompt, true);
+    assert!(applied.status.success(), "apply succeeds");
+    let cargo = Command::new("cargo")
+        .arg("test")
+        .arg("--manifest-path")
+        .arg(dir.join("Cargo.toml"))
+        .output()
+        .expect("cargo test");
+    assert!(
+        cargo.status.success(),
+        "crate tests green after the code fix:\n{}",
+        String::from_utf8_lossy(&cargo.stderr)
+    );
+}
+
+#[test]
+fn a_test_naming_the_code_side_refuses_the_code_fix() {
+    let dir = fixture("conflict");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let prompt = format!("fix drift code {}:check", file.display());
+    let applied = run(&dir, &prompt, true);
+    assert!(
+        !applied.status.success(),
+        "conflicting test must refuse the fix"
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before,
+        "a refused fix leaves the file untouched"
+    );
+}

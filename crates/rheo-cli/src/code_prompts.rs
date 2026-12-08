@@ -2129,6 +2129,81 @@ pub(crate) fn maybe_update_function(
     Ok(Some(ExitCode::SUCCESS))
 }
 
+/// Parse `fix drift comment|code <file>:<fn>` into its parts.
+fn parse_fix_drift(prompt: &str) -> Option<(bool, String, String)> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let (comment, rest) = if let Some(rest) = lower.strip_prefix("fix drift comment ") {
+        (true, &trimmed[trimmed.len() - rest.len()..])
+    } else if let Some(rest) = lower.strip_prefix("fix drift code ") {
+        (false, &trimmed[trimmed.len() - rest.len()..])
+    } else {
+        return None;
+    };
+    let rest = rest.trim();
+    let (file, name) = rest.rsplit_once(':')?;
+    let name = name.trim();
+    if file.trim().is_empty()
+        || name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((comment, file.trim().to_string(), name.to_string()))
+}
+
+/// `fix drift comment|code <file>:<fn>`: repair one doc/body drift, the
+/// comment rewritten to the body's laws or the body rewritten to the
+/// comment's sentence. Preview (a unified diff) by default; `--yes` applies
+/// through the same gates as every other write (re-judged comment, guarded
+/// code write with crate tests and revert).
+pub(crate) fn maybe_fix_drift(
+    args: &[String],
+    prompt: &str,
+) -> Result<Option<ExitCode>, String> {
+    let Some((comment, file, name)) = parse_fix_drift(prompt) else {
+        return Ok(None);
+    };
+    let common = crate::route::parse_common(args)?;
+    let yes = common.as_ref().is_some_and(|common| common.yes)
+        || args.iter().any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
+    let root = common
+        .and_then(|common| common.root)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let path = {
+        let candidate = PathBuf::from(&file);
+        if candidate.is_absolute() {
+            candidate
+        } else {
+            root.join(candidate)
+        }
+    };
+    if comment {
+        let fix = rheo_host::docdrift::comment_fix(&path, &name)?;
+        if !yes {
+            println!("plan: fix drift comment {file}:{name}");
+            print!("{}", fix.diff);
+            println!("preview only; re-run with --yes to apply");
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        let backup = rheo_host::docdrift::apply_comment_fix(&path, &name)?;
+        println!("comment updated on `{name}`; backup {}", backup.display());
+    } else {
+        if !yes {
+            let diff = rheo_host::docdrift::code_fix_preview(&path, &name)?;
+            println!("plan: fix drift code {file}:{name}");
+            print!("{diff}");
+            println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        let applied = rheo_host::docdrift::apply_code_fix(&path, &name)?;
+        println!("updated `{}`; backup {}", applied.name, applied.backup.display());
+    }
+    Ok(Some(ExitCode::SUCCESS))
+}
+
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
 pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
