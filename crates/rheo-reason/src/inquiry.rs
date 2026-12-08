@@ -52,6 +52,12 @@ pub enum Disconnect {
     NormativeGap { detail: String },
     /// A generation request with no candidate witness to verify.
     GenerationGap { detail: String },
+    /// The proposition is attributed to a speaker; attribution is not
+    /// assertion, so its truth is not demonstrated from the premises.
+    AttributedOnly {
+        speaker: String,
+        proposition: String,
+    },
 }
 
 impl Disconnect {
@@ -65,6 +71,7 @@ impl Disconnect {
             Self::OutOfBound { .. } => "out_of_bound",
             Self::NormativeGap { .. } => "normative_gap",
             Self::GenerationGap { .. } => "generation_gap",
+            Self::AttributedOnly { .. } => "attributed_only",
         }
     }
 
@@ -89,6 +96,12 @@ impl Disconnect {
             Self::OutOfBound { detail } => detail.clone(),
             Self::NormativeGap { detail } => detail.clone(),
             Self::GenerationGap { detail } => detail.clone(),
+            Self::AttributedOnly {
+                speaker,
+                proposition,
+            } => format!(
+                "\"{proposition}\" is attributed to {speaker}; attribution is not assertion, so its truth is not demonstrated from the premises."
+            ),
         }
     }
 }
@@ -562,6 +575,290 @@ pub fn next_for(disconnect: &Disconnect) -> NextStep {
             NextStep::Question(detail.clone())
         }
         Disconnect::GenerationGap { detail } => NextStep::Question(detail.clone()),
+        Disconnect::AttributedOnly { .. } => NextStep::Question(
+            "State the proposition as an admitted fact, or supply a source that asserts it"
+                .to_string(),
+        ),
+    }
+}
+
+/// One speech-attribution fact: `speaker` said `proposition` (display
+/// text; `key` is its content-word key for matching questions to it).
+/// Attribution is provenance, never assertion: the proposition does not
+/// enter the facts as true.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeechFact {
+    pub speaker: String,
+    pub proposition: String,
+    pub key: String,
+    pub span: String,
+}
+
+/// The content-word key of a proposition: lowercase alphanumeric tokens in
+/// order, auxiliaries dropped. `the door is locked` (stated) and
+/// `is the door locked` (asked) share the key `the door locked`.
+pub fn proposition_key(text: &str) -> String {
+    const AUX: &[&str] = &[
+        "is", "are", "was", "were", "be", "been", "being", "do", "does", "did", "has",
+        "have", "had",
+    ];
+    // Light stemming: the CLI's autocorrect may stem a surface form
+    // (`locked` -> `locke`) between premise and question; both sides of a
+    // match pass through this key, so the stems converge either way.
+    let stem = |token: &str| -> String {
+        let mut token = token.to_string();
+        for suffix in ["ing", "ed"] {
+            if token.len() > 4 && token.ends_with(suffix) {
+                token.truncate(token.len() - suffix.len());
+                break;
+            }
+        }
+        if token.len() > 4 && token.ends_with('s') {
+            token.pop();
+        }
+        if token.len() > 3 && token.ends_with('e') {
+            token.pop();
+        }
+        token
+    };
+    text.to_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty() && !AUX.contains(token))
+        .map(stem)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn prompt_sentences(text: &str) -> Vec<String> {
+    text.split_inclusive('.')
+        .map(|sentence| sentence.trim().trim_end_matches('.').trim().to_string())
+        .filter(|sentence| !sentence.is_empty())
+        .collect()
+}
+
+const SPEECH_VERBS: &[&str] = &[
+    "said", "says", "say", "wrote", "writes", "claimed", "claims", "stated", "states",
+    "reported", "reports",
+];
+
+fn parse_speech_sentence(sentence: &str) -> Option<(String, String)> {
+    let tokens: Vec<&str> = sentence.split_whitespace().collect();
+    let verb_at = tokens.iter().position(|token| {
+        SPEECH_VERBS.contains(
+            &token
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .to_lowercase()
+                .as_str(),
+        )
+    })?;
+    if verb_at == 0 || verb_at > 3 {
+        return None;
+    }
+    let speaker_tokens = &tokens[..verb_at];
+    if !speaker_tokens
+        .first()
+        .is_some_and(|token| token.chars().next().is_some_and(|ch| ch.is_uppercase()))
+    {
+        return None;
+    }
+    if !speaker_tokens
+        .iter()
+        .all(|token| token.chars().all(|ch| ch.is_ascii_alphabetic() || ch == '.'))
+    {
+        return None;
+    }
+    let mut proposition_tokens = &tokens[verb_at + 1..];
+    if proposition_tokens.first().is_some_and(|token| *token == "that") {
+        proposition_tokens = &proposition_tokens[1..];
+    }
+    if proposition_tokens.is_empty() {
+        return None;
+    }
+    Some((
+        speaker_tokens.join(" "),
+        proposition_tokens.join(" "),
+    ))
+}
+
+/// Speech attributions stated in a prompt: ``Alice said the door is
+/// locked.`` binds a `says` fact without asserting the proposition. A
+/// nested attribution (`Bob said that Alice said …`) binds both layers.
+pub fn parse_speech_attributions(text: &str) -> Vec<SpeechFact> {
+    let mut out = Vec::new();
+    for (index, sentence) in prompt_sentences(text).iter().enumerate() {
+        if sentence.contains('?') {
+            continue;
+        }
+        let Some((speaker, proposition)) = parse_speech_sentence(sentence) else {
+            continue;
+        };
+        let span = format!("prompt:speech:{index}");
+        out.push(SpeechFact {
+            key: proposition_key(&proposition),
+            proposition: proposition.clone(),
+            speaker: speaker.clone(),
+            span: span.clone(),
+        });
+        if let Some((inner_speaker, inner_proposition)) =
+            parse_speech_sentence(&proposition)
+        {
+            out.push(SpeechFact {
+                key: proposition_key(&inner_proposition),
+                proposition: inner_proposition,
+                speaker: inner_speaker,
+                span,
+            });
+        }
+    }
+    out
+}
+
+/// Propositions a prompt asserts outright (their own declarative
+/// sentences), as `(key, span)` — the asserted counterpart of attributed
+/// content in the same prompt.
+pub fn parse_asserted_propositions(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (index, sentence) in prompt_sentences(text).iter().enumerate() {
+        if sentence.contains('?') || parse_speech_sentence(sentence).is_some() {
+            continue;
+        }
+        let key = proposition_key(sentence);
+        if !key.is_empty() {
+            out.push((key, format!("prompt:assert:{index}")));
+        }
+    }
+    out
+}
+
+/// A speech-attribution question: who said a proposition, or is an
+/// attributed proposition thereby true?
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttributionQuestion {
+    WhoSaid { proposition: String, key: String },
+    IsTrue { proposition: String, key: String },
+}
+
+/// `Who said (that) …?`, `Is it true that …?`, `Is the door locked?` —
+/// the last interrogative sentence of the prompt, auxiliaries removed
+/// into the proposition key.
+pub fn parse_attribution_question(text: &str) -> Option<AttributionQuestion> {
+    let end = text.rfind('?')?;
+    let upto = &text[..end];
+    let start = upto.rfind(['.', '?']).map_or(0, |at| at + 1);
+    let question = upto[start..].trim();
+    let lower = question.to_lowercase();
+    let (kind, proposition) = if let Some(rest) = lower.strip_prefix("who said") {
+        let rest = rest.trim().strip_prefix("that ").unwrap_or(rest.trim());
+        // Slice the original by byte offset of the lowered match start.
+        let at = question.to_lowercase().find(rest)?;
+        (true, question[at..].trim().to_string())
+    } else if let Some(rest) = lower.strip_prefix("is it true that") {
+        let at = question.to_lowercase().find(rest)?;
+        (false, question[at..].trim().to_string())
+    } else if ["is ", "are ", "was ", "were "]
+        .iter()
+        .any(|aux| lower.starts_with(aux))
+    {
+        let aux_len = lower.split_whitespace().next()?.len();
+        (false, question[aux_len..].trim().to_string())
+    } else {
+        return None;
+    };
+    let key = proposition_key(&proposition);
+    if key.is_empty() {
+        return None;
+    }
+    Some(if kind {
+        AttributionQuestion::WhoSaid { proposition, key }
+    } else {
+        AttributionQuestion::IsTrue { proposition, key }
+    })
+}
+
+/// The outcome of a speech-attribution inquiry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attribution {
+    Said {
+        speaker: String,
+        proposition: String,
+        spans: Vec<String>,
+    },
+    Asserted {
+        proposition: String,
+        spans: Vec<String>,
+    },
+    Disconnected(Disconnect),
+}
+
+impl Attribution {
+    pub fn explain(&self) -> String {
+        match self {
+            Self::Said {
+                speaker,
+                proposition,
+                ..
+            } => format!("{speaker} said \"{proposition}\"."),
+            Self::Asserted { proposition, .. } => {
+                format!("\"{proposition}\" is asserted in the premises.")
+            }
+            Self::Disconnected(disconnect) => disconnect.explain(),
+        }
+    }
+
+    pub fn disconnect(&self) -> Option<&Disconnect> {
+        match self {
+            Self::Disconnected(disconnect) => Some(disconnect),
+            _ => None,
+        }
+    }
+}
+
+/// Decide an attribution question from attributed and asserted
+/// propositions. Attribution never asserts: `IsTrue` over merely-attributed
+/// content disconnects as `attributed_only`, naming the speaker.
+pub fn attribution_answer(
+    question: &AttributionQuestion,
+    attributed: &[SpeechFact],
+    asserted: &[(String, String)],
+) -> Attribution {
+    let (proposition, key) = match question {
+        AttributionQuestion::WhoSaid { proposition, key } => (proposition, key),
+        AttributionQuestion::IsTrue { proposition, key } => (proposition, key),
+    };
+    match question {
+        AttributionQuestion::WhoSaid { .. } => {
+            let hits: Vec<&SpeechFact> = attributed
+                .iter()
+                .filter(|fact| &fact.key == key)
+                .collect();
+            match hits.first() {
+                Some(first) => Attribution::Said {
+                    speaker: first.speaker.clone(),
+                    proposition: first.proposition.clone(),
+                    spans: hits.iter().map(|fact| fact.span.clone()).collect(),
+                },
+                None => Attribution::Disconnected(Disconnect::MissingPremise {
+                    atom: format!("says(someone, \"{proposition}\")"),
+                }),
+            }
+        }
+        AttributionQuestion::IsTrue { .. } => {
+            if let Some((_, span)) = asserted.iter().find(|(k, _)| k == key) {
+                return Attribution::Asserted {
+                    proposition: proposition.clone(),
+                    spans: vec![span.clone()],
+                };
+            }
+            match attributed.iter().find(|fact| &fact.key == key) {
+                Some(fact) => Attribution::Disconnected(Disconnect::AttributedOnly {
+                    speaker: fact.speaker.clone(),
+                    proposition: proposition.clone(),
+                }),
+                None => Attribution::Disconnected(Disconnect::MissingPremise {
+                    atom: proposition.clone(),
+                }),
+            }
+        }
     }
 }
 

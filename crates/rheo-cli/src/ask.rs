@@ -1399,12 +1399,16 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         // S11 spatial: the circle premises were stripped above as soft
         // assertions; reconstruct them with the surviving question so the
         // orientation inquiry sees the whole problem it was asked.
-        if options.library_entry.is_some() && !assertions.is_empty() {
+        if options.library_entry.is_some() && (!assertions.is_empty() || !soft.is_empty()) {
+            // Premise sentences re-enter together: kind assertions and soft
+            // facts alike (a speech attribution is extracted as a soft
+            // fact, and the attribution binder needs its sentence).
             let premise_text = format!(
                 "{}. {}",
                 assertions
                     .iter()
                     .map(|fact| fact.sentence.as_str())
+                    .chain(soft.iter().map(|fact| fact.sentence.as_str()))
                     .collect::<Vec<_>>()
                     .join(". "),
                 question
@@ -1413,6 +1417,13 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 && let Some(code) = answer_circle(&options, &circle)
             {
                 failed |= code != 0;
+                continue;
+            }
+            if let Some(attribution) =
+                rheo_reason::inquiry::parse_attribution_question(&premise_text)
+            {
+                options.questions = vec![premise_text];
+                failed |= answer_attribution(&options, &attribution) != 0;
                 continue;
             }
             // Same reconstruction for a clarification answer: the asserted
@@ -1424,6 +1435,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 assertions
                     .iter()
                     .map(|fact| fact.sentence.as_str())
+                    .chain(soft.iter().map(|fact| fact.sentence.as_str()))
                     .collect::<Vec<_>>()
                     .join(". "),
                 question
@@ -1912,6 +1924,73 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
                         println!("spans: {}", spans.join(", "));
                     }
                 }
+            }
+            1
+        }
+    }
+}
+
+/// S11 speech attribution: `Alice said …` binds a `says` fact without
+/// asserting it; `Who said …?` answers the speaker, `Is …?` disconnects as
+/// attributed-only unless the prompt also asserts the proposition.
+fn answer_attribution(
+    options: &Options,
+    question: &rheo_reason::inquiry::AttributionQuestion,
+) -> u8 {
+    use rheo_reason::inquiry::{Attribution, attribution_answer};
+    let prompt = options.question();
+    let attributed = rheo_reason::inquiry::parse_speech_attributions(prompt);
+    let asserted = rheo_reason::inquiry::parse_asserted_propositions(prompt);
+    let outcome = attribution_answer(question, &attributed, &asserted);
+    let explained = outcome.explain();
+    match outcome {
+        Attribution::Said { spans, .. } | Attribution::Asserted { spans, .. } => {
+            if options.json {
+                let mut fields = vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(explained)),
+                ];
+                if !spans.is_empty() {
+                    fields.push((
+                        "spans",
+                        plugin_api::Json::array(
+                            spans
+                                .iter()
+                                .map(|span| plugin_api::Json::string(span.clone()))
+                                .collect(),
+                        ),
+                    ));
+                }
+                let row = plugin_api::Json::object(fields);
+                let envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+                println!("{}", envelope.render());
+            } else {
+                println!("{explained}");
+                if !spans.is_empty() {
+                    println!("spans: {}", spans.join(", "));
+                }
+            }
+            0
+        }
+        Attribution::Disconnected(disconnect) => {
+            let next_text = match rheo_reason::inquiry::next_for(&disconnect) {
+                rheo_reason::inquiry::NextStep::Question(text)
+                | rheo_reason::inquiry::NextStep::Lookup(text)
+                | rheo_reason::inquiry::NextStep::Probe(text) => text,
+            };
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    None,
+                    rheo_effect::Basis::None,
+                    disconnect.kind(),
+                    &explained,
+                    rheo_effect::Next::question(next_text),
+                );
+                println!("{}", envelope.render());
+            } else {
+                println!("{explained}");
+                println!("next: {next_text}");
             }
             1
         }
@@ -2556,6 +2635,12 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
             rheo_reason::inquiry::parse_similarity_question(options.question())
     {
         return Ok(answer_similarity(options, &left, &right));
+    }
+    if options.library_entry.is_some()
+        && let Some(attribution) =
+            rheo_reason::inquiry::parse_attribution_question(options.question())
+    {
+        return Ok(answer_attribution(options, &attribution));
     }
     if options.library_entry.is_some()
         && let Some(choice) = rheo_reason::inquiry::parse_choice_question(options.question())

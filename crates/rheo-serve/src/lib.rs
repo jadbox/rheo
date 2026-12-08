@@ -1358,7 +1358,22 @@ impl Server {
         } else {
             None
         };
+        // Speech-attribution premises are stripped as soft facts before
+        // `intent` sees the turn; the inquiry delegation needs the original
+        // prompt (premise sentence included), so recognise it here on the
+        // raw last user turn.
+        let attribution_intent = if documents.is_empty() {
+            last_user_content(raw_messages)
+                .filter(|original| {
+                    rheo_reason::inquiry::parse_attribution_question(original).is_some()
+                })
+                .and_then(|original| self.inquiry_answer(&original))
+        } else {
+            None
+        };
         let mut intent = if let Some(intent) = continuation {
+            intent
+        } else if let Some(intent) = attribution_intent {
             intent
         } else if fact_only {
             let recorded = soft
@@ -3097,6 +3112,7 @@ impl Server {
         use rheo_reason::inquiry;
         let recognised = inquiry::parse_essence_question(user).is_some()
             || inquiry::parse_similarity_question(user).is_some()
+            || inquiry::parse_attribution_question(user).is_some()
             || inquiry::parse_choice_question(user).is_some()
             || inquiry::parse_circle_question(user).is_some()
             || inquiry::parse_river_question(user).is_some();

@@ -5,8 +5,10 @@
 
 use rheo_reason::domain_pack::DomainPack;
 use rheo_reason::inquiry::{
-    AssignmentProblem, Assumption, Indexed, KindFact, Similarity, admissible_choice, common_kinds,
-    parse_choice_question, parse_similarity_question, projected_answers, similarity_indexed,
+    AssignmentProblem, Assumption, Attribution, Indexed, KindFact, Similarity, SpeechFact,
+    admissible_choice, attribution_answer, common_kinds, parse_attribution_question,
+    parse_choice_question, parse_similarity_question, projected_answers, proposition_key,
+    similarity_indexed,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -94,6 +96,59 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
                         Some(expected["kind"].as_str().expect("kind")),
                         "{id}: {outcome:?}"
                     );
+                }
+            }
+            "attribution" => {
+                let question = parse_attribution_question(text_q)
+                    .unwrap_or_else(|| panic!("{id}: attribution form"));
+                let mut attributed: Vec<SpeechFact> = Vec::new();
+                let mut asserted: Vec<(String, String)> = Vec::new();
+                for (i, row) in item["premises"]
+                    .as_array()
+                    .expect("premises")
+                    .iter()
+                    .enumerate()
+                {
+                    let row = row.as_array().expect("premise row");
+                    let pred = row[0].as_str().expect("pred");
+                    let args: Vec<String> = row[1]
+                        .as_array()
+                        .expect("args")
+                        .iter()
+                        .map(|v| v.as_str().expect("arg").to_string())
+                        .collect();
+                    if pred == "says" {
+                        attributed.push(SpeechFact {
+                            speaker: args[0].clone(),
+                            proposition: args[1].clone(),
+                            key: proposition_key(&args[1]),
+                            span: format!("gold:{i}"),
+                        });
+                    } else if pred == "asserts" {
+                        asserted.push((proposition_key(&args[0]), format!("gold:{i}")));
+                    } else {
+                        panic!("{id}: unknown attribution premise {pred}");
+                    }
+                }
+                let outcome = attribution_answer(&question, &attributed, &asserted);
+                let expected = &item["expected"];
+                match expected["kind"].as_str().expect("expected kind") {
+                    "said" => {
+                        let speaker = expected["speaker"].as_str().expect("speaker");
+                        assert!(
+                            matches!(&outcome, Attribution::Said { speaker: s, .. } if s == speaker),
+                            "{id}: expected said by {speaker}, got {outcome:?}"
+                        );
+                    }
+                    "asserted" => assert!(
+                        matches!(outcome, Attribution::Asserted { .. }),
+                        "{id}: {outcome:?}"
+                    ),
+                    kind => assert_eq!(
+                        outcome.disconnect().map(|d| d.kind()),
+                        Some(kind),
+                        "{id}: {outcome:?}"
+                    ),
                 }
             }
             "indexed" => {
@@ -748,6 +803,10 @@ fn frozen_logic_inquiry_gold_has_no_wrong_answers() {
     assert!(counts.get("science").is_some_and(|n| *n >= 9), "{counts:?}");
     assert!(
         counts.get("relational").is_some_and(|n| *n >= 6),
+        "{counts:?}"
+    );
+    assert!(
+        counts.get("attribution").is_some_and(|n| *n >= 6),
         "{counts:?}"
     );
 }
