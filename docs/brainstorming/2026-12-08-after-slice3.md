@@ -1,0 +1,141 @@
+# 2026-12-08 — After slice 3, which remaining bound is worth paying for?
+
+## Question
+
+With drift and contract refusals at 0, is the next P7 win a corpus-wide
+skipped-cause census, a contract-yield hunt, or the accepted tree-sitter
+fold?
+
+## Evidence
+
+- **Judge queues are empty** (`report ./crates`, this machine):
+  contracts **0 proven / 0 pairs / 0 refused**; doc drift **proven 4 ·
+  findings 0 · refused 0 · skipped 1454**. The four proofs are
+  `run_step`, `loop_sentence`, `extract_guard_sentence`,
+  `discover_definition` — each a general law (signature-keyed `?`
+  decomposition, guard extraction, disjunctive composition), not a
+  one-off.
+- **Slice 3 closed its gate:** prose-condition extraction precision
+  70.6% → **100%** (prose 15/15, overall 20/20) at 40% coverage on the
+  P6.1 labelled sample, denominators unmoved. The 1,454 skipped did not
+  shrink: the recovered shapes do not occur in judged corpus docs beyond
+  the sample.
+- **Contracts yield 0 proofs on this corpus.** The fragment is aligned
+  (boolean cue + fenced/code-shaped predicate); no engaged doc currently
+  pairs with a body. The sole pre-alignment refusal was internal state
+  no param predicate can express.
+- **4 workspace duplicate groups remain** — all tree-sitter helpers
+  (`expression`, `named_children`, `text`, `core_ir`) across
+  `rheo-py`/`rheo-rust`. A shared-crate trial previously measured net
+  +2 lines plus a new dependency edge (P7.1 accepted record).
+- **Suites:** host lib 89/89, serve serial 46/46, cli bin 108,
+  compaction prompts 4/4. Temp-setup folding is complete for every
+  surveyed cluster ≥4 sites; remainders are production scratch paths.
+- **Ontological frame (constraint, not proof):** Bohm & Hiley introduce
+  the implicate/enfolded order as the whole from which explicate forms
+  unfold (`../The_Undivided_universe.md:1035-1069`). Read against this
+  repo: a projection is lawful only if it preserves the relation it
+  unfolds. The governing-clause trim obeyed that (condition paired only
+  with the clause it governs); the 1,454 skipped are content still
+  enfolded relative to the judgeable fragment.
+
+## Constraints
+
+One Complex, one ledger, one algebra; precision gate ≥90% on a labelled
+sample before any new extraction wires into a judge; denominators beside
+counts; no abstraction without a consumer or a falsifier + bounded claim.
+
+## Voices
+
+### Carmack
+
+Smallest measured thing first: census the 1,454 by skip cause before
+building anything. Today "skipped" is one bucket hiding whether the next
+law is extraction, scoping, or nothing at all. A one-off probe over
+`docdrift::report` internals can publish the partition in an afternoon;
+only the largest class earns a law. Contracts: count judgeable docs in
+`crates/` — if the honest number is ~0, proven 0 is the correct output
+and the yield hunt needs an external corpus, not checker work.
+Tree-sitter: re-trial only when a third adapter makes the arithmetic
+change. Falsifier: the census shows no class ≥10% with a lawful general
+shape — then explication pauses and hygiene is all that remains.
+
+### Hiley
+
+The whole is prior: refusals 0 means the explicate judge is complete for
+what has been explicated — it says nothing about the enfolded remainder.
+The skipped mass is not a defect queue; it is content whose relations
+have not been unfolded into guard/value form. The lawful next move is
+one explication law at a time, each preserving the relation it unfolds
+(as the trim did), each gated on labelled precision. Folding the
+tree-sitter helpers now would perfect the explicate surface (already
+canonical) while the implicate remainder stays untouched — real but
+small, and measurable later. Falsifier: a census class whose conditions
+cannot be explicated without inventing precision — that class stays
+skipped, correctly.
+
+### Data
+
+Every count above is cited and checkable. Proven 4 with two citations
+each; refusals 0 is a measured state, not a claim of completeness.
+Skipped 1,454 are abstentions — the truthful answer for shapes with no
+judgeable form. Any conversion bought by loosening precision would be
+confabulation with a citation-shaped costume. The census itself must
+publish its denominator and labelling method, or it is another anecdote.
+Falsifier: a sample labelled post-hoc to fit a preferred law.
+
+## Dialectic
+
+- **Agreement:** no more temp campaigns as "progress"; no forcing
+  contracts proven by fencing internal-state prose; tree-sitter fold
+  waits for its trigger; the next law is gated, whatever it is.
+- **Disagreement:** where the mass is. Carmack suspects the census will
+  show most skipped are correctly out-of-scope (scoping/blob laws doing
+  their job) with a thin judgeable residue. Hiley expects a real
+  enfolded class worth one explication law. Data: the census settles it,
+  if labelled before the law is chosen.
+- **What settles it:** the partition itself, published with method.
+
+## Critique
+
+Both builder and physicist initially treated "skipped 1454" as one
+quantity. It is at least three: correctly out-of-scope claims,
+blob/undecomposed forms, and prose conditions awaiting explication.
+Spending on any one without the partition repeats the slice-3 mistake
+in reverse (law first, measurement after).
+
+## Decision
+
+Measure, ranked: **(1) skipped-cause census** over `crates/` — publish
+the partition by cause with denominators; only a class ≥10% (~145 docs)
+with a named general shape earns the next law, gated at ≥90% labelled
+precision. **(2) contract-yield census** — count judgeable docs and
+engaged pairs; proven 0 stands until a real consumer corpus exists.
+**Defer:** tree-sitter fold (trigger: third tree-sitter adapter or a
+fresh trial measuring net-negative); temp clusters (trigger: shape
+recurs in new code). **Losers recorded:** mechanical folding as a
+campaign goal; fencing internal-state docs to manufacture contract
+proofs; folding tree-sitter helpers against a measured +2-line trial.
+
+## Tasks
+
+- [ ] Skipped-cause census: partition the 1,454 by cause (out-of-scope,
+  blob, no-judgeable-form, other named), publish counts + method; pick
+  the largest lawful class or record the boundary.
+- [ ] Contract-yield census: judgeable docs / engaged pairs on
+  `crates/`; if ~0, record proven 0 as the corpus truth with its trigger.
+- [ ] Tree-sitter re-trial only on trigger (third adapter).
+
+## Falsifier
+
+No skipped class ≥10% admits a general explication law at ≥90% labelled
+precision (then 1,454 is the measured boundary, not a backlog); or the
+census itself cannot be reproduced from the published method (then it
+is anecdote and the decision reverts to hygiene only).
+
+## Sources
+
+`report ./crates` denominators and duplicate list (2026-12-08);
+`docs/brainstorming/2026-12-08-p7-aftermath.md` (slice-3 gate, trim
+after-measurement); tasks.md P7.1/P7.3 records; suites host 89/89,
+serve 46/46, cli bin 108; `../The_Undivided_universe.md:1035-1069`.
