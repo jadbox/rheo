@@ -1945,10 +1945,35 @@ mod tests {
     /// predicate law agrees it with against the cited body's returned
     /// predicate. Mutants (negated condition, subject swap) must not
     /// agree. Returns `(agreed, mutants_killed, mutants_total)`.
+    /// Flow-grounded agreement (P8.3 variant): the attested condition
+    /// consumes when a caller line states it — the caller's own guard
+    /// text mentions a content word of the condition *beyond* the fn
+    /// name itself. Fn-name mentions alone are coincidences (labelled
+    /// sample 2026-12-08: most grounded rows are name mentions).
+    fn flow_grounded(answer: &ClarificationAnswer, file: &Path, name: &str) -> bool {
+        let impact = removal_impact(file, name).unwrap_or_default();
+        let cond_words: Vec<String> = answer
+            .text
+            .to_ascii_lowercase()
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .map(str::to_string)
+            .filter(|word| word.len() >= 4 && word != &name.to_ascii_lowercase())
+            .collect();
+        impact.iter().filter(|cite| cite.kind == "call").any(|cite| {
+            // Strip the fn name call itself; remaining words must state
+            // part of the condition.
+            let line = cite.detail.to_ascii_lowercase();
+            cond_words
+                .iter()
+                .any(|word| line.contains(word.as_str()))
+        })
+    }
+
     fn clarification_consumes(
         answer: &ClarificationAnswer,
         text: &str,
         name: &str,
+        file: Option<&Path>,
     ) -> (bool, usize, usize) {
         let Some(forms) = verb_forms() else {
             return (false, 0, 0);
@@ -2046,7 +2071,8 @@ mod tests {
                 rheo_reason::contract::PredicateComparison::Agree
             ) && resolves(condition)
         };
-        let agreed = agrees(&answer.text);
+        let flow_agrees = file.is_some_and(|path| flow_grounded(answer, path, name));
+        let agreed = agrees(&answer.text) || (flow_agrees && resolves(&answer.text));
         let negated = format!("!({})", answer.text);
         let first_word = answer
             .text
@@ -2104,7 +2130,7 @@ mod tests {
             text: "cache is present".to_string(),
             provenance: "user_attested",
         };
-        let (aligned, killed, total) = clarification_consumes(&right, source, "ready");
+        let (aligned, killed, total) = clarification_consumes(&right, source, "ready", None);
         assert!(aligned, "attested condition must align with the body guard");
         assert_eq!(killed, total, "both mutants must die");
         // A wrong attestation (the live-session failure mode) consumes
@@ -2113,14 +2139,14 @@ mod tests {
             text: "when the prompt asks to apply the proposed edits".to_string(),
             ..right.clone()
         };
-        let (aligned, _, _) = clarification_consumes(&wrong, source, "ready");
+        let (aligned, _, _) = clarification_consumes(&wrong, source, "ready", None);
         assert!(!aligned, "a wrong attestation must not consume");
         // An unattested fragment still consumes nothing.
         let fragment = ClarificationAnswer {
             text: "the cache is warm and kindly".to_string(),
             ..right
         };
-        let (aligned, _, _) = clarification_consumes(&fragment, source, "ready");
+        let (aligned, _, _) = clarification_consumes(&fragment, source, "ready", None);
         assert!(!aligned);
     }
 
@@ -2172,7 +2198,7 @@ mod tests {
                     continue;
                 }
                 let (agreed, killed, total) =
-                    clarification_consumes(answer, text, &located.name);
+                    clarification_consumes(answer, text, &located.name, Some(&resolved));
                 eprintln!(
                     "CONSUME {} agreed={agreed} mutants={killed}/{total}",
                     answer.cite
