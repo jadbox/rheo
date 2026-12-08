@@ -740,7 +740,55 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let line = line.trim();
         !line.is_empty() && !line.starts_with("//")
     })?;
-    let tail = lines[tail_at].trim().trim_end_matches(';').trim();
+    // The tail may be a multi-line chain (`x\n .method()`) or a
+    // bracket-led literal followed by its chain: join continuation
+    // lines (starting with `.`) and lines following a line that ends
+    // with `[` or `,` inside an unterminated bracket, so the predicate
+    // reads as one expression. The tail index is then recomputed on
+    // the joined lines (joining shifts indices).
+    fn bracket_depth(text: &str) -> i32 {
+        text.chars().fold(0, |depth, ch| match ch {
+            '[' | '(' | '{' => depth + 1,
+            ']' | ')' | '}' => depth - 1,
+            _ => depth,
+        })
+    }
+    let mut joined: Vec<String> = Vec::new();
+    let mut depth = 0i32;
+    for line in &lines {
+        let trimmed = line.trim();
+        let continues = depth > 0 || trimmed.starts_with('.');
+        depth = (depth + bracket_depth(line)).max(0);
+        if continues
+            && let Some(last) = joined.last_mut()
+        {
+            let last: &mut String = last;
+            if !last.ends_with(' ') && !trimmed.starts_with('.') {
+                last.push(' ');
+            }
+            last.push_str(trimmed);
+        } else {
+            joined.push(line.to_string());
+        }
+    }
+    let lines: Vec<&str> = joined.iter().map(String::as_str).collect();
+    let tail_at = lines
+        .iter()
+        .rposition(|line| {
+            let line = line.trim();
+            !line.is_empty() && !line.starts_with("//")
+        })
+        .unwrap_or(0);
+    let tail_line = lines[tail_at].trim().trim_end_matches(';').trim();
+    // A final `return <expr>;` in a bool-returning body names the same
+    // predicate as a tail expression; only when it is the body's last
+    // non-empty line (early returns keep their guarded shape).
+    let tail = tail_line
+        .strip_prefix("return ")
+        .map(str::trim)
+        .unwrap_or(tail_line)
+        .trim_end_matches(';')
+        .trim();
     if tail
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
