@@ -26,12 +26,7 @@ pub fn pair_sum(pair: [i64; 2]) -> i64 {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-rebuild-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("lib.rs");
-    fs::write(&path, SOURCE).unwrap();
-    path
+    rheo_host::test_support::temp_crate(&format!("rebuild-{tag}"), &[("lib.rs", SOURCE)]).join("lib.rs")
 }
 
 fn rebuild(path: &Path, name: &str) -> (String, String, Option<i32>) {

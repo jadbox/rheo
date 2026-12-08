@@ -6,11 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-py-construct-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("a.py"), "def seed():\n    return 0\n").unwrap();
-    dir
+    rheo_host::test_support::temp_crate(&format!("pyconstruct-{tag}"), &[("a.py", "def seed():\n    return 0\n")])
 }
 
 #[test]

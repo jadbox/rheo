@@ -2,10 +2,7 @@ use std::fs;
 use std::process::Command;
 
 fn fixture(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-docs-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    rheo_host::test_support::temp_crate(&format!("docs-{tag}"), &[])
 }
 
 fn ask(dir: &std::path::Path, question: &str) -> std::process::Output {

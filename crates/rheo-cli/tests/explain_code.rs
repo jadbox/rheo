@@ -26,12 +26,7 @@ pub fn opaque(name: &str) -> usize {
 "#;
 
 fn fixture() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-explain-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("lib.rs");
-    fs::write(&path, SOURCE).unwrap();
-    path
+    rheo_host::test_support::temp_crate("explain", &[("lib.rs", SOURCE)]).join("lib.rs")
 }
 
 fn ask(path: &PathBuf, question: &str) -> (String, String, Option<i32>) {

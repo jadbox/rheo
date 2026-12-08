@@ -20,13 +20,14 @@ test("skipSpaces", () => {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-write-ts-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    fs::write(dir.join("src/lib.ts"), SOURCE).unwrap();
-    fs::write(dir.join("src/lib.test.ts"), TEST).unwrap();
-    dir
+    rheo_host::test_support::temp_crate(
+        &format!("write-ts-{tag}"),
+        &[
+            ("package.json", "{\"type\":\"module\"}\n"),
+            ("src/lib.ts", SOURCE),
+            ("src/lib.test.ts", TEST),
+        ],
+    )
 }
 
 #[test]

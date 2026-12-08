@@ -31,12 +31,7 @@ pub fn safe_but_documented(x: i64) -> i64 {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-contract-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("fixture dir");
-    let path = dir.join("contract.rs");
-    fs::write(&path, SOURCE).expect("source");
-    path
+    rheo_host::test_support::temp_crate(&format!("contract-{tag}"), &[("contract.rs", SOURCE)]).join("contract.rs")
 }
 
 fn explain(path: &std::path::Path, name: &str) -> (String, String, Option<i32>) {

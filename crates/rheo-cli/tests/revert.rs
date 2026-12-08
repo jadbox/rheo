@@ -31,17 +31,14 @@ mod tests {
 const FILTER: &str = "use crate::Note;\n\npub fn titles(notes: &[Note]) -> Vec<String> { notes.iter().map(|note| note.title.clone()).collect() }\n";
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-revert-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"notes\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    rheo_host::test_support::temp_crate(
+        &format!("revert-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("notes")),
+            ("src/lib.rs", LIB),
+            ("src/filter.rs", FILTER),
+        ],
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), LIB).unwrap();
-    fs::write(dir.join("src/filter.rs"), FILTER).unwrap();
-    dir
 }
 
 #[test]

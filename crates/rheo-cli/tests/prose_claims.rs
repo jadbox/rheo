@@ -34,12 +34,7 @@ fn require_lexicon() -> bool {
 }
 
 fn fixture(tag: &str, body: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-prose-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("fixture dir");
-    let path = dir.join("doc.md");
-    fs::write(&path, body).expect("fixture file");
-    path
+    rheo_host::test_support::temp_crate(&format!("prose-{tag}"), &[("doc.md", body)]).join("doc.md")
 }
 
 fn audit(path: &Path) -> (String, String, Option<i32>) {

@@ -9,20 +9,19 @@ fn bin() -> PathBuf {
 }
 
 fn temp_crate(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-code-apply-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"scratch\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    rheo_host::test_support::temp_crate(
+        &format!("code-apply-{tag}"),
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"scratch\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            (
+                "src/lib.rs",
+                "use std::collections::HashMap;\n\nfn dead_helper() {}\n\npub fn live() -> u32 {\n    1\n}\n",
+            ),
+        ],
     )
-    .unwrap();
-    fs::write(
-        dir.join("src/lib.rs"),
-        "use std::collections::HashMap;\n\nfn dead_helper() {}\n\npub fn live() -> u32 {\n    1\n}\n",
-    )
-    .unwrap();
-    dir
 }
 
 #[test]

@@ -23,12 +23,7 @@ fn wordnet_available() -> bool {
 }
 
 fn fixture(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-consistency-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("consistency dir");
-    let doc = dir.join("doc.txt");
-    fs::write(&doc, text).expect("doc");
-    doc
+    rheo_host::test_support::temp_crate(&format!("consistency-{name}"), &[("doc.txt", text)]).join("doc.txt")
 }
 
 fn ask(doc: &Path, question: &str) -> std::process::Output {

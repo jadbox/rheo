@@ -36,12 +36,7 @@ const STR: &str = "fn first_word(s: &String) -> &str {\n    &s[..]\n}\n";
 const LEN: &str = "fn first_word(s: &String) -> usize {\n    s.len()\n}\n";
 
 fn fixture(tag: &str, code: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-doc-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("fixture dir");
-    fs::write(dir.join("contract.md"), DOC).expect("doc");
-    fs::write(dir.join("lib.rs"), code).expect("code");
-    dir
+    rheo_host::test_support::temp_crate(&format!("doc-{tag}"), &[("contract.md", DOC), ("lib.rs", code)])
 }
 
 fn review(dir: &Path, lexicon: &Path, doc: &str, code: &str) -> (String, String, Option<i32>) {

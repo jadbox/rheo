@@ -35,12 +35,7 @@ export function opaque(text: string): number {
 "#;
 
 fn fixture() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-ts-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("math.ts");
-    fs::write(&path, SOURCE).unwrap();
-    path
+    rheo_host::test_support::temp_crate("ts-explain", &[("math.ts", SOURCE)]).join("math.ts")
 }
 
 fn ask(path: &PathBuf, question: &str) -> (String, String, Option<i32>) {

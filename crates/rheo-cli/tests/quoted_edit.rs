@@ -27,16 +27,13 @@ mod tests {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-quoted-edit-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(
-        dir.join("Cargo.toml"),
-        "[package]\nname = \"probe-quoted\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    rheo_host::test_support::temp_crate(
+        &format!("quoted-edit-{tag}"),
+        &[
+            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-quoted")),
+            ("src/lib.rs", SOURCE),
+        ],
     )
-    .unwrap();
-    fs::write(dir.join("src/lib.rs"), SOURCE).unwrap();
-    dir
 }
 
 #[test]
