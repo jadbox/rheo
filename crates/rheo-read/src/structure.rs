@@ -100,12 +100,12 @@ pub fn detect(text: &str) -> Vec<DocScope> {
 
 /// `Some((level, number))` when the line is a heading, never otherwise.
 fn heading(line: &str) -> Option<(String, String)> {
-    if line.len() < 5 || line.len() > 60 || line.ends_with('.') {
+    if line.len() < 5 || line.len() > 90 || line.ends_with('.') {
         return None;
     }
     let lower = line.to_lowercase();
     for level in ["chapter", "part", "book"] {
-        if !lower.starts_with(level) {
+        if line.len() > 60 || !lower.starts_with(level) {
             continue;
         }
         // Slice the original, not the lowercased line: the title's case is the
@@ -123,17 +123,22 @@ fn heading(line: &str) -> Option<(String, String)> {
         }
         return Some((level.to_string(), number.to_string()));
     }
-    // A dotted number at the start of a short line is a section heading.
+    // A dotted number at the start of a short line is a section heading,
+    // as is a plain number (`5.` or `5`) with a capitalised title — the
+    // contracts/specs shape (`5. Term.`).
     let token = line.split_whitespace().next()?;
+    let number = token.trim_end_matches('.');
+    let plain = !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit());
     let parts: Vec<&str> = token.split('.').collect();
-    if parts.len() < 2 || parts.iter().any(|part| part.parse::<u32>().is_err()) {
+    let dotted = parts.len() >= 2 && parts.iter().all(|part| part.parse::<u32>().is_ok());
+    if !plain && !dotted {
         return None;
     }
     let tail = line[token.len()..].trim_start();
     if !title_starts_capitalised(tail) {
         return None;
     }
-    Some(("section".to_string(), token.to_string()))
+    Some(("section".to_string(), number.to_string()))
 }
 
 /// A title after the number is capitalised or absent; a lowercase word is prose.

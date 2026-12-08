@@ -114,8 +114,11 @@ fn parse_cue(tokens: &[String], index: usize) -> Option<(Cue, usize)> {
             Some((cue, 2))
         }
         "section" => {
+            let value = value.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '.');
             if value.contains('.') && value.chars().any(|ch| ch.is_ascii_digit()) {
-                Some((Cue::Section(value.clone()), 2))
+                Some((Cue::Section(value.to_string()), 2))
+            } else if !value.is_empty() && value.chars().all(|ch| ch.is_ascii_digit()) {
+                Some((Cue::Section(value.to_string()), 2))
             } else {
                 None
             }

@@ -135,11 +135,19 @@ pub fn reply_with_plugins(
     if extracted.comparison && extracted.cues.len() == 2 {
         return comparison(question, &extracted, index, graph, wordnet);
     }
-    let requested = extracted
-        .cues
-        .iter()
-        .map(|cue| scope::resolve(cue, &index.structure))
-        .collect::<Result<Vec<_>, _>>()?;
+    // A section cue that resolves to nothing (wrapped text the heading
+    // recorder missed) drops quietly: the passage fallback's section
+    // bonus still finds the section's sentences. Other cue failures refuse.
+    let mut requested = Vec::new();
+    for cue in &extracted.cues {
+        match scope::resolve(cue, &index.structure) {
+            Ok(resolved) => requested.push(resolved),
+            Err(error) if matches!(cue, crate::scope::Cue::Section(_)) => {
+                let _ = error;
+            }
+            Err(error) => return Err(error),
+        }
+    }
     let from_question = if requested.is_empty() {
         None
     } else {
@@ -3599,6 +3607,63 @@ fn folded_sentences(
             built.push((page.number, sentence, folded, lower));
         }
     }
+    // Enumerated continuations (`(a) …`, `2. …`) belong to the sentence
+    // that governs them: joining same-page list items into their head
+    // sentence makes the whole enumeration citable as one passage.
+    let is_list_item = |sentence: &str| -> bool {
+        let trimmed = sentence.trim_start();
+        let bytes = trimmed.as_bytes();
+        (bytes.len() >= 3
+            && bytes[0] == b'('
+            && bytes[1].is_ascii_alphabetic()
+            && bytes[2] == b')')
+            || (trimmed
+                .split_whitespace()
+                .next()
+                .is_some_and(|token| {
+                    let token = token.trim_end_matches('.');
+                    !token.is_empty()
+                        && token.chars().all(|ch| ch.is_ascii_digit())
+                        && trimmed[token.len()..].starts_with('.')
+                }))
+    };
+    let mut merged: Vec<(usize, String, String, String)> = Vec::with_capacity(built.len());
+    for entry in built {
+        // A short heading-shaped predecessor (a numbered or title-case line
+        // of a few words) governs the sentence that follows it: they read
+        // as one passage. A numbered item joins only under an incomplete
+        // lead-in (ends `:` or `,`); a parenthesised item always joins.
+        let heading_like = |sentence: &str| -> bool {
+            let words: Vec<&str> = sentence.split_whitespace().collect();
+            !words.is_empty()
+                && words.len() <= 6
+                && (words[0].trim_end_matches('.').chars().all(|ch| ch.is_ascii_digit())
+                    && words[0].ends_with('.')
+                    || words
+                        .iter()
+                        .filter(|word| word.chars().next().is_some_and(|ch| ch.is_uppercase()))
+                        .count() * 2
+                        >= words.len())
+        };
+        let joins = merged.last().is_some_and(|(page, prev, _, _)| {
+            *page == entry.0
+                && (heading_like(prev)
+                    || (is_list_item(&entry.1)
+                        && (entry.1.trim_start().starts_with('(')
+                            || prev.trim_end().ends_with(':')
+                            || prev.trim_end().ends_with(','))))
+        });
+        if joins {
+            let last = merged.last_mut().expect("last");
+            last.1.push(' ');
+            last.1.push_str(entry.1.trim_start());
+            last.2 = fold_separators(&fold_apostrophes(&prose_part(&last.1)));
+            last.3 = last.2.to_lowercase();
+        } else {
+            merged.push(entry);
+        }
+    }
+    let built = merged;
     let arc = Arc::new(built);
     let mut guard = cache.lock().unwrap_or_else(|err| err.into_inner());
     if guard.len() >= 8 {
@@ -3637,6 +3702,31 @@ fn contains_duration(lower: &str) -> bool {
     false
 }
 
+/// Days since civil 1970-01-01 (Hinnant's algorithm): date arithmetic
+/// without a calendar dependency. Year is astronomical (year 0 exists).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = ((month + 9) % 12) as i64;
+    let doy = (153 * mp + 2) / 5 + day as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
 /// The first calendar date in a sentence (`March 4, 2029`), verbatim.
 fn sentence_date(sentence: &str) -> Option<String> {
     const MONTHS: &[&str] = &[
@@ -3670,6 +3760,95 @@ fn sentence_date(sentence: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The first calendar date in a sentence as `(year, month, day)`.
+fn sentence_date_parts(sentence: &str) -> Option<(i64, u32, u32)> {
+    const MONTHS: &[(bool, &str)] = &[
+        (true, "january"), (true, "february"), (true, "march"), (true, "april"),
+        (false, "may"), (true, "june"), (true, "july"), (true, "august"),
+        (true, "september"), (true, "october"), (true, "november"), (true, "december"),
+    ];
+    let lower = sentence.to_lowercase();
+    for (index, (long, name)) in MONTHS.iter().enumerate() {
+        let _ = long;
+        let Some(at) = lower.find(name) else { continue };
+        let rest = lower[at + name.len()..].trim_start();
+        let day_digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+        let Some(day) = day_digits.parse::<u32>().ok() else { continue };
+        let after = &rest[day_digits.len()..];
+        let Some(year_at) = after.find(|ch: char| ch.is_ascii_digit()) else { continue };
+        let year_digits: String = after[year_at..]
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit())
+            .collect();
+        if year_digits.len() == 4 {
+            if let Ok(year) = year_digits.parse::<i64>() {
+                return Some((year, (index + 1) as u32, day));
+            }
+        }
+    }
+    None
+}
+
+/// `anchor + duration` as an ISO date, when a sentence states the duration
+/// from an anchor (`three (3) years from the Effective Date`) and another
+/// sentence dates the anchor. Years/months shift the calendar fields;
+/// weeks/days shift the day count. `None` outside those shapes.
+fn inferred_end_date(document: &str, duration_sentence: &str) -> Option<String> {
+    let (value, unit) = sentence_duration(duration_sentence)?;
+    let amount: i64 = if value.chars().all(|ch| ch.is_ascii_digit()) {
+        value.parse().ok()?
+    } else {
+        match value.trim() {
+            "one" | "a" | "an" => 1,
+            "two" => 2,
+            "three" => 3,
+            "four" => 4,
+            "five" => 5,
+            "six" => 6,
+            "seven" => 7,
+            "eight" => 8,
+            "nine" => 9,
+            "ten" => 10,
+            "eleven" => 11,
+            "twelve" => 12,
+            "thirty" => 30,
+            "sixty" => 60,
+            "ninety" => 90,
+            _ => return None,
+        }
+    };
+    let anchor_words = ["effective", "start", "begin", "commence", "execution", "signing"];
+    let mut anchor = None;
+    for (page, sentence, _folded, folded_lower) in folded_sentences(document).iter() {
+        let _ = page;
+        if anchor_words.iter().any(|word| folded_lower.contains(word)) {
+            if let Some(parts) = sentence_date_parts(sentence) {
+                anchor = Some(parts);
+                break;
+            }
+        }
+    }
+    let (mut year, mut month, mut day) = anchor?;
+    match unit.as_str() {
+        "years" | "year" => year += amount,
+        "months" | "month" => {
+            let total = (year * 12 + (month as i64 - 1)) + amount;
+            year = total.div_euclid(12);
+            month = (total.rem_euclid(12) + 1) as u32;
+        }
+        "weeks" | "week" => {
+            let days = days_from_civil(year, month, day) + amount * 7;
+            (year, month, day) = civil_from_days(days);
+        }
+        "days" | "day" => {
+            let days = days_from_civil(year, month, day) + amount;
+            (year, month, day) = civil_from_days(days);
+        }
+        _ => return None,
+    }
+    Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
 /// The first duration in a sentence (`three (3) years`), as `value`+`unit`.
@@ -3748,6 +3927,37 @@ mod passage_fallback_tests {
     }
 
     #[test]
+    fn enumerated_lists_join_their_governing_sentence() {
+        let doc = "3. Exclusions. Confidential Information does not include information that:\n(a) is public; (b) was already known; or (c) is independently developed.";
+        let reply = passage_fallback(
+            "What are the exclusions from Confidential Information?",
+            doc,
+        )
+        .expect("fallback");
+        let text = format!("{reply}");
+        assert!(text.contains("Exclusions"), "{text}");
+        assert!(text.contains("(a)"), "{text}");
+        assert!(text.contains("(c)"), "{text}");
+    }
+
+    #[test]
+    fn when_the_obligation_ends_infers_the_end_date() {
+        let doc = "This Agreement is entered into as of March 4, 2026 (the \"Effective Date\"). The obligations apply for three (3) years from the Effective Date.";
+        let reply = passage_fallback(
+            "When does the confidentiality obligation end?",
+            doc,
+        )
+        .expect("fallback");
+        match reply.verdict {
+            Verdict::Measurement { value, unit, .. } => {
+                assert_eq!(value, "2029-03-04");
+                assert!(unit.contains("inferred"), "{unit}");
+            }
+            _other => panic!("expected inferred measurement"),
+        }
+    }
+
+    #[test]
     fn how_long_answers_a_span_attested_duration() {
         let doc = "The obligations in Section 2 apply for three (3) years from the\nEffective Date. This Agreement expires on March 4, 2029, unless terminated earlier.";
         let reply = passage_fallback(
@@ -3798,23 +4008,37 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     // Rarity weights: a stem occurring in one sentence (an `exclusions`
     // heading) outranks common question words (`confidential`) that occur
     // everywhere — distinct-count ties otherwise bury the defining line.
+    // Stem matching is token-prefix, not substring: `end` must not match
+    // inside `independently`, while `obligation` legitimately heads
+    // `obligations` and `govern` heads `governed`.
+    let stem_matches = |folded_lower: &str, stem: &str| {
+        folded_lower
+            .split_whitespace()
+            .any(|token| token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric()).starts_with(stem))
+    };
     let document_frequency: Vec<usize> = stems
         .iter()
         .map(|stem| {
             sentences
                 .iter()
-                .filter(|(_, _, _, folded_lower)| folded_lower.contains(stem.as_str()))
+                .filter(|(_, _, _, folded_lower)| stem_matches(folded_lower, stem))
                 .count()
         })
         .collect();
     let how_long = lower.contains("how long");
+    let section_number: Option<String> = {
+        let tokens: Vec<&str> = lower.split_whitespace().collect();
+        tokens.windows(2).find_map(|pair| {
+            (pair[0] == "section" && pair[1].chars().all(|ch| ch.is_ascii_digit())).then_some(pair[1].to_string())
+        })
+    };
     let mut scored: Vec<(i64, usize, usize, String, String)> = Vec::new();
     for (page, sentence, _folded, folded_lower) in sentences.iter() {
         let mut distinct = 0usize;
         let mut weighted: i64 = 0;
         let mut rarest: Option<(usize, String)> = None;
         for (index, stem) in stems.iter().enumerate() {
-            if folded_lower.contains(stem.as_str()) {
+            if stem_matches(folded_lower, stem) {
                 distinct += 1;
                 weighted += 1000 / (document_frequency[index] as i64 + 1);
                 // An agentive match (the stem as the sentence's subject)
@@ -3839,15 +4063,32 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 }
             }
         }
-        let duration = how_long && contains_duration(folded_lower);
+        // A quoted defined term (`("Purpose")`) locates its definition
+        // sentence; a numbered section reference locates its heading's.
+        let quoted_term = stems
+            .iter()
+            .any(|stem| folded_lower.contains(&format!("\"{stem}\"")));
+        let section_hit = section_number.as_ref().is_some_and(|number| {
+            folded_lower.contains(&format!("section {number}"))
+                || sentence.trim_start().starts_with(&format!("{number}."))
+                || sentence.trim_start().starts_with(&format!("{number} "))
+        });
+        let temporal = how_long || lower.starts_with("when ");
+        let duration = temporal && contains_duration(folded_lower);
         let rare_locator = rarest.as_ref().is_some_and(|(df, _)| *df <= 2);
         // A quoted defined term in the sentence (`("Acme")`, `("Party")`) is
         // a locator even at one matched word: definitions live there.
         let defined_term = folded_lower.contains('"');
         let signature = lower.contains("sign") && folded_lower.contains("/s/");
-        if distinct >= 2 || (duration && distinct >= 1) || rare_locator || (defined_term && distinct >= 1) || signature {
+        if distinct >= 2 || (duration && distinct >= 1) || rare_locator || (defined_term && distinct >= 1) || signature || section_hit {
             if signature {
                 weighted += 2000;
+            }
+            if quoted_term {
+                weighted += 1500;
+            }
+            if section_hit {
+                weighted += 3000;
             }
             if duration {
                 weighted += 2000;
@@ -3869,6 +4110,29 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     // sentence (conditions included) rides as the evidence.
     let when_question = lower.starts_with("when ");
     if when_question || how_long {
+        if when_question {
+            for (_, page, _, sentence, label) in &scored {
+                if sentence_date(sentence).is_none()
+                    && let Some(end) = inferred_end_date(document, sentence)
+                {
+                    let mut reply = Reply::new(
+                        question,
+                        Verdict::Measurement {
+                            subject: label.clone(),
+                            value: end,
+                            unit: "date (inferred: anchor + duration)".to_string(),
+                            page: *page,
+                            sentence: sentence.clone(),
+                        },
+                    );
+                    reply.notes.push(
+                        "inferred: the end date is computed from the stated duration and anchor date, not stated verbatim"
+                            .to_string(),
+                    );
+                    return Some(reply);
+                }
+            }
+        }
         for (_, page, _, sentence, label) in &scored {
             let found = if when_question {
                 sentence_date(sentence).map(|value| (value, "date".to_string()))

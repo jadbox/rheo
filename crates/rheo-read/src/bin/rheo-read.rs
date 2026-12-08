@@ -1226,6 +1226,24 @@ fn load_ask_document(
     })
 }
 
+/// Split a prompt into its interrogative sentences (each ending at `?`).
+/// Fragments without a question mark are context, not questions.
+fn split_interrogatives(question: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in question.chars() {
+        current.push(ch);
+        if ch == '?' {
+            let trimmed = current.trim().to_string();
+            if !trimmed.is_empty() {
+                out.push(trimmed);
+            }
+            current.clear();
+        }
+    }
+    out
+}
+
 fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
     let AskArgs {
         options,
@@ -1486,6 +1504,33 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         registry: &registry,
         roster: roster.as_ref(),
     };
+    // A multi-question prompt answers each interrogative in turn (text
+    // mode): the reader's own last-interrogative focus would otherwise
+    // silently drop every question but the last.
+    let sub_questions = split_interrogatives(&question);
+    if sub_questions.len() > 1 && !options.json_mode {
+        let mut code = ExitCode::SUCCESS;
+        for sub in &sub_questions {
+            match query::reply_with_plugins(sub, &context, scope.clone(), Some(&text)) {
+                Ok(mut reply) => {
+                    if let Some(profile) = support_profile.clone() {
+                        reply = reply.with_support_profile(profile);
+                    }
+                    reply.retry_support();
+                    if reply.verdict.status() != "answer" {
+                        code = ExitCode::from(1);
+                    }
+                    println!("{}", reply.to_string());
+                }
+                Err(message) => {
+                    code = ExitCode::from(1);
+                    println!("unknown: {message}");
+                }
+            }
+            println!();
+        }
+        return Ok(code);
+    }
     let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text))
     {
         Ok(reply) => reply,
