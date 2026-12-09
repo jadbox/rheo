@@ -227,3 +227,49 @@ fn term_quotes_the_term_and_says_it_is_not_an_inference() {
         "an absent term must not produce a view:\n{absent}"
     );
 }
+
+/// Claim: `--patterns --out` extracts clause patterns with page, pattern,
+/// subject, verb, object, and the sentence. Mutant (negation): a code-only
+/// document parses no clause.
+#[test]
+fn patterns_are_extracted_with_page_and_clause_columns() {
+    let (text, cache, dir) = fixture(
+        "patterns",
+        "The pump is off when the tank is full. The valve is open.\n",
+    );
+    let out = dir.join("patterns.tsv");
+    let mut command = reader();
+    command
+        .arg("--patterns")
+        .arg("--text")
+        .arg(&text)
+        .args(["--out"])
+        .arg(&out);
+    let (success, log) = run(command, &cache);
+    assert!(success, "patterns must succeed:\n{log}");
+    assert!(log.contains("parses=2"), "two clauses parse:\n{log}");
+    let tsv = std::fs::read_to_string(&out).expect("patterns file");
+    assert!(
+        tsv.contains("# page\tpattern\tsubject\tverb\tobject\tnegative\tsentence"),
+        "the header names every column:\n{tsv}"
+    );
+    assert!(tsv.contains("\tpump\tis\t"), "the clause is extracted:\n{tsv}");
+    // Mutant: code parses no clause.
+    let (code, cache2, dir2) = fixture("patterns-code", "```\nlet x = 1;\n```\n");
+    let out2 = dir2.join("patterns.tsv");
+    let mut command = reader();
+    command
+        .arg("--patterns")
+        .arg("--text")
+        .arg(&code)
+        .args(["--out"])
+        .arg(&out2);
+    let (_, code_log) = run(command, &cache2);
+    let code_tsv = std::fs::read_to_string(&out2).unwrap_or_default();
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&dir2).ok();
+    assert!(
+        code_log.contains("parses=0") && !code_tsv.contains("pump"),
+        "a code-only document parses no clause:\n{code_log}"
+    );
+}
