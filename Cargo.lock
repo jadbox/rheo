@@ -639,6 +639,7 @@ version = "0.1.0"
 dependencies = [
  "rheo-host",
  "rheo-reason",
+ "rheo-syntax",
  "tree-sitter",
  "tree-sitter-python",
 ]
@@ -690,6 +691,7 @@ version = "0.1.0"
 dependencies = [
  "rheo-host",
  "rheo-reason",
+ "rheo-syntax",
  "rheo-ts",
  "tree-sitter",
  "tree-sitter-rust",
@@ -731,6 +733,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-syntax"
+version = "0.1.0"
+dependencies = [
+ "tree-sitter",
+]
+
+[[package]]
 name = "rheo-tool"
 version = "0.1.0"
 dependencies = [
@@ -744,6 +753,7 @@ version = "0.1.0"
 dependencies = [
  "rheo-host",
  "rheo-reason",
+ "rheo-syntax",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-typescript",

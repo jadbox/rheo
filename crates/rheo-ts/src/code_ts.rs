@@ -503,16 +503,7 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<rheo_reason::adapter::B
     Err("not an accumulator, build loop, or group-by".to_string())
 }
 
-pub(crate) fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
-    let mut cursor = node.walk();
-    node.children(&mut cursor)
-        .filter(|child| child.is_named())
-        .collect()
-}
-
-pub(crate) fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
-    &source[node.byte_range()]
-}
+pub(crate) use rheo_syntax::{named_children, text};
 
 /// The engine's condition is the expression, not the `if` syntax's parentheses.
 fn strip_outer_parens(text: &str) -> &str {

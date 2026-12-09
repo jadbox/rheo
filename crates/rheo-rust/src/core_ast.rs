@@ -1289,16 +1289,7 @@ fn function_node<'t>(
     None
 }
 
-fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
-    let mut cursor = node.walk();
-    node.children(&mut cursor)
-        .filter(|child| child.is_named())
-        .collect()
-}
-
-fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
-    &source[node.byte_range()]
-}
+use rheo_syntax::{expression, named_children, text};
 
 fn operator(source: &str, node: tree_sitter::Node) -> String {
     node.child_by_field_name("operator")
@@ -1321,16 +1312,6 @@ fn identity(text: &str, want: &str) -> bool {
         && text[digits.len()..]
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
-/// A statement's expression: tree-sitter wraps a `for` and a call in an
-/// `expression_statement`; the mechanism is the inner expression.
-fn expression(node: tree_sitter::Node) -> tree_sitter::Node {
-    if node.kind() == "expression_statement" {
-        named_children(node).into_iter().next().unwrap_or(node)
-    } else {
-        node
-    }
 }
 
 fn let_binding(source: &str, node: tree_sitter::Node) -> Option<(String, String)> {

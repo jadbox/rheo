@@ -61,26 +61,7 @@ fn function_node<'t>(
     None
 }
 
-fn named_children(node: tree_sitter::Node) -> Vec<tree_sitter::Node> {
-    let mut cursor = node.walk();
-    node.children(&mut cursor)
-        .filter(|child| child.is_named())
-        .collect()
-}
-
-fn text<'a>(source: &'a str, node: tree_sitter::Node) -> &'a str {
-    &source[node.byte_range()]
-}
-
-/// A statement's expression: Python wraps an assignment or a call in an
-/// `expression_statement`; the mechanism is the inner node.
-fn expression(node: tree_sitter::Node) -> tree_sitter::Node {
-    if node.kind() == "expression_statement" {
-        named_children(node).into_iter().next().unwrap_or(node)
-    } else {
-        node
-    }
-}
+use rheo_syntax::{expression, named_children, text};
 
 fn binding(source: &str, node: tree_sitter::Node) -> Option<(String, String)> {
     let node = expression(node);
