@@ -1438,6 +1438,8 @@ fn parse_miss_cause(sentence: &str) -> CoverageCause {
 
 #[cfg(test)]
 mod cause_tests {
+    use super::*;
+
     #[test]
     fn a_heading_or_link_is_not_a_claim_shape() {
         assert_eq!(
