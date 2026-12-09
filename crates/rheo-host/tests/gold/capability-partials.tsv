@@ -1,0 +1,17 @@
+# Module capability claims: the partial (unsupported) partition, hand-labelled
+# 2026-12-08. Every supported claim (18) was hand-checked genuine; these nine
+# are the residue, each labelled with its cause. Labels:
+#   drift      = a documented surface absent from every source (genuine doc drift)
+#   prose      = vocabulary, a concept named only in prose, a code fragment,
+#                an external dependency, a decision id, or a historical file
+#   cross_crate= the surface exists, but in another crate than the section names
+# Columns: crate, cite, missing, label
+rheo-reason	whitepaper.md:210	Explain	prose
+rheo-read	whitepaper.md:576	supported	prose
+plugin-calc	whitepaper.md:732	--rebuild	drift
+rheo-py	whitepaper.md:1384	tree-sitter,0163	prose
+rheo-read	whitepaper.md (claims.tsv sentence)	claims.tsv	prose
+rheo-repair	whitepaper.md:4201	artifactChanges,--sarif	cross_crate
+rheo-repair	whitepaper.md:4204	r.Form	prose
+rheo-probability	whitepaper.md (SplitMix64 sentence)	SplitMix64	prose
+rheo-read	whitepaper.md:4231	supported	prose

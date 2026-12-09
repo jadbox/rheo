@@ -241,16 +241,22 @@ impl ScopedSurface {
     }
 }
 
-/// A short bold paragraph marker (`**Service.**`) is a section key; a
-/// long bold lead sentence is prose emphasis, not a marker.
-fn marker_of(line: &str) -> Option<String> {
-    let trimmed = line.trim();
-    if !(trimmed.starts_with("**") && trimmed.ends_with("**")) {
+/// A short leading bold run (`**Service.** …`) is a section marker for
+/// its paragraph, and any prose after it on the same line still belongs
+/// to that paragraph. A long bold lead sentence is prose emphasis, not a
+/// marker. Returns `(marker, remainder)`.
+fn marker_of(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix("**")?;
+    let close = rest.find("**")?;
+    let inner = rest[..close].trim().trim_end_matches('.');
+    if inner.is_empty() || inner.split_whitespace().count() > 3 {
         return None;
     }
-    let inner = trimmed.trim_matches('*').trim().trim_end_matches('.');
-    let words = inner.split_whitespace().count();
-    (!inner.is_empty() && words <= 3).then(|| inner.to_ascii_lowercase())
+    Some((
+        inner.to_ascii_lowercase(),
+        rest[close + 2..].trim_start().to_string(),
+    ))
 }
 
 fn binary_for_marker(marker: &str) -> Option<&'static str> {
@@ -324,12 +330,15 @@ pub fn scoped_surface(dir: &Path) -> ScopedSurface {
                 flush(&marker, &mut paragraph, &mut out);
                 continue;
             }
-            if let Some(found) = marker_of(line) {
-                flush(&marker, &mut paragraph, &mut out);
-                marker = Some(found);
-                // The marker line itself may carry prose after it; the
-                // marker term is not a claim of its own.
-                continue;
+            // The scoping ledger keeps the strict marker rule it was
+            // gated under: a marker line ends with `**`. A leading bold
+            // run with trailing prose scopes only the claim level.
+            if trimmed.len() >= 4 && trimmed.starts_with("**") && trimmed.ends_with("**") {
+                if let Some((found, _)) = marker_of(line) {
+                    flush(&marker, &mut paragraph, &mut out);
+                    marker = Some(found);
+                    continue;
+                }
             }
             paragraph.push_str(line);
             paragraph.push(' ');
@@ -466,13 +475,57 @@ fn normalize_surface(raw: &str) -> String {
     out
 }
 
-fn surface_found(span: &str, sources: &str) -> bool {
+/// Resolve one named surface in the crate it is about. Lawful kinds
+/// only: a flag literal, a command verb/flag, a function/type/module
+/// definition, a quoted literal, or a file that exists. No fuzzy match.
+fn surface_found(
+    span: &str,
+    crate_name: &str,
+    crates: &BTreeMap<String, String>,
+    dir: &Path,
+) -> bool {
     let span = span.trim();
     if span.len() < 3 {
         return false;
     }
-    // A usage line or value binding (`--flag=<v>`, `rheo read <file>`):
-    // only its leading token is a surface name. Leading, never recursive.
+    let in_crate = |name: &str| crates.get(name).map(String::as_str).unwrap_or_default();
+    let sources = in_crate(crate_name);
+    // A file reference (`synth_body.rs`, `AGENTS.md`, `Cargo.toml`):
+    // existence, checked at the repo root, a crate root, and corpora.
+    let extension = span.rsplit('.').next().unwrap_or_default();
+    if matches!(extension, "rs" | "md" | "toml" | "tsv" | "ts" | "py" | "json")
+        && !span.contains(' ')
+    {
+        let root = if dir.join("crates").is_dir() {
+            dir.join("crates")
+        } else {
+            dir.to_path_buf()
+        };
+        let repo = root.parent().unwrap_or(&root);
+        let places = vec![
+            dir.join(span),
+            root.join(crate_name).join("src").join(span),
+            root.join(crate_name).join(span),
+            repo.join(span),
+            repo.join("corpora").join(span),
+            repo.join("corpora/gold").join(span),
+        ];
+        return places.iter().any(|place| place.is_file());
+    }
+    // A crate path (`rheo-reason::support`): the module must be declared
+    // in the crate the path names.
+    if let Some((owner, module)) = span.split_once("::") {
+        let owner_crate = if crates.contains_key(owner) {
+            owner
+        } else {
+            crate_name
+        };
+        let name = module.rsplit("::").next().unwrap_or(module);
+        let owner_src = in_crate(owner_crate);
+        return owner_src.contains(&format!("mod {name};"))
+            || owner_src.contains(&format!("mod {name} "))
+            || owner_src.contains(&format!("fn {name}("));
+    }
     let head: &str = span
         .split(|ch: char| ch.is_whitespace() || ch == '=' || ch == '<')
         .next()
@@ -481,26 +534,62 @@ fn surface_found(span: &str, sources: &str) -> bool {
         return head.len() >= 4 && sources.contains(head);
     }
     if head.starts_with("rheo") {
-        // A binary or a command line: its verb (or first flag) must be a
-        // literal; a bare binary name must be a literal or a crate.
+        // A command line: the binary names the crate, and its verb or
+        // first flag must be a literal there (cross-crate by design:
+        // "`rheo-read --region`" resolves in rheo-read, not the claim's
+        // crate).
         let mut words = span.split_whitespace();
         let binary = words.next().unwrap_or(head);
+        let target = if crates.contains_key(binary) {
+            binary
+        } else {
+            crate_name
+        };
+        let target_src = in_crate(target);
         let verb = words.next().unwrap_or_default();
+        let verb = verb.split('=').next().unwrap_or(verb);
         if verb.starts_with("--") {
-            return sources.contains(verb);
+            return target_src.contains(verb);
         }
-        if binary.starts_with("rheo") && !verb.is_empty() {
-            return sources.contains(&format!("\"{verb}\""));
+        if !verb.is_empty() {
+            return target_src.contains(&format!("\"{verb}\""));
         }
-        return sources.contains(&format!("\"{head}\""));
+        return target_src.contains(&format!("\"{head}\""));
     }
     let normalized = normalize_surface(head);
     if normalized.len() < 3 {
         return false;
     }
+    // A PascalCase name is a type or a named concept: it resolves only
+    // against a definition form or a quoted literal, never a lowercase
+    // call (`Explain` is not `explain(`).
+    let pascal = head.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
+    if pascal {
+        // A type is a workspace symbol: it may be defined in an engine
+        // crate and used by the one the guide section names.
+        let workspace = crates.values().map(String::as_str).collect::<Vec<_>>();
+        let defined = |form: &str| {
+            workspace
+                .iter()
+                .any(|body| body.contains(&format!("{form} {head}")) || body.contains(&format!("\"{head}\"")))
+        };
+        return ["struct", "enum", "trait", "const", "type"]
+            .iter()
+            .any(|form| defined(form))
+            || workspace
+                .iter()
+                .any(|body| body.contains(&format!("{head} {{")) || body.contains(&format!("{head}(")));
+    }
     sources.contains(&format!("\"{normalized}\""))
         || sources.contains(&format!("fn {normalized}("))
         || sources.contains(&format!("{normalized}("))
+        // A type, module, trait, or constant the guide names by its own
+        // spelling (PascalCase stays PascalCase in source).
+        || sources.contains(&format!("struct {head}"))
+        || sources.contains(&format!("enum {head}"))
+        || sources.contains(&format!("trait {head}"))
+        || sources.contains(&format!("const {head}"))
+        || sources.contains(&format!("type {head}"))
 }
 
 /// The guide's module capability claims: sentences that name a crate,
@@ -508,7 +597,6 @@ fn surface_found(span: &str, sources: &str) -> bool {
 /// names), with every backticked surface resolved. Existence only.
 pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
     let guides = guides_of(dir);
-    let sources = sources_of(dir);
     let mut crates: BTreeMap<String, String> = BTreeMap::new();
     let root = if dir.join("crates").is_dir() {
         dir.join("crates")
@@ -548,14 +636,19 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
                 let named = crates
                     .keys()
                     .find(|name| lower.contains(&format!("`{name}`")) || lower.contains(&format!("{name} ")));
+                // The paragraph marker is the guide's own scoping key
+                // (the pack), so it outranks a crate merely named later
+                // in the sentence ("the service routes ... to `rheo-read`").
                 let scoped = marker.as_deref().and_then(binary_for_marker);
-                let Some(crate_name) = named.cloned().or_else(|| scoped.map(str::to_string))
+                let Some(crate_name) = scoped
+                    .map(str::to_string)
+                    .or_else(|| named.cloned())
                 else {
                     continue;
                 };
-                let Some(text) = crates.get(&crate_name) else {
+                if !crates.contains_key(&crate_name) {
                     continue;
-                };
+                }
                 let surfaces: Vec<(String, bool)> = backticked(&sentence)
                     .into_iter()
                     // A surface is a flag, a command line, or a single
@@ -567,7 +660,7 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
                             || bare.starts_with("rheo")
                             || (!bare.contains(char::is_whitespace) && !bare.contains('='))
                     })
-                    .filter(|span| !span.contains("://"))
+                    .filter(|span| !span.contains("://") && !span.starts_with("#["))
                     // The crate's own name is identity, not a surface;
                     // milestone/version ids and paths are not surfaces.
                     // A crate name is a cross-reference, not a surface;
@@ -593,14 +686,30 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
                         !milestone && !version
                     })
                     .map(|span| {
-                        let found = surface_found(&span, text);
+                        // Per-surface owner: the nearest crate named
+                        // before the span ("`world-plugin` owns
+                        // `civil_from_days`"), else the claim's crate.
+                        // Nearest crate named before the span — by
+                        // position, never by iteration order.
+                        let span_at = sentence.find(&span).unwrap_or(usize::MAX);
+                        let owner = crates
+                            .keys()
+                            .filter_map(|name| {
+                                let at = sentence
+                                    .find(&format!("`{name}`"))
+                                    .or_else(|| sentence.find(&format!("{name} ")))?;
+                                (at < span_at).then_some((at, name))
+                            })
+                            .max_by_key(|(at, _)| *at)
+                            .map(|(_, name)| name.clone())
+                            .unwrap_or_else(|| crate_name.clone());
+                        let found = surface_found(&span, &owner, &crates, dir);
                         (span, found)
                     })
                     .collect();
                 if surfaces.is_empty() {
                     continue;
                 }
-                let _ = &sources;
                 out.push(CapabilityClaim {
                     guide: guide.display().to_string(),
                     sentence: sentence.trim().chars().take(160).collect(),
@@ -629,9 +738,13 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
                 flush(&marker, &mut paragraph);
                 continue;
             }
-            if let Some(found) = marker_of(line) {
+            if let Some((found, remainder)) = marker_of(line) {
                 flush(&marker, &mut paragraph);
                 marker = Some(found);
+                if !remainder.is_empty() {
+                    paragraph.push_str(&remainder);
+                    paragraph.push(' ');
+                }
                 continue;
             }
             paragraph.push_str(line);

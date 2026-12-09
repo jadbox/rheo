@@ -413,16 +413,27 @@ fn capability_claim_census() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let claims = rheo_host::surface::capability_claims(&repo.join("crates"));
     let supported: Vec<_> = claims.iter().filter(|claim| claim.supported()).collect();
-    for claim in claims.iter().filter(|claim| !claim.supported()).take(10) {
+    for claim in claims.iter().filter(|claim| !claim.supported()) {
         let missing: Vec<&str> = claim
             .surfaces
             .iter()
             .filter(|(_, found)| !found)
             .map(|(span, _)| span.as_str())
             .collect();
+        // Cite the guide line: the sentence's first words locate it.
+        let line = std::fs::read_to_string(&claim.guide)
+            .ok()
+            .and_then(|raw| {
+                let needle: String = claim.sentence.chars().take(40).collect();
+                let at = raw.find(&needle)?;
+                Some(raw[..at].matches('\n').count() + 1)
+            })
+            .unwrap_or(0);
         eprintln!(
-            "MN5-PARTIAL crate={} missing={missing:?} sentence={:?}",
-            claim.crate_name, claim.sentence
+            "MN5-PARTIAL crate={} cite={}:{line} missing={missing:?} sentence={:?}",
+            claim.crate_name,
+            claim.guide.rsplit('/').next().unwrap_or(&claim.guide),
+            claim.sentence
         );
     }
     for claim in &supported {
@@ -440,4 +451,26 @@ fn capability_claim_census() {
         supported.len()
     );
     assert!(!claims.is_empty(), "expected module capability claims");
+}
+
+/// P8.00 slice 5 partition pin: every partial capability claim hand-labelled
+/// 2026-12-08. The residue is one genuine doc drift (`--rebuild`), one
+/// cross-crate code surface (`artifactChanges`/`--sarif` live in rheo-cli's
+/// SARIF reader), and seven prose-level names (vocabulary, concepts, a code
+/// fragment, an external dependency, a decision id, a historical file).
+#[test]
+fn capability_partial_partition_is_pinned() {
+    let gold = include_str!("gold/capability-partials.tsv");
+    let rows: Vec<Vec<&str>> = gold
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .map(|line| line.split('\t').collect())
+        .collect();
+    assert_eq!(rows.len(), 9, "{rows:?}");
+    let count = |label: &str| rows.iter().filter(|row| row[3] == label).count();
+    assert_eq!(count("drift"), 1, "{rows:?}");
+    assert_eq!(count("cross_crate"), 1, "{rows:?}");
+    assert_eq!(count("prose"), 7, "{rows:?}");
+    let drift = rows.iter().find(|row| row[3] == "drift").expect("drift row");
+    assert_eq!(drift[2], "--rebuild", "{drift:?}");
 }
