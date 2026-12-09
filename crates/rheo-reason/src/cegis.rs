@@ -910,6 +910,25 @@ fn implies(strong: GuardOp, a: &rheo_math::Exact, weak: GuardOp, b: &rheo_math::
     }
 }
 
+/// Does a literal value satisfy one guard, exactly? `None` when either side is
+/// not an exact number: a named constant has no value here, so the law refuses
+/// rather than comparing a guess.
+///
+/// One knowledge law for both directions: the math theory asks whether one
+/// guard implies another; a caller asks whether the value it passes satisfies
+/// the callee's guard.
+pub fn satisfies(value: &str, op: GuardOp, bound: &str) -> Option<bool> {
+    use GuardOp::{Ge, Gt, Le, Lt};
+    let value = parse_exact(value).ok()?;
+    let bound = parse_exact(bound).ok()?;
+    Some(match op {
+        Ge => value >= bound,
+        Gt => value > bound,
+        Le => value <= bound,
+        Lt => value < bound,
+    })
+}
+
 fn math_refusal(source: CoreIR, site: String, why: &str) -> Synthesis {
     Synthesis {
         proposal: Proposal {
@@ -1477,5 +1496,25 @@ mod tests {
             why: "the driver refused".to_string(),
         };
         assert!(apply_synthesis(&refused, Theory::Table).is_err());
+    }
+}
+
+#[cfg(test)]
+mod guard_satisfies_tests {
+    use super::*;
+
+    #[test]
+    fn a_value_satisfies_a_guard_exactly() {
+        // The fracture shape: the body guards `energy > 1.75`, the doc says
+        // `1.8`; a caller at 1.79 satisfies the body's guard and not the doc's.
+        assert_eq!(satisfies("1.79", GuardOp::Gt, "1.75"), Some(true));
+        assert_eq!(satisfies("1.79", GuardOp::Ge, "1.8"), Some(false));
+        // The boundary is exact, not approximate.
+        assert_eq!(satisfies("1", GuardOp::Le, "1"), Some(true));
+        assert_eq!(satisfies("1", GuardOp::Lt, "1"), Some(false));
+        // A decimal literal is an exact rational, so it compares exactly.
+        assert_eq!(satisfies("1.0/3.0", GuardOp::Lt, "1"), Some(true));
+        // A named bound is not a number: the law refuses rather than guesses.
+        assert_eq!(satisfies("1", GuardOp::Lt, "MAX_SIDE"), None);
     }
 }
