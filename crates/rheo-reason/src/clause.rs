@@ -307,6 +307,71 @@ pub fn schema_grounded(schema: Schema, line: &str) -> bool {
     }
 }
 
+/// The outcome verb a condition names, when it describes an *effect* rather
+/// than a test: `the ledger is rebuilt` -> `rebuild`, `the repair is
+/// attempted` -> `attempt`, `they disagree` -> `disagree`. A closed cue
+/// class; a condition outside it states no outcome.
+/// The base form of an English verb: regular suffixes via `stem`, and a
+/// small closed table for the irregular participles that name common effects.
+fn base_verb(word: &str) -> String {
+    const IRREGULAR: [(&str, &str); 10] = [
+        ("rebuilt", "rebuild"),
+        ("built", "build"),
+        ("written", "write"),
+        ("wrote", "write"),
+        ("made", "make"),
+        ("redone", "redo"),
+        ("dropped", "drop"),
+        ("merged", "merge"),
+        ("applied", "apply"),
+        ("retried", "retry"),
+    ];
+    let lower = word.to_ascii_lowercase();
+    for (form, base) in IRREGULAR {
+        if lower == form {
+            return base.to_string();
+        }
+    }
+    stem(&lower)
+}
+
+pub fn outcome_verb(condition: &str) -> Option<String> {
+    let lower = condition.to_ascii_lowercase();
+    const CUES: [&str; 12] = [
+        "is rebuilt", "is attempted", "is written", "is applied", "is retried",
+        "is refused", "is re-derived", "is rederived", "is merged", "is dropped",
+        "fails", "disagree",
+    ];
+    for cue in CUES {
+        if let Some(at) = lower.find(cue) {
+            let tail = &lower[at + cue.len()..];
+            let verb = cue.split_whitespace().last().unwrap_or(cue);
+            let appended: String = tail
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric())
+                .collect();
+            return Some(base_verb(&format!("{verb}{appended}")));
+        }
+    }
+    None
+}
+
+/// Effect grounding: an outcome claim grounds against an **effect** line
+/// that performs its verb (`ledger::rebuild(..)` for `the ledger is rebuilt`),
+/// with the same stance. A test line is not an effect.
+pub fn effect_grounded(doc: &Clause, lines: &[&str]) -> bool {
+    let Some(verb) = outcome_verb(&format!("{} {}", doc.subject, doc.predicate)) else {
+        return false;
+    };
+    lines.iter().any(|line| {
+        let body = from_body_line(line);
+        let stance_ok = doc.stance == body.stance;
+        stance_ok
+            && body.role != Role::Guard
+            && identifier_parts(line).iter().any(|part| part == &verb)
+    })
+}
+
 /// Relational grounding: the condition is grounded when **any** connected
 /// operation states the same schema or binds the same identifier — the
 /// caller's guard, the callee's roles, or the fn's own. One law over the
@@ -320,6 +385,9 @@ pub fn grounded_by_any(
     if let Some(schema) = schema
         && edge_lines.iter().any(|line| schema_grounded(schema, line))
     {
+        return true;
+    }
+    if effect_grounded(doc, edge_lines) {
         return true;
     }
     !binding_lines_with(doc, edge_lines, pack).is_empty()
@@ -466,6 +534,22 @@ mod tests {
     }
 
     #[test]
+    fn an_outcome_claim_grounds_against_the_effect_that_performs_it() {
+        let doc = from_condition("the ledger is rebuilt");
+        assert_eq!(outcome_verb("the ledger is rebuilt").as_deref(), Some("rebuild"));
+        let lines = ["ledger::rebuild(path)?;"];
+        assert!(grounded_by_any(&doc, &lines, &TermPack::default()));
+        // A test line is not the effect, and a negation is not the outcome.
+        assert!(!effect_grounded(&doc, &["if path.is_some() {"]));
+        let negated = from_condition("the ledger is not rebuilt");
+        assert!(!effect_grounded(&negated, &lines));
+        // An outcome outside the cue class states no effect.
+        let vague = from_condition("the ledger is blue");
+        assert!(outcome_verb("the ledger is blue").is_none());
+        assert!(!effect_grounded(&vague, &lines));
+    }
+
+    #[test]
     fn a_derivational_stem_meets_its_own_spelling() {
         assert_eq!(stem("supported"), "support");
         assert_eq!(stem("titles"), "title");
@@ -509,7 +593,6 @@ mod tests {
 
     #[test]
     fn a_subject_swap_dies() {
-        let doc = from_condition("the sources are provided");
         let swapped = from_condition("the ledger is provided");
         let guard = from_body_line("if sources.is_some() {");
         assert!(!corresponds(&swapped, &guard), "a shared identifier is required");
