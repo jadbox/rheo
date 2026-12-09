@@ -2256,6 +2256,40 @@ fn drifted_in(text: &str, file: &Path) -> Vec<String> {
 /// to the body by derivation; the diff is shown, never written here. This is
 /// the loop closure: body → contract → doc claim, after which the doc is
 /// checkable and the operation is judged in context.
+/// Replace the doc's return sentence with the derived one. The doc block is
+/// the located span; the cue line and its wrapped continuation are the
+/// sentence. This is the same write as the missing-contract repair, applied to
+/// a sentence that exists: one comparator, one writer.
+fn replace_return_line(
+    original: &str,
+    located: &rheo_read::contracts::LocatedFunction,
+    sentence: &str,
+) -> Option<String> {
+    let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
+    let start = located.doc_start_line;
+    let end = located.doc_end_line.min(lines.len().saturating_sub(1));
+    let cue = lines[start..=end].iter().position(|line| {
+        line.to_lowercase().contains("returns")
+    })? + start;
+    let indent: String = lines[cue]
+        .chars()
+        .take_while(|ch| ch.is_whitespace())
+        .collect();
+    let mut stop = cue;
+    while stop < end && !lines[stop].trim_end().ends_with('.') {
+        stop += 1;
+    }
+    for _ in cue..=stop {
+        lines.remove(cue);
+    }
+    lines.insert(cue, format!("{indent}/// {sentence}"));
+    let mut updated = lines.join("\n");
+    if original.ends_with('\n') {
+        updated.push('\n');
+    }
+    Some(updated)
+}
+
 fn derived_doc_insertions(file: &Path, original: &str) -> Vec<(usize, String, String)> {
     let mut additions = Vec::new();
     for located in rheo_read::contracts::located_in(file, original) {
@@ -2400,15 +2434,52 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
                 ));
             }
             Some(false) => {
-                // The doc disagrees: the drift writer rewrites the comment to
-                // the body's own law. It refuses when there is no drifting
-                // sentence, and the refusal is the report.
+                // The doc disagrees with the body's derived contract: rewrite
+                // its return sentence to that contract. One comparator, one
+                // writer — the same law the missing-contract repair uses.
                 if apply {
-                    match apply_code_fix(path, &located.name) {
-                        Ok(_) => report.repaired.push((located.name.clone(), RepairKind::DocSide)),
-                        Err(reason) => {
-                            report.refused.push((located.name.clone(), reason));
+                    match replace_return_line(&original, &located, &sentence) {
+                        Some(updated) => {
+                            std::fs::write(path, &updated)
+                                .map_err(|error| format!("{}: {error}", path.display()))?;
+                            // The write is accepted only when the sentence
+                            // now decides against the body.
+                            let reread = std::fs::read_to_string(path)
+                                .map_err(|error| format!("{}: {error}", path.display()))?;
+                            let doc = rheo_read::contracts::located_in(path, &reread)
+                                .into_iter()
+                                .find(|one| one.name == located.name)
+                                .map(|one| one.doc)
+                                .unwrap_or_default();
+                            // The oracle is the checker that counts: a repair
+                            // is accepted when the checker proves the pair,
+                            // not when the lighter comparator agrees.
+                            if matches!(
+                                rheo_reason::contract::check_in_file(
+                                    &doc,
+                                    &reread,
+                                    &located.name,
+                                    &located.doc_cite
+                                ),
+                                rheo_reason::contract::Verdict::Satisfied
+                            ) {
+                                report
+                                    .repaired
+                                    .push((located.name.clone(), RepairKind::DocSide));
+                            } else {
+                                std::fs::write(path, &original).map_err(|error| {
+                                    format!("{}: {error}", path.display())
+                                })?;
+                                report.refused.push((
+                                    located.name.clone(),
+                                    "rejected: the rewritten doc does not decide".to_string(),
+                                ));
+                            }
                         }
+                        None => report.refused.push((
+                            located.name.clone(),
+                            "no_operator: the doc block has no return sentence".to_string(),
+                        )),
                     }
                 } else {
                     report.candidates.push(located.name.clone());
@@ -3127,6 +3198,32 @@ mod tests {
             rheo_reason::contract::doc_matches_derived(doc, &text, "looks_like"),
             Some(true),
             "the cause is gone only when the doc decides"
+        );
+
+        // A doc that disagrees: `>= 3` stated, `>= 2` computed.
+        let wrong = dir.join("wrong.rs");
+        std::fs::write(
+            &wrong,
+            "/// Returns `true` when `count_numbers(lower) >= 3`.\npub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n",
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&wrong).unwrap();
+        let doc = &rheo_read::contracts::located_in(&wrong, &text)[0].doc;
+        assert_eq!(
+            rheo_reason::contract::doc_matches_derived(doc, &text, "looks_like"),
+            Some(false),
+            "the doc disagrees before the repair"
+        );
+        let report = heal_file(&wrong, true).expect("doc side");
+        assert_eq!(report.repaired.len(), 1, "{report:?}");
+        assert_eq!(report.repaired[0].1, RepairKind::DocSide);
+        let text = std::fs::read_to_string(&wrong).unwrap();
+        assert!(text.contains(">= 2"), "{text}");
+        let doc = &rheo_read::contracts::located_in(&wrong, &text)[0].doc;
+        assert_eq!(
+            rheo_reason::contract::doc_matches_derived(doc, &text, "looks_like"),
+            Some(true),
+            "the rewritten sentence decides"
         );
 
         // Mutant: a loop body states no readable contract, so no operator.
