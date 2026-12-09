@@ -7,6 +7,7 @@
 
 use rheo_host::docdrift::report;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
@@ -285,6 +286,19 @@ fn stance_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::W
     })
 }
 
+/// A caller's guard around the call site, as one line of flow context.
+fn caller_guard(file: &std::path::Path, line: usize, name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let start: usize = text.lines().take(line - 1).map(|l| l.len() + 1).sum();
+    let at = start + text[start..].find(name)?;
+    let guard = rheo_rust::core_ast::guard_span(&text, at)?;
+    let guard = guard.trim();
+    if guard.starts_with("let ") || guard.contains(';') {
+        return None;
+    }
+    Some(guard.to_string())
+}
+
 fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
     if roles.is_empty() {
         return false;
@@ -306,9 +320,118 @@ fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordne
 /// half's equivalent pairs only**, then measure the second half. This is the
 /// honest version of "author a lexicon": if a mapping derived from labels
 /// does not transfer, authoring at scale is a human/LLM task, not a rule.
+/// The compounding laws on the same gold: (1) paraphrase schemas over the
+/// fn's own roles, (2) relational grounding over own **and caller** guards.
+/// Per-law coverage is the compounding metric; caller-swap is the mutant
+/// that a purely relational grounding must die from.
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
-fn induced_lexicon_transfers_or_not() {
+fn compounding_laws_against_the_labels() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let drift = report(&root);
+    let graph = rheo_host::docdrift::operation_graph(&drift, &root, &[]);
+    let dict = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let pack = rheo_reason::clause::TermPack::default();
+    let mut texts: BTreeMap<std::path::PathBuf, String> = BTreeMap::new();
+    let (mut index, mut own_grounded, mut flow_grounded, mut own_only_equivalent) =
+        (0usize, 0usize, 0usize, 0usize);
+    let (mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize);
+    let (mut caller_swap_dead, mut neg_dead, mut swap_dead, mut mutant_total) =
+        (0usize, 0usize, 0usize, 0usize);
+    for doc in drift.candidate_docs() {
+        if index >= 60 {
+            break;
+        }
+        let Some((file, line)) = doc.cite.rsplit_once(':') else {
+            continue;
+        };
+        let resolved = root
+            .join(file.trim_start_matches("./crates/"))
+            .canonicalize()
+            .unwrap_or_else(|_| root.join(file.trim_start_matches("./crates/")));
+        let text = texts
+            .entry(resolved.clone())
+            .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default())
+            .clone();
+        let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+            .into_iter()
+            .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+        else {
+            continue;
+        };
+        let flat = located.doc.replace('\n', " ");
+        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
+            .iter()
+            .find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            })
+        else {
+            continue;
+        };
+        let own = guard_refusal_text(&text, &located.name);
+        let own_lines: Vec<&str> = own.lines().collect();
+        let clause = rheo_reason::clause::from_condition(&condition);
+        let grounded_own = rheo_reason::clause::grounded_by_any(&clause, &own_lines, &pack);
+        // Caller guards: the flow context for relational grounding.
+        let mut flow: Vec<&str> = own_lines.clone();
+        let mut caller_lines: Vec<String> = Vec::new();
+        if let Some(node) = graph.node_for_cite(&doc.cite) {
+            for caller in node.callers.iter().take(4) {
+                if let Some((cfile, cline)) = caller.cite.rsplit_once(':')
+                    && let Ok(cline) = cline.parse::<usize>()
+                    && let Some(guard) =
+                        caller_guard(Path::new(cfile), cline, &located.name)
+                {
+                    caller_lines.push(guard);
+                }
+            }
+        }
+        for caller in &caller_lines {
+            flow.push(caller);
+        }
+        let grounded_flow = rheo_reason::clause::grounded_by_any(&clause, &flow, &pack);
+        let truth = EQUIVALENT[index];
+        own_grounded += grounded_own as usize;
+        flow_grounded += grounded_flow as usize;
+        own_only_equivalent += (grounded_own && truth) as usize;
+        match (grounded_flow, truth) {
+            (true, true) => tp += 1,
+            (true, false) => fp += 1,
+            (false, true) => fn_ += 1,
+            (false, false) => tn += 1,
+        }
+        if grounded_flow {
+            mutant_total += 3;
+            let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
+            neg_dead += (!rheo_reason::clause::grounded_by_any(&negated, &flow, &pack)) as usize;
+            let stripped: String = condition
+                .split_whitespace()
+                .map(|word| if word.len() >= 4 { "zzz" } else { word })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let swapped = rheo_reason::clause::from_condition(&stripped);
+            swap_dead += (!rheo_reason::clause::grounded_by_any(&swapped, &flow, &pack)) as usize;
+            // Caller swap: drop the caller lines; a pair grounded only by
+            // flow must lose its grounding.
+            caller_swap_dead +=
+                (!rheo_reason::clause::grounded_by_any(&clause, &own_lines, &pack)) as usize;
+        }
+        index += 1;
+    }
+    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
+    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    eprintln!(
+        "COMPOUND pairs={index} equivalent={} own_grounded={own_grounded} flow_grounded={flow_grounded} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutants neg={neg_dead} swap={swap_dead} caller={caller_swap_dead} of {mutant_total}",
+        EQUIVALENT.iter().filter(|value| **value).count(),
+    );
+    let _ = own_only_equivalent;
+    assert_eq!(index, 60, "the gold must be the same 60 pairs");
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("crates");

@@ -202,6 +202,84 @@ fn condition_identifiers(clause: &Clause) -> std::collections::BTreeSet<String> 
         .collect()
 }
 
+/// A paraphrase schema: the grammatical form a condition takes, independent
+/// of any project's vocabulary. `X is provided` is a presence test,
+/// `X is silent` an absence test, `X has one` a non-emptiness test — the
+/// body states the same form with `is_some`/`is_none`/`!is_empty`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schema {
+    Presence,
+    Absence,
+    NonEmpty,
+}
+
+/// The schema a condition states, from its surface form only.
+pub fn schema_of(condition: &str) -> Option<Schema> {
+    let lower = condition.to_ascii_lowercase();
+    let has = |cue: &str| lower.contains(cue);
+    if has("has one") || has("has any") || has("has entries") || has("has a value") {
+        return Some(Schema::NonEmpty);
+    }
+    if has("silent") || has("missing") || has("absent") || has("empty") || has("not found") {
+        return Some(Schema::Absence);
+    }
+    // `is not present` is an absence, not a presence: the negation wins.
+    if has("not present") || has("not provided") || has("not supplied") {
+        return Some(Schema::Absence);
+    }
+    if has("provided") || has("present") || has("supplied") || has("given") || has("exists") {
+        return Some(Schema::Presence);
+    }
+    None
+}
+
+/// Whether a body line states the same schema. Only presence/absence tests
+/// count (`is_some`, `is_none`, emptiness, `None`/`Err` refusals); an effect
+/// that happens to contain the identifier is not a schema statement.
+pub fn schema_grounded(schema: Schema, line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let presence = lower.contains("is_some")
+        || lower.contains("contains_key")
+        || lower.contains("is_ok")
+        || lower.contains("get(")
+        || lower.contains("some(");
+    let absence = lower.contains("is_none")
+        || lower.contains("!contains_key")
+        || lower.contains("is_empty")
+        || lower.contains("return none")
+        || lower.contains("return err")
+        || lower.contains("none =>");
+    // `!toc.is_empty()` puts the binding between `!` and `is_empty`, so the
+    // negation is a property of the line, not of the adjacent tokens.
+    let non_empty = (lower.contains('!') && lower.contains("is_empty"))
+        || lower.contains("len() >")
+        || lower.contains("len() !=")
+        || lower.contains("not empty");
+    match schema {
+        Schema::Presence => presence && !absence,
+        Schema::Absence => absence && !((lower.contains('!') && lower.contains("is_empty")) || non_empty),
+        Schema::NonEmpty => non_empty,
+    }
+}
+
+/// Relational grounding: the condition is grounded when **any** connected
+/// operation states the same schema or binds the same identifier — the
+/// caller's guard, the callee's roles, or the fn's own. One law over the
+/// whole inquiry; the caller supplies the edge sets.
+pub fn grounded_by_any(
+    doc: &Clause,
+    edge_lines: &[&str],
+    pack: &TermPack,
+) -> bool {
+    let schema = schema_of(&format!("{} {}", doc.subject, doc.predicate));
+    if let Some(schema) = schema
+        && edge_lines.iter().any(|line| schema_grounded(schema, line))
+    {
+        return true;
+    }
+    !binding_lines_with(doc, edge_lines, pack).is_empty()
+}
+
 /// A declared term→symbol lexicon: the doc's domain word and the code
 /// identifiers that carry it. Data, not a guess: a term that is not declared
 /// maps nothing, and the coverage of a sample is published beside precision.
@@ -314,6 +392,24 @@ mod tests {
         // A negated condition binds neither affirmed test.
         let negated = from_condition("the sources are not provided");
         assert!(binding_lines(&negated, &lines).is_empty());
+    }
+
+    #[test]
+    fn a_paraphrase_schema_meets_the_same_form_in_code() {
+        let present = from_condition("the cache is present");
+        assert_eq!(schema_of("the cache is present"), Some(Schema::Presence));
+        assert!(grounded_by_any(&present, &["if cache.is_some() {"], &TermPack::default()));
+        let silent = from_condition("the ledger is silent");
+        assert_eq!(schema_of("the ledger is silent"), Some(Schema::Absence));
+        assert!(grounded_by_any(&silent, &["return None;"], &TermPack::default()));
+        let has_one = from_condition("the title has one");
+        assert_eq!(schema_of("the title has one"), Some(Schema::NonEmpty));
+        assert!(grounded_by_any(&has_one, &["if !toc.is_empty() {"], &TermPack::default()));
+        // Mutants: the negation flips the schema, and an effect is not a test.
+        let negated = from_condition("the cache is not present");
+        assert_eq!(schema_of("the cache is not present"), Some(Schema::Absence));
+        assert!(!grounded_by_any(&negated, &["if cache.is_some() {"], &TermPack::default()));
+        assert!(!grounded_by_any(&present, &["cache.insert(value);"], &TermPack::default()));
     }
 
     #[test]
