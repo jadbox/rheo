@@ -57,6 +57,9 @@ fn the_derived_contract_census() {
     let mut agrees = 0usize;
     let mut doc_swaps = 0usize;
     let mut body_swaps = 0usize;
+    let mut causes: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    let mut samples: Vec<String> = Vec::new();
     for path in rheo_read::contracts::rust_files(Path::new(&dir)) {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
@@ -64,10 +67,30 @@ fn the_derived_contract_census() {
         let located = rheo_read::contracts::located_in(&path, &source);
         for (index, one) in located.iter().enumerate() {
             documented += 1;
-            let Some(contract) = rheo_reason::contract::derived_contract(&source, &one.name) else {
-                continue;
+            let contract = match rheo_reason::contract::derived_contract_cause(&source, &one.name)
+            {
+                Ok(contract) => contract,
+                Err(cause) => {
+                    *causes.entry(cause).or_insert(0usize) += 1;
+                    continue;
+                }
             };
             derived += 1;
+            if samples.len() < 5 && rheo_reason::contract::doc_matches_derived(
+                &one.doc,
+                &source,
+                &one.name,
+            )
+            .is_none()
+            {
+                samples.push(format!(
+                    "{}:{} {} -> {}",
+                    path.display(),
+                    one.fn_cite.rsplit(':').next().unwrap_or("0"),
+                    one.name,
+                    rheo_reason::contract::derived_sentence(&contract)
+                ));
+            }
             let Some(verdict) =
                 rheo_reason::contract::doc_matches_derived(&one.doc, &source, &one.name)
             else {
@@ -99,5 +122,11 @@ fn the_derived_contract_census() {
     eprintln!(
         "BODY_CONTRACT dir={dir} documented={documented} derived={derived} decided={decided} agrees={agrees} doc_swap_survivors={doc_swaps} body_swap_survivors={body_swaps}"
     );
+    for (cause, count) in &causes {
+        eprintln!("  refused {cause}={count}");
+    }
+    for sample in &samples {
+        eprintln!("  spec {sample}");
+    }
     assert!(documented > 0, "the census read no documented operations");
 }

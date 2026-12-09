@@ -3006,23 +3006,93 @@ pub struct DerivedContract {
 /// Read the operation's own return law. `None` when the body states no single
 /// readable condition (a loop, a dispatch, several exits).
 pub fn derived_contract(source: &str, name: &str) -> Option<DerivedContract> {
+    derived_contract_cause(source, name).ok()
+}
+
+/// Why a body's contract was not derived: the denominator for widening this
+/// law. `ok` carries the contract; every other cause is a named refusal.
+pub fn derived_contract_cause(
+    source: &str,
+    name: &str,
+) -> Result<DerivedContract, &'static str> {
     let needle = format!("fn {name}");
-    let at = source.rfind(&needle)?;
-    let open = at + source[at..].find('{')?;
+    let Some(at) = source.rfind(&needle) else {
+        return Err("not_found");
+    };
+    let Some(open) = source[at..].find('{').map(|offset| at + offset) else {
+        return Err("not_found");
+    };
     let signature = &source[at..open];
     let kind = if signature.contains("-> Option<") {
         "option"
     } else if signature.contains("-> bool") {
         "predicate"
+    } else if signature.contains("-> Result<") {
+        "result"
     } else {
-        return None;
+        return Err("not_option_bool_or_result");
     };
-    let (condition, line) = body_return_predicate(source, name)?;
-    Some(DerivedContract {
-        kind,
-        condition,
-        line,
-    })
+    if let Some((condition, line)) = body_return_predicate(source, name) {
+        // A condition names a guard; the returned value is not a condition.
+        // `fn f() -> Option<T> { Some(expr) }` states no presence condition,
+        // and `fn f() -> Result<T, E> { Ok(expr) }` states no error condition.
+        // Without a `return None`/`return Err` guard the derived "condition" is
+        // just the value, so the contract is refused rather than published as
+        // a spec (measured: the samples read `Returns Ok when Ok(false)`).
+        let body = fn_signature_and_body(source, name)
+            .map(|(_, body)| body)
+            .unwrap_or_default();
+        // The reader builds an Option presence condition only in the
+        // negated-guard form (`!(g1) && !(g2)`); anything else is the tail
+        // value wearing a condition's name. `Result` has no guard reader yet,
+        // so a `Result` body always refuses rather than publishing `Ok(expr)`.
+        if kind == "result" {
+            return Err("result_reader_missing");
+        }
+        // The conjunction must *start* as a negated guard; `Some(format!("…"))`
+        // also contains `!(` (the macro), which is a value, not a condition.
+        let guard_form = condition.starts_with("!(")
+            && !condition.contains("Some(")
+            && !condition.contains("Ok(");
+        if kind == "option" && !guard_form {
+            return Err("value_is_not_a_condition");
+        }
+        if kind == "option" && !body.contains("return None") {
+            return Err("no_guard");
+        }
+        return Ok(DerivedContract {
+            kind,
+            condition,
+            line,
+        });
+    }
+    if kind == "result" {
+        return Err("result_no_readable_guard");
+    }
+    let body = fn_signature_and_body(source, name)
+        .map(|(_, body)| body)
+        .unwrap_or_default();
+    if body.contains("for ") || body.contains("while ") || body.contains("loop {") {
+        return Err("loop_body");
+    }
+    if body.contains("match ") {
+        return Err("match_body");
+    }
+    Err("no_readable_guard")
+}
+
+
+/// The derived contract as one doc-ready sentence: the spec an operation
+/// states about itself, for `ask`/report and for a doc-repair proposal. The
+/// condition is quoted, so a code-shaped predicate stays code-shaped.
+pub fn derived_sentence(contract: &DerivedContract) -> String {
+    let condition = contract.condition.trim();
+    match contract.kind {
+        "option" => format!("Returns the value when `{condition}`, or `None` otherwise."),
+        "predicate" => format!("Returns `true` when `{condition}`."),
+        "result" => format!("Returns `Ok` when `{condition}`."),
+        _ => format!("Returns a value when `{condition}`."),
+    }
 }
 
 /// Does the doc's stated facts agree with the body's derived condition? `None`
