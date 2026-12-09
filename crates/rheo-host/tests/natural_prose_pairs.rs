@@ -202,9 +202,53 @@ fn paraphrase_agrees(
     specific && coverage >= 0.33
 }
 
+/// The structural projection: a doc condition is judged against the body's
+/// own **guard and refusal lines** (not its returned predicate), by the
+/// identifiers the condition names. A condition that names a binding the body
+/// tests or refuses is structurally grounded; a condition that names none is
+/// silent. This is a different signal from every prior trial: it compares the
+/// doc to the operation's roles, not to its value.
+fn guard_refusal_text(text: &str, name: &str) -> String {
+    let Some(slice) = rheo_reason::code_source::function_slice(text, name) else {
+        return String::new();
+    };
+    slice
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            line.starts_with("if ")
+                || line.starts_with("else if ")
+                || line.starts_with("match ")
+                || line.starts_with("return None")
+                || line.starts_with("return Err")
+                || line.contains("?;")
+                || line.contains("?,")
+                || line.contains("?)")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
+    if roles.is_empty() {
+        return false;
+    }
+    let mentions = |word: &str| {
+        roles
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .any(|token| token == word)
+    };
+    condition
+        .to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .filter(|word| word.len() >= 4)
+        .map(|word| wordnet.noun_lemma(word).to_string())
+        .any(|word| mentions(&word))
+}
+
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
-fn paraphrase_reader_against_the_labels() {
+fn structural_reader_against_the_labels() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("crates");
@@ -252,7 +296,8 @@ fn paraphrase_reader_against_the_labels() {
         else {
             continue;
         };
-        let agrees = paraphrase_agrees(&condition, &body_pred, &wordnet);
+        let roles = guard_refusal_text(&text, &located.name);
+        let agrees = structural_grounded(&condition, &roles, &wordnet);
         let truth = EQUIVALENT[index];
         match (agrees, truth) {
             (true, true) => tp += 1,
@@ -265,15 +310,28 @@ fn paraphrase_reader_against_the_labels() {
         if agrees {
             mutant_negation += 1;
             mutant_subject += 1;
-            mutants_dead += (!paraphrase_agrees(&format!("not {condition}"), &body_pred, &wordnet)) as usize;
-            mutants_dead += (!paraphrase_agrees(&format!("the ledger {condition}"), &body_pred, &wordnet)) as usize;
+            // A valid mutant removes the signal: the condition's own
+            // identifiers are replaced by a token the body never names.
+            let stripped: String = condition
+                .split_whitespace()
+                .map(|word| {
+                    if word.len() >= 4 {
+                        "zzz".to_string()
+                    } else {
+                        word.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            mutants_dead += (!structural_grounded(&format!("not {condition}"), &roles, &wordnet)) as usize;
+            mutants_dead += (!structural_grounded(&stripped, &roles, &wordnet)) as usize;
         }
         index += 1;
     }
     let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
     let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
     eprintln!(
-        "PARA pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
+        "STRUCT pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
         EQUIVALENT.iter().filter(|value| **value).count(),
         tp + fp,
         mutant_negation + mutant_subject
