@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 
 crates=("$@")
 if [ ${#crates[@]} -eq 0 ]; then
-  crates=(glam-0.33.12 x11rb-protocol-0.13.2 bevy_ecs-0.20.1 time-0.3.55 bytes-1.12.1 clifford-0.3.0)
+  crates=(glam-0.33.12 x11rb-protocol-0.13.2 bevy_ecs-0.20.1 time-0.3.55 bytes-1.12.1 clifford-0.3.0 aho-corasick-1.1.4 itertools-0.14.0)
 fi
 
 out=$(mktemp)
