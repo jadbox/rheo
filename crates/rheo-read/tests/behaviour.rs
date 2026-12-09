@@ -159,3 +159,71 @@ fn an_answer_cites_a_page_and_an_absent_fact_abstains() {
         "an absent fact must not be cited as attested:\n{absent}"
     );
 }
+
+const RESUME: &str = "\
+=== page 1 ===
+=== line left=54 top=100 width=64 height=22 font=2 ===
+SKILLS
+=== line left=54 top=130 width=80 height=15 font=3 ===
+Rust
+=== line left=54 top=145 width=80 height=15 font=3 ===
+Go
+=== line left=326 top=100 width=100 height=22 font=2 ===
+EXPERIENCE
+=== line left=326 top=130 width=480 height=15 font=3 ===
+Built the platform.
+";
+
+/// Claim: `--region` answers with the matched region title, that region's
+/// own column lines, the page, and `[Observed]`. Mutant (subject swap): the
+/// other region's line must not appear in the answer.
+#[test]
+fn region_answers_with_its_column_and_page() {
+    let (text, cache, dir) = fixture("region", RESUME);
+    let mut command = reader();
+    command
+        .arg("--region")
+        .arg("--layout")
+        .arg(&text)
+        .args(["--question", "what are the skills?"]);
+    let (success, out) = run(command, &cache);
+    assert!(success, "region must succeed:\n{out}");
+    assert!(out.contains("region: SKILLS"), "{out}");
+    assert!(out.contains("Rust") && out.contains("Go"), "{out}");
+    assert!(out.contains("p1") && out.contains("[Observed]"), "{out}");
+    let mutant_survives = out.contains("Built the platform");
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(!mutant_survives, "the other column must not leak:\n{out}");
+}
+
+/// Claim: `--term` quotes the matched term with its region, page, and
+/// `[Observed]`, and says it is not an inference. Mutant (negation): an
+/// absent term yields no term view.
+#[test]
+fn term_quotes_the_term_and_says_it_is_not_an_inference() {
+    let (text, cache, dir) = fixture("term", RESUME);
+    let mut command = reader();
+    command
+        .arg("--term")
+        .arg("--layout")
+        .arg(&text)
+        .args(["--question", "where is rust?"]);
+    let (success, out) = run(command, &cache);
+    assert!(success, "term must succeed:\n{out}");
+    assert!(out.contains("term: rust"), "{out}");
+    assert!(out.contains("SKILLS") && out.contains("p1"), "{out}");
+    assert!(out.contains("[Observed]"), "{out}");
+    assert!(out.contains("not an inference"), "{out}");
+    let mut command = reader();
+    command
+        .arg("--term")
+        .arg("--layout")
+        .arg(&text)
+        .args(["--question", "where is cobalt?"]);
+    let (_, absent) = run(command, &cache);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        !absent.contains("term: cobalt"),
+        "an absent term must not produce a view:\n{absent}"
+    );
+}
