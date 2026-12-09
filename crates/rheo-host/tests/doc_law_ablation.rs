@@ -99,10 +99,12 @@ fn split_law(doc: &str) -> (String, String) {
     (doc.to_string(), String::new())
 }
 
-/// The body of `fn name`, by brace matching.
-fn body_of(lines: &[&str], name: &str) -> Option<(String, usize)> {
+/// The body of `fn name` at or after line `from`, by brace matching. A name
+/// may occur in several impls; the documented definition is the one after the
+/// doc block, which is the reader's own rule.
+fn body_of_from(lines: &[&str], name: &str, from: usize) -> Option<(String, usize)> {
     let needle = format!("fn {name}");
-    for (at, line) in lines.iter().enumerate() {
+    for (at, line) in lines.iter().enumerate().skip(from) {
         let Some(_) = line.find(&needle) else {
             continue;
         };
@@ -121,6 +123,11 @@ fn body_of(lines: &[&str], name: &str) -> Option<(String, usize)> {
         return Some((lines[at..=end].join("\n"), at));
     }
     None
+}
+
+/// The first definition of `name` anywhere (a callee may precede its caller).
+fn body_of(lines: &[&str], name: &str) -> Option<(String, usize)> {
+    body_of_from(lines, name, 0)
 }
 
 /// Type-scoped vocabulary: a field's or variant's doc sentence defines the
@@ -299,7 +306,12 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();
-        let Some((local, at)) = body_of(&lines, function) else {
+        let doc_line = cite
+            .rsplit_once(':')
+            .and_then(|(_, line)| line.parse::<usize>().ok())
+            .unwrap_or(1)
+            .saturating_sub(1);
+        let Some((local, at)) = body_of_from(&lines, function, doc_line) else {
             continue;
         };
         let callee = first_callee(&lines, &local, function);
@@ -353,11 +365,12 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
         let doc_expr = if condition.is_empty() { value } else { condition };
         let mut c4 = false;
         let mut c4_survives = false;
-        if let Some(body_expr) = body_predicate(&unfolded) {
-            c4 = matches!(
-                rheo_reason::contract::compare_predicates(&doc_expr, &body_expr, &|_| false),
-                rheo_reason::contract::PredicateComparison::Agree
-            );
+        if let Some(body_expr) = body_predicate(&local) {
+            let verdict = rheo_reason::contract::compare_predicates(&doc_expr, &body_expr, &|_| false);
+            if std::env::var("RHEO_DEBUG_C4").is_ok() {
+                eprintln!("C4ROW {function}: doc={doc_expr:?} body={body_expr:?} => {verdict:?}");
+            }
+            c4 = matches!(verdict, rheo_reason::contract::PredicateComparison::Agree);
             if c4 {
                 if let Some(next_expr) = body_predicate(&next) {
                     c4_survives = matches!(
