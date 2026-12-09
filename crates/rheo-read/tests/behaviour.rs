@@ -312,3 +312,41 @@ fn rename_substitutes_in_memory_and_refuses_an_absent_term() {
     assert!(!absent_success, "an absent term must refuse:\n{absent}");
     assert!(absent.contains("does not occur in the text"), "{absent}");
 }
+
+/// Claim: `--compact` reports its phases under `RHEO_PROFILE=1` — index,
+/// graph, entailments, and the render/condense path. Mutant (negation):
+/// without the variable no phase line is printed.
+#[test]
+fn compact_profiles_its_phases_only_under_the_variable() {
+    let (text, cache, dir) = fixture(
+        "profile",
+        "The pump is off when the tank is full. The valve is open.\n",
+    );
+    let mut command = reader();
+    command
+        .arg("--compact")
+        .arg("--text")
+        .arg(&text)
+        .arg("--wordnet")
+        .arg(wordnet())
+        .env("RHEO_PROFILE", "1");
+    let (success, profiled) = run(command, &cache);
+    assert!(success, "compact must succeed:\n{profiled}");
+    for phase in ["profile index:", "profile graph:", "profile entailments:", "profile render/condense:"] {
+        assert!(profiled.contains(phase), "phase `{phase}` is reported:\n{profiled}");
+    }
+    let mut command = reader();
+    command
+        .arg("--compact")
+        .arg("--text")
+        .arg(&text)
+        .arg("--wordnet")
+        .arg(wordnet())
+        .env_remove("RHEO_PROFILE");
+    let (_, quiet) = run(command, &cache);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        !quiet.contains("profile index:"),
+        "without the variable no phase is reported:\n{quiet}"
+    );
+}
