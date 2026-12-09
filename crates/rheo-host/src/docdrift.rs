@@ -279,6 +279,32 @@ impl OperationGraph {
             .count()
     }
 
+    /// Proved operations that are not judged: `(file::name, callers,
+    /// configuration, exact)`. A diagnostic, not a metric: it names the
+    /// context that is missing.
+    pub fn unjudged_proved(&self, limit: usize) -> Vec<(String, usize, usize, bool)> {
+        self.operations
+            .iter()
+            .filter(|op| {
+                let proved = op
+                    .contract
+                    .as_ref()
+                    .is_some_and(|contract| contract.verdict == "proved" && contract.law != "echo");
+                let judged = op.edges_exact && !op.callers.is_empty() && !op.tests.is_empty();
+                proved && !judged && op.configuration.is_none()
+            })
+            .take(limit)
+            .map(|op| {
+                (
+                    format!("{}::{}", op.file, op.name),
+                    op.callers.len(),
+                    op.tests.len(),
+                    op.edges_exact,
+                )
+            })
+            .collect()
+    }
+
     /// The configurations the host does not build, with their operation
     /// counts: `wasm32 6, avx2 3, …`. The denominator is the graph's, not a
     /// sample.

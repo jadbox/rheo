@@ -720,6 +720,23 @@ fn report(dir: &Path) -> Result<(), String> {
                     graph.judged_in_context() as f64 * 100.0 / graph.fn_operations() as f64
                 },
             );
+            if std::env::var_os("RHEO_DEBUG_CONTEXT").is_some() {
+                for node in graph.unjudged_proved(12) {
+                    println!(
+                        "      unjudged {} · callers {} · tests {} · exact {}",
+                        node.0, node.1, node.2, node.3
+                    );
+                }
+            }
+            if !graph.unjudged_proved(usize::MAX).is_empty() {
+                let unjudged = graph.unjudged_proved(usize::MAX);
+                let no_test = unjudged.iter().filter(|row| row.1 > 0 && row.2 == 0).count();
+                println!(
+                    "  unjudged-proved {} ({} have exact callers and no naming test; the rest lack a caller)",
+                    unjudged.len(),
+                    no_test
+                );
+            }
             if graph.configured_in_context() > 0 {
                 let configurations = graph
                     .configurations()
