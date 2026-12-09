@@ -87,7 +87,7 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
   erased-binding and call-argument laws) landed with the real site as the
   regression and a measured red-before; proposals on `docdrift.rs` 3 → 2. The
   two survivors have no covering test, so nothing was written.
-- [x] **P10.5 Two searches, one cache.** Name both families instead of expecting one: *Closed 2026-12-09:* the ranking exists (`ReductionReceipt.delta_r_dist_bps`, `sketch_scan`), and the measured denominator is the tree-wide stream: 286 files → **139 proposals · 0 certified · 99 law-witnessed · 40 peephole · 17 refused**, 2.5% of 5,501 bodies. No candidate cleared the gate; trigger: a certified candidate.
+- [x] **P10.5 Two searches, one cache.** Name both families instead of expecting one: *Closed 2026-12-09:* the ranking exists (`ReductionReceipt.delta_r_dist_bps`, `sketch_scan`), and the measured denominator is the tree-wide stream: 286 files → **139 proposals · 0 certified · 99 law-witnessed · 40 peephole · 17 refused**, 2.5% of 5,501 bodies. No candidate cleared the gate; trigger: a certified candidate. *Preview collected 2026-12-09 (exit 0):* 290 files, 34 with proposals → **141 proposals · 0 certified · 101 law-witnessed · 40 peephole · 17 refused · 5 without a covering test** (prior 139/0/99/40/17 over 33 files): +2 law-witnessed, +1 file, 0 certified.
   (a) *equivalence reduction* (one term → Pareto-minimal term, `cegis::Synthesis`);
   (b) *cross-artifact factoring* (N artifacts → one law + table, `ReductionReceipt` with
   `delta_r_dist_bps`). Both rank by `saving × matched census population`.
