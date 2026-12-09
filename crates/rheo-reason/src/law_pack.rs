@@ -69,6 +69,19 @@ impl LawPack {
         Self { laws }
     }
 
+    /// The offline build: the shipped laws with their reach set from a
+    /// measurement of a named corpus. An unknown law name refuses.
+    pub fn with_reach(reach: &[(&str, usize)]) -> Result<Self, String> {
+        let mut pack = Self::builtin();
+        for (name, value) in reach {
+            let Some(law) = pack.laws.iter_mut().find(|law| law.name == *name) else {
+                return Err(format!("{name} is not a shipped law"));
+            };
+            law.reach = *value;
+        }
+        Ok(pack)
+    }
+
     /// FNV-1a 64 over the rendered body: the digest a caller pins.
     pub fn digest(&self) -> u64 {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -188,6 +201,18 @@ mod tests {
         let tampered = lines.join("\n");
         let error = LawPack::parse(&tampered).expect_err("tamper refuses");
         assert!(error.contains("digest"), "{error}");
+    }
+
+    #[test]
+    fn the_offline_build_sets_reach_and_changes_the_digest() {
+        let base = LawPack::builtin();
+        let built = LawPack::with_reach(&[("condition-organ", 64), ("panic-fragment", 1331)])
+            .expect("a shipped law");
+        let organ = built.laws.iter().find(|law| law.name == "condition-organ").unwrap();
+        assert_eq!(organ.reach, 64);
+        assert_ne!(built.digest(), base.digest(), "reach is part of the digest");
+        assert_eq!(LawPack::parse(&built.render()).expect("round trip"), built);
+        assert!(LawPack::with_reach(&[("no-such-law", 1)]).is_err());
     }
 
     #[test]
