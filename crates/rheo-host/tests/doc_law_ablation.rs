@@ -297,6 +297,7 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
         Cell { name: "C2 unfold", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C4 engine compare", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C5 bidirectional", true_positives: 0, false_agreements: 0, survivors: 0 },
     ];
     for (cite, function, doc, _class) in rows {
         let Some(path) = resolve(cite) else {
@@ -362,7 +363,7 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
         // condition parses to no predicate, so `Incomparable` is the expected
         // outcome for it — the cell measures the law, not a strawman.
         let (value, condition) = split_law(doc);
-        let doc_expr = if condition.is_empty() { value } else { condition };
+        let doc_expr = if condition.is_empty() { value.clone() } else { condition.clone() };
         let mut c4 = false;
         let mut c4_survives = false;
         if let Some(body_expr) = body_predicate(&local) {
@@ -380,7 +381,8 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
                 }
             }
         }
-        let cell = cells.last_mut().expect("C4 cell");
+        let c4_index = cells.len() - 2;
+        let cell = &mut cells[c4_index];
         if c4 {
             if agree_expected {
                 cell.true_positives += 1;
@@ -391,8 +393,51 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
                 cell.survivors += 1;
             }
         }
+        // C5: the bidirectional condition facts. An `Err`-valued doc is judged
+        // against the body's `return Err` guard, not its tail.
+        let wants_err = value.to_lowercase().contains("err");
+        let c5_doc = if condition.is_empty() { value.clone() } else { condition.clone() };
+        let body_cond = body_condition(&local, wants_err);
+        let c5 = body_cond
+            .as_deref()
+            .is_some_and(|body_cond| agree_c5(&c5_doc, body_cond));
+        let mut c5_survives = false;
+        if c5 {
+            let next_cond = body_condition(&next, wants_err);
+            c5_survives = next_cond
+                .as_deref()
+                .is_some_and(|body_cond| agree_c5(&c5_doc, body_cond));
+        }
+        let cell = cells.last_mut().expect("C5 cell");
+        if c5 {
+            if agree_expected {
+                cell.true_positives += 1;
+            } else {
+                cell.false_agreements += 1;
+            }
+            if c5_survives {
+                cell.survivors += 1;
+            }
+        }
     }
     cells
+}
+
+/// The body's condition: the `return Err` guard for an `Err`-valued doc, else
+/// the returned expression.
+fn body_condition(body: &str, wants_err: bool) -> Option<String> {
+    if wants_err {
+        let lines: Vec<&str> = body.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("if ")
+                && lines[at..].iter().take(6).any(|line| line.contains("return Err"))
+            {
+                return Some(rest.trim_end_matches('{').trim().to_string());
+            }
+        }
+    }
+    body_predicate(body)
 }
 
 /// The body's returned expression: the last line before the closing brace.
@@ -516,4 +561,177 @@ fn the_rustdoc_ablation_records_its_decision() {
         passes, RUSTDOC_PASSES,
         "the rustdoc decision changed; record it in RUSTDOC_PASSES and tasks.md"
     );
+}
+
+// ---------------------------------------------------------------------------
+// C5: the bidirectional doc-condition parser.
+//
+// The doc's condition is prose; the body's is code. Each side is normalized to
+// the same four facts — quantifier, predicate methods, comparison, bound — and
+// the two fact sets are compared. This is the organ the C4 matrix isolated:
+// `any elements are NaN` and `x.is_nan() || y.is_nan()` are one fact
+// (Any, {is_nan}, -, -); `all elements are finite` and
+// `x.is_finite() && y.is_finite()` are (All, {is_finite}, -, -);
+// `less than or equal to max_abs_diff` and `…cmple(max_abs_diff).all()` are
+// (-, -, <=, max_abs_diff).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quant {
+    Plain,
+    Any,
+    All,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Condition {
+    quant: Quant,
+    methods: std::collections::BTreeSet<String>,
+    compare: Option<(&'static str, String)>,
+}
+
+fn identifier(token: &str) -> String {
+    token
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect()
+}
+
+/// The doc side: a prose condition to (quantifier, methods, comparison).
+fn doc_facts(text: &str) -> Condition {
+    let lower = text.to_lowercase().replace('`', "");
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let quant = if words.iter().any(|word| *word == "any" || *word == "some") {
+        Quant::Any
+    } else if words.iter().any(|word| *word == "all" || *word == "every") {
+        Quant::All
+    } else {
+        Quant::Plain
+    };
+    // `any/all elements are X` names the predicate `is_X`.
+    let mut methods = std::collections::BTreeSet::new();
+    if let Some(rest) = lower.split("elements are ").nth(1) {
+        let adjective = identifier(rest.split_whitespace().next().unwrap_or(""));
+        if !adjective.is_empty() {
+            methods.insert(format!("is_{adjective}"));
+        }
+    }
+    // A comparison phrase is the operator; the last identifier is the bound.
+    let compare = [
+        ("less than or equal to", "<="),
+        ("greater than or equal to", ">="),
+        ("not equal to", "!="),
+        ("less than", "<"),
+        ("greater than", ">"),
+        ("equal to", "=="),
+        ("of ", "=="),
+    ]
+    .iter()
+    .find_map(|(phrase, op)| {
+        lower.split_once(phrase).map(|(_, rest)| {
+            let bound = rest
+                .split_whitespace()
+                .map(identifier)
+                .filter(|word| !word.is_empty())
+                .next_back()
+                .unwrap_or_default();
+            (*op, bound)
+        })
+    });
+    Condition { quant, methods, compare }
+}
+
+/// Method comparisons (`cmple`) are the operator they spell.
+fn op_of_call(name: &str) -> Option<&'static str> {
+    match name {
+        "cmple" => Some("<="),
+        "cmpge" => Some(">="),
+        "cmplt" => Some("<"),
+        "cmpgt" => Some(">"),
+        "cmpeq" => Some("=="),
+        "cmpne" => Some("!="),
+        _ => None,
+    }
+}
+
+/// The body side: an expression (or an `Err` guard) to the same facts.
+fn body_facts(expr: &str) -> Condition {
+    let quant = if expr.contains("||") || expr.contains(".any()") {
+        Quant::Any
+    } else if expr.contains("&&") || expr.contains(".all()") {
+        Quant::All
+    } else {
+        Quant::Plain
+    };
+    let mut methods = std::collections::BTreeSet::new();
+    let mut compare = None;
+    let bytes = expr.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            let name = &expr[start..index];
+            if expr.as_bytes().get(index) == Some(&b'(') {
+                if let Some(op) = op_of_call(name) {
+                    // `cmple(bound)` -> (op, bound).
+                    let close = expr[index..].find(')').map(|at| index + at);
+                    if let Some(close) = close {
+                        let argument = expr[index + 1..close].trim();
+                        let bound = argument
+                            .rsplit(['(', ':', ' '])
+                            .next()
+                            .map(identifier)
+                            .unwrap_or_default();
+                        compare = Some((op, bound));
+                    }
+                } else if name.starts_with("is_") {
+                    methods.insert(name.to_string());
+                }
+            }
+            continue;
+        }
+        // A literal comparison in the body: `a <= b`.
+        let rest = &expr[index..];
+        for (symbol, op) in [("<=", "<="), (">=", ">="), ("==", "=="), ("!=", "!="), ("<", "<"), (">", ">")] {
+            if rest.starts_with(symbol) {
+                let tail = &rest[symbol.len()..];
+                let bound = tail
+                    .trim_start_matches(|ch: char| ch.is_whitespace() || ch == '&')
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.'))
+                    .next()
+                    .map(|word| word.rsplit('.').next().unwrap_or(word))
+                    .map(identifier)
+                    .unwrap_or_default();
+                compare = Some((op, bound));
+                index += symbol.len();
+                break;
+            }
+        }
+        index += 1;
+    }
+    Condition { quant, methods, compare }
+}
+
+/// The facts agree: the quantifier matches (a plain doc accepts either), the
+/// doc's methods are the body's, and a stated comparison matches.
+fn agree_c5(doc: &str, body: &str) -> bool {
+    let doc = doc_facts(doc);
+    let body = body_facts(body);
+    if doc.quant != Quant::Plain && doc.quant != body.quant {
+        return false;
+    }
+    if !doc.methods.is_empty() && !doc.methods.is_subset(&body.methods) {
+        return false;
+    }
+    match (&doc.compare, &body.compare) {
+        (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
+            doc_op == body_op && (doc_bound == body_bound || body_bound.contains(doc_bound))
+        }
+        (Some(_), None) => false,
+        (None, _) => !doc.methods.is_empty() || doc.quant != Quant::Plain,
+    }
 }
