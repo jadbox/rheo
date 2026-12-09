@@ -43,7 +43,11 @@ fn guard_at(file: &Path, line: usize, name: &str) -> Option<String> {
     let at = start + text[start..].find(name)?;
     let guard = rheo_rust::core_ast::guard_span(&text, at)?;
     let guard = guard.trim();
-    if guard.starts_with("let ") || guard.contains(" = ") || guard.starts_with("match ") {
+    if guard.starts_with("let ")
+        || guard.contains(" = ")
+        || guard.starts_with("match ")
+        || guard.contains(';')
+    {
         return None;
     }
     Some(guard.to_string())
@@ -52,11 +56,18 @@ fn guard_at(file: &Path, line: usize, name: &str) -> Option<String> {
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
 fn dispatch_pairs() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("crates");
-    let drift = report(&root);
-    let graph = operation_graph(&drift, &root, &[]);
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // The local workspace plus two read-only corpora, so the sample is not
+    // four bodies wide.
+    let roots: Vec<PathBuf> = [
+        repo.join("crates"),
+        repo.join("../dzog3d/crates"),
+        repo.join("../dzoglang2d/crates"),
+        repo.join("tmpagent"),
+    ]
+        .into_iter()
+        .filter(|root| root.is_dir())
+        .collect();
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
     let (mut with_arms, mut with_guard, mut composed, mut synthesized, mut readback) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
@@ -64,7 +75,12 @@ fn dispatch_pairs() {
     // dispatch, and the caller supplies only the arms. Measured by its own
     // round trip, with the same signature.
     let (mut body_synth, mut body_readback) = (0usize, 0usize);
-    for node in &graph.operations {
+    let mut nodes: Vec<rheo_host::docdrift::OperationNode> = Vec::new();
+    for root in &roots {
+        let drift = report(root);
+        nodes.extend(operation_graph(&drift, root, &[]).operations);
+    }
+    for node in &nodes {
         if node.name.is_empty() {
             continue;
         }
@@ -115,6 +131,7 @@ fn dispatch_pairs() {
         let composed_sentence =
             format!("`{}` returns `{then}` when `{guard}`; otherwise `{otherwise}`.", node.name);
         let Ok(spec) = rheo_reason::spec::project_prose("composed", &composed_sentence) else {
+            eprintln!("DISPATCH-PROJ {}: {composed_sentence}", node.name);
             continue;
         };
         composed += 1;
