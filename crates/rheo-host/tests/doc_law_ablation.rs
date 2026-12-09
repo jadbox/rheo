@@ -290,7 +290,7 @@ fn resolve(cite: &str) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(cited))
 }
 
-fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> Vec<Cell> {
+fn run(rows: &[(String, String, String, String)], is_expected: &dyn Fn(&str, &str) -> bool) -> Vec<Cell> {
     let mut cells = vec![
         Cell { name: "C0 local", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
@@ -342,11 +342,7 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
             (&unfolded, &plain),
             (&unfolded, &vocab),
         ];
-        let agree_expected = expected
-            .iter()
-            .find(|(name, _)| name == function)
-            .map(|(_, expected)| *expected)
-            .unwrap_or(false);
+        let agree_expected = is_expected(cite, function);
         for (cell, (body, terms)) in cells.iter_mut().zip(bodies) {
             if agrees(doc, body, function, terms) {
                 if agree_expected {
@@ -487,7 +483,7 @@ fn report(label: &str, cells: &[Cell], expected_true: usize) -> bool {
         .iter()
         .max_by_key(|cell| cell.true_positives)
         .expect("a cell");
-    let required = 9.min(expected_true);
+    let required = (expected_true * 4).div_ceil(5);
     let passes = best.true_positives >= required
         && best.false_agreements == 0
         && best.survivors == 0;
@@ -512,7 +508,13 @@ fn the_scoped_prose_ablation_is_a_pinned_refusal() {
     assert_eq!(rows.len(), 14, "the labelled gold is 14 predicate/rule rows");
     let expected_true = EXPECTED.iter().filter(|(_, expected)| *expected).count();
     assert_eq!(expected_true, 11);
-    let cells = run(&rows, EXPECTED);
+    let cells = run(&rows, &|_cite, function| {
+        EXPECTED
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map(|(_, expected)| *expected)
+            .unwrap_or(false)
+    });
     let passes = report("SCOPED", &cells, expected_true);
     assert!(!passes, "the scoped ablation passed; re-open the decision");
 }
@@ -540,14 +542,16 @@ const EXPECTED_RUSTDOC: &[(&str, bool)] = &[
 
 #[test]
 fn the_rustdoc_ablation_records_its_decision() {
-    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return"]);
-    assert_eq!(rows.len(), 13, "the rustdoc gold is 13 rows");
-    let expected_true = EXPECTED_RUSTDOC
-        .iter()
-        .filter(|(_, expected)| *expected)
-        .count();
-    assert_eq!(expected_true, 10);
-    let cells = run(&rows, EXPECTED_RUSTDOC);
+    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return_T", "return_F"]);
+    assert_eq!(rows.len(), 40, "the rustdoc gold is 40 rows");
+    let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
+    for (cite, _function, _doc, class) in &rows {
+        labels.insert(cite.clone(), class == "return_T");
+    }
+    let expected_true = labels.values().filter(|label| **label).count();
+    let cells = run(&rows, &|cite, _function| {
+        labels.get(cite).copied().unwrap_or(false)
+    });
     let passes = report("RUSTDOC", &cells, expected_true);
     assert_eq!(
         passes, RUSTDOC_PASSES,
