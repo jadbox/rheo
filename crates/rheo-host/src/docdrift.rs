@@ -163,6 +163,10 @@ pub struct OperationNode {
     /// The doc/body contract joined onto this node, if the checker engaged
     /// the pair. `None` is an operation with no checkable doc, not a failure.
     pub contract: Option<OperationContract>,
+    /// True when this node's callers and tests came from the language
+    /// server's reference index (exact). False is the lexical scan: the two
+    /// sources are labelled, never merged in one count.
+    pub edges_exact: bool,
 }
 
 impl OperationNode {
@@ -254,19 +258,21 @@ impl OperationGraph {
             .count()
     }
     /// Judged in context: the doc's contract is **decided** — proved or
-    /// violated, a verdict with two spans — and the two world edges are cited:
-    /// who calls it and what tests it. A refusal is not a judgment (the doc
-    /// states no checkable contract), and requiring a separate refusal edge
-    /// would mark an infallible function incomplete: measured, the doc-cited
-    /// functions of bytes and clifford have no decline path at all.
-    /// `complete()` stays the stricter four-edge census.
+    /// violated, a verdict with two spans — and the two world edges are cited
+    /// **exactly** (the compiler's reference index): who calls it and what
+    /// tests it. A lexical guess does not count here, so the number never
+    /// mixes a proven law with a word match. A refusal is not a judgment (the
+    /// doc states no checkable contract), and `complete()` stays the stricter
+    /// four-edge census.
     pub fn judged_in_context(&self) -> usize {
         self.operations
             .iter()
             .filter(|op| {
-                op.contract
-                    .as_ref()
-                    .is_some_and(|contract| contract.verdict != "refused")
+                op.edges_exact
+                    && op
+                        .contract
+                        .as_ref()
+                        .is_some_and(|contract| contract.verdict != "refused")
                     && !op.callers.is_empty()
                     && !op.tests.is_empty()
             })
@@ -573,6 +579,13 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
         if node.name.is_empty() || node.file.is_empty() {
             continue;
         }
+        // Exact edges are expensive (one `references` round-trip per node), so
+        // they are taken only where a contract is decided: those are the only
+        // nodes the judged metric counts. The rest keep the lexical edges and
+        // stay labelled as such.
+        if node.contract.is_none() {
+            continue;
+        }
         let file = PathBuf::from(&node.file);
         let table = symbols.entry(file.clone()).or_insert_with(|| {
             session
@@ -636,6 +649,7 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
         }
         node.callers = callers;
         node.tests = tests;
+        node.edges_exact = true;
     }
     Some(with_caller)
 }
@@ -797,6 +811,10 @@ pub fn operation_graph(
     // The crate's files, read once per crate: the graph is O(operations) over
     // an in-memory tree, not O(operations x files) on disk.
     let mut crate_files: BTreeMap<PathBuf, BTreeMap<PathBuf, String>> = BTreeMap::new();
+    let mut crate_binding_cache: BTreeMap<
+        PathBuf,
+        BTreeMap<PathBuf, BTreeMap<String, String>>,
+    > = BTreeMap::new();
     for node in nodes.values_mut() {
         node.doc_cites.sort();
         // Edges once per canonical operation, from the same cited scans
@@ -804,10 +822,15 @@ pub fn operation_graph(
         // the body slice for guards/refusals/callees).
         if !node.name.is_empty() {
             let file = PathBuf::from(&node.file);
+            let root = crate_root_of(&file);
             let files = crate_files
-                .entry(crate_root_of(&file))
-                .or_insert_with(|| crate_texts(&crate_root_of(&file)));
-            let impact = removal_impact_with(files, &file, &node.name).unwrap_or_default();
+                .entry(root.clone())
+                .or_insert_with(|| crate_texts(&root));
+            let bindings = crate_binding_cache
+                .entry(root)
+                .or_insert_with(|| crate_bindings(files));
+            let impact =
+                removal_impact_indexed(files, bindings, &file, &node.name).unwrap_or_default();
             for cite in impact {
                 match cite.kind {
                     "call" => node.callers.push(cite),
@@ -2559,9 +2582,30 @@ fn cached_text<'a>(texts: &'a BTreeMap<PathBuf, String>, file: &Path) -> Option<
     })
 }
 
+/// Per-file receiver bindings, built once per crate: rebuilding them for every
+/// operation is O(operations x files) and made a 912-function crate
+/// intractable.
+pub fn crate_bindings(texts: &BTreeMap<PathBuf, String>) -> BTreeMap<PathBuf, BTreeMap<String, String>> {
+    texts
+        .iter()
+        .map(|(path, text)| (path.clone(), binding_types(text)))
+        .collect()
+}
+
 /// `removal_impact` over a crate already in memory.
 pub fn removal_impact_with(
     texts: &BTreeMap<PathBuf, String>,
+    file: &Path,
+    name: &str,
+) -> Result<Vec<ImpactCitation>, String> {
+    let bindings = crate_bindings(texts);
+    removal_impact_indexed(texts, &bindings, file, name)
+}
+
+/// `removal_impact` with the per-file bindings already built.
+pub fn removal_impact_indexed(
+    texts: &BTreeMap<PathBuf, String>,
+    bindings: &BTreeMap<PathBuf, BTreeMap<String, String>>,
     file: &Path,
     name: &str,
 ) -> Result<Vec<ImpactCitation>, String> {
@@ -2589,7 +2633,8 @@ pub fn removal_impact_with(
             .lines()
             .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
         let in_tests_dir = path.components().any(|c| c.as_os_str() == "tests");
-        let bindings = binding_types(body);
+        let empty = BTreeMap::new();
+        let bindings = bindings.get(path).unwrap_or(&empty);
         for (index, line) in body.lines().enumerate() {
             if line.contains(&definition) {
                 continue;
@@ -2713,6 +2758,12 @@ mod tests {
                 id: format!("{}::target", lib.display()),
                 file: lib.display().to_string(),
                 name: "target".to_string(),
+                contract: Some(OperationContract {
+                    verdict: "proved",
+                    doc: format!("{}:1", lib.display()),
+                    body: format!("{}:2", lib.display()),
+                    law: "guard".to_string(),
+                }),
                 ..Default::default()
             }],
         };
@@ -2856,8 +2907,16 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             let node = &mut graph.operations[0];
             node.callers.push(citation("call", "src/lib.rs:9"));
             node.tests.push(citation("test", "src/lib.rs:12"));
+            node.edges_exact = true;
         }
         assert_eq!(graph.judged_in_context(), 1);
+        graph.operations[0].edges_exact = false;
+        assert_eq!(
+            graph.judged_in_context(),
+            0,
+            "a lexical edge never counts as a judgment"
+        );
+        graph.operations[0].edges_exact = true;
         assert!(!graph.operations[0].complete(), "the four-edge census stays strict");
 
         // Remove the contract: the edges alone are not a judged operation.
