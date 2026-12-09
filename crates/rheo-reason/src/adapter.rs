@@ -11,7 +11,7 @@ pub use crate::block::{
     identifier, place,
 };
 pub use crate::code_eval::{Value, evaluate};
-pub use crate::code_phrase::{Language, element_predicate, translate};
+pub use crate::code_phrase::{Language, TranslateError, element_predicate, translate};
 pub use crate::code_source::{
     closes_char, code_mask, code_mask_without_templates, declares_unit,
     enclosing_owner_and_trait_at, enclosing_owner_at, function_slice, has_block_brace,

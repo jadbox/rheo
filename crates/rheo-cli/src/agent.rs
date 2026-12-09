@@ -1044,10 +1044,7 @@ impl BehaviorOutcome {
 
     fn print(&self) {
         if self.empty {
-            println!(
-                "verify: behavior: no tests ran (unknown, not a failure) ({})",
-                self.command
-            );
+            println!("verify: behavior: unknown, no tests ran ({})", self.command);
         } else if self.ok {
             println!("verify: behavior: ok ({})", self.command);
         } else {
@@ -1242,9 +1239,10 @@ fn ts_test_command(root: &Path) -> Option<String> {
     let rest = rest.trim_start().strip_prefix('"')?;
     let script = &rest[..rest.find('"')?];
     if script.is_empty()
-        || !script
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.' | '/' | ':' | '=' | '@' | '+'))
+        || !script.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(ch, ' ' | '-' | '_' | '.' | '/' | ':' | '=' | '@' | '+')
+        })
     {
         return None;
     }
@@ -1265,7 +1263,10 @@ fn py_has_tests(root: &Path) -> bool {
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if matches!(name.as_ref(), "target" | "node_modules" | ".git" | "__pycache__") {
+            if matches!(
+                name.as_ref(),
+                "target" | "node_modules" | ".git" | "__pycache__"
+            ) {
                 continue;
             }
             if path.is_dir() {
@@ -1839,18 +1840,21 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
         // A multi-sentence spec composes in TypeScript too (P6.2): the same
         // `ComposedSpec`, spelled by this adapter, seated as one class.
         if let Some(rest) = composed_remainder(&prompt) {
-            let composed = rheo_reason::adapter::project_composed_with_verbs("request", &rest, &|word: &str| {
-                crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
-            })
-                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let composed = rheo_reason::adapter::project_composed_with_verbs(
+                "request",
+                &rest,
+                &|word: &str| {
+                    crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
+                },
+            )
+            .map_err(|reason| format!("composed spec refused: {reason}"))?;
             let made = rheo_ts::synth_composed(&composed)
                 .map_err(|reason| format!("composed spec refused: {reason}"))?;
             let explanation = composed
                 .clauses
                 .iter()
                 .map(|spec| {
-                    rheo_reason::adapter::render_prose(spec)
-                        .unwrap_or_else(|_| spec.claim.clone())
+                    rheo_reason::adapter::render_prose(spec).unwrap_or_else(|_| spec.claim.clone())
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
@@ -1943,18 +1947,21 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
         // A multi-sentence spec composes in Python too (P6.2): the same
         // `ComposedSpec`, spelled by this adapter, seated as one class.
         if let Some(rest) = composed_remainder(&prompt) {
-            let composed = rheo_reason::adapter::project_composed_with_verbs("request", &rest, &|word: &str| {
-                crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
-            })
-                .map_err(|reason| format!("composed spec refused: {reason}"))?;
+            let composed = rheo_reason::adapter::project_composed_with_verbs(
+                "request",
+                &rest,
+                &|word: &str| {
+                    crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
+                },
+            )
+            .map_err(|reason| format!("composed spec refused: {reason}"))?;
             let made = rheo_py::synth_composed(&composed)
                 .map_err(|reason| format!("composed spec refused: {reason}"))?;
             let explanation = composed
                 .clauses
                 .iter()
                 .map(|spec| {
-                    rheo_reason::adapter::render_prose(spec)
-                        .unwrap_or_else(|_| spec.claim.clone())
+                    rheo_reason::adapter::render_prose(spec).unwrap_or_else(|_| spec.claim.clone())
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
@@ -2018,7 +2025,8 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
     // clause law; a clause that refuses refuses the whole request by name —
     // never a fall-through to a single-clause guess at the first sentence.
     if let Some(rest) = composed_remainder(&prompt) {
-        let composed = rheo_reason::adapter::project_composed_with_verbs("request", &rest, &|word: &str| {
+        let composed =
+            rheo_reason::adapter::project_composed_with_verbs("request", &rest, &|word: &str| {
                 crate::code_prompts::claim_verbs().is_some_and(|forms| forms.contains(word))
             })
             .map_err(|reason| format!("composed spec refused: {reason}"))?;
@@ -2566,7 +2574,10 @@ mod tests {
     fn a_new_ts_target_imports_the_declaring_module() {
         let dir = rheo_host::test_support::temp_crate(
             "ts-import",
-            &[("src/expenses.ts", "export type Expense = { amount: number };\n")],
+            &[(
+                "src/expenses.ts",
+                "export type Expense = { amount: number };\n",
+            )],
         );
         let src = dir.join("src");
         let source =

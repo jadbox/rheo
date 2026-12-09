@@ -2721,8 +2721,8 @@ pub fn normalize_source(source: &str) -> String {
 fn py_translated_sentence(clause: &str) -> Result<String, String> {
     match rheo_reason::adapter::translate(rheo_reason::adapter::Language::Python, clause) {
         Ok(sentence) => Ok(sentence),
-        Err(rheo_reason::code_phrase::TranslateError::Refused(reason)) => Err(reason),
-        Err(rheo_reason::code_phrase::TranslateError::NotAPhrase) => Ok(clause.to_string()),
+        Err(rheo_reason::adapter::TranslateError::Refused(reason)) => Err(reason),
+        Err(rheo_reason::adapter::TranslateError::NotAPhrase) => Ok(clause.to_string()),
     }
 }
 
@@ -2762,10 +2762,10 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
                     name.clone(),
                     rheo_reason::adapter::project_prose("request", &sentence)?,
                 ),
-                Err(rheo_reason::code_phrase::TranslateError::Refused(reason)) => {
+                Err(rheo_reason::adapter::TranslateError::Refused(reason)) => {
                     return Err(reason);
                 }
-                Err(rheo_reason::code_phrase::TranslateError::NotAPhrase) => {
+                Err(rheo_reason::adapter::TranslateError::NotAPhrase) => {
                     rheo_reason::adapter::request_spec(&request)?
                 }
             }

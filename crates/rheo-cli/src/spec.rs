@@ -78,8 +78,16 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     }
     // A definition question is the reader's, not a spec prompt:
     // `what is the treatment for migraine?` names a term, not a document,
-    // and must not be refused as a missing spec root.
-    if is_definition_prompt(&common.prompt) {
+    // and must not be refused as a missing spec root. The prompt may begin
+    // with a document token (`ask book.txt "Who is Pablo?"`); the frame is
+    // read from the question, not from the path.
+    let question = common
+        .positionals
+        .first()
+        .and_then(|first| common.prompt.strip_prefix(first.as_str()))
+        .map(str::trim_start)
+        .unwrap_or(&common.prompt);
+    if is_definition_prompt(question) {
         return Ok(None);
     }
     // A prompt the file planner detects (replace/remove/move/rename over a

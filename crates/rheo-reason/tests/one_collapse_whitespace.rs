@@ -1,7 +1,20 @@
 //! One definition of the whitespace collapse: contract and reader_cert
 //! carried identical canonical/normalize helpers.
+//!
+//! The implementation moved to `plugin-api` (rule 249) and `block` re-exports
+//! it. The gate follows the law, not the old location: the collapse is defined
+//! once, no reader path carries a private copy, and the engine reaches it
+//! through its own module.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
 
 fn source(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -20,8 +33,22 @@ fn the_whitespace_collapse_has_one_definition() {
         !source("reader_cert.rs").contains("fn normalize(text: &str) -> String"),
         "reader_cert.rs still defines normalize"
     );
+    // The law lives in `plugin-api`; `block` re-exports it. A real second
+    // definition anywhere in the engine or the shared crate is the regression.
+    let plugin_api = std::fs::read_to_string(root().join("crates/plugin-api/src/lib.rs"))
+        .expect("plugin-api lib");
     assert!(
-        source("block.rs").contains("fn collapse_whitespace("),
-        "block.rs is missing collapse_whitespace"
+        plugin_api.contains("pub fn collapse_whitespace("),
+        "plugin-api no longer defines the collapse"
+    );
+    let block = source("block.rs");
+    assert!(
+        block.contains("use plugin_api::collapse_whitespace"),
+        "block.rs no longer re-exports collapse_whitespace"
+    );
+    let adapter = source("adapter.rs");
+    assert!(
+        adapter.contains("crate::block::collapse_whitespace"),
+        "the adapter seam no longer forwards to the engine's collapse"
     );
 }

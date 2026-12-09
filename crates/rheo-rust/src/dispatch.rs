@@ -7,7 +7,7 @@
 //! (a changed arm) must change the key, and a body without both arms refuses
 //! by name.
 
-use rheo_reason::spec::Spec;
+use rheo_reason::adapter::{Spec, function_slice, project_prose};
 
 /// The read-back verdict for one dispatch body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub struct DispatchVerdict {
 /// Explain → project → synthesize → explain again. A body that does not state
 /// both arms refuses by name (`Err`), never by a false verdict.
 pub fn dispatch_round_trip(source: &str, name: &str) -> Result<DispatchVerdict, String> {
-    let slice = rheo_reason::code_source::function_slice(source, name)
+    let slice = function_slice(source, name)
         .ok_or_else(|| format!("no function `{name}`"))?;
     let sentence = crate::code_prose::explain_function(slice)?;
     if !states_two_arms(&sentence) {
@@ -31,7 +31,7 @@ pub fn dispatch_round_trip(source: &str, name: &str) -> Result<DispatchVerdict, 
             "`{name}` is not a two-arm dispatch: {sentence}"
         ));
     }
-    let spec: Spec = rheo_reason::spec::project_prose("body", &sentence)
+    let spec: Spec = project_prose("body", &sentence)
         .map_err(|error| format!("`{name}` does not project: {error}"))?;
     let signature = rheo_reason::adapter::declared_signature(slice);
     let made = crate::spec_rust::synth_with(&spec, signature.as_deref())
