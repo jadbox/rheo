@@ -2279,7 +2279,7 @@ fn is_year(token: &str) -> bool {
             .is_ok_and(|year| (1900..=2099).contains(&year))
 }
 
-fn is_preposition(token: &str) -> bool {
+pub(crate) fn is_preposition(token: &str) -> bool {
     matches!(
         token,
         "at" | "onto"

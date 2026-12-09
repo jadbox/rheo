@@ -418,8 +418,9 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             admitted_sentences.insert(key.clone());
         }
         if parse.pattern == "relation_active" {
-            *active_counts.entry(key).or_default() += 1;
+            *active_counts.entry(key.clone()).or_default() += 1;
         }
+
     }
     let mut claims = Vec::new();
     for (index, parse) in parses.iter().enumerate() {
