@@ -90,7 +90,7 @@ fn main() {
                     .collect();
                 let receipt = match &cluster.receipt {
                     Some(receipt) => format!(
-                        "candidate={} skeleton={} domain={} group={} params={} restores={} lines={}->{}+{} saved={} dr={} effect-mismatch={} borrowed-order={}",
+                        "candidate={} skeleton={} domain={} group={} params={} restores={} lines={}->{}+{} saved={} dr={} effect-mismatch={} borrowed-order={} shared-callers={}",
                         receipt.candidate,
                         receipt.skeleton,
                         receipt.domain,
@@ -104,6 +104,7 @@ fn main() {
                         receipt.delta_r_dist_bps,
                         receipt.effect_mismatch,
                         receipt.borrowed_order,
+                        receipt.shared_callers,
                     ),
                     None => "no receipt (fewer than two cores)".to_string(),
                 };

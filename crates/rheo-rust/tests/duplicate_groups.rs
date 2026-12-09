@@ -29,6 +29,7 @@ fn fact(file: &str, name: &str, source: &str, ret: &str, owner: Option<&str>) ->
         fusion_guards: Default::default(),
         source_lines: source.lines().count(),
         effects: rheo_rust::census::Effects::of(source),
+        callees: Vec::new(),
     }
 }
 

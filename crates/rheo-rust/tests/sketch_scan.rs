@@ -213,6 +213,7 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         fusion_guards: Default::default(),
         source_lines: source.lines().count(),
         effects: rheo_rust::census::Effects::of(source),
+        callees: Vec::new(),
     }
 }
 

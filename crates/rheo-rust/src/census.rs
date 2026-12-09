@@ -69,6 +69,10 @@ pub struct BodyFact {
     pub fusion_guards: FusionGuards,
     /// The function slice's source lines: the receipt's line measure.
     pub source_lines: usize,
+    /// The names this body calls: the caller side of the co-reachability
+    /// check. Two cluster members are one in-product operation only when a
+    /// caller reaches both.
+    pub callees: Vec<String>,
     /// The observable effects the body has beyond its value: a mutation of an
     /// input, an ordering it leaves behind, or a panic. Two bodies are one
     /// reusable operation only when they share this set; a cluster that hides
@@ -86,6 +90,50 @@ pub struct Effects {
     pub orders: bool,
     /// It can panic (`unwrap`, `expect`, an index, an assertion).
     pub can_panic: bool,
+}
+
+/// The names a body calls (`name(` where `name` is an identifier and not the
+/// definition). A method call (`x.push(…)`) is the method's name; the census
+/// compares names, not receivers.
+fn called_names(slice: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = slice.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if !(bytes[at].is_ascii_alphabetic() || bytes[at] == b'_') {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
+            at += 1;
+        }
+        let name = &slice[start..at];
+        let mut next = at;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if next < bytes.len() && bytes[next] == b'(' {
+            let before = &slice[..start];
+            let definition = before.trim_end().ends_with("fn");
+            if !definition && !out.iter().any(|seen: &String| seen == name) {
+                out.push(name.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The crate root of a source path: the ancestor above its first `src`.
+fn crate_root(path: &std::path::Path) -> std::path::PathBuf {
+    let mut root = path.to_path_buf();
+    while let Some(parent) = root.parent() {
+        if parent.file_name().is_some_and(|name| name == "src") {
+            return parent.parent().unwrap_or(parent).to_path_buf();
+        }
+        root = parent.to_path_buf();
+    }
+    path.parent().map(|p| p.to_path_buf()).unwrap_or_default()
 }
 
 impl Effects {
@@ -344,6 +392,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 fusion_guards,
                 source_lines: slice.lines().count(),
                 effects: Effects::of(slice),
+                callees: called_names(slice),
             });
         }
     }
@@ -395,9 +444,17 @@ pub struct ReductionReceipt {
     /// shared helper may only be introduced when every member has the same
     /// effects.
     pub effect_mismatch: bool,
+    /// Callers (in the same crate) that call two or more cluster members:
+    /// the members are one in-product operation, not copies in separate
+    /// artifacts. Zero when the receipt was computed without the census.
+    pub shared_callers: usize,
+    /// `shared_callers > 0`, or the receipt was computed without a census.
+    pub caller_overlap: bool,
     /// `restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0 &&
-    /// !effect_mismatch`. A zero or negative line projection is refused, and
-    /// so is a net-negative distinction abstraction or an effect change.
+    /// !effect_mismatch && !borrowed_order && caller_overlap`. A zero or
+    /// negative line projection is refused, and so is a net-negative
+    /// distinction abstraction, an effect change, or a copy with no shared
+    /// caller.
     pub candidate: bool,
 }
 
@@ -691,7 +748,7 @@ pub fn sketch_scan(facts: &[BodyFact]) -> Vec<SketchCluster> {
         .into_iter()
         .filter(|(_, members)| members.len() >= 2)
         .map(|(sketch, members)| {
-            let receipt = reduction_receipt(&members, &sketch);
+            let receipt = reduction_receipt_with(facts, &members, &sketch);
             SketchCluster {
                 operation: sketch.split(',').count() == 1,
                 sketch,
@@ -743,6 +800,18 @@ fn and_guards(a: Guards, b: Guards) -> Guards {
 }
 
 pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<ReductionReceipt> {
+    reduction_receipt_with(&[], members, sketch)
+}
+
+/// The receipt with the whole census at hand: a cluster is an in-product
+/// candidate only when a caller reaches two or more of its members. A copy of
+/// one body in another artifact has no shared caller and is refused there
+/// (rule 137), without a hand-written artifact list.
+pub fn reduction_receipt_with(
+    all: &[BodyFact],
+    members: &[BodyFact],
+    sketch: &str,
+) -> Option<ReductionReceipt> {
     // The quotient is typed (rule 137): two bodies with different declared
     // returns are not one reusable function, whatever their shared shape.
     let mut groups: BTreeMap<(String, String), Vec<ReceiptEntry>> = BTreeMap::new();
@@ -824,6 +893,39 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
     } else {
         ((group as i64 - 1) - params as i64) * 10_000 / group as i64
     };
+    let root = members.first().map(|fact| crate_root(&fact.file));
+    let shared_callers = if all.is_empty() {
+        0
+    } else {
+        all.iter()
+            .filter(|caller| Some(crate_root(&caller.file)) == root)
+            .filter(|caller| {
+                members
+                    .iter()
+                    .filter(|member| {
+                        caller.name != member.name && caller.callees.contains(&member.name)
+                    })
+                    .count()
+                    >= 2
+            })
+            .count()
+    };
+    // Two members with one name in different crates are copies of one body,
+    // not one artifact's repeated operation: a caller reaches the name, not
+    // the body, so the name cannot prove co-reachability (rule 137).
+    let mut roots_by_name: BTreeMap<&str, std::path::PathBuf> = BTreeMap::new();
+    let mut copies = false;
+    for member in members {
+        let root = crate_root(&member.file);
+        match roots_by_name.get(member.name.as_str()) {
+            Some(seen) if *seen != root => copies = true,
+            Some(_) => {}
+            None => {
+                roots_by_name.insert(member.name.as_str(), root);
+            }
+        }
+    }
+    let caller_overlap = all.is_empty() || (shared_callers > 0 && !copies);
     Some(ReductionReceipt {
         skeleton,
         domain,
@@ -837,12 +939,15 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
         delta_r_dist_bps,
         borrowed_order,
         effect_mismatch,
+        shared_callers,
+        caller_overlap,
         candidate: restores
             && domain
             && saved_lines > 0
             && delta_r_dist_bps >= 0
             && !effect_mismatch
-            && !borrowed_order,
+            && !borrowed_order
+            && caller_overlap,
     })
 }
 
