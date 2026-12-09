@@ -348,10 +348,11 @@ fn structural_reader_against_the_labels() {
             continue;
         };
         let roles = guard_refusal_text(&text, &located.name);
+        let lines: Vec<&str> = roles.lines().collect();
         let doc = rheo_reason::clause::from_condition(&condition);
-        let agrees = roles.lines().any(|line| {
-            rheo_reason::clause::corresponds(&doc, &rheo_reason::clause::from_body_line(line))
-        });
+        // Dataflow binding: exactly one line may test the condition's
+        // identifier; two is an ambiguity and refuses.
+        let agrees = rheo_reason::clause::binding_lines(&doc, &lines).len() == 1;
         let truth = EQUIVALENT[index];
         match (agrees, truth) {
             (true, true) => tp += 1,
@@ -378,20 +379,16 @@ fn structural_reader_against_the_labels() {
                 .collect::<Vec<_>>()
                 .join(" ");
             let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
-            mutants_dead += (!roles.lines().any(|line| {
-                rheo_reason::clause::corresponds(&negated, &rheo_reason::clause::from_body_line(line))
-            })) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines(&negated, &lines).is_empty()) as usize;
             let swapped = rheo_reason::clause::from_condition(&stripped);
-            mutants_dead += (!roles.lines().any(|line| {
-                rheo_reason::clause::corresponds(&swapped, &rheo_reason::clause::from_body_line(line))
-            })) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines(&swapped, &lines).is_empty()) as usize;
         }
         index += 1;
     }
     let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
     let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
     eprintln!(
-        "STANCE pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
+        "BIND pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
         EQUIVALENT.iter().filter(|value| **value).count(),
         tp + fp,
         mutant_negation + mutant_subject
