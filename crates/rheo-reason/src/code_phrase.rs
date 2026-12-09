@@ -176,6 +176,13 @@ const COUNT_CLASSES: [(&str, &str, bool); 5] = [
     ),
 ];
 
+/// A delimiter scan (`counts the D in S and returns the index of the last …`)
+/// is the projector's scan law, not a count class: the phrase carries a second
+/// clause, so the count table must not claim it.
+fn is_scan_clause(text: &str) -> bool {
+    text.contains(" and returns the index of the last ")
+}
+
 /// The two phrasings of a count: `counts the C in O` and
 /// `returns the number of C in O`.
 fn count_phrase(text: &str) -> Option<(&str, &str)> {
@@ -295,7 +302,7 @@ pub fn translate(language: Language, text: &str) -> Result<String, TranslateErro
     // A count phrase names a class. An unknown class is the translator's
     // refusal in every language, including one with no count row of its own:
     // the raw projector would otherwise read the phrase as a value.
-    if let Some((class, owner)) = count_phrase(text) {
+    if let Some((class, owner)) = count_phrase(text).filter(|_| !is_scan_clause(text)) {
         if !COUNT_CLASSES
             .iter()
             .any(|(name, _, _)| *name == class.trim())
@@ -520,6 +527,11 @@ fn stated_average(text: &str) -> Option<String> {
 /// never changes per language, only the expression does.
 fn translate_py(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
+    // A delimiter scan is one law (`spec::scan_clause`), not a bare count:
+    // its phrase carries a second clause (`and returns the index …`).
+    if is_scan_clause(text) {
+        return Err(NOT_A_PHRASE.to_string());
+    }
     if let Some((class, owner)) = count_phrase(text) {
         let owner = name_only(owner)
             .ok_or_else(|| format!("the subject is not a name: {}", owner.trim()))?;

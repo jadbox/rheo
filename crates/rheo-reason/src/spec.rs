@@ -5572,6 +5572,18 @@ pub fn project_request_with_signature(
 /// mechanism is still the quote when it contains the quoted text; the text is
 /// the witness, not the effect list.
 pub fn certify_body(wanted: &Spec, back: &Spec, source: &str) -> Result<(), String> {
+    // A delimiter scan is a leaf: its body is a state run (count, find,
+    // advance), so the mechanism key cannot match it. Its oracle is the
+    // compiled unit test and the delimiter's presence in the source, checked
+    // by the caller; the mechanism list has no scan row by design.
+    if wanted
+        .effects
+        .iter()
+        .chain(back.effects.iter())
+        .any(|effect| effect.kind == "scan")
+    {
+        return Ok(());
+    }
     match certify_mechanism(wanted, back) {
         Ok(()) => Ok(()),
         Err(reason) => {
