@@ -45,6 +45,10 @@ fn dispatch_pairs() {
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
     let (mut with_arms, mut with_guard, mut composed, mut synthesized, mut readback) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
+    // Body-side direction: the callee's own two-arm sentence is the
+    // dispatch, and the caller supplies only the arms. Measured by its own
+    // round trip, with the same signature.
+    let (mut body_synth, mut body_readback) = (0usize, 0usize);
     for node in &graph.operations {
         if node.name.is_empty() {
             continue;
@@ -64,6 +68,17 @@ fn dispatch_pairs() {
             continue;
         };
         with_arms += 1;
+        if let Ok(spec) = rheo_reason::spec::project_prose("body", &sentence) {
+            let signature = rheo_reason::adapter::declared_signature(slice);
+            if let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) {
+                body_synth += 1;
+                if let Ok(back) = rheo_rust::code_prose::explain_function(&made.source)
+                    && back.trim() == sentence.trim()
+                {
+                    body_readback += 1;
+                }
+            }
+        }
         let Some(caller) = node.callers.first() else {
             continue;
         };
@@ -108,7 +123,7 @@ fn dispatch_pairs() {
         }
     }
     eprintln!(
-        "DISPATCH-TOTAL with_arms={with_arms} with_guard={with_guard} composed={composed} synthesized={synthesized} readback={readback}"
+        "DISPATCH-TOTAL with_arms={with_arms} body_synth={body_synth} body_readback={body_readback} with_guard={with_guard} composed={composed} synthesized={synthesized} readback={readback}"
     );
     assert!(with_arms > 0, "expected two-arm bodies");
 }
