@@ -1975,3 +1975,26 @@ fn a_read_document_feeds_the_reasoner_before_the_search() {
     assert_eq!(envelope["source"]["tool"], "websearch");
     service.stop();
 }
+
+/// Behaviour claim (P8.00): the service exposes an OpenAI-shaped chat
+/// endpoint, and an unknown route is a 404 — the mutant that distinguishes a
+/// real endpoint from a catch-all. Process-level: the server is started and
+/// stopped around the request.
+#[test]
+fn chat_endpoint_is_openai_shaped_and_an_unknown_route_is_404() {
+    let service = Service::start("behaviour-chat");
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "messages": [{"role": "user", "content": "hello"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.get("choices").is_some(), "{answer}");
+    let (unknown, _) = service.request("GET", "/definitely-not-a-route", None);
+    service.stop();
+    assert_eq!(unknown, 404, "an unknown route must not be served");
+}
