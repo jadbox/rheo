@@ -146,3 +146,137 @@ fn comparator_against_the_labels() {
     );
     assert_eq!(index, 30, "the labelled sample must be the same 30 pairs");
 }
+
+/// A conservative paraphrase reader: content-lemma overlap after WordNet
+/// normalisation, requiring at least one *specific* shared lemma (a lemma
+/// that is not a document/type stopword) and a coverage ratio of at least
+/// one third. Nothing is wired; the labels decide.
+fn content_lemmas(text: &str, wordnet: &rheo_read::wordnet::WordNet) -> std::collections::BTreeSet<String> {
+    const STOP: [&str; 18] = [
+        "the", "and", "for", "with", "that", "this", "from", "when", "then", "into", "than",
+        "its", "his", "her", "are", "was", "were", "has",
+    ];
+    text.to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| word.len() >= 3 && !STOP.contains(word))
+        .map(|word| {
+            let noun = wordnet.noun_lemma(word);
+            if noun != word {
+                noun.to_string()
+            } else {
+                word.to_string()
+            }
+        })
+        .collect()
+}
+
+fn paraphrase_agrees(
+    condition: &str,
+    body: &str,
+    wordnet: &rheo_read::wordnet::WordNet,
+) -> bool {
+    // A negation on one side and not the other is a different proposition.
+    let negated = |text: &str| {
+        text.split(|ch: char| !ch.is_ascii_alphanumeric())
+            .any(|word| matches!(word, "not" | "never" | "no"))
+    };
+    if negated(condition) != negated(body) {
+        return false;
+    }
+    let left = content_lemmas(condition, wordnet);
+    let right = content_lemmas(body, wordnet);
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    // Document/type vocabulary is not a predicate: exclude it from the
+    // shared set, then require one specific lemma and a third coverage.
+    const GENERIC: [&str; 8] = [
+        "document", "question", "name", "value", "text", "source", "sentence", "file",
+    ];
+    let shared: Vec<&String> = left
+        .intersection(&right)
+        .filter(|lemma| !GENERIC.contains(&lemma.as_str()))
+        .collect();
+    let specific = !shared.is_empty();
+    let coverage = shared.len() as f64 / left.len().min(right.len()) as f64;
+    specific && coverage >= 0.33
+}
+
+#[test]
+#[ignore = "corpus census: run with --ignored --nocapture"]
+fn paraphrase_reader_against_the_labels() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let drift = report(&root);
+    let mut texts: BTreeMap<std::path::PathBuf, String> = BTreeMap::new();
+    let dict = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut mutant_negation, mut mutant_subject) = (0usize, 0usize);
+    let mut mutants_dead = 0usize;
+    for doc in drift.candidate_docs() {
+        if index >= 30 {
+            break;
+        }
+        let Some((file, line)) = doc.cite.rsplit_once(':') else {
+            continue;
+        };
+        let resolved = root
+            .join(file.trim_start_matches("./crates/"))
+            .canonicalize()
+            .unwrap_or_else(|_| root.join(file.trim_start_matches("./crates/")));
+        let text = texts
+            .entry(resolved.clone())
+            .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default())
+            .clone();
+        let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+            .into_iter()
+            .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+        else {
+            continue;
+        };
+        let flat = located.doc.replace('\n', " ");
+        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
+            .iter()
+            .find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            })
+        else {
+            continue;
+        };
+        let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(&text, &located.name)
+        else {
+            continue;
+        };
+        let agrees = paraphrase_agrees(&condition, &body_pred, &wordnet);
+        let truth = EQUIVALENT[index];
+        match (agrees, truth) {
+            (true, true) => tp += 1,
+            (true, false) => fp += 1,
+            (false, true) => fn_ += 1,
+            (false, false) => tn += 1,
+        }
+        // Mutants: a negated condition and a swapped subject must not agree
+        // when the original did.
+        if agrees {
+            mutant_negation += 1;
+            mutant_subject += 1;
+            mutants_dead += (!paraphrase_agrees(&format!("not {condition}"), &body_pred, &wordnet)) as usize;
+            mutants_dead += (!paraphrase_agrees(&format!("the ledger {condition}"), &body_pred, &wordnet)) as usize;
+        }
+        index += 1;
+    }
+    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
+    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    eprintln!(
+        "PARA pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
+        EQUIVALENT.iter().filter(|value| **value).count(),
+        tp + fp,
+        mutant_negation + mutant_subject
+    );
+    let _ = (mutant_negation, mutant_subject);
+}
