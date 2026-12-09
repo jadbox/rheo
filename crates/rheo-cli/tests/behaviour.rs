@@ -440,3 +440,49 @@ fn a_two_step_derivation_entails_with_every_premise_cited() {
     std::fs::remove_dir_all(&cache).ok();
     let _ = direct;
 }
+
+/// Claim (P9.5): a three-hop chain derives through the shared fixed-point —
+/// `A is B`, `B is C`, `C is D` entails `A is D` — citing every premise.
+/// Mutants: a broken middle link and a subject swap each abstain.
+#[test]
+fn a_three_hop_chain_is_derived_with_every_premise_cited() {
+    let (dir, _src) = temp_crate("three-hop");
+    let cache = temp_dir("cache-three-hop");
+    let full = dir.join("full.md");
+    std::fs::write(
+        &full,
+        "A dog is a mammal. A mammal is an animal. An animal is an organism.\n",
+    )
+    .unwrap();
+    let broken = dir.join("broken.md");
+    std::fs::write(
+        &broken,
+        "A dog is a mammal. An animal is an organism.\n",
+    )
+    .unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let derived = ask(&full, "is a dog an organism");
+    assert!(
+        derived.contains("multi-step derivation")
+            && derived.contains("A dog is a mammal")
+            && derived.contains("A mammal is an animal")
+            && derived.contains("An animal is an organism"),
+        "every hop is cited:\n{derived}"
+    );
+    for (doc, question, why) in [
+        (&broken, "is a dog an organism", "a broken middle link"),
+        (&full, "is a cat an organism", "a subject swap"),
+    ] {
+        let out = ask(doc, question);
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must abstain ({question}):\n{out}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+}

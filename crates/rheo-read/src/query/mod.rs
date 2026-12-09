@@ -3007,6 +3007,39 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             }
         }
     }
+    // Multi-hop chain through the shared fixed-point: the depth-2 law above
+    // is its special case, so a longer derivation is tried only when the
+    // direct chain refuses.
+    if chain.is_none() && asserted.is_none() && denied.is_none() {
+        let facts = crate::chain::facts_from_text(document);
+        for (subject, predicate) in &splits {
+            if let Some(derived) = crate::chain::derive_is(&facts, subject, predicate) {
+                let term = term_label(subject);
+                let rows = derived
+                    .steps
+                    .iter()
+                    .map(|step| Row {
+                        label: term.clone(),
+                        page: step.page,
+                        sentence: step.sentence.clone(),
+                        proof: None,
+                    })
+                    .collect();
+                let mut reply = Reply::new(question, Verdict::Passages { term, rows });
+                reply.polar = true;
+                let cited = derived
+                    .steps
+                    .iter()
+                    .map(|step| format!("`{}` (p{})", step.sentence, step.page))
+                    .collect::<Vec<_>>()
+                    .join(" and ");
+                reply.notes.push(format!(
+                    "yes: the document entails `{subject} is {predicate}` by {cited} (multi-step derivation)"
+                ));
+                return Some(reply);
+            }
+        }
+    }
     if let Some(found) = &chain {
         let page_a = found.first.page;
         let sentence_a = found.first.sentence.clone();

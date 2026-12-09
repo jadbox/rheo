@@ -137,6 +137,51 @@ pub struct HasFact {
     pub sentence: String,
 }
 
+/// A derived `Is` with its proof: every definition used, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DerivedIs {
+    pub steps: Vec<Definition>,
+}
+
+/// The transitive closure over `Is` facts: `A is B`, `B is C`, `C is D`
+/// derives `A is D` with all three premises. One fixed-point; the two-hop
+/// `definitional_chain` is its depth-2 special case.
+pub fn derive_is(
+    definitions: &[Definition],
+    subject: &str,
+    predicate: &str,
+) -> Option<DerivedIs> {
+    let subject_key = key(subject);
+    let predicate_key = key(predicate);
+    let mut closure: Vec<(String, Vec<Definition>)> = definitions
+        .iter()
+        .filter(|definition| key(&definition.subject) == subject_key)
+        .map(|definition| (key(&definition.object), vec![definition.clone()]))
+        .collect();
+    loop {
+        if let Some((_, proof)) = closure.iter().find(|(object, _)| object == &predicate_key) {
+            return Some(DerivedIs { steps: proof.clone() });
+        }
+        let mut grown = false;
+        for definition in definitions {
+            let from = key(&definition.subject);
+            let to = key(&definition.object);
+            if closure.iter().any(|(object, _)| object == &to) {
+                continue;
+            }
+            if let Some((_, proof)) = closure.iter().find(|(object, _)| *object == from) {
+                let mut proof = proof.clone();
+                proof.push(definition.clone());
+                closure.push((to, proof));
+                grown = true;
+            }
+        }
+        if !grown {
+            return None;
+        }
+    }
+}
+
 /// A derived possession with its proof: every sentence the derivation used,
 /// in order, so an answer can cite the whole chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,6 +479,21 @@ mod tests {
         let broken = vec![definition("a dog", "a mammal", 1)];
         assert!(derive_has(&broken, &possessions, "a dog", "a heartbeat").is_none());
         assert!(derive_has(&definitions, &possessions, "a cat", "a heartbeat").is_none());
+    }
+
+    #[test]
+    fn a_three_hop_derivation_carries_every_premise() {
+        let facts = vec![
+            definition("a dog", "a mammal", 1),
+            definition("a mammal", "an animal", 2),
+            definition("an animal", "an organism", 3),
+        ];
+        let derived = derive_is(&facts, "a dog", "an organism").expect("three hops");
+        assert_eq!(derived.steps.len(), 3, "{derived:?}");
+        assert_eq!(derived.steps[2].page, 3, "{derived:?}");
+        assert!(derive_is(&facts, "a cat", "an organism").is_none());
+        let broken = vec![definition("a dog", "a mammal", 1), definition("an animal", "an organism", 3)];
+        assert!(derive_is(&broken, "a dog", "an organism").is_none());
     }
 
     #[test]
