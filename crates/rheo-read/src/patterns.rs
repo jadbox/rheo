@@ -2020,7 +2020,12 @@ fn relations(
 
     let mut active = Vec::new();
     for (index, verb) in tokens.iter().enumerate() {
-        if !verbs.contains(verb)
+        // A regular inflection (`describes`, `develops`, `reflects`) is not a
+        // WordNet lemma; the stem test is the same one the clause reader uses.
+        // Measured: without it, `The paper describes the architecture.` had no
+        // parse at all, and the Other/NoVerb causes carried ordinary
+        // transitive sentences.
+        if !(verbs.contains(verb) || verb_stem_in(verb, verbs))
             || is_auxiliary(verb)
             || is_definition_verb(verb)
             || passive.contains(&index)
