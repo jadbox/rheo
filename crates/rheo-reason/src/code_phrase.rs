@@ -1250,3 +1250,18 @@ mod comparative_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod naming_generated {
+    use super::is_scan_clause;
+
+    /// Generated from the doc's literal and gated by the starts-with mutant:
+    /// the doc names the phrase, the body tests containment.
+    #[test]
+    fn is_scan_clause_states_its_contract() {
+        assert_eq!(is_scan_clause(" and returns the index of the last "), true);
+        assert_eq!(is_scan_clause("x and returns the index of the last "), true);
+        assert_eq!(is_scan_clause(" and returns the index of the last x"), true);
+        assert_eq!(is_scan_clause("counts the fence"), false);
+    }
+}

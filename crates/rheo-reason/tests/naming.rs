@@ -39,6 +39,22 @@ fn a_doc_without_a_threshold_generates_no_test() {
     assert!(from_contract(AT_LEAST_FIVE, doc, "at_least_five").is_none());
 }
 
+#[test]
+fn a_doc_that_names_the_literal_yields_its_three_cases() {
+    let slice = r#"
+fn is_scan_clause(text: &str) -> bool {
+    text.contains(" and returns the index of the last ")
+}
+"#;
+    let doc = "/// A delimiter scan: `counts the D and returns the index of the last …`.";
+    let test = from_contract(slice, doc, "is_scan_clause").expect("a string-relation test");
+    assert!(test.source.contains(r#"is_scan_clause(" and returns the index of the last "), true"#));
+    assert!(test.source.contains(r#"is_scan_clause("x and returns the index of the last "), true"#));
+    // A trailing suffix still contains the literal: the third case is true,
+    // and the starts-with mutant is what it kills.
+    assert!(test.source.contains(r#"is_scan_clause(" and returns the index of the last x"), true"#));
+}
+
 /// The generator's workspace denominator: how many documented one-argument
 /// boolean functions state a numeric threshold the law can project.
 #[test]
@@ -69,7 +85,11 @@ fn the_workspace_denominator_is_named() {
         let lines: Vec<&str> = text.lines().collect();
         for (at, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
-            let Some(rest) = trimmed.strip_prefix("pub fn ") else {
+            let rest = trimmed
+                .strip_prefix("pub fn ")
+                .or_else(|| trimmed.strip_prefix("fn "))
+                .or_else(|| trimmed.strip_prefix("pub(crate) fn "));
+            let Some(rest) = rest else {
                 continue;
             };
             let Some(name) = rest.split('(').next() else {
