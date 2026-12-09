@@ -67,6 +67,36 @@ impl LawPack {
             unit: "proofs",
         });
         laws.push(LawEntry {
+            name: "certificate-replay".to_string(),
+            obligations: Vec::new(),
+            evidence: "gate: a tampered .rheom step or pack body refuses (engine tests)".to_string(),
+            reach: 0,
+            unit: "proofs",
+        });
+        laws.push(LawEntry {
+            name: "duplicate-operation".to_string(),
+            obligations: Vec::new(),
+            evidence: "gate: feature census 0 internal duplicate bodies; folds net -16 and -10"
+                .to_string(),
+            reach: 0,
+            unit: "bodies",
+        });
+        laws.push(LawEntry {
+            name: "generator".to_string(),
+            obligations: Vec::new(),
+            evidence: "gate: a generated projection is edited only in its generator".to_string(),
+            reach: 0,
+            unit: "bodies",
+        });
+        laws.push(LawEntry {
+            name: "boundary".to_string(),
+            obligations: Vec::new(),
+            evidence: "gate: layout-code and layout-furniture retired at 0; a fence/table is a boundary"
+                .to_string(),
+            reach: 0,
+            unit: "sentences",
+        });
+        laws.push(LawEntry {
             name: "panic-fragment".to_string(),
             obligations: Vec::new(),
             evidence: "eight pinned crates: 1,331 proofs, 10 findings, 382 refusals".to_string(),
@@ -318,6 +348,20 @@ mod tests {
                 law.name,
                 law.unit
             );
+        }
+    }
+
+    #[test]
+    fn the_four_added_laws_are_in_the_pack() {
+        let pack = LawPack::builtin();
+        for name in ["certificate-replay", "duplicate-operation", "generator", "boundary"] {
+            let law = pack
+                .laws
+                .iter()
+                .find(|law| law.name == name)
+                .unwrap_or_else(|| panic!("{name} missing"));
+            assert!(matches!(law.unit, "proofs" | "sentences" | "bodies"));
+            assert!(law.evidence.contains("gate:"), "{} has no gate", law.name);
         }
     }
 

@@ -263,6 +263,11 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 .iter()
                 .filter(|proof| proof.law == "condition")
                 .count();
+            let duplicates: usize = rheo_rust::census::duplicate_groups(&rheo_rust::census::bodies(dir))
+                .iter()
+                .map(|group| group.members.len())
+                .sum();
+            *reach.entry("duplicate-operation").or_default() += duplicates;
             *reach.entry("panic-fragment").or_default() += report.proofs.len() - organ;
             *reach.entry("condition-organ").or_default() += organ;
             *reach.entry("callee-unfolding").or_default() += unfolded;
