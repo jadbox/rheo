@@ -308,9 +308,11 @@ pub fn reply_with_plugins(
         Shape::YesNo => match copula_contrast(&text, &lower, document) {
             Some(reply) => Ok(reply),
             None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
-                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
-                    Ok(does_counter_fold(&text, &lower, document).unwrap_or(reply))
-                }
+                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => Ok(
+                    does_counter_fold(&text, &lower, document)
+                        .or_else(|| possession_chain(&text, &lower, document))
+                        .unwrap_or(reply),
+                ),
                 other => other,
             },
         },
@@ -3117,6 +3119,55 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(words)
+}
+
+/// A possession question folds by property inheritance: `does A have P?`
+/// answers `yes` only when `A is B` and `B has P` are both stated, citing
+/// the definition and the possession. A missing class or possession
+/// refuses (falls through to the reader's own answer).
+fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
+    let document = document?;
+    let lower = lower.trim().trim_end_matches('?').trim();
+    let rest = lower
+        .strip_prefix("does ")
+        .or_else(|| lower.strip_prefix("do "))
+        .or_else(|| lower.strip_prefix("has "))
+        .or_else(|| lower.strip_prefix("have "))?;
+    let (subject, property) = rest.split_once(" have ").or_else(|| rest.split_once(' '))?;
+    let property = property.trim();
+    if subject.is_empty() || property.is_empty() {
+        return None;
+    }
+    let definitions = crate::chain::facts_from_text(document);
+    let possessions = crate::chain::has_facts_from_text(document);
+    let found = crate::chain::property_inheritance(&definitions, &possessions, subject, property)?;
+    let term = term_label(subject);
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: term.clone(),
+            rows: vec![
+                Row {
+                    label: term.clone(),
+                    page: found.class.page,
+                    sentence: found.class.sentence.clone(),
+                    proof: None,
+                },
+                Row {
+                    label: term,
+                    page: found.has.page,
+                    sentence: found.has.sentence.clone(),
+                    proof: None,
+                },
+            ],
+        },
+    );
+    reply.polar = true;
+    reply.notes.push(format!(
+        "yes: the document entails `{subject} has {property}` by `{}` (p{}) and `{}` (p{})",
+        found.class.sentence, found.class.page, found.has.sentence, found.has.page
+    ));
+    Some(reply)
 }
 
 /// A polar verb question folds the prose on `subject (do|does|did) [not]

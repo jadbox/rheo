@@ -119,6 +119,84 @@ fn key(term: &str) -> String {
     text
 }
 
+/// One stated possession (`B has P`) with its provenance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HasFact {
+    pub subject: String,
+    pub property: String,
+    pub page: usize,
+    pub sentence: String,
+}
+
+/// Property inheritance: a class definition plus a class possession.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inheritance {
+    pub class: Definition,
+    pub has: HasFact,
+}
+
+/// The document's unguarded `X has/have/had Y` statements.
+pub fn has_facts_from_text(document: &str) -> Vec<HasFact> {
+    let flat = |text: &str| {
+        text.trim()
+            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+            .to_ascii_lowercase()
+    };
+    let mut facts = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if rheo_reason::spec::split_condition(&sentence).is_some() {
+                continue;
+            }
+            let body = sentence
+                .trim()
+                .trim_start_matches(['>', '-', '*', ' '])
+                .trim_end_matches('.');
+            let Some((left, right)) = body
+                .split_once(" has ")
+                .or_else(|| body.split_once(" have "))
+                .or_else(|| body.split_once(" had "))
+            else {
+                continue;
+            };
+            let (left, right) = (flat(left), flat(right));
+            if left.is_empty() || right.is_empty() || right.contains(" not ") {
+                continue;
+            }
+            facts.push(HasFact {
+                subject: left,
+                property: right,
+                page: page.number,
+                sentence: sentence.trim().to_string(),
+            });
+        }
+    }
+    facts
+}
+
+/// Entail `subject has property` through a stated class: `A is B` and
+/// `B has P` give `A has P`. A missing class or possession refuses.
+pub fn property_inheritance(
+    definitions: &[Definition],
+    possessions: &[HasFact],
+    subject: &str,
+    property: &str,
+) -> Option<Inheritance> {
+    let subject_key = key(subject);
+    let property_key = key(property);
+    let definition = definitions
+        .iter()
+        .find(|definition| key(&definition.subject) == subject_key)?;
+    let class_key = key(&definition.object);
+    let has = possessions
+        .iter()
+        .find(|fact| key(&fact.subject) == class_key && key(&fact.property) == property_key)?;
+    Some(Inheritance {
+        class: definition.clone(),
+        has: has.clone(),
+    })
+}
+
 /// Entail `subject is predicate` through a stated middle. A missing middle
 /// link, a different subject, or a different predicate refuses (`None`).
 pub fn definitional_chain(

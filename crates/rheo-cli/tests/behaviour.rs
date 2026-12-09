@@ -238,3 +238,54 @@ fn a_definitional_chain_is_entailed_with_both_premises_cited() {
         "a different consequent abstains:\n{swapped}"
     );
 }
+
+/// Claim (second inference form): property inheritance `A is B` and
+/// `B has P` entail `A has P`, both premises cited. Labelled sample of six:
+/// dog→hair and robin→feathers affirm; dog→feathers (wrong class), a
+/// missing possession, a missing class, and a swapped property abstain.
+#[test]
+fn property_inheritance_answers_with_both_premises() {
+    let (dir, _src) = temp_crate("inheritance");
+    let cache = temp_dir("cache-inheritance");
+    let full = dir.join("full.md");
+    std::fs::write(
+        &full,
+        "A dog is a mammal. A robin is a bird. A mammal has hair. A bird has feathers.\n",
+    )
+    .unwrap();
+    let missing_has = dir.join("missing_has.md");
+    std::fs::write(&missing_has, "A dog is a mammal.\n").unwrap();
+    let no_class = dir.join("no_class.md");
+    std::fs::write(&no_class, "A mammal has hair.\n").unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let hair = ask(&full, "does a dog have hair");
+    assert!(
+        hair.contains("entails")
+            && hair.contains("A dog is a mammal")
+            && hair.contains("A mammal has hair"),
+        "dog->hair cites the definition and the possession:\n{hair}"
+    );
+    let feathers = ask(&full, "does a robin have feathers");
+    assert!(
+        feathers.contains("entails") && feathers.contains("A bird has feathers"),
+        "robin->feathers cites the bird possession:\n{feathers}"
+    );
+    for (doc, question, why) in [
+        (&full, "does a dog have feathers", "a class without the possession"),
+        (&full, "does a dog have scales", "a property no class states"),
+        (&missing_has, "does a dog have hair", "a missing possession"),
+        (&no_class, "does a dog have hair", "a missing class"),
+    ] {
+        let out = ask(doc, question);
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must abstain ({question}):\n{out}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+}
