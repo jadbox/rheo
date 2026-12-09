@@ -96,6 +96,9 @@ fn dispatch_pairs() {
     // dispatch, and the caller supplies only the arms. Measured by its own
     // round trip, with the same signature.
     let (mut body_synth, mut body_readback) = (0usize, 0usize);
+    // The promoted engine law: every dispatch body through
+    // `dispatch_round_trip` (explain → project → synthesize → explain).
+    let (mut law_tried, mut law_holds, mut law_refused) = (0usize, 0usize, 0usize);
     let mut nodes: Vec<rheo_host::docdrift::OperationNode> = Vec::new();
     for root in &roots {
         let drift = report(root);
@@ -120,6 +123,12 @@ fn dispatch_pairs() {
             continue;
         };
         with_arms += 1;
+        law_tried += 1;
+        match rheo_rust::dispatch::dispatch_round_trip(&text, &node.name) {
+            Ok(verdict) if verdict.holds => law_holds += 1,
+            Ok(_) => {}
+            Err(_) => law_refused += 1,
+        }
         if let Ok(spec) = rheo_reason::spec::project_prose("body", &sentence) {
             let signature = rheo_reason::adapter::declared_signature(slice);
             if let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) {
@@ -181,7 +190,7 @@ fn dispatch_pairs() {
         }
     }
     eprintln!(
-        "DISPATCH-TOTAL with_arms={with_arms} body_synth={body_synth} body_readback={body_readback} with_guard={with_guard} composed={composed} synthesized={synthesized} readback={readback}"
+        "DISPATCH-TOTAL with_arms={with_arms} law_tried={law_tried} law_holds={law_holds} law_refused={law_refused} body_synth={body_synth} body_readback={body_readback} with_guard={with_guard} composed={composed} synthesized={synthesized} readback={readback}"
     );
     assert!(with_arms > 0, "expected two-arm bodies");
 }

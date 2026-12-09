@@ -5,6 +5,7 @@
 pub mod arm_table;
 pub mod census;
 pub mod code_prose;
+pub mod dispatch;
 pub mod core_ast;
 pub mod core_emit;
 pub mod join_apply;
