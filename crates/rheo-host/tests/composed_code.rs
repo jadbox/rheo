@@ -62,6 +62,9 @@ fn caller_guard_and_callee_contract_compose() {
             continue;
         }
         tried += 1;
+        // A guarded return is a *dispatch*: the engine's law requires the
+        // `otherwise` arm, so this census measures the else-less form and
+        // records the refusal rather than pretending it is composable.
         let sentence = format!("returns {} when {guard}", body_pred.trim());
         let Ok(spec) = rheo_reason::spec::project_prose("composed", &sentence) else {
             failures.push(format!("{}: `{sentence}` does not project", node.id));
@@ -101,7 +104,7 @@ fn caller_guard_and_callee_contract_compose() {
         eprintln!("COMPOSE-REFUSED {failure}");
     }
     eprintln!(
-        "COMPOSE-TOTAL tried={tried} projected={projected} synthesized={synthesized} readback={readback}"
+        "COMPOSE-TOTAL tried={tried} projected={projected} synthesized={synthesized} readback={readback} (else-less form; the dispatch form is pinned in crates/rheo-rust/tests/composed_dispatch.rs)"
     );
     assert!(tried > 0, "expected callers with guards and predicates");
 }
