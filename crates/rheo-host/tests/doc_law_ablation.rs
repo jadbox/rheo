@@ -554,3 +554,66 @@ fn the_rustdoc_ablation_records_its_decision() {
     );
 }
 
+
+
+/// The honest split: the gold's 40 rows are partitioned by index parity, and
+/// the condition organ is measured on each half. The labels were written
+/// before the split and the rules were written after seeing the whole gold, so
+/// this is a *stability* check, not a blind held-out; the report says so.
+#[test]
+fn the_rustdoc_ablation_reports_a_split() {
+    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return_T", "return_F"]);
+    assert_eq!(rows.len(), 40);
+    let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
+    for (cite, _function, _doc, class) in &rows {
+        labels.insert(cite.clone(), class == "return_T");
+    }
+    let is_expected = |cite: &str, _function: &str| labels.get(cite).copied().unwrap_or(false);
+    let dev: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 2 == 0)
+        .map(|(_, row)| row.clone())
+        .collect();
+    let held: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 2 == 1)
+        .map(|(_, row)| row.clone())
+        .collect();
+    for (label, half) in [("DEV", &dev), ("HELD", &held)] {
+        let cells = run(half, &is_expected);
+        let true_rows = half
+            .iter()
+            .filter(|(cite, ..)| labels.get(cite).copied().unwrap_or(false))
+            .count();
+        let c5 = cells
+            .iter()
+            .find(|cell| cell.name == "C5 bidirectional")
+            .expect("C5");
+        let c4 = cells
+            .iter()
+            .find(|cell| cell.name == "C4 compare_predicates")
+            .expect("C4");
+        eprintln!(
+            "UNDERSTAND-SPLIT {label}: rows={} true={} | C5 tp={} fp={} survivors={} | C4 tp={} fp={} survivors={}",
+            half.len(),
+            true_rows,
+            c5.true_positives,
+            c5.false_agreements,
+            c5.survivors,
+            c4.true_positives,
+            c4.false_agreements,
+            c4.survivors
+        );
+        // The gate, stated per half: 80% of that half's true rows, no false
+        // agreement, no survivor. Below it the faculty is refused.
+        let required = (true_rows * 4).div_ceil(5);
+        let passes =
+            c5.true_positives >= required && c5.false_agreements == 0 && c5.survivors == 0;
+        assert!(
+            !passes,
+            "{label} passed; re-open the Understand decision"
+        );
+    }
+}
