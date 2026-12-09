@@ -835,7 +835,14 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             })
             .cloned()
             .collect();
-        if saw_none && saw_some && !guards_pre_loop.is_empty() {
+        // The tail itself may be the `Some(...)`: a single-guard body
+        // `if g { return None } Some(x)` constructs its value after the
+        // guard, not in a pre-tail block.
+        let tail_is_some = lines
+            .get(_tail_at)
+            .map(|line| line.trim().starts_with("Some("))
+            .unwrap_or(false);
+        if saw_none && (saw_some || tail_is_some) && !guards_pre_loop.is_empty() {
             let parts: Vec<String> =
                 guards_pre_loop.iter().map(|g| format!("!({g})")).collect();
             return Some((parts.join(" && "), body_line));
@@ -3082,6 +3089,13 @@ pub fn derived_contract_cause(
 }
 
 
+/// Does the doc carry a return cue at all? A doc with none states nothing
+/// about the returned value, so a derived contract adds a new claim rather
+/// than repairing an existing one.
+pub fn has_return_cue(doc: &str) -> bool {
+    return_cue_rest(doc).is_some()
+}
+
 /// The derived contract as one doc-ready sentence: the spec an operation
 /// states about itself, for `ask`/report and for a doc-repair proposal. The
 /// condition is quoted, so a code-shaped predicate stays code-shaped.
@@ -4041,6 +4055,7 @@ impl WorkspaceFacts {
 mod tests {
     use super::*;
 
+    #[test]
     #[test]
     fn delegated_flag_return_satisfies_only_with_the_const_true_check() {
         let doc = "Returns the inverse of `self` or `None` if the matrix is not invertible, or if the inverse is not finite.";

@@ -2251,7 +2251,55 @@ fn drifted_in(text: &str, file: &Path) -> Vec<String> {
     out
 }
 
-/// Names of documented functions in the file whose comments drift.
+/// Preview the doc sentence a body's own contract would add. A function with
+/// a derived contract and no return cue in its doc gets one `///` line, cited
+/// to the body by derivation; the diff is shown, never written here. This is
+/// the loop closure: body → contract → doc claim, after which the doc is
+/// checkable and the operation is judged in context.
+pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
+    let original = std::fs::read_to_string(file)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let mut additions: Vec<(usize, String)> = Vec::new();
+    for located in rheo_read::contracts::located_in(file, &original) {
+        if rheo_reason::contract::has_return_cue(&located.doc) {
+            continue;
+        }
+        let Some(contract) = rheo_reason::contract::derived_contract(&original, &located.name)
+        else {
+            continue;
+        };
+        let line_no = located
+            .fn_cite
+            .rsplit_once(':')
+            .and_then(|(_, line)| line.parse::<usize>().ok())
+            .unwrap_or(1);
+        let sentence = rheo_reason::contract::derived_sentence(&contract);
+        additions.push((line_no.saturating_sub(1), sentence));
+    }
+    if additions.is_empty() {
+        return Err(format!(
+            "no derived contract to document in {}",
+            file.display()
+        ));
+    }
+    let lines: Vec<&str> = original.lines().collect();
+    let mut out: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    additions.sort_by_key(|(line, _)| *line);
+    for (line, sentence) in additions.into_iter().rev() {
+        let indent: String = out[line]
+            .chars()
+            .take_while(|ch| ch.is_whitespace())
+            .collect();
+        out.insert(line, format!("{indent}/// {sentence}"));
+    }
+    let mut updated = out.join("\n");
+    if original.ends_with('\n') {
+        updated.push('\n');
+    }
+    Ok(unified_diff(file, &original, &updated))
+}
+
+/// Names of documented functions in the file whose comments drift./// Names of documented functions in the file whose comments drift.
 pub fn drifted_functions(file: &Path) -> Result<Vec<String>, String> {
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -2836,6 +2884,34 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    #[ignore = "corpus preview: set RHEO_DOC_PREVIEW_FILE"]
+    fn derived_doc_preview_for_a_file() {
+        let Ok(path) = std::env::var("RHEO_DOC_PREVIEW_FILE") else {
+            eprintln!("skip: no RHEO_DOC_PREVIEW_FILE");
+            return;
+        };
+        match derived_doc_preview(Path::new(&path)) {
+            Ok(diff) => eprintln!("{diff}"),
+            Err(reason) => eprintln!("preview refused: {reason}"),
+        }
+    }
+
+    fn a_derived_contract_previews_one_doc_line() {
+        let dir = std::env::temp_dir().join(format!("rheo-docderived-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp");
+        let file = dir.join("lib.rs");
+        std::fs::write(
+            &file,
+            "/// Finds the first value.\npub fn find(xs: &[i32]) -> Option<i32> {\n    if xs.is_empty() {\n        return None;\n    }\n    Some(xs[0])\n}\n",
+        )
+        .unwrap();
+        let diff = derived_doc_preview(&file).expect("a derived contract");
+        assert!(diff.contains("+/// Returns the value when"), "{diff}");
+        assert!(diff.contains("!(xs.is_empty())"), "{diff}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn another_types_path_or_receiver_is_not_a_caller() {
         let dir = std::env::temp_dir().join(format!("rheo-owner-{}", std::process::id()));
         let src = dir.join("src");
