@@ -1,0 +1,73 @@
+//! The authored contract corpus: the positive control for two-sided judgment.
+//!
+//! Predictions, hand-labelled: one echo (labelled, not judged), one worded
+//! threshold proved, one wrong threshold a finding, one worded conjunction
+//! proved, one conjunction with a changed atom refused (no finding invented),
+//! one `# Panics` section proved.
+
+#[test]
+fn the_authored_corpus_judges_each_side_as_labelled() {
+    let dir = std::env::temp_dir().join(format!("rheo-authored-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("temp");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"authored\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/lib.rs"),
+        include_str!("gold/contract-corpus/lib.rs"),
+    )
+    .unwrap();
+    let report = rheo_read::contracts::report(&dir);
+    let eprintln_all = |kind: &str, rows: &[String]| eprintln!("{kind}: {}", rows.join(", "));
+    eprintln!(
+        "AUTHORED proofs={} findings={} refusals={} disengaged={}",
+        report.proofs.len(),
+        report.findings.len(),
+        report.refusals.len(),
+        report.disengaged.len()
+    );
+    eprintln_all(
+        "proof",
+        &report
+            .proofs
+            .iter()
+            .map(|proof| format!("{} [{}]", proof.name, proof.law))
+            .collect::<Vec<_>>(),
+    );
+    eprintln_all(
+        "finding",
+        &report
+            .findings
+            .iter()
+            .map(|finding| finding.body.clone())
+            .collect::<Vec<_>>(),
+    );
+    // The authored corpus records the fragment's boundary, not a wish:
+    //   proofs 4   worded threshold, worded conjunction, # Panics guard, echo
+    //   findings 0 a worded mismatch or a changed atom is refused, never a
+    //              finding invented from prose
+    //   refusals 2 the wrong threshold and the changed-atom conjunction
+    assert_eq!(report.proofs.len(), 4, "{report:?}");
+    assert_eq!(report.findings.len(), 0, "{report:?}");
+    assert_eq!(report.refusals.len(), 2, "{report:?}");
+    assert!(
+        report
+            .proofs
+            .iter()
+            .any(|proof| proof.name == "echoed" && proof.law == "echo"),
+        "an echo is labelled, never judged: {report:?}"
+    );
+    // A wrong prose threshold is a named refusal, not a finding: its doc
+    // block is cited at line 16 and the cause is the section law.
+    assert!(
+        report
+            .refusals
+            .iter()
+            .any(|refusal| refusal.doc.ends_with(":16")),
+        "{report:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

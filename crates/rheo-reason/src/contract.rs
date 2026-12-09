@@ -3362,27 +3362,49 @@ fn atom_canonical(text: &str) -> Option<String> {
     None
 }
 
+/// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
+fn normalize_atom(atom: &str) -> String {
+    let atom = atom.trim();
+    if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
+        if let Some(receiver) = inner.trim().strip_suffix(".is_none()") {
+            return format!("{}.is_some()", receiver.trim());
+        }
+        if let Some(receiver) = inner.trim().strip_suffix(".is_some()") {
+            return format!("!({}.is_some())", receiver.trim());
+        }
+        return atom.to_string();
+    }
+    if let Some(receiver) = atom.strip_suffix(".is_none()") {
+        return format!("!({}.is_some())", receiver.trim());
+    }
+    atom.to_string()
+}
+
 /// A worded conjunction agrees with the body's condition when the canonical
 /// atom sets are equal. Equality, not subset: a doc that omits or adds a
 /// conjunct is not the same contract.
 /// Returns the value when !(clauses.len() is less than 2), or `None` otherwise.
 pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
+    // The condition sentence ends at its first period; `Otherwise …` is the
+    // value's alternative, not an atom.
+    let rest = rest.split('.').next().unwrap_or(rest);
     let clauses: Vec<&str> = rest.split(';').collect();
     if clauses.len() < 2 {
         return None;
     }
     let mut doc_atoms = Vec::new();
     for clause in clauses {
-        doc_atoms.push(atom_canonical(clause)?);
+        doc_atoms.push(normalize_atom(&atom_canonical(clause)?));
     }
     let mut body_atoms: Vec<String> = split_conjuncts(condition)
         .into_iter()
         .map(|atom| {
             let atom = atom.trim();
-            match atom.strip_prefix('!') {
+            let expanded = match atom.strip_prefix('!') {
                 Some(inner) if !atom.starts_with("!(") => format!("!({})", inner.trim()),
                 _ => atom.to_string(),
-            }
+            };
+            normalize_atom(&expanded)
         })
         .collect();
     doc_atoms.sort();
@@ -3450,7 +3472,9 @@ pub fn derived_sentence(contract: &DerivedContract) -> String {
     // has a worded form: two independent sides, not an echo.
     if let Some(worded) = conjunction_sentence(condition) {
         return match contract.kind {
-            "option" => format!("Returns the value when {worded}, or `None` otherwise."),
+            // The condition ends at the period, so the atom list stays clean;
+            // the otherwise-value is its own sentence.
+            "option" => format!("Returns the value when {worded}. Otherwise `None`."),
             "result" => format!("Returns `Ok` when {worded}."),
             _ => format!("Returns `true` when {worded}."),
         };
@@ -3459,7 +3483,7 @@ pub fn derived_sentence(contract: &DerivedContract) -> String {
     // expression, or the proof is an echo (the anti-tautology law).
     if let Some(worded) = worded_comparison(condition) {
         return match contract.kind {
-            "option" => format!("Returns the value when {worded}, or `None` otherwise."),
+            "option" => format!("Returns the value when {worded}. Otherwise `None`."),
             "result" => format!("Returns `Ok` when {worded}."),
             _ => format!("Returns `true` when {worded}."),
         };
