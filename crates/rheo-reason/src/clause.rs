@@ -41,6 +41,38 @@ fn denied(text: &str) -> bool {
         .any(|word| DENY_CUES.contains(&word))
 }
 
+/// Split an identifier into its word parts: `SourceSpec` -> `source`,
+/// `spec`; `is_some` -> `is`, `some`; `Pages` -> `pages`. A doc names a
+/// concept (`source kind`) where the code names a type (`SourceSpec`), so
+/// the comparison key is the parts, not the whole spelling.
+pub fn identifier_parts(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut previous_lower = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if ch.is_ascii_uppercase() && previous_lower && !current.is_empty() {
+                out.push(current.to_ascii_lowercase());
+                current.clear();
+            }
+            current.push(ch);
+            previous_lower = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        } else {
+            if !current.is_empty() {
+                out.push(current.to_ascii_lowercase());
+                current.clear();
+            }
+            previous_lower = false;
+        }
+    }
+    if !current.is_empty() {
+        out.push(current.to_ascii_lowercase());
+    }
+    out.into_iter()
+        .filter(|part| part.len() >= 3)
+        .collect()
+}
+
 fn words(text: &str) -> Vec<String> {
     text.to_ascii_lowercase()
         .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
@@ -155,8 +187,9 @@ fn tested_identifiers(line: &str) -> std::collections::BTreeSet<String> {
     if !is_test(line) {
         return std::collections::BTreeSet::new();
     }
-    words(line)
-        .into_iter()
+    // Identifiers split into their word parts: `SourceSpec` tests `source`.
+    line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .flat_map(identifier_parts)
         .filter(|word| word.len() >= 4 && word.chars().any(|ch| ch.is_ascii_alphabetic()))
         .collect()
 }
@@ -169,11 +202,57 @@ fn condition_identifiers(clause: &Clause) -> std::collections::BTreeSet<String> 
         .collect()
 }
 
+/// A declared term→symbol lexicon: the doc's domain word and the code
+/// identifiers that carry it. Data, not a guess: a term that is not declared
+/// maps nothing, and the coverage of a sample is published beside precision.
+#[derive(Clone, Debug, Default)]
+pub struct TermPack {
+    pub entries: Vec<(&'static str, Vec<&'static str>)>,
+}
+
+impl TermPack {
+    /// The starter pack for this workspace's docs: the concepts that recur
+    /// in doc conditions and the symbols that carry them.
+    pub fn workspace() -> Self {
+        Self {
+            entries: vec![
+                ("source kind", vec!["source", "spec"]),
+                ("document", vec!["source", "path"]),
+                ("ledger", vec!["index", "manifest"]),
+                ("policy", vec!["sandbox"]),
+                ("arithmetic", vec!["calc"]),
+                ("optimization", vec!["optimized"]),
+                ("answer label", vec!["label", "support"]),
+                ("obligations", vec!["guard"]),
+                ("folds", vec!["fold"]),
+                ("rule", vec!["rule"]),
+                ("verdict", vec!["verdict"]),
+                ("claim", vec!["claim"]),
+            ],
+        }
+    }
+
+    /// The symbol parts a clause's terms declare, appended to its own
+    /// identifiers for matching.
+    pub fn expand(&self, clause: &Clause) -> Vec<String> {
+        let text = format!("{} {}", clause.subject, clause.predicate);
+        let mut out = Vec::new();
+        for (term, symbols) in &self.entries {
+            if text.contains(term) {
+                out.extend(symbols.iter().map(|symbol| symbol.to_string()));
+            }
+        }
+        out
+    }
+}
+
 /// Dataflow binding: the condition binds to a line that **tests** one of its
-/// identifiers, with a compatible stance. Returns every line that binds, so
-/// the caller can refuse an ambiguity rather than pick one.
-pub fn binding_lines(doc: &Clause, lines: &[&str]) -> Vec<usize> {
-    let identifiers = condition_identifiers(doc);
+/// identifiers (or a declared symbol for one of its terms), with a compatible
+/// stance. Returns every line that binds, so the caller can refuse an
+/// ambiguity rather than pick one.
+pub fn binding_lines_with(doc: &Clause, lines: &[&str], pack: &TermPack) -> Vec<usize> {
+    let mut identifiers = condition_identifiers(doc);
+    identifiers.extend(pack.expand(doc));
     lines
         .iter()
         .enumerate()
@@ -187,6 +266,11 @@ pub fn binding_lines(doc: &Clause, lines: &[&str]) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect()
+}
+
+/// Binding with no declared lexicon (the plain dataflow rule).
+pub fn binding_lines(doc: &Clause, lines: &[&str]) -> Vec<usize> {
+    binding_lines_with(doc, lines, &TermPack::default())
 }
 
 #[cfg(test)]
@@ -230,6 +314,28 @@ mod tests {
         // A negated condition binds neither affirmed test.
         let negated = from_condition("the sources are not provided");
         assert!(binding_lines(&negated, &lines).is_empty());
+    }
+
+    #[test]
+    fn a_declared_term_binds_the_symbol_it_names() {
+        let pack = TermPack::workspace();
+        let doc = from_condition("the sentence names a source kind but not its document");
+        let lines = ["matches!(self, SourceSpec::Pages { path: None, .. })"];
+        assert_eq!(binding_lines_with(&doc, &lines, &pack), vec![0]);
+        // The same sentence against an undeclared symbol binds nothing.
+        let lines = ["matches!(self, Zebra::Quux { alpha: None, .. })"];
+        assert!(binding_lines_with(&doc, &lines, &pack).is_empty());
+    }
+
+    #[test]
+    fn a_type_name_tests_the_concept_it_names() {
+        // `source kind` (doc) and `SourceSpec::Pages` (code) share `source`
+        // only when the identifier is split by case.
+        let doc = from_condition("the sentence names a source kind but not its document");
+        let lines = ["matches!(self, SourceSpec::Pages { path: None, .. })"];
+        assert_eq!(binding_lines(&doc, &lines), vec![0]);
+        let swapped = from_condition("the sentence names a ledger kind");
+        assert!(binding_lines(&swapped, &lines).is_empty(), "no shared part");
     }
 
     #[test]

@@ -98,6 +98,7 @@ fn comparator_against_the_labels() {
     let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut mapped, mut mapped_equivalent) = (0usize, 0usize);
     for doc in drift.candidate_docs() {
         if index >= 30 {
             break;
@@ -314,6 +315,7 @@ fn structural_reader_against_the_labels() {
     let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut mapped, mut mapped_equivalent) = (0usize, 0usize);
     let (mut mutant_negation, mut mutant_subject) = (0usize, 0usize);
     let mut mutants_dead = 0usize;
     for doc in drift.candidate_docs() {
@@ -352,7 +354,12 @@ fn structural_reader_against_the_labels() {
         let doc = rheo_reason::clause::from_condition(&condition);
         // Dataflow binding: exactly one line may test the condition's
         // identifier; two is an ambiguity and refuses.
-        let agrees = rheo_reason::clause::binding_lines(&doc, &lines).len() == 1;
+        let pack = rheo_reason::clause::TermPack::workspace();
+        if !pack.expand(&doc).is_empty() {
+            mapped += 1;
+            mapped_equivalent += EQUIVALENT[index] as usize;
+        }
+        let agrees = rheo_reason::clause::binding_lines_with(&doc, &lines, &pack).len() == 1;
         let truth = EQUIVALENT[index];
         match (agrees, truth) {
             (true, true) => tp += 1,
@@ -379,16 +386,16 @@ fn structural_reader_against_the_labels() {
                 .collect::<Vec<_>>()
                 .join(" ");
             let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
-            mutants_dead += (rheo_reason::clause::binding_lines(&negated, &lines).is_empty()) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines_with(&negated, &lines, &pack).is_empty()) as usize;
             let swapped = rheo_reason::clause::from_condition(&stripped);
-            mutants_dead += (rheo_reason::clause::binding_lines(&swapped, &lines).is_empty()) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines_with(&swapped, &lines, &pack).is_empty()) as usize;
         }
         index += 1;
     }
     let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
     let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
     eprintln!(
-        "BIND pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
+        "BIND mapped={mapped} mapped_equivalent={mapped_equivalent} pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
         EQUIVALENT.iter().filter(|value| **value).count(),
         tp + fp,
         mutant_negation + mutant_subject
