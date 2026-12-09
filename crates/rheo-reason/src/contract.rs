@@ -2534,6 +2534,19 @@ fn call_names(body: &str) -> Vec<Call> {
 /// Whether the body passes a path value (`T::lt`, `Self::cmp`) to another
 /// function. A callback may panic; the body scan cannot see it.
 fn indirect_ref(body: &str) -> bool {
+    // A call of a parenthesized expression (`(self.0.apply)(entity, component)`)
+    // targets a *value*, not a name. The panic fragment cannot resolve it, so
+    // the claim refuses rather than reading the body as quiet. Measured on
+    // bevy_ecs: two false `# Panics` findings came from exactly this shape.
+    if body.contains(")(") {
+        return true;
+    }
+    // A turbofish call (`self.replace_related_with_difference::<ChildOf>(…)`)
+    // is a call the name parser misses: the name is followed by `::`, not `(`.
+    // Reading it as quiet would turn an unresolved target into a violation.
+    if body.contains("::<") {
+        return true;
+    }
     let bytes = body.as_bytes();
     let mut index = 0usize;
     while index + 2 < bytes.len() {

@@ -503,6 +503,38 @@ mod tests {
         assert!(findings(&dir).is_empty());
     }
 
+    /// A panic claim on a body that calls through a value cannot be read as
+    /// quiet: the target is not a name, so the verdict is a named refusal.
+    /// Measured on bevy_ecs: three `# Panics` findings came from `(self.0.f)(…)`.
+    #[test]
+    fn an_indirect_call_is_not_a_quiet_body() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-indirect",
+            &[(
+                "src/lib.rs",
+                "/// # Panics\n///\n/// Panics if the type does not match.\npub fn apply(&self, value: u32) {\n    (self.callback)(value);\n}\n",
+            )],
+        );
+        assert!(findings(&dir).is_empty(), "{:?}", findings(&dir));
+        let refusals = report(&dir).refusals;
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+    }
+
+    /// A turbofish call is a call the name parser misses; it refuses rather
+    /// than reading the body as quiet. Measured on bevy_ecs.
+    #[test]
+    fn a_turbofish_call_is_not_a_quiet_body() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-turbofish",
+            &[(
+                "src/lib.rs",
+                "/// # Panics\n///\n/// Panics if the value is broken.\npub fn replace(&mut self, value: u32) {\n    self.replace_related_with_difference::<u32>(value);\n}\n",
+            )],
+        );
+        assert!(findings(&dir).is_empty(), "{:?}", findings(&dir));
+        assert_eq!(report(&dir).refusals.len(), 1);
+    }
+
     /// A prose return-guard with no numeric threshold and no section heading
     /// still engages the checker: the conditional-return shape is the gate.
     #[test]

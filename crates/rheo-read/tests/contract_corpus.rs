@@ -29,7 +29,7 @@ fn the_contract_corpus_census() {
     for proof in report.proofs.iter().take(4) {
         eprintln!("  proof {} [{}] {} vs {}", proof.name, proof.law, proof.doc, proof.body);
     }
-    for finding in report.findings.iter().take(3) {
+    for finding in report.findings.iter().take(20) {
         eprintln!("  finding [{}] {} vs {}", finding.law, finding.doc, finding.body);
     }
 }
