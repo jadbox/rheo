@@ -53,7 +53,7 @@ pub use crate::arm_table::{ArmRow, ArmTable, enfold as enfold_arms};
 pub use crate::cegis::{
     Certificate as CegisCertificate, CostDelta, Guard, GuardJoin, GuardOp, JoinBody, JoinGuards,
     JoinShape, MathShape, Obligation, Shape, Synthesis, Theory, apply_synthesis, egraph_site,
-    join_site, math_site, satisfies as guard_satisfied, synthesize, table as synthesize_table,
+    join_site, math_site, guard_implies, satisfies as guard_satisfied, synthesize, table as synthesize_table,
 };
 pub use crate::core_ir::{Atom, CoreIR, Loop as CoreLoop, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};

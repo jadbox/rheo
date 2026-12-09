@@ -12,7 +12,7 @@
 //! whose comma list is not param-shaped; a non-numeric argument; and a named
 //! bound, which the engine refuses because it has no exact value.
 
-use rheo_reason::adapter::{GuardOp, guard_satisfied};
+use rheo_reason::adapter::{GuardOp, guard_implies, guard_satisfied};
 
 /// Which region a guard admits. An `assert!` requires its condition; an `if`
 /// whose arm exits (`return`/`continue`/`break` on the next line) admits the
@@ -56,11 +56,26 @@ pub struct CallValue {
     pub region: Region,
 }
 
-/// The operation's meaning in context: the guard and the values it receives.
+/// A call whose argument an enclosing condition constrains: what the caller
+/// guarantees at the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guarantee {
+    pub file: String,
+    pub line: usize,
+    pub argument: String,
+    pub op: GuardOp,
+    pub bound: String,
+    /// Does the caller's guard imply the callee's? `None` when a bound is named.
+    pub implies: Option<bool>,
+}
+
+/// The operation's meaning in context: the guard, the values it receives, and
+/// what its callers guarantee.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoundaryUse {
     pub guarded: Guarded,
     pub calls: Vec<CallValue>,
+    pub guarantees: Vec<Guarantee>,
 }
 
 impl BoundaryUse {
@@ -97,9 +112,11 @@ pub fn boundary_uses(files: &[(String, String)]) -> Vec<BoundaryUse> {
     let mut uses = Vec::new();
     for guard in guarded {
         let calls = call_values(files, &guard);
+        let guarantees = caller_guarantees(files, &guard);
         uses.push(BoundaryUse {
             guarded: guard,
             calls,
+            guarantees,
         });
     }
     uses
@@ -282,6 +299,92 @@ fn call_values(files: &[(String, String)], guard: &Guarded) -> Vec<CallValue> {
     out
 }
 
+/// The condition a caller states on the argument it passes, when the call sits
+/// inside an `if` block of the caller. A caller guard that implies the callee's
+/// is a proof; one that does not is a possible violation; a named bound refuses.
+fn caller_guarantees(files: &[(String, String)], guard: &Guarded) -> Vec<Guarantee> {
+    let call = format!("{}(", guard.function);
+    let mut out = Vec::new();
+    for (file, text) in files {
+        let lines: Vec<&str> = text.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            let Some(start) = line.find(&call) else {
+                continue;
+            };
+            if start > 0 && line.as_bytes()[start - 1] == b'.' {
+                continue;
+            }
+            let open = start + call.len() - 1;
+            let Some(close) = matching(line, open, '(', ')') else {
+                continue;
+            };
+            let args = split_arguments(&line[open + 1..close]);
+            let Some(argument) = args.get(guard.index).map(|arg| arg.trim()) else {
+                continue;
+            };
+            if argument.is_empty()
+                || !argument.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            {
+                continue;
+            }
+            // The nearest enclosing condition, within a bounded look-back.
+            let mut found = None;
+            for back in (at.saturating_sub(20)..at).rev() {
+                let candidate = lines[back].trim();
+                if let Some((op, bound)) = condition_on(candidate, argument) {
+                    found = Some((back, op, bound));
+                    break;
+                }
+            }
+            let Some((back, op, bound)) = found else {
+                continue;
+            };
+            let implies = guard_implies(
+                &rheo_reason::adapter::Guard {
+                    op,
+                    bound: bound.clone(),
+                },
+                &rheo_reason::adapter::Guard {
+                    op: guard.op,
+                    bound: guard.bound.clone(),
+                },
+            );
+            out.push(Guarantee {
+                file: file.clone(),
+                line: back + 1,
+                argument: argument.to_string(),
+                op,
+                bound,
+                implies,
+            });
+        }
+    }
+    out
+}
+
+/// `<name> <op> <number>` after `if `, without a shape requirement.
+fn condition_on(text: &str, name: &str) -> Option<(GuardOp, String)> {
+    let rest = text.strip_prefix("if ")?;
+    let mut words = rest.split_whitespace();
+    if words.next()? != name {
+        return None;
+    }
+    let op = match words.next()? {
+        ">=" => GuardOp::Ge,
+        ">" => GuardOp::Gt,
+        "<=" => GuardOp::Le,
+        "<" => GuardOp::Lt,
+        _ => return None,
+    };
+    let bound = words
+        .next()?
+        .trim_matches(|ch: char| matches!(ch, ')' | ',' | ';' | '{' | '&' | '|'));
+    if bound.is_empty() {
+        return None;
+    }
+    Some((op, bound.to_string()))
+}
+
 fn split_arguments(inner: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -449,13 +552,28 @@ fn go() {
         let guarded = uses.len();
         let instantiated = uses.iter().filter(|use_| !use_.calls.is_empty()).count();
         let violating: usize = uses.iter().map(|use_| use_.violating().count()).sum();
+        let guarantees: Vec<&Guarantee> =
+            uses.iter().flat_map(|use_| use_.guarantees.iter()).collect();
+        let proved = guarantees.iter().filter(|g| g.implies == Some(true)).count();
+        let weak = guarantees.iter().filter(|g| g.implies == Some(false)).count();
+        let refused = guarantees.iter().filter(|g| g.implies.is_none()).count();
         eprintln!(
-            "BOUNDARY files={} guarded={} instantiated={} violating={}",
+            "BOUNDARY files={} guarded={} instantiated={} violating={} guarantees={} proved={} weak={} refused={}",
             files.len(),
             guarded,
             instantiated,
-            violating
+            violating,
+            guarantees.len(),
+            proved,
+            weak,
+            refused
         );
+        for g in guarantees.iter().take(10) {
+            eprintln!(
+                "  guarantee {}:{} {} {} {} implies={:?}",
+                g.file, g.line, g.argument, g.op.text(), g.bound, g.implies
+            );
+        }
         for use_ in uses.iter().filter(|use_| !use_.calls.is_empty()).take(12) {
             let g = &use_.guarded;
             eprintln!(
@@ -499,5 +617,38 @@ fn go(x: i32, n: i32) {
 ";
         let uses = boundary_uses(&sources(lib, caller));
         assert!(uses[0].calls.is_empty(), "{:?}", uses[0].calls);
+    }
+
+    #[test]
+    fn a_caller_guard_that_implies_the_callee_is_a_guarantee() {
+        let lib = "\
+pub fn cleave(energy: f64) -> bool {
+    assert!(energy > 1.75);
+    energy >= 1.8
+}
+";
+        let caller = "\
+fn go(energy: f64) {
+    if energy >= 1.8 {
+        cleave(energy);
+    }
+}
+";
+        let uses = boundary_uses(&sources(lib, caller));
+        assert_eq!(uses.len(), 1, "{uses:?}");
+        let guarantees = &uses[0].guarantees;
+        assert_eq!(guarantees.len(), 1, "{guarantees:?}");
+        assert_eq!(guarantees[0].implies, Some(true));
+        assert_eq!(guarantees[0].bound, "1.8");
+        // A weaker caller guard does not guarantee the callee's.
+        let weak = "\
+fn go(energy: f64) {
+    if energy >= 1.7 {
+        cleave(energy);
+    }
+}
+";
+        let uses = boundary_uses(&sources(lib, weak));
+        assert_eq!(uses[0].guarantees[0].implies, Some(false));
     }
 }

@@ -917,6 +917,15 @@ fn implies(strong: GuardOp, a: &rheo_math::Exact, weak: GuardOp, b: &rheo_math::
 /// One knowledge law for both directions: the math theory asks whether one
 /// guard implies another; a caller asks whether the value it passes satisfies
 /// the callee's guard.
+/// Does guard `a` imply guard `b` on one subject? Exact; `None` when either
+/// bound is not a number. The knowledge law behind "the caller guarantees the
+/// callee's precondition".
+pub fn guard_implies(a: &Guard, b: &Guard) -> Option<bool> {
+    let first = parse_exact(&a.bound).ok()?;
+    let second = parse_exact(&b.bound).ok()?;
+    Some(implies(a.op, &first, b.op, &second))
+}
+
 pub fn satisfies(value: &str, op: GuardOp, bound: &str) -> Option<bool> {
     use GuardOp::{Ge, Gt, Le, Lt};
     let value = parse_exact(value).ok()?;
@@ -1516,5 +1525,32 @@ mod guard_satisfies_tests {
         assert_eq!(satisfies("1.0/3.0", GuardOp::Lt, "1"), Some(true));
         // A named bound is not a number: the law refuses rather than guesses.
         assert_eq!(satisfies("1", GuardOp::Lt, "MAX_SIDE"), None);
+    }
+}
+
+#[cfg(test)]
+mod guard_implies_tests {
+    use super::*;
+
+    fn guard(op: GuardOp, bound: &str) -> Guard {
+        Guard { op, bound: bound.to_string() }
+    }
+
+    #[test]
+    fn a_caller_guard_implies_a_callee_guard_exactly() {
+        // `energy >= 1.8` guarantees `energy > 1.75`; it does not guarantee
+        // `energy > 1.81`, and a named bound is not comparable.
+        assert_eq!(
+            guard_implies(&guard(GuardOp::Ge, "1.8"), &guard(GuardOp::Gt, "1.75")),
+            Some(true)
+        );
+        assert_eq!(
+            guard_implies(&guard(GuardOp::Ge, "1.8"), &guard(GuardOp::Gt, "1.81")),
+            Some(false)
+        );
+        assert_eq!(
+            guard_implies(&guard(GuardOp::Ge, "LIMIT"), &guard(GuardOp::Gt, "1.75")),
+            None
+        );
     }
 }
