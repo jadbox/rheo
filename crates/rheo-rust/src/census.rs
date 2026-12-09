@@ -172,7 +172,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             };
             let open = at + brace;
             let ret = rheo_reason::adapter::declared_return(&text[at..open]);
-            let Some(close) = matching(&text, open) else {
+            let Some(close) = matching(&text, &mask, open) else {
                 continue;
             };
             if text[at..open].contains(';') {
@@ -197,7 +197,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             if preamble.contains("#[test]") || preamble.contains("#[tokio::test]") {
                 continue;
             }
-            if in_test_module(&text, at) {
+            if in_test_module(&text, &mask, at) {
                 continue;
             }
             let slice = &text[at..=close];
@@ -1201,7 +1201,7 @@ fn touches_private_state(source: &str) -> bool {
 /// The census previously counted `mod tests` helpers (three byte-identical
 /// `activate_all` bodies in `rheo-dzog-render`), inflating the denominator and
 /// inventing a cluster.
-fn in_test_module(text: &str, at: usize) -> bool {
+fn in_test_module(text: &str, mask: &[bool], at: usize) -> bool {
     let mut from = 0usize;
     while from < at {
         let Some(found) = text[from..at].find("#[cfg(test)]") else {
@@ -1216,7 +1216,7 @@ fn in_test_module(text: &str, at: usize) -> bool {
             break;
         };
         let open = module + brace;
-        let Some(close) = matching(text, open) else {
+        let Some(close) = matching(text, mask, open) else {
             break;
         };
         if open < at && at < close {
@@ -1246,8 +1246,11 @@ fn function_item(text: &str, at: usize) -> bool {
         })
 }
 
-fn matching(text: &str, open: usize) -> Option<usize> {
-    let mask = code_mask(text);
+/// The closing brace of the item opened at `open`, read through the file's
+/// code mask. The mask is the caller's: one per file, never per function — a
+/// per-function mask made the crawl O(functions x file bytes) and measured
+/// 13.2% of a `report ./crates` profile in `code_mask_inner` alone.
+fn matching(text: &str, mask: &[bool], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, ch) in text[open..].char_indices() {
         if !mask.get(open + offset).copied().unwrap_or(false) {
@@ -1281,8 +1284,9 @@ mod tests {
     #[test]
     fn a_test_module_helper_is_not_a_body() {
         let text = "#[cfg(test)]\nmod tests {\n    fn helper() {}\n}\nfn real() {}\n";
-        assert!(in_test_module(text, text.find("helper").unwrap()));
-        assert!(!in_test_module(text, text.find("real").unwrap()));
+        let mask = code_mask(text);
+        assert!(in_test_module(text, &mask, text.find("helper").unwrap()));
+        assert!(!in_test_module(text, &mask, text.find("real").unwrap()));
     }
 
     #[test]
