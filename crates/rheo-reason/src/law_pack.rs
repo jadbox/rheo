@@ -206,10 +206,10 @@ mod tests {
     #[test]
     fn the_offline_build_sets_reach_and_changes_the_digest() {
         let base = LawPack::builtin();
-        let built = LawPack::with_reach(&[("condition-organ", 64), ("panic-fragment", 1331)])
+        let built = LawPack::with_reach(&[("condition-organ", 65), ("panic-fragment", 999)])
             .expect("a shipped law");
         let organ = built.laws.iter().find(|law| law.name == "condition-organ").unwrap();
-        assert_eq!(organ.reach, 64);
+        assert_eq!(organ.reach, 65);
         assert_ne!(built.digest(), base.digest(), "reach is part of the digest");
         assert_eq!(LawPack::parse(&built.render()).expect("round trip"), built);
         assert!(LawPack::with_reach(&[("no-such-law", 1)]).is_err());
