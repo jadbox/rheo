@@ -10,6 +10,7 @@
 //! untouched.
 
 use crate::code_ts::{function_node, has_token, named_children, text, ts_tree};
+use rheo_syntax::expression;
 use rheo_reason::adapter::identifier as simple;
 use rheo_reason::adapter::{
     JoinBody, JoinGuards, JoinShape, Shape, Theory, apply_synthesis, synthesize,
@@ -365,17 +366,6 @@ fn indent_unit(loop_text: &str, brace: usize, indent: &str) -> String {
 
 fn is_for_of(source: &str, node: Node) -> bool {
     node.kind() == "for_in_statement" && has_token(source, node, "of")
-}
-
-fn expression(statement: Node) -> Node {
-    if statement.kind() == "expression_statement" {
-        named_children(statement)
-            .into_iter()
-            .next()
-            .unwrap_or(statement)
-    } else {
-        statement
-    }
 }
 
 /// Collect every `receiver.find(..)` call under `node`, in source order. A
