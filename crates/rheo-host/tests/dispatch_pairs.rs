@@ -12,11 +12,26 @@ use std::path::{Path, PathBuf};
 
 /// `A` and `B` from "`f` returns `A` when `C`; otherwise `B`."
 fn arms_of(sentence: &str) -> Option<(String, String)> {
+    // A top-level dispatch has exactly one `when` and one `otherwise`, and
+    // neither arm nests a statement, a bracket, or a second guard. A long
+    // multi-effect sentence that merely contains the words is not a
+    // dispatch — the first measurement counted two of those as losses.
+    if sentence.matches(" when ").count() != 1 || sentence.matches("otherwise").count() != 1 {
+        return None;
+    }
     let then = sentence.split(" returns ").nth(1)?;
     let then = then.split(" when ").next()?.trim().trim_matches('`');
     let otherwise = sentence.split("otherwise").nth(1)?.trim();
     let otherwise = otherwise.trim_end_matches('.').trim().trim_matches('`');
-    if then.is_empty() || otherwise.is_empty() {
+    let simple = |arm: &str| {
+        !arm.is_empty()
+            && arm.len() < 200
+            && !arm.contains(';')
+            && !arm.contains('[')
+            && !arm.contains(']')
+            && !arm.contains(" then ")
+    };
+    if !simple(then) || !simple(otherwise) {
         return None;
     }
     Some((then.to_string(), otherwise.to_string()))
@@ -72,10 +87,15 @@ fn dispatch_pairs() {
             let signature = rheo_reason::adapter::declared_signature(slice);
             if let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) {
                 body_synth += 1;
-                if let Ok(back) = rheo_rust::code_prose::explain_function(&made.source)
-                    && back.trim() == sentence.trim()
-                {
-                    body_readback += 1;
+                if let Ok(back) = rheo_rust::code_prose::explain_function(&made.source) {
+                    if back.trim() == sentence.trim() {
+                        body_readback += 1;
+                    } else {
+                        eprintln!(
+                            "DISPATCH-BACK {}:\n  want {sentence}\n  got  {back}",
+                            node.name
+                        );
+                    }
                 }
             }
         }
