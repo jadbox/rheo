@@ -3300,32 +3300,61 @@ fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Opti
     }
     let definitions = crate::chain::facts_from_text(document);
     let possessions = crate::chain::has_facts_from_text(document);
-    let found = crate::chain::property_inheritance(&definitions, &possessions, subject, property)?;
     let term = term_label(subject);
-    let mut reply = Reply::new(
-        question,
-        Verdict::Passages {
-            term: term.clone(),
-            rows: vec![
-                Row {
-                    label: term.clone(),
-                    page: found.class.page,
-                    sentence: found.class.sentence.clone(),
-                    proof: None,
-                },
-                Row {
-                    label: term,
-                    page: found.has.page,
-                    sentence: found.has.sentence.clone(),
-                    proof: None,
-                },
-            ],
-        },
-    );
+    // Direct inheritance first (the established citation shape); the
+    // fixed-point derivation then answers multi-step premises that the
+    // single-step law cannot reach, citing every step it used.
+    if let Some(found) = crate::chain::property_inheritance(&definitions, &possessions, subject, property) {
+        let mut reply = Reply::new(
+            question,
+            Verdict::Passages {
+                term: term.clone(),
+                rows: vec![
+                    Row {
+                        label: term.clone(),
+                        page: found.class.page,
+                        sentence: found.class.sentence.clone(),
+                        proof: None,
+                    },
+                    Row {
+                        label: term,
+                        page: found.has.page,
+                        sentence: found.has.sentence.clone(),
+                        proof: None,
+                    },
+                ],
+            },
+        );
+        reply.polar = true;
+        reply.notes.push(format!(
+            "yes: the document entails `{subject} has {property}` by `{}` (p{}) and `{}` (p{})",
+            found.class.sentence, found.class.page, found.has.sentence, found.has.page
+        ));
+        return Some(reply);
+    }
+    let derived = crate::chain::derive_has(&definitions, &possessions, subject, property)?;
+    let rows = derived
+        .steps
+        .iter()
+        .zip(derived.pages.iter())
+        .map(|(sentence, page)| Row {
+            label: term.clone(),
+            page: *page,
+            sentence: sentence.clone(),
+            proof: None,
+        })
+        .collect();
+    let mut reply = Reply::new(question, Verdict::Passages { term, rows });
     reply.polar = true;
+    let cited = derived
+        .steps
+        .iter()
+        .zip(derived.pages.iter())
+        .map(|(sentence, page)| format!("`{sentence}` (p{page})"))
+        .collect::<Vec<_>>()
+        .join(" and ");
     reply.notes.push(format!(
-        "yes: the document entails `{subject} has {property}` by `{}` (p{}) and `{}` (p{})",
-        found.class.sentence, found.class.page, found.has.sentence, found.has.page
+        "yes: the document entails `{subject} has {property}` by {cited} (multi-step derivation)"
     ));
     Some(reply)
 }

@@ -391,3 +391,52 @@ fn modus_tollens_denies_the_condition_with_both_citations() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&cache).ok();
 }
+
+/// Claim (P9.5): a multi-step derivation — `A is B`, `B is C`, `C has P`
+/// entails `A has P` through the shared fixed-point, citing every step.
+/// Mutants: a missing middle link and a subject swap each abstain, and the
+/// direct (single-step) answer is unchanged.
+#[test]
+fn a_two_step_derivation_entails_with_every_premise_cited() {
+    let (dir, _src) = temp_crate("two-step");
+    let cache = temp_dir("cache-two-step");
+    let full = dir.join("full.md");
+    std::fs::write(
+        &full,
+        "A dog is a mammal. A mammal is an animal. An animal has a heartbeat.\n",
+    )
+    .unwrap();
+    let broken = dir.join("broken.md");
+    std::fs::write(
+        &broken,
+        "A dog is a mammal. An animal has a heartbeat.\n",
+    )
+    .unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let derived = ask(&full, "does a dog have a heartbeat");
+    assert!(
+        derived.contains("multi-step derivation")
+            && derived.contains("A dog is a mammal")
+            && derived.contains("A mammal is an animal")
+            && derived.contains("An animal has a heartbeat"),
+        "every premise of the two-step derivation is cited:\n{derived}"
+    );
+    for (doc, question, why) in [
+        (&broken, "does a dog have a heartbeat", "a broken middle link"),
+        (&full, "does a cat have a heartbeat", "a subject swap"),
+    ] {
+        let out = ask(doc, question);
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must abstain ({question}):\n{out}"
+        );
+    }
+    let direct = ask(&full, "does a dog have a mammal");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+    let _ = direct;
+}

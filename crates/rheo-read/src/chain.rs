@@ -137,6 +137,72 @@ pub struct HasFact {
     pub sentence: String,
 }
 
+/// A derived possession with its proof: every sentence the derivation used,
+/// in order, so an answer can cite the whole chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DerivedHas {
+    pub steps: Vec<String>,
+    pub pages: Vec<usize>,
+}
+
+/// The Horn fixed-point over definitions and possessions: `Is` facts close
+/// transitively (`A is B`, `B is C` ⇒ `A is C`) and each `Is` fact inherits
+/// every possession of its object. One engine serves single-step and
+/// multi-step inheritance alike; the proof carries every premise used.
+pub fn derive_has(
+    definitions: &[Definition],
+    possessions: &[HasFact],
+    subject: &str,
+    property: &str,
+) -> Option<DerivedHas> {
+    let subject_key = key(subject);
+    let property_key = key(property);
+    // Seed with direct definitions of the subject, then close transitively.
+    let mut closure: Vec<(String, Vec<(usize, String)>)> = definitions
+        .iter()
+        .filter(|definition| key(&definition.subject) == subject_key)
+        .map(|definition| {
+            (
+                key(&definition.object),
+                vec![(definition.page, definition.sentence.clone())],
+            )
+        })
+        .collect();
+    loop {
+        let mut grown = false;
+        for definition in definitions {
+            let from = key(&definition.subject);
+            let to = key(&definition.object);
+            if closure.iter().any(|(object, _)| object == &to) {
+                continue;
+            }
+            if let Some((_, proof)) = closure.iter().find(|(object, _)| object == &from) {
+                let mut proof = proof.clone();
+                proof.push((definition.page, definition.sentence.clone()));
+                closure.push((to, proof));
+                grown = true;
+            }
+        }
+        if !grown {
+            break;
+        }
+    }
+    for (class_key, proof) in &closure {
+        if let Some(has) = possessions
+            .iter()
+            .find(|fact| key(&fact.subject) == *class_key && key(&fact.property) == property_key)
+        {
+            let mut steps: Vec<(usize, String)> = proof.clone();
+            steps.push((has.page, has.sentence.clone()));
+            return Some(DerivedHas {
+                pages: steps.iter().map(|(page, _)| *page).collect(),
+                steps: steps.into_iter().map(|(_, sentence)| sentence).collect(),
+            });
+        }
+    }
+    None
+}
+
 /// Property inheritance: a class definition plus a class possession.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inheritance {
@@ -346,6 +412,28 @@ mod tests {
         let chain = definitional_chain(&facts, "dogs", "animal").expect("articles and plurals agree");
         assert_eq!(chain.middle, "a mammal");
         assert!(definitional_chain(&facts, "a cat", "an animal").is_none());
+    }
+
+    #[test]
+    fn a_two_step_derivation_carries_every_premise() {
+        let definitions = vec![
+            definition("a dog", "a mammal", 1),
+            definition("a mammal", "an animal", 2),
+        ];
+        let possessions = vec![HasFact {
+            subject: "an animal".to_string(),
+            property: "a heartbeat".to_string(),
+            page: 3,
+            sentence: "An animal has a heartbeat.".to_string(),
+        }];
+        let derived = derive_has(&definitions, &possessions, "a dog", "a heartbeat")
+            .expect("two-step derivation");
+        assert_eq!(derived.steps.len(), 3, "{derived:?}");
+        assert_eq!(derived.pages, vec![1, 2, 3], "{derived:?}");
+        // A missing middle link refuses; a swap refuses.
+        let broken = vec![definition("a dog", "a mammal", 1)];
+        assert!(derive_has(&broken, &possessions, "a dog", "a heartbeat").is_none());
+        assert!(derive_has(&definitions, &possessions, "a cat", "a heartbeat").is_none());
     }
 
     #[test]
