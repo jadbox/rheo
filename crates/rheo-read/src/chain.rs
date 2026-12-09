@@ -58,16 +58,10 @@ pub fn facts_from_text(document: &str) -> Vec<Definition> {
             else {
                 continue;
             };
-            let (left, right) = (flat(left), flat(right));
-            if left.is_empty() || right.is_empty() || right.contains(" not ") || left.len() > 60 {
-                continue;
+            let _ = &flat;
+            if let Some(definition) = Definition::new(left, right, page.number, &sentence) {
+                facts.push(definition);
             }
-            facts.push(Definition {
-                subject: left,
-                object: right,
-                page: page.number,
-                sentence: sentence.trim().to_string(),
-            });
         }
     }
     facts
@@ -78,29 +72,19 @@ pub fn facts_from_text(document: &str) -> Vec<Definition> {
 /// subject and object are words becomes one fact, so the same `Chain` law
 /// below answers from the ledger exactly as it does from text.
 pub fn facts_from_graph(graph: &crate::graph::GraphReport) -> Vec<Definition> {
-    let flat = |text: &str| {
-        text.trim()
-            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
-            .to_ascii_lowercase()
-    };
     let mut facts = Vec::new();
     for claim in &graph.claims {
         if claim.status != "admitted" {
             continue;
         }
-        let (subject, object) = (flat(&claim.subject), flat(&claim.object));
-        if subject.is_empty() || object.is_empty() || object.contains(" not ") {
-            continue;
-        }
         if claim.verb != "is" && claim.verb != "are" {
             continue;
         }
-        facts.push(Definition {
-            subject,
-            object,
-            page: claim.page,
-            sentence: claim.sentence.clone(),
-        });
+        if let Some(definition) =
+            Definition::new(&claim.subject, &claim.object, claim.page, &claim.sentence)
+        {
+            facts.push(definition);
+        }
     }
     facts
 }
@@ -135,6 +119,43 @@ pub struct HasFact {
     pub property: String,
     pub page: usize,
     pub sentence: String,
+}
+
+impl Definition {
+    /// The one construction both front-ends use: a positive, unguarded,
+    /// non-empty class statement. A negated sentence (`No …`) is a
+    /// different fact kind and never becomes a positive definition,
+    /// whichever front-end read it.
+    pub fn new(subject: &str, object: &str, page: usize, sentence: &str) -> Option<Self> {
+        let flat = |text: &str| {
+            text.trim()
+                .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+                .to_ascii_lowercase()
+        };
+        let lowered = sentence.trim().to_ascii_lowercase();
+        if lowered.starts_with("no ")
+            || lowered.starts_with("not ")
+            || lowered.starts_with("never ")
+        {
+            return None;
+        }
+        let (subject, object) = (flat(subject), flat(object));
+        if subject.is_empty()
+            || object.is_empty()
+            || object.contains(" not ")
+            || object.starts_with("not ")
+            || subject.len() > 60
+        {
+            None
+        } else {
+            Some(Self {
+                subject,
+                object,
+                page,
+                sentence: sentence.trim().to_string(),
+            })
+        }
+    }
 }
 
 /// A derived `Is` with its proof: every definition used, in order.
@@ -327,13 +348,25 @@ pub fn negatives_from_text(document: &str) -> Vec<Negative> {
                 .trim()
                 .trim_start_matches(['>', '-', '*', ' '])
                 .trim_end_matches('.');
-            let Some(rest) = body.strip_prefix("No ").or_else(|| body.strip_prefix("no ")) else {
-                continue;
-            };
-            let Some((left, right)) = rest
-                .split_once(" are ")
-                .or_else(|| rest.split_once(" is "))
-            else {
+            // Two denial shapes: a universal (`No X are Y`) and a copula
+            // denial (`X is not Y`).
+            let (left, right) = if let Some(rest) = body
+                .strip_prefix("No ")
+                .or_else(|| body.strip_prefix("no "))
+            {
+                let Some(pair) = rest
+                    .split_once(" are ")
+                    .or_else(|| rest.split_once(" is "))
+                else {
+                    continue;
+                };
+                pair
+            } else if let Some(pair) = body
+                .split_once(" is not ")
+                .or_else(|| body.split_once(" are not "))
+            {
+                pair
+            } else {
                 continue;
             };
             let (left, right) = (flat(left), flat(right));
@@ -494,6 +527,14 @@ mod tests {
         assert!(derive_is(&facts, "a cat", "an organism").is_none());
         let broken = vec![definition("a dog", "a mammal", 1), definition("an animal", "an organism", 3)];
         assert!(derive_is(&broken, "a dog", "an organism").is_none());
+    }
+
+    #[test]
+    fn a_negated_sentence_never_becomes_a_positive_definition() {
+        assert!(Definition::new("mammals", "plants", 1, "No mammals are plants.").is_none());
+        assert!(Definition::new("a dog", "a mammal", 1, "A dog is a mammal.").is_some());
+        assert!(Definition::new("", "a mammal", 1, "A dog is a mammal.").is_none());
+        assert!(Definition::new("a dog", "not a mammal", 1, "A dog is not a mammal.").is_none());
     }
 
     #[test]
