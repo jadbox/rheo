@@ -1915,13 +1915,44 @@ fn contrast_cued(sentence: &str) -> bool {
 }
 
 fn parallel_clauses(sentence: &str, left: &str, right: &str) -> bool {
-    let parts: Vec<&str> = sentence.split(';').collect();
+    let parts = parallel_parts(sentence);
     if parts.len() < 2 {
         return false;
     }
     let left_at = parts.iter().position(|part| term_in(part, left));
     let right_at = parts.iter().position(|part| term_in(part, right));
     matches!((left_at, right_at), (Some(a), Some(b)) if a != b)
+}
+
+/// The clauses a comparison can juxtapose. A semicolon joins two clauses; so
+/// does a contrastive connective with a comma (`… while …`, `… whereas …`,
+/// `… but …`). The connective is the document's own statement that the two
+/// sides differ, so the two terms may sit in different clauses and still be
+/// compared. Noun coordination (`and`) is not a split: `x and y are both …`
+/// states no difference.
+fn parallel_parts(sentence: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    for segment in sentence.split(';') {
+        let mut rest = segment;
+        loop {
+            let lower = rest.to_lowercase();
+            let cut = [" while ", " whereas ", " but ", " yet ", " though "]
+                .iter()
+                .filter_map(|marker| lower.find(marker).map(|at| (at, marker.len())))
+                .min_by_key(|(at, _)| *at);
+            match cut {
+                Some((at, len)) => {
+                    parts.push(rest[..at].to_string());
+                    rest = &rest[at + len..];
+                }
+                None => {
+                    parts.push(rest.to_string());
+                    break;
+                }
+            }
+        }
+    }
+    parts
 }
 
 /// One side of a comparison with no joint attested sentence: its own best
@@ -3810,17 +3841,24 @@ fn term_label(term: &str) -> String {
         .unwrap_or_else(|| term.to_string())
 }
 
-/// The clauses from the first term to the second, joined by `;`.
+/// The sentence that compares the two terms, quoted from the source. The
+/// clauses may be joined by a semicolon or a contrastive connective; either
+/// way the source sentence is the provenance, so the quote is the sentence
+/// itself, not a re-punctuated join of its parts.
 fn clause_terms(text: &str, left: &str, right: &str) -> Option<String> {
-    let parts: Vec<&str> = text.split(';').collect();
+    let parts = parallel_parts(text);
     let left_at = parts.iter().position(|part| term_in(part, left))?;
     let right_at = parts.iter().position(|part| term_in(part, right))?;
-    let start = left_at.min(right_at);
-    let end = left_at.max(right_at);
+    if left_at == right_at {
+        return Some(
+            parts[left_at]
+                .trim_start_matches(['>', ' '])
+                .trim()
+                .to_string(),
+        );
+    }
     Some(
-        parts[start..=end]
-            .join(";")
-            .trim_start_matches(['>', ' '])
+        text.trim_start_matches(['>', ' '])
             .trim()
             .to_string(),
     )
@@ -8175,6 +8213,42 @@ mod tests {
         let asked = ask("what is alice", &index, &graph, &wordnet).expect("ask");
         assert_eq!(asked, answered.to_string());
         assert!(reply("who opened the door", &index, &graph, &wordnet).is_err());
+    }
+
+    #[test]
+    fn a_comparison_splits_on_a_contrastive_connective() {
+        // `, while` joins two clauses exactly as `;` does: the document
+        // states the difference, so the comparison cites it instead of
+        // falling back to each side separately.
+        let document =
+            "The table is the query path, while a cache is a copy of it.";
+        let reply = term_comparison(
+            "how is the table different from the cache?",
+            "how is the table different from the cache?",
+            Some(document),
+            None,
+        )
+        .expect("comparison");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("contrast"), "{rendered}");
+        assert!(
+            rendered.contains("The table is the query path, while a cache is a copy of it."),
+            "the quote is the source sentence, not a re-punctuated join: {rendered}"
+        );
+        // Coordination states no difference: a sentence naming both terms
+        // with `and` is not a contrast.
+        let coordinated = "The table and the cache are both in memory.";
+        let reply = term_comparison(
+            "how is the table different from the cache?",
+            "how is the table different from the cache?",
+            Some(coordinated),
+            None,
+        )
+        .expect("comparison");
+        assert!(
+            !reply.to_string().contains("contrast"),
+            "coordination is not a contrast: {reply}"
+        );
     }
 
     #[test]

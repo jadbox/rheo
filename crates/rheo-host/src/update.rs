@@ -2098,6 +2098,21 @@ fn formatted_line_count(text: &str) -> Option<usize> {
 /// One prompt, one pass: explain every library function, synthesize its
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
+/// A recorded loser blocks a write: the offline pack is evidence, and
+/// re-applying a measured loser is not a proposal. Keyed by the body the law
+/// was tried on, so a changed body is a new site and the record expires.
+fn recorded_loser(
+    pack: Option<&rheo_reason::law_pack::LawPack>,
+    original: &str,
+    names: &[&str],
+) -> Option<String> {
+    let pack = pack?;
+    names.iter().find_map(|name| {
+        let body = rheo_reason::code_source::function_slice(original, name)?;
+        pack.skips_body(body).then(|| (*name).to_string())
+    })
+}
+
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     optimize_file_with(file, None, false, None)
 }
@@ -2845,6 +2860,26 @@ fn optimize_file_with(
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
+    // A recorded loser is evidence, not advice: a file whose pass would
+    // re-apply one at the same body is refused by name, never written.
+    let mut rewritten_names: Vec<&str> = candidates
+        .iter()
+        .map(|(_, _, name, _, _)| name.as_str())
+        .collect();
+    rewritten_names.extend(removed_wrappers.iter().map(String::as_str));
+    rewritten_names.extend(arm.folded.iter().map(String::as_str));
+    rewritten_names.extend(cascade.rewritten.iter().map(String::as_str));
+    rewritten_names.extend(math.rewritten.iter().map(String::as_str));
+    if let Some(name) = recorded_loser(
+        rheo_reason::law_pack::local().as_ref(),
+        &original,
+        &rewritten_names,
+    ) {
+        return Err(format!(
+            "{}: `{name}` is a recorded loser in law-pack.txt; the write is refused",
+            file.display()
+        ));
+    }
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     // The oracle is the covering test, not the whole crate: the rewritten
     // function's scope (lib or one integration binary) is what the change can
@@ -4376,8 +4411,42 @@ fn run_test_args(dir: &Path, args: &[&str], test_command: Option<&str>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        check_file, edit_clause, optimize_function, reads_back, rust_source_laws, squeezed,
+        check_file, edit_clause, optimize_function, reads_back, recorded_loser, rust_source_laws,
+        squeezed,
     };
+
+    /// A recorded loser is refused at the write, not only hidden in a preview:
+    /// the same predicate (`skips_body`) answers both, and a changed body
+    /// expires the record.
+    #[test]
+    fn a_recorded_loser_refuses_the_write() {
+        let source = "pub fn total(xs: &[i32]) -> i32 {\n    let evens = xs.iter().filter(|x| *x % 2 == 0).count();\n    let odds = xs.iter().filter(|x| *x % 2 != 0).count();\n    (evens + odds) as i32\n}\n";
+        let body = rheo_reason::code_source::function_slice(source, "total").expect("slice");
+        let mut pack = rheo_reason::law_pack::LawPack::builtin();
+        assert!(
+            recorded_loser(Some(&pack), source, &["total"]).is_none(),
+            "unrecorded: the write is not blocked"
+        );
+        pack.record_loser(
+            &rheo_reason::law_pack::site_digest(body),
+            "two_pass_counts",
+            "measured loser",
+        );
+        assert_eq!(
+            recorded_loser(Some(&pack), source, &["total"]).as_deref(),
+            Some("total"),
+            "recorded: the write is refused by name"
+        );
+        let changed = source.replace("(evens + odds)", "(evens * odds)");
+        assert!(
+            recorded_loser(Some(&pack), &changed, &["total"]).is_none(),
+            "a changed body is a new site"
+        );
+        assert!(
+            recorded_loser(None, source, &["total"]).is_none(),
+            "no pack: no filter"
+        );
+    }
 
     #[test]
     fn the_sort_law_carries_its_certificate() {

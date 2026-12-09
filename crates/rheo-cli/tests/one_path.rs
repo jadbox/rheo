@@ -9,6 +9,16 @@ fn binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_rheo"))
 }
 
+/// The answer without its provenance line. The source names the file the
+/// answer came from, so two extensions of one text differ there by law, not
+/// by answer.
+fn without_source(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.starts_with("source: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 const TEXT: &str = "=== page 1 ===\nOn Rotten Tomatoes , it holds a 14 % rating based on 128 critics .\nBlended was rated 14 % based on fewer than 127 critics .\n";
 
 #[test]
@@ -41,8 +51,13 @@ fn a_consistency_question_answers_in_process_and_agrees_across_extensions() {
         "{}",
         String::from_utf8_lossy(&txt_out.stderr)
     );
+    assert!(
+        txt_text.contains("source: book.txt"),
+        "the answer cites its own file: {txt_text}"
+    );
     assert_eq!(
-        txt_text, md_text,
+        without_source(&txt_text),
+        without_source(&md_text),
         "the extension must not change the answer"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -84,8 +99,13 @@ fn copula_polar_comparison_and_definition_answer_in_process() {
             !txt_err.contains("using discovery"),
             "{question}: {txt_err}"
         );
+        assert!(
+            txt_text.contains("source: shapes.txt"),
+            "{question}: the answer cites its own file: {txt_text}"
+        );
         assert_eq!(
-            txt_text, md_text,
+            without_source(&txt_text),
+            without_source(&md_text),
             "{question}: the extension changed the answer"
         );
     }

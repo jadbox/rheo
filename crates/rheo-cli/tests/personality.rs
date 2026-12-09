@@ -19,7 +19,9 @@ fn ask(prompt: &str) -> (String, String) {
 fn the_persona_answers_the_profile_prompts() {
     let (stdout, stderr) = ask("What is your name?");
     assert!(stdout.contains("Rheo"), "{stdout}{stderr}");
-    assert!(stdout.contains("genderfluid"), "{stdout}");
+    // The persona's gender line is authorial: commit cadfbcb3 chose
+    // "no gender"; the test follows the plugin, not the old wording.
+    assert!(stdout.contains("no gender"), "{stdout}");
 
     let (stdout, _) = ask("who are you?");
     assert!(stdout.contains("reasoning engine"), "{stdout}");
@@ -29,7 +31,7 @@ fn the_persona_answers_the_profile_prompts() {
 
     let (stdout, _) = ask("What are your characteristics and traits?");
     assert!(stdout.contains("precise"), "{stdout}");
-    assert!(stdout.contains("genderfluid"), "{stdout}");
+    assert!(stdout.contains("no gender"), "{stdout}");
 }
 
 #[test]

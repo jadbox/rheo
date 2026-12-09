@@ -53,6 +53,25 @@ pub struct Loser {
     pub cause: String,
 }
 
+/// The site digest of a proposed rewrite's body: whitespace collapsed so a
+/// reflow is the same site, then FNV-1a 64. A pack keys a loser by it.
+pub fn site_digest(body: &str) -> String {
+    let canonical: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut hash = 1469598103934665603u64;
+    for byte in canonical.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("body:{hash:016x}")
+}
+
+/// The pack in the working directory (`law-pack.txt`), if one is present. A
+/// missing or tampered pack is no pack, never a silent empty one.
+pub fn local() -> Option<LawPack> {
+    let text = std::fs::read_to_string("law-pack.txt").ok()?;
+    LawPack::parse(&text).ok()
+}
+
 impl LawPack {
     /// The laws the engine ships, with the measurements that admit them.
     pub fn builtin() -> Self {
@@ -181,6 +200,15 @@ impl LawPack {
         self.losers
             .iter()
             .any(|loser| loser.site == site && loser.law == law)
+    }
+
+    /// Would this pack suppress a proposal whose body is `body`? A site
+    /// digest the pack records is a measured loser, so the change is not
+    /// re-proposed; a changed body digests differently and expires itself.
+    /// This is the one predicate both the preview and the write consult.
+    pub fn skips_body(&self, body: &str) -> bool {
+        let site = site_digest(body);
+        self.losers.iter().any(|loser| loser.site == site)
     }
 
     /// Cut laws the corpus never exercised. A gate is not unmeasured: its zero

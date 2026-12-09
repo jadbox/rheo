@@ -15,11 +15,22 @@ use std::process::ExitCode;
 /// migraine?"` arrives as one string whose cue sits mid-prompt; neither
 /// shape names a spec document, so the spec route stands down for both.
 fn is_definition_prompt(prompt: &str) -> bool {
-    // An interrogative prompt is the reader's, not a spec prompt: a spec
-    // request is imperative, and a question's second sentence may name a
-    // document it is not asking about (`Who is Pablo? Pablo is short for
-    // Paul.`).
-    if prompt.contains('?') {
+    // A reader question is the reader's, not a spec prompt. The frame is a
+    // wh-word that asks about a *term* (`who is Pablo?`), not a question mark:
+    // `Does the code match whitepaper?` is the spec changelog's own yes/no
+    // prompt, and a blanket `?` rule stood it down so the CLI refused where
+    // the service previewed.
+    let head = prompt
+        .trim_start()
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(|ch: char| !ch.is_alphanumeric())
+        .to_ascii_lowercase();
+    if matches!(
+        head.as_str(),
+        "who" | "whom" | "whose" | "where" | "when" | "why"
+    ) {
         return true;
     }
     if rheo_read::query::definition_question(prompt).is_some()
