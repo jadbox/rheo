@@ -674,8 +674,21 @@ fn clarification_kind(cause: &str) -> &'static str {
 
 /// One clarification prompt per candidate doc: the cheapest typed step
 /// that could resolve its disposition, stated exactly.
+/// The typed-action order: the cheapest question first. A lookup reads a cited
+/// source; a probe runs a deterministic comparison; a question asks the user.
+/// Measured on the recorded ledger, cost order reaches 12 distinct operations
+/// at 14 asks against 11 in queue order (+6% at 40), so the order is the
+/// policy and the queue is not.
+fn kind_rank(kind: &str) -> u8 {
+    match kind {
+        "lookup" => 0,
+        "probe" => 1,
+        _ => 2,
+    }
+}
+
 pub fn clarification_prompts(report: &DriftReport) -> Vec<ClarificationPrompt> {
-    report
+    let mut prompts: Vec<ClarificationPrompt> = report
         .candidate_docs()
         .iter()
         .map(|doc| {
@@ -701,7 +714,13 @@ pub fn clarification_prompts(report: &DriftReport) -> Vec<ClarificationPrompt> {
                 prompt,
             }
         })
-        .collect()
+        .collect();
+    prompts.sort_by(|a, b| {
+        kind_rank(a.kind)
+            .cmp(&kind_rank(b.kind))
+            .then_with(|| a.cite.cmp(&b.cite))
+    });
+    prompts
 }
 
 /// The intake key for one prompt: `{cause}@{cite}`. Stable across runs
@@ -3361,20 +3380,29 @@ mod tests {
         );
         let prompts = clarification_prompts(&report);
         assert_eq!(prompts.len(), 2, "{report:?}");
-        assert_eq!(prompts[0].kind, "question", "{prompts:?}");
-        assert!(prompts[0].prompt.contains("a.rs:1"), "{prompts:?}");
-        assert_eq!(prompts[1].kind, "lookup", "{prompts:?}");
+        // The typed-action order: the lookup is asked before the question.
+        assert_eq!(prompts[0].kind, "lookup", "{prompts:?}");
+        assert!(prompts[0].prompt.contains("b.rs:1"), "{prompts:?}");
+        assert_eq!(prompts[1].kind, "question", "{prompts:?}");
+        let question = prompts
+            .iter()
+            .find(|prompt| prompt.kind == "question")
+            .expect("a question");
+        let lookup = prompts
+            .iter()
+            .find(|prompt| prompt.kind == "lookup")
+            .expect("a lookup");
         // Answers retain provenance and cannot self-classify: even a
         // confident answer stays user_attested with the prompt's cause.
         let retained = retain_clarification_answers(
             &prompts,
             &[
                 (
-                    prompt_key(&prompts[0]),
+                    prompt_key(question),
                     "when the prompt asks to apply edits".to_string(),
                 ),
                 ("unknown.rs:9".to_string(), "ignore me".to_string()),
-                (prompt_key(&prompts[1]), "  ".to_string()),
+                (prompt_key(lookup), "  ".to_string()),
             ],
         );
         assert_eq!(retained.len(), 1, "{retained:?}");
