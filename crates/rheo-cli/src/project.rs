@@ -758,6 +758,14 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // The symbolic embedding: the law set this run was judged by, pinned by
+    // digest. Read-only, offline-built; there is no runtime memory (0205).
+    let pack = rheo_reason::law_pack::LawPack::builtin();
+    println!(
+        "law pack: {} laws, digest {:016x}",
+        pack.laws.len(),
+        pack.digest()
+    );
     let arch = crate::arch::findings(dir);
     // P7.4 self-fold queue: the ranked candidates for hyper-optimizing this
     // tree itself, from the instruments above — cross-crate duplicates and
