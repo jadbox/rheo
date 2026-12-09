@@ -52,7 +52,7 @@ fn the_feature_fold_census() {
             );
             groups.entry(identity).or_default().push(body.name.as_str());
         }
-        let duplicates: Vec<(&(&str, &str, &str), &Vec<&str>)> = groups
+        let duplicates: Vec<_> = groups
             .iter()
             .filter(|(_, names)| names.len() > 1)
             .collect();
