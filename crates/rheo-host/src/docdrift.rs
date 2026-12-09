@@ -815,6 +815,7 @@ pub fn operation_graph(
         PathBuf,
         BTreeMap<PathBuf, BTreeMap<String, String>>,
     > = BTreeMap::new();
+    let mut crate_call_index: BTreeMap<PathBuf, CallIndex> = BTreeMap::new();
     for node in nodes.values_mut() {
         node.doc_cites.sort();
         // Edges once per canonical operation, from the same cited scans
@@ -827,10 +828,13 @@ pub fn operation_graph(
                 .entry(root.clone())
                 .or_insert_with(|| crate_texts(&root));
             let bindings = crate_binding_cache
-                .entry(root)
+                .entry(root.clone())
                 .or_insert_with(|| crate_bindings(files));
-            let impact =
-                removal_impact_indexed(files, bindings, &file, &node.name).unwrap_or_default();
+            let index = crate_call_index
+                .entry(root)
+                .or_insert_with(|| call_index(files));
+            let impact = removal_impact_indexed(files, bindings, index, &file, &node.name)
+                .unwrap_or_default();
             for cite in impact {
                 match cite.kind {
                     "call" => node.callers.push(cite),
@@ -2582,6 +2586,53 @@ fn cached_text<'a>(texts: &'a BTreeMap<PathBuf, String>, file: &Path) -> Option<
     })
 }
 
+/// One call site: the file, the line index, the byte offset of the identifier
+/// before `(`, and the line itself.
+struct CallSite {
+    path: PathBuf,
+    line: usize,
+    at: usize,
+    text: String,
+    /// The site is a test: under `tests/` or after a `#[cfg(test)]` module in
+    /// its file. Computed once when the index is built, not per lookup.
+    test: bool,
+}
+
+/// Every call site in a crate, indexed by callee name. The per-operation
+/// caller scan used to walk every file of the crate; one pass over the crate
+/// builds this, and a lookup is O(1) plus the name's own sites.
+#[derive(Default)]
+pub struct CallIndex {
+    sites: BTreeMap<String, Vec<CallSite>>,
+}
+
+/// Build the call-site index for a crate already in memory.
+pub fn call_index(texts: &BTreeMap<PathBuf, String>) -> CallIndex {
+    let mut sites: BTreeMap<String, Vec<CallSite>> = BTreeMap::new();
+    for (path, text) in texts {
+        let test_from = text
+            .lines()
+            .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
+        let in_tests_dir = path.components().any(|part| part.as_os_str() == "tests");
+        for (line, content) in text.lines().enumerate() {
+            let trimmed = content.trim_start();
+            if trimmed.starts_with("//") || trimmed.starts_with('*') {
+                continue;
+            }
+            for (name, at) in call_identifiers(content) {
+                sites.entry(name.to_string()).or_default().push(CallSite {
+                    path: path.clone(),
+                    line,
+                    at,
+                    text: content.to_string(),
+                    test: in_tests_dir || test_from.is_some_and(|from| line >= from),
+                });
+            }
+        }
+    }
+    CallIndex { sites }
+}
+
 /// Per-file receiver bindings, built once per crate: rebuilding them for every
 /// operation is O(operations x files) and made a 912-function crate
 /// intractable.
@@ -2599,13 +2650,16 @@ pub fn removal_impact_with(
     name: &str,
 ) -> Result<Vec<ImpactCitation>, String> {
     let bindings = crate_bindings(texts);
-    removal_impact_indexed(texts, &bindings, file, name)
+    let index = call_index(texts);
+    removal_impact_indexed(texts, &bindings, &index, file, name)
 }
 
-/// `removal_impact` with the per-file bindings already built.
+/// `removal_impact` with the per-file bindings and the call-site index already
+/// built.
 pub fn removal_impact_indexed(
     texts: &BTreeMap<PathBuf, String>,
     bindings: &BTreeMap<PathBuf, BTreeMap<String, String>>,
+    index: &CallIndex,
     file: &Path,
     name: &str,
 ) -> Result<Vec<ImpactCitation>, String> {
@@ -2628,59 +2682,34 @@ pub fn removal_impact_indexed(
     // (`Blade::basis_vector`) or a method on another receiver (`mv.set`) is a
     // different operation, not a caller of this one.
     let owner = impl_owner(text, name);
-    for (path, body) in texts {
-        let test_from = body
-            .lines()
-            .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
-        let in_tests_dir = path.components().any(|c| c.as_os_str() == "tests");
-        let empty = BTreeMap::new();
-        let bindings = bindings.get(path).unwrap_or(&empty);
-        for (index, line) in body.lines().enumerate() {
-            if line.contains(&definition) {
-                continue;
-            }
-            // A comment is not a caller. A doc example that mentions the
-            // function (`/// let e1 = Multivector::basis_vector(0);`) is prose
-            // about the API, and citing it as a call is resemblance, not a
-            // use. Measured: 104 "callers" of `basis_vector` were doc lines.
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") || trimmed.starts_with('*') {
-                continue;
-            }
-            // Word-boundary: the char before the name must not extend it.
-            let mut at = 0;
-            let mut hit = false;
-            while let Some(rel) = line[at..].find(&needle) {
-                let pos = at + rel;
-                let before_ok = pos == 0
-                    || !line[..pos]
-                        .chars()
-                        .next_back()
-                        .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                if before_ok && target_is_receiver(&line[..pos], &owner, &bindings) {
-                    hit = true;
-                    break;
-                }
-                at = pos + needle.len();
-            }
-            if !hit {
-                continue;
-            }
-            // A test is a call under a `#[cfg(test)]` module **in any file**
-            // of the crate, or anywhere under a `tests/` directory.
-            let kind = if in_tests_dir || test_from.is_some_and(|from| index >= from) {
-                "test"
-            } else {
-                "call"
-            };
-            out.push(ImpactCitation {
-                kind,
-                cite: format!("{}:{}", path.display(), index + 1),
-                detail: line.trim().chars().take(120).collect(),
-            });
-            if out.len() >= 400 {
-                break;
-            }
+    let empty = BTreeMap::new();
+    for site in index
+        .sites
+        .get(name)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        // The definition line names the function; it is not a call.
+        if defines(&site.text, name) {
+            continue;
+        }
+        let before = &site.text[..site.at];
+        let site_bindings = bindings.get(&site.path).unwrap_or(&empty);
+        if !target_is_receiver(before, &owner, site_bindings) {
+            continue;
+        }
+        let kind = if site.test {
+            "test"
+        } else {
+            "call"
+        };
+        out.push(ImpactCitation {
+            kind,
+            cite: format!("{}:{}", site.path.display(), site.line + 1),
+            detail: site.text.trim().chars().take(120).collect(),
+        });
+        if out.len() >= 400 {
+            break;
         }
     }
     let rank = |kind: &str| match kind {

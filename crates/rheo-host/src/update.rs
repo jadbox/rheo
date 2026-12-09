@@ -1073,13 +1073,56 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     }
 }
 
+/// The text with every non-code byte blanked: comments, strings, char
+/// literals, and raw strings become spaces (newlines kept). A covering test
+/// is a call in code, not a name in prose about a call.
+fn masked_code(text: &str) -> String {
+    let mask = rheo_reason::code_source::code_mask(text);
+    let mut out = String::with_capacity(text.len());
+    for (at, ch) in text.char_indices() {
+        if mask.get(at).copied().unwrap_or(false) {
+            out.push(ch);
+        } else if ch == '\n' {
+            out.push('\n');
+        } else {
+            out.push(' ');
+        }
+    }
+    out
+}
+
+/// Does masked code call `name`? The identifier must start at a boundary, so
+/// `my_target(` does not cover `target`, and a turbofish call
+/// (`target::<u64>(...)`) counts.
+fn names_call(code: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    for needle in [
+        format!("{name}("),
+        format!("{name} ("),
+        format!("{name}::<"),
+    ] {
+        let mut from = 0;
+        while let Some(rel) = code[from..].find(&needle) {
+            let at = from + rel;
+            let boundary = at == 0
+                || !code.as_bytes()[at - 1].is_ascii_alphanumeric()
+                    && code.as_bytes()[at - 1] != b'_';
+            if boundary {
+                return true;
+            }
+            from = at + 1;
+        }
+    }
+    false
+}
+
 /// Does a test name `name`? The crate's `tests/` files and the
-/// `#[cfg(test)]` regions of its sources are scanned; a plain source mention
-/// is not a test.
+/// `#[cfg(test)]` regions of its sources are scanned in masked code: a plain
+/// source mention, a comment, or a string is not a test.
 fn covering_test(crate_dir: &Path, name: &str) -> bool {
-    let needle = format!("{name}(");
-    let spaced = format!("{name} (");
-    let mentions = |text: &str| text.contains(&needle) || text.contains(&spaced);
+    let mentions = |text: &str| names_call(&masked_code(text), name);
     let mut sources = Vec::new();
     collect_rs(&crate_dir.join("src"), &mut sources);
     for file in &sources {
@@ -1231,7 +1274,7 @@ impl CrateContext {
                 continue;
             };
             for region in cfg_test_regions(&text) {
-                test_text.push((TestScope::Lib, region.to_string()));
+                test_text.push((TestScope::Lib, masked_code(region)));
             }
         }
         let mut integration = Vec::new();
@@ -1243,7 +1286,7 @@ impl CrateContext {
                     .and_then(|stem| stem.to_str())
                     .unwrap_or("tests")
                     .to_string();
-                test_text.push((TestScope::Integration(stem), text));
+                test_text.push((TestScope::Integration(stem), masked_code(&text)));
             }
         }
         Ok(Self {
@@ -1259,20 +1302,19 @@ impl CrateContext {
         &self.crate_dir
     }
 
-    /// The same covering rule as `covering_test`, over the text prepared once.
+    /// The same covering rule as `covering_test`, over the masked text
+    /// prepared once at build time.
     fn covers(&self, name: &str) -> bool {
         self.covering_scope(name).is_some()
     }
 
-    /// The test scope whose text names `name(`. The scope is the oracle: a
-    /// unit-covered function runs the lib tests, an integration-covered one
-    /// runs that test binary, never the whole crate.
+    /// The test scope whose masked code calls `name`. The scope is the
+    /// oracle: a unit-covered function runs the lib tests, an
+    /// integration-covered one runs that test binary, never the whole crate.
     fn covering_scope(&self, name: &str) -> Option<TestScope> {
-        let needle = format!("{name}(");
-        let spaced = format!("{name} (");
         self.test_text
             .iter()
-            .find(|(_, text)| text.contains(&needle) || text.contains(&spaced))
+            .find(|(_, text)| names_call(text, name))
             .map(|(scope, _)| scope.clone())
     }
 }
@@ -4919,6 +4961,39 @@ mod tests {
             "{report:?}"
         );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), bare);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_comment_string_or_longer_name_is_not_a_covering_test() {
+        // The old text rule accepted any `target(` substring in test text:
+        // a comment, a string, or the tail of `my_target(`. Masked code
+        // rejects all three; only a real call (turbofish included) covers.
+        let dir = crate::test_support::temp_crate(
+            "host-cover-mask",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"cover-mask\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+                ),
+                (
+                    "src/lib.rs",
+                    "pub fn target() {} pub fn my_target() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn mentions_only() {\n        // target() in a comment\n        let prose = \"target() in a string\";\n        my_target();\n        let _ = prose;\n    }\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            !crate::update::covering_test(&dir, "target"),
+            "a comment, a string, and a longer name are not an oracle"
+        );
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn target() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn calls_it() { target(); }\n}\n",
+        )
+        .unwrap();
+        assert!(crate::update::covering_test(&dir, "target"));
+        assert!(crate::update::names_call("target::<u64>()", "target"));
+        assert!(!crate::update::names_call("my_target()", "target"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
