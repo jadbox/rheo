@@ -1771,9 +1771,10 @@ pub struct OptimizeEdit {
     pub name: String,
     pub before: String,
     pub after: String,
-    /// Whether `and overwrite` would apply it: a covering test names the body.
-    /// A preview shows the proposal either way; the test gate lives in the
-    /// write law, not in the proposal.
+    /// Whether `and overwrite` would apply it: a covering test names the body,
+    /// or a line law witnesses the splice (the crate suite is then the oracle,
+    /// and the edit is listed under `law_proven`). A preview shows the proposal
+    /// either way; the test gate lives in the write law, not in the proposal.
     pub applies: bool,
 }
 
@@ -2763,14 +2764,18 @@ fn optimize_file_with(
                 .push((name, format!("the rewrite erases the binding `{erased}`")));
             continue;
         }
-        let mut covered = context.covers(&name);
+        let covering = context.covers(&name);
         // A line law is its own witness: the splice is the law's statement,
-        // and the crate suite is the oracle. A sentence-writer rewrite has no
-        // such witness and still needs a covering test.
-        if !covered && lawed_changed > 0 {
+        // and the crate suite is the oracle. That is a weaker tier than a
+        // covering test, so it is kept separate (`law_witness`) rather than
+        // folded into `covering`; both apply, but only the first is a proof
+        // about this site. A sentence-writer rewrite has no such witness and
+        // still needs a covering test.
+        let law_witness = !covering && lawed_changed > 0;
+        if law_witness {
             report.law_proven.push(name.clone());
-            covered = true;
         }
+        let covered = covering || law_witness;
         if !covered {
             report.no_test.push(name.clone());
             if !preview {
@@ -3710,13 +3715,14 @@ fn optimize_ts_with(
         // what a bare directory can prove — unless a **line law** states the
         // splice, in which case the law is its own witness and the package's
         // test script is the oracle (the same law as the Rust path).
-        let mut covered = package
+        let covering = package
             .as_deref()
             .is_some_and(|package| ts_covering_test(package, &name));
-        if !covered && source_laws > 0 {
+        let law_witness = !covering && source_laws > 0;
+        if law_witness {
             report.law_proven.push(name.clone());
-            covered = true;
         }
+        let covered = covering || law_witness;
         if !covered {
             report.no_test.push(name.clone());
             if !preview {

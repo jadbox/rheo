@@ -1180,7 +1180,9 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
         );
         let source = fs::read_to_string(file).unwrap_or_default();
         for edit in ranked {
-            let note = if edit.applies {
+            let note = if report.law_proven.iter().any(|n| n == &edit.name) {
+                " (by law witness: the crate suite is the oracle)"
+            } else if edit.applies {
                 ""
             } else {
                 " (no covering test: `and overwrite` would skip it)"
