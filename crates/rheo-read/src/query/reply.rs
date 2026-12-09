@@ -989,7 +989,14 @@ impl fmt::Display for Verdict {
                     let exact_subject = subject == *term
                         || subject == format!("{term}s")
                         || subject == format!("{term}es");
+                    // A compound question (`Rust language`) is defined
+                    // under its name: the claim's subject is `Rust`, while
+                    // the whole queried term is `Rust language`.
+                    let compound_name = term
+                        .split_once(' ')
+                        .map(|(name, _)| name.trim().to_lowercase());
                     if (exact_subject
+                        || compound_name.as_deref() == Some(subject.as_str())
                         || (term.contains(' ') && super::definiendum(&claim.subject, term)))
                         && !naming
                         && super::definitional_sentence(&claim.sentence, term)

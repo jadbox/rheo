@@ -29,7 +29,7 @@ fn is_definition_prompt(prompt: &str) -> bool {
         .to_ascii_lowercase();
     if matches!(
         head.as_str(),
-        "who" | "whom" | "whose" | "where" | "when" | "why"
+        "who" | "whom" | "whose" | "where" | "when" | "why" | "how"
     ) {
         return true;
     }

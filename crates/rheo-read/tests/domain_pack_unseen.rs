@@ -94,11 +94,12 @@ fn two_unseen_domains_bootstrap_through_one_pack_law() {
                 .filter(|edge| edge.rule_id == "definitional-chain")
                 .count()
         };
-        // The guide's one clean alias is "camera -> observer idempotent"; its
-        // head is an adjective, so the definitional chain refuses it. The pack
-        // itself bootstraps; the bridge is proven on a clean alias in
-        // `pack_reading.rs`. This is a measured boundary, not a failure.
+        // The guide's appositive packs three clauses; `surface -> distinction`
+        // is a clean noun alias, so the pack bridges the document's own
+        // "The wall is a surface" to "distinction". The camera alias's head
+        // ("observer idempotent") is an adjective and does not bridge, which
+        // `pack_reading.rs` pins separately.
         assert_eq!(chains(&bare), 0, "the bridge must come from the pack");
-        assert_eq!(chains(&fed), 0, "the guide's alias head is not a noun");
+        assert_eq!(chains(&fed), 1, "the guide's clean alias bridges the document");
     }
 }

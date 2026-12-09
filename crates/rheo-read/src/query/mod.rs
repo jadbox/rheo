@@ -340,12 +340,11 @@ pub fn reply_with_plugins(
                 if let Some(reply) = definition_passages(&text, document, Some(wordnet)) {
                     return Ok(reply.at(answer_scope));
                 }
-                // A definition-shaped question whose term the ledger does not
-                // define still deserves the document's own sentences on the
-                // words asked (an exclusions list, a term of art in a heading).
-                if let Some(reply) = passage_fallback(question, document) {
-                    return Ok(reply.at(answer_scope));
-                }
+                // A mention is not a definition: a document that never
+                // states one answers `unknown` with its reason and frontier,
+                // not with a passage list that reads as if it answered. A
+                // definition keeps its passages as evidence beside the
+                // definition (rule 354), never instead of it.
             }
             let mut reply = Reply::new(&text, verdict);
             if matches!(reply.verdict, Verdict::Known(_)) {
@@ -383,7 +382,16 @@ pub fn reply_with_plugins(
     // When no relation is attested, passages about the question's other words
     // are not an answer: the frame says `person`, and a sentence head that is
     // a verb is not one. Refuse with the missing relation instead.
-    let who_relation = lower.starts_with("who ") || lower.starts_with("whom ");
+    // A relation question asks who acts or what is done: `who killed X`,
+    // `what does X summarize`. Its answer is an attested relation or a typed
+    // unknown — never a passage that merely contains the words. This is the
+    // frame that makes a retracted support abstain instead of falling back to
+    // the raw text.
+    let who_relation = lower.starts_with("who ")
+        || lower.starts_with("whom ")
+        || lower.starts_with("what does ")
+        || lower.starts_with("what did ")
+        || lower.starts_with("what do ");
     let reply = match reply_result {
         Ok(reply) => reply,
         Err(reason)
@@ -6001,8 +6009,12 @@ fn compound_claim(claim: &crate::graph::ClaimRow, name: &str, category: &str) ->
 }
 
 fn compound_parts(subject: &str, object: &str, name: &str, category: &str) -> bool {
-    (subject_name(subject) == name
-        || strip_apostrophes(&subject_name(subject)) == strip_apostrophes(name))
+    // The claim's subject is folded to lower case; the question keeps the
+    // reader's capital (`Rust`). Name identity is case-insensitive, as
+    // `definiendum` already is.
+    let subject = subject_name(subject);
+    (subject.eq_ignore_ascii_case(name)
+        || strip_apostrophes(&subject).eq_ignore_ascii_case(&strip_apostrophes(name)))
         && head_is(object, category)
 }
 
@@ -6068,10 +6080,25 @@ fn head_is(object: &str, category: &str) -> bool {
         "to",
         "from",
     ];
+    // A participial modifier is not the head: in `a general-purpose
+    // programming language designed for safety`, the break `for` is preceded
+    // by `designed`, and the head is `language`. A participle is a word of
+    // more than four letters ending in `-ed` or `-ing`; a short noun (`bed`,
+    // `sled`) is not skipped.
+    let participle = |word: &str| {
+        word.len() > 4 && (word.ends_with("ed") || word.ends_with("ing"))
+    };
     let head = words
         .iter()
         .position(|word| BREAKS.contains(word))
-        .and_then(|at| at.checked_sub(1).map(|before| words[before]))
+        .map(|at| {
+            words[..at]
+                .iter()
+                .rev()
+                .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric()))
+                .find(|word| !participle(word))
+                .unwrap_or(words[at - 1])
+        })
         .unwrap_or_else(|| words[words.len() - 1]);
     let head = head.trim_matches(|ch: char| !ch.is_alphanumeric());
     head == category || head == format!("{category}s")
@@ -6474,10 +6501,19 @@ fn naming_definition(document: &str, term: &str) -> Option<(usize, String)> {
 fn definitional_sentence(sentence: &str, term: &str) -> bool {
     let lower = fold_separators(&fold_apostrophes(sentence)).to_lowercase();
     let term = term.to_lowercase();
+    // A compound question (`Rust language`) is answered by its name's
+    // sentence (`Rust is a … language`), so the name opens the sentence even
+    // though the whole term does not.
     let starts = lower.starts_with(&term)
         || lower.starts_with(&format!("the {term}"))
         || lower.starts_with(&format!("a {term}"))
-        || lower.starts_with(&format!("an {term}"));
+        || lower.starts_with(&format!("an {term}"))
+        || term.split_once(' ').is_some_and(|(name, _)| {
+            lower.starts_with(&format!("{name} is "))
+                || lower.starts_with(&format!("the {name} is "))
+                || lower.starts_with(&format!("a {name} is "))
+                || lower.starts_with(&format!("{name} means "))
+        });
     // A naming clause defines by its object: `we propose to call this ground
     // the holomovement`. The line-break hyphen is folded above.
     let naming = [
@@ -7462,10 +7498,15 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
     // The definiendum is the head of the subject phrase, not any phrase
     // that happens to contain the term. A dictionary entry's fragment is
     // the same answer under its own pattern, so both folds merge here.
+    // A compound (`Name category`) definition is judged by its head
+    // category: `Rust is a … programming language designed for safety` names
+    // the kind, and the trailing purpose modifies it. A purpose clause still
+    // disqualifies a plain `X is for Y` definition.
     let keep = |claim: &crate::graph::ClaimRow| {
-        (definiendum(&claim.subject, term) || exact(claim))
+        let definite = definiendum(&claim.subject, term) || exact(claim);
+        definite
             && kind_predicate(&claim.object)
-            && !purpose_predicate(&claim.object)
+            && !(purpose_predicate(&claim.object) && !exact(claim))
     };
     let definition = requirement::Requirement {
         pattern: Some("definition".to_string()),
