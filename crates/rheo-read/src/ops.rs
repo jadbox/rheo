@@ -1345,6 +1345,7 @@ fn coverage_cause(reason: &str) -> CoverageCause {
 /// fragments are structural residue; the rest stays `Other`.
 fn other_subcause(text: &str) -> CoverageCause {
     let text = text.trim();
+
     if text.starts_with('[') && text.contains(']') {
         return CoverageCause::OtherBracketed;
     }
@@ -1437,8 +1438,6 @@ fn parse_miss_cause(sentence: &str) -> CoverageCause {
 
 #[cfg(test)]
 mod cause_tests {
-    use super::*;
-
     #[test]
     fn a_heading_or_link_is_not_a_claim_shape() {
         assert_eq!(
