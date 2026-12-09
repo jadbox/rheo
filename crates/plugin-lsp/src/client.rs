@@ -547,6 +547,18 @@ impl Session {
     /// Ensure the server has the file's content. rust-analyzer reads from disk;
     /// tsserver returns nothing until `didOpen`. A file already open is
     /// updated with `didChange`, so a cached session sees a rewritten source.
+    /// Open `path` once. Read-only queries (`references`, symbols, hover)
+    /// must not re-send the file as a `didChange` per request: a caller asking
+    /// for a thousand nodes in one file would ship that file a thousand times.
+    fn ensure_open(&mut self, path: &Path) -> Result<(), String> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if self.opened.contains(&canonical) {
+            Ok(())
+        } else {
+            self.open_document(path)
+        }
+    }
+
     pub fn open_document(&mut self, path: &Path) -> Result<(), String> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let text = std::fs::read_to_string(&canonical)
@@ -606,7 +618,7 @@ impl Session {
     }
 
     pub fn document_symbols(&mut self, path: &Path) -> Result<Vec<Symbol>, String> {
-        self.open_document(path)?;
+        self.ensure_open(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/documentSymbol",
@@ -889,7 +901,7 @@ impl Session {
         path: &Path,
         position: Position,
     ) -> Result<Vec<(PathBuf, u32, u32)>, String> {
-        self.open_document(path)?;
+        self.ensure_open(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/references",
@@ -916,7 +928,7 @@ impl Session {
 
     /// Hover at a symbol position: signature and doc comment.
     pub fn hover(&mut self, path: &Path, position: Position) -> Result<Option<Hover>, String> {
-        self.open_document(path)?;
+        self.ensure_open(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/hover",
