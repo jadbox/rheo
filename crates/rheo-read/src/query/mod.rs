@@ -2858,10 +2858,31 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     // under C, so it may answer only by modus ponens (an unguarded sentence
     // asserts C). Without the premise it abstains.
     let mut conditional: Option<(usize, String, String, String, String)> = None;
+    // A rule whose *condition* answers the question: modus tollens denies
+    // the condition when the consequent is denied.
+    let mut condition_rule: Option<(usize, String, String)> = None;
     'scan: for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
             if let Some((condition, consequent)) = rheo_reason::spec::split_condition(&sentence) {
+                let condition_clause = match rheo_reason::spec::subordinate_lead(condition) {
+                    Some(_) => condition
+                        .split_once(' ')
+                        .map(|(_, rest)| rest.trim())
+                        .unwrap_or(condition),
+                    None => condition.trim(),
+                };
                 for (subject, predicate) in &splits {
+                    if condition_rule.is_none()
+                        && term_adjacent(condition_clause, subject)
+                        && copula_after(condition_clause, subject)
+                        && copula_predicate(condition_clause, subject, predicate).is_some()
+                    {
+                        condition_rule = Some((
+                            page.number,
+                            sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                            consequent.trim().to_string(),
+                        ));
+                    }
                     if !(term_adjacent(consequent, subject) && copula_after(consequent, subject)) {
                         continue;
                     }
@@ -2915,6 +2936,7 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     // asserts its condition; the answer then cites the rule, and the
     // premise page is named.
     let mut premise_page: Option<usize> = None;
+    let mut denial_page: Option<(usize, String)> = None;
     if asserted.is_none()
         && denied.is_none()
         && let Some((page, sentence, subject, predicate, condition)) = &conditional
@@ -2944,6 +2966,16 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             None => condition.as_str(),
         };
         let wanted = flat(clause);
+        // The consequent, for modus tollens: a stated denial of it denies
+        // the condition the rule needs.
+        let consequent = flat(&format!("{subject} is {predicate}"));
+        let denied_consequent = |text: &str| {
+            let flat = flat(text);
+            flat == format!("not {consequent}")
+                || flat == consequent.replace(" is ", " is not ")
+                || flat == consequent.replace(" is ", " never is ")
+                || flat == format!("{consequent} is false")
+        };
         for premise in crate::reader::pages(document) {
             for candidate in crate::reader::sentences(&premise.text) {
                 if rheo_reason::spec::split_condition(&candidate).is_some() {
@@ -2953,6 +2985,9 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                     asserted = Some((*page, sentence.clone(), subject.clone(), predicate.clone()));
                     premise_page = Some(premise.number);
                     break;
+                }
+                if denial_page.is_none() && denied_consequent(&candidate) {
+                    denial_page = Some((premise.number, candidate.trim().to_string()));
                 }
             }
             if asserted.is_some() {
@@ -3007,6 +3042,74 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             "yes: the document entails `{question_subject} is {question_predicate}` by `{question_subject} is {middle}` (p{page_a}) and `{middle} is {question_predicate}` (p{page_b})"
         ));
         return Some(reply);
+    }
+    // Modus tollens: the rule's consequent is denied, so its condition is
+    // denied too. Both the rule and the denial are cited.
+    if asserted.is_none()
+        && denied.is_none()
+        && let Some((page, sentence, consequent_text)) = &condition_rule
+    {
+        let flat = |text: &str| {
+            text.to_ascii_lowercase()
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch.is_whitespace() {
+                        ch
+                    } else {
+                        ' '
+                    }
+                })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let wanted = flat(consequent_text);
+        let denial = crate::reader::pages(document).into_iter().find_map(|premise| {
+            crate::reader::sentences(&premise.text)
+                .into_iter()
+                .filter(|candidate| rheo_reason::spec::split_condition(candidate).is_none())
+                .find_map(|candidate| {
+                    let text = flat(&candidate);
+                    let denies = text == format!("not {wanted}")
+                        || text == wanted.replace(" is ", " is not ")
+                        || text == wanted.replace(" is ", " never is ")
+                        || text == format!("{wanted} is false");
+                    denies.then(|| (premise.number, candidate.trim().to_string()))
+                })
+        });
+        if let Some((denial_page, denial)) = denial {
+            let (subject, predicate) = splits
+                .first()
+                .cloned()
+                .unwrap_or_else(|| (String::new(), String::new()));
+            let term = term_label(&subject);
+            let mut reply = Reply::new(
+                question,
+                Verdict::Passages {
+                    term: term.clone(),
+                    rows: vec![
+                        Row {
+                            label: term.clone(),
+                            page: *page,
+                            sentence: sentence.clone(),
+                            proof: None,
+                        },
+                        Row {
+                            label: term,
+                            page: denial_page,
+                            sentence: denial.clone(),
+                            proof: None,
+                        },
+                    ],
+                },
+            );
+            reply.polar = true;
+            reply.notes.push(format!(
+                "no: the document denies `{consequent_text}` (p{denial_page}) and its rule requires it (`{sentence}` p{page}); the condition `{subject} is {predicate}` is denied by modus tollens"
+            ));
+            return Some(reply);
+        }
     }
     if asserted.is_some() || denied.is_some() {
         let subject_for_label = asserted

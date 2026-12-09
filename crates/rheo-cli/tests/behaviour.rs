@@ -335,3 +335,59 @@ fn negative_inheritance_answers_with_both_premises() {
         "a direct positive is not the negative law:\n{positive}"
     );
 }
+
+/// Claim (fourth inference form): modus tollens — a rule whose consequent is
+/// denied denies its condition, citing rule and denial. Mutants: the rule
+/// alone, the rule with the consequent *affirmed*, and an unrelated premise
+/// each abstain on the condition.
+#[test]
+fn modus_tollens_denies_the_condition_with_both_citations() {
+    let (dir, _src) = temp_crate("tollens");
+    let cache = temp_dir("cache-tollens");
+    let denied = dir.join("denied.md");
+    std::fs::write(
+        &denied,
+        "When the tank is full, the pump is off. The pump is not off.\n",
+    )
+    .unwrap();
+    let rule_only = dir.join("rule.md");
+    std::fs::write(&rule_only, "When the tank is full, the pump is off.\n").unwrap();
+    let affirmed = dir.join("affirmed.md");
+    std::fs::write(
+        &affirmed,
+        "When the tank is full, the pump is off. The pump is off.\n",
+    )
+    .unwrap();
+    let unrelated = dir.join("unrelated.md");
+    std::fs::write(
+        &unrelated,
+        "When the tank is full, the pump is off. The tank is empty.\n",
+    )
+    .unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let tollens = ask(&denied, "is the tank full");
+    let lower = tollens.to_ascii_lowercase();
+    assert!(
+        tollens.contains("modus tollens")
+            && lower.contains("`the pump is off`")
+            && lower.contains("the pump is not off"),
+        "the denial and the rule are both cited:\n{tollens}"
+    );
+    for (doc, why) in [
+        (&rule_only, "the rule alone"),
+        (&affirmed, "an affirmed consequent"),
+        (&unrelated, "an unrelated premise"),
+    ] {
+        let out = ask(doc, "is the tank full");
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must not deny the condition:\n{out}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+}
