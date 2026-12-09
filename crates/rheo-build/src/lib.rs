@@ -79,7 +79,6 @@ impl SourceSpec {
     }
 
     /// True when the sentence names a source kind but not its document.
-    /// Returns `true` when `matches!( self, SourceSpec::Pages { path: None, .. } | SourceSpec::Sections { path: None } )`.
     pub fn needs_scope(&self) -> bool {
         matches!(
             self,

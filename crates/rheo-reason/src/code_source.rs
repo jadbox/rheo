@@ -507,7 +507,6 @@ fn private_free(source: &str, at: usize) -> bool {
 }
 
 /// The named function's forwarder form, or `None` when it is not one.
-/// Returns the value when `!(name.contains('.') || name == "main") && !(!private_free(source, at)) && !(callee == name) && !(args.len() != params.len() || args.iter().zip(&params).any(|(arg, param)| arg != param))`, or `None` otherwise.
 pub fn forwarder(source: &str, name: &str) -> Option<Forwarder> {
     // `main` is an entry point, not a wrapper: eliding it would leave the
     // program with no entry.
@@ -1062,7 +1061,6 @@ pub(crate) fn mentions(text: &str, name: &str) -> bool {
 /// Whether the `/` at `at` opens a regular-expression literal. A slash after
 /// a value — a name, a number, `)`, `]`, a closing quote — is division; after
 /// an operator, a bracket, a comma, a semicolon or a keyword it opens a regex.
-/// Returns `true` when `match before.chars().last() { None => true, Some(ch) => matches!( ch, '(' | '[' | '{' | ',' | ';' | '=' | ':' | '!' | '&' | '|' | '?' | '+' | '-' | '*' | '%' | '>' | '~' | '^' ), }`.
 pub fn opens_regex(text: &str, at: usize) -> bool {
     let before = text[..at].trim_end();
     let word = before
@@ -1958,7 +1956,6 @@ pub fn block_brace_mask(text: &str) -> Vec<bool> {
 }
 
 /// Whether `text` carries a brace that delimits a block, not a macro argument.
-/// Returns `true` when `text.bytes().enumerate().any(|(at, byte)| matches!(byte, b'{' | b'}') && mask[at])`.
 pub fn has_block_brace(text: &str) -> bool {
     let mask = block_brace_mask(text);
     text.bytes()
@@ -2331,7 +2328,6 @@ pub fn closes_char(text: &str, at: usize) -> bool {
 /// Reader and writer share this one test, so a unit function's tail is a
 /// statement in both: the reader names it `then`, the writer emits no
 /// `return`. A declared value keeps `return`.
-/// Returns `true` when `match crate::contract::return_text(head) { None => true, Some(returned) => returned.trim().trim_end_matches('{').trim() == "()", }`.
 pub fn declares_unit(head: &str) -> bool {
     // The return arrow is the one after the parameter list's closing paren; a
     // `->` inside a parameter type (`key: impl Fn(NodeId) -> (Tier, u64)`) is

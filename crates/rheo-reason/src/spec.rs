@@ -596,7 +596,6 @@ pub fn device_clause_plan(spec: &Spec, subject: &str) -> Result<DevicePlan, Stri
 /// clause (the boolean-state naming law). A clause that does not compose,
 /// or that changes the subject, refuses the whole composition by name. One
 /// clause is not a composition.
-/// Returns `true` when `Ok(ComposedSpec { subject: subject.unwrap_or_default(), clauses, })`.
 pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String> {
     project_composed_with_verbs(label, text, &|_| false)
 }
@@ -604,7 +603,6 @@ pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String>
 /// `project_composed` with the lexicon's verb forms, so guard-only clauses
 /// can recover their subject. Without a verb selector those clauses refuse
 /// by name (no action, no subject) — the pre-existing boundary.
-/// Returns `true` when `Ok(ComposedSpec { subject: subject.unwrap_or_default(), clauses, })`.
 pub fn project_composed_with_verbs(
     label: &str,
     text: &str,
@@ -5596,7 +5594,6 @@ pub fn certify_body(wanted: &Spec, back: &Spec, source: &str) -> Result<(), Stri
 /// Whether the text is a construction request: the one verb set the builder
 /// and the code-target router share. The router must let a construction reach
 /// the builder; a question about a code file is not one.
-/// Returns `true` when `[ "add a function ", "create a function ", "write a function ", "implement a function ", "make a function ", "code a function ", "add a method ", "create a method ", "add a class ", "create a class ", ].iter().any(|prefix| lower.starts_with(prefix))`.
 pub fn is_construction(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
     [
@@ -5617,7 +5614,6 @@ pub fn is_construction(text: &str) -> bool {
 
 /// The name, the optional signature, and the mechanism clause of a request.
 /// The adapter routes the clause through its language's translator.
-/// Returns `true` when `|| [ "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "adds ", "subtracts ", "multiplies ", "divides ", "counts ", "skips ", "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ", "for each ", "when ", "does nothing", ].iter().any(|cue| clause.starts_with(cue))`.
 pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), String> {
     let lowered = text.trim().to_lowercase();
     let (name, signature, clause) = request_parts(&lowered, text.trim())?;
@@ -5646,7 +5642,6 @@ pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), St
 /// clause cue, or a normalized action (`the count starts when …`). A prose
 /// phrase with none is not a mechanism, so the quoted fallback is never
 /// reached by accident.
-/// Returns `true` when `|| [ "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "adds ", "subtracts ", "multiplies ", "divides ", "counts ", "skips ", "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ", "for each ", "when ", "does nothing", ].iter().any(|cue| clause.starts_with(cue))`.
 pub fn request_clause_declared(clause: &str) -> bool {
     clause.contains('`')
         || clause.contains(" when ")
@@ -10224,7 +10219,6 @@ fn literal_or_ident(text: &str) -> String {
 
 /// A synthesized parameter name: lowercase snake_case. A capitalized name
 /// (`None`) is a value or a variant, not a slot.
-/// Returns `true` when `!text.is_empty() && text.chars().next().is_some_and(|ch| ch.is_ascii_lowercase() || ch == '_') && text.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')`.
 pub fn slot_name(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -10310,7 +10304,6 @@ pub fn is_name_product(text: &str) -> bool {
 /// `(self.x, _)`, a nested `((a, b), c)` and a trailing comma are one relation:
 /// each element is a place, or a nested product, and an omitted element is a
 /// hole. A lone `self.x` is a place, not a product.
-/// Returns `true` when `match outer_group(text) { Some(inner) => { let parts = target_parts(inner); !parts.is_empty() && parts.iter().all(|part| is_target_pattern(part) || crate::block::place(part)) } None => { // A top-level comma is what makes a bare list a product; a comma // inside a bracket is data, and unbalanced text has no product. let parts = target_parts(text); parts.len() > 1 && parts.iter().all(|part| is_target_pattern(part) || crate::block::place(part)) } }`.
 pub fn is_target_pattern(text: &str) -> bool {
     let text = text.trim();
     match outer_group(text) {

@@ -561,7 +561,6 @@ impl WordNet {
     }
 
     /// Whether the word is a noun lemma or a plural/irregular form of one.
-    /// Returns `true` when `!(self.noun_lemmas.contains(&word)) && !(let Some(lemma) = self.exceptions.get(&word)) && false`.
     pub fn is_noun(&self, word: &str) -> bool {
         let word = word.to_ascii_lowercase();
         if self.noun_lemmas.contains(&word) {
@@ -581,7 +580,6 @@ impl WordNet {
     }
 
     /// Whether the word is an adjective lemma or an irregular form of one.
-    /// Returns `true` when `!(self.adjective_lemmas.contains(&word)) && !(let Some(lemma) = self.exceptions.get(&word)) && false`.
     pub fn is_adjective(&self, word: &str) -> bool {
         let word = word.to_ascii_lowercase();
         if self.adjective_lemmas.contains(&word) {

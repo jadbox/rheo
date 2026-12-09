@@ -49,7 +49,6 @@ pub fn bare_name(name: &str) -> &str {
 /// Whether the source spells a `def`/`async def`, even one whose name cannot
 /// be read (`def broken`, with no parameter list). A file that names functions
 /// but yields no body must refuse, not report a clean pass.
-/// Returns `true` when `source.lines().any(|line| { let text = line.trim_start(); text.strip_prefix("async def ").or_else(|| text.strip_prefix("def ")).is_some() })`.
 pub fn declares_a_function(source: &str) -> bool {
     source.lines().any(|line| {
         let text = line.trim_start();

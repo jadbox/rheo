@@ -270,7 +270,6 @@ fn entry_from_file(path: &Path, name: String) -> Option<Entry> {
 }
 
 /// Cheap check for a usable library: reads the directory, never a folder tree.
-/// Returns `true` when `read_dir.flatten().any(|item| { let name = item.file_name().to_string_lossy().to_string(); if name.starts_with('.') || name == "ledger.json" || name == "manifest.tsv" { return false; } supported_extension(&item.path()) || item.file_type().is_ok_and(|kind| kind.is_symlink()) })`.
 pub fn has_entries() -> bool {
     let Ok(read_dir) = fs::read_dir(library_dir()) else {
         return false;

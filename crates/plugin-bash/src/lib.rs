@@ -398,7 +398,6 @@ pub fn recognizes(prompt: &str) -> bool {
 /// Whether the prompt writes a named file literally (`create a file named x
 /// with the text y`). That is a file operation, not a construction over a code
 /// kind: the authoring verb names the object, and the object is the file.
-/// Returns `true` when `split_clauses(prompt).iter().any(|clause| { let lower = clause.trim().trim_end_matches(['.', '?', '!']).to_ascii_lowercase(); strip_file_clause(clause, &lower).is_some() })`.
 pub fn writes_named_file(prompt: &str) -> bool {
     split_clauses(prompt).iter().any(|clause| {
         let lower = clause

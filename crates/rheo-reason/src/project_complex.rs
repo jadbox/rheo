@@ -217,7 +217,6 @@ impl ComplexProgram {
     /// must be a noun; the test is the caller's lexicon, so the engine never
     /// invents one. A property (`The door is open`) is refused, never admitted
     /// as a definition.
-    /// Returns `true` when `!(claim_effect(spec).is_some()) && !(effect.kind != "predicate" || !matches!(effect.relation.as_str(), "is" | "are")) && !(object_head.is_empty() || !is_noun(&object_head)) && !(subject.is_empty() || object.is_empty())`.
     pub fn add_definition(
         &mut self,
         label: &str,

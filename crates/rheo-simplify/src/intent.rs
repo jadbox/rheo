@@ -183,7 +183,6 @@ pub fn wants_overwrite(prompt: &str) -> bool {
 
 /// Words protected from edit-distance autocorrect so command vocabulary is
 /// never rewritten (e.g. `prose` -> `prove`).
-/// Returns `true` when `matches!( word, "prose" | "compact" | "condense" | "condensed" | "condensing" | "overview" | "simplify" | "simplified" | "summarize" | "summarized" | "summary" | "summarise" | "simply" | "abridge" | "abridged" | "distill" | "prune" | "reduce" | "complexity" | "audit" | "weed" | "scan" | "dead" | "redundant" | "essential" | "claims" | "code" | "crate" | "module" | "function" | "boilerplate" | "logic" | "logical" | "illogical" | "contradiction" | "contradictions" | "inconsistent" | "inconsistencies" | "consistency" )`.
 pub fn is_protected_intent_word(word: &str) -> bool {
     matches!(
         word,

@@ -197,7 +197,6 @@ impl SpannedTerm {
     /// Whether two surface expressions are the same term. The canonical form
     /// decides, so a commutative reordering (`x * 2` / `2 * x`) is one body,
     /// not a different one.
-    /// Returns `true` when `match ( SpannedTerm::parse(&clean(left)), SpannedTerm::parse(&clean(right)), ) { (Some(a), Some(b)) => a.emit_rust() == b.emit_rust(), _ => false, }`.
     pub fn same_term(left: &str, right: &str) -> bool {
         let clean = |text: &str| text.trim().trim_end_matches(';').trim().to_string();
         match (

@@ -772,7 +772,6 @@ impl fmt::Display for ScopeReply {
 /// A comparison cue names two documents' difference, not a term question.
 /// Cues are whole words: the substring `differ` inside `difference` (or
 /// `undifferentiated`) must not, by itself, route a term question here.
-/// Returns `true` when `question.to_lowercase().split(|ch: char| !ch.is_alphanumeric()).any(|word| { matches!( word, "differ" | "differs" | "differing" | "difference" | "differences" | "different" | "compare" | "compares" | "compared" | "comparing" | "comparison" | "contradict" | "contradicts" | "contradiction" | "versus" | "vs" ) })`.
 pub fn is_document_comparison(question: &str) -> bool {
     question
         .to_lowercase()
@@ -1336,7 +1335,6 @@ pub fn cross_document_candidates(
 
 /// `which entities appear in multiple documents` and kin: the overlap
 /// question the candidate projection answers.
-/// Returns `true` when `[ "appear in multiple", "appears in multiple", "in multiple documents", "in both documents", "shared entities", "entities in common", "across documents", ].iter().any(|cue| lower.contains(cue))`.
 pub fn is_entity_overlap_question(question: &str) -> bool {
     let lower = question.to_lowercase();
     [

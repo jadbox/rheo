@@ -145,7 +145,6 @@ pub fn is_generation(prompt: &str) -> bool {
 /// Whether a source name attests the requested form: `poems-…` attests `poem`,
 /// `105 Stories and Fables` attests `story`. This is morphology over the
 /// source's own name, not a table of forms.
-/// Returns `true` when `words(name).iter().any(|word| { *word == form || *word == format!("{form}s") || *word == format!("{form}es") || (form.ends_with('y') && *word == format!("{}ies", &form[..form.len() - 1])) })`.
 pub fn attests(name: &str, form: &str) -> bool {
     let form = form.to_ascii_lowercase();
     words(name).iter().any(|word| {

@@ -291,7 +291,6 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
 /// Whether a function is an entry point: the test harness or a consumer calls
 /// it, not a name in this source, so it is never a dead candidate. The *law* is
 /// one line here; each adapter owns its own spelling of it.
-/// Returns `true` when `match language { Language::Rust => rheo_rust::code_prose::entry_point(source, name), Language::TypeScript => rheo_ts::entry_point(source, name), Language::Python => rheo_py::entry_point(source, name), }`.
 pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
     // `main` is the process entry point in every supported language.
     if name == "main" {

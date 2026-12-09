@@ -341,7 +341,6 @@ fn short_name_excluded(token: &str) -> bool {
 /// The event role names a candidate surface whose unique short name is the
 /// admitted query entity (`Mipham` -> `Mipham Namgyal`). The ledger role keeps
 /// its source-attested candidate id; the query answer is the admitted entity.
-/// Returns `true` when `|| entity.display.split_whitespace().any(|token| { short.get(&token.to_lowercase()).is_some_and(|mapped| mapped == id) })`.
 pub fn role_matches(
     short: &BTreeMap<String, String>,
     index: &IndexReport,
@@ -539,7 +538,6 @@ pub fn entity_match(
 /// A token is inside a relative clause when it follows the relative marker and
 /// precedes the matrix verb (or follows the matrix verb when the relative comes
 /// after it). The antecedent immediately before the marker is outside.
-/// Returns `true` when `(1..tokens.len()).any(|marker| { is_relative_marker(tokens, marker) && if kind > marker { start > marker && start < kind } else { start > marker } })`.
 pub fn inside_relative(tokens: &[String], start: usize, kind: usize) -> bool {
     (1..tokens.len()).any(|marker| {
         is_relative_marker(tokens, marker)

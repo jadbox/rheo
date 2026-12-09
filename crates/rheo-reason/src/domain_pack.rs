@@ -566,7 +566,6 @@ impl DomainPack {
 
     /// Whether the pack's model and rules prove a ground atom. The rules are
     /// domain data; the engine derives the answer.
-    /// Returns `true` when `matches!( knowledge.answer(&query), crate::Answer::Proven { .. } )`.
     pub fn derives(&self, pred: &str, args: &[&str]) -> bool {
         let Ok(program) = self.program() else {
             return false;

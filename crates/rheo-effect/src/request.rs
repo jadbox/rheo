@@ -386,13 +386,11 @@ pub fn is_identifier_path(text: &str) -> bool {
 /// Strip a leading `@` from every token that names an existing file or
 /// directory. One call runs before every parser, so the code, document, and
 /// scope routes all see the same bare path.
-/// Returns `true` when `args.iter().map(|arg| { if !arg.contains('@') { return arg.clone(); } let mut changed = false; let tokens: Vec<String> = arg.split_whitespace().map(|token| match strip_at_token(token, &exists) { Some(stripped) => { changed = true; stripped } None => token.to_string(), }).collect(); if changed { tokens.join(" ") } else { arg.clone() } }).collect()`.
 pub fn strip_targets(args: &[String]) -> Vec<String> {
     strip_targets_with(args, |path| path.is_file() || path.is_dir())
 }
 
 /// The same normalizer with an injected filesystem predicate (a test seam).
-/// Returns `true` when `args.iter().map(|arg| { if !arg.contains('@') { return arg.clone(); } let mut changed = false; let tokens: Vec<String> = arg.split_whitespace().map(|token| match strip_at_token(token, &exists) { Some(stripped) => { changed = true; stripped } None => token.to_string(), }).collect(); if changed { tokens.join(" ") } else { arg.clone() } }).collect()`.
 pub fn strip_targets_with(args: &[String], exists: impl Fn(&Path) -> bool) -> Vec<String> {
     args.iter()
         .map(|arg| {

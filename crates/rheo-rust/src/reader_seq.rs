@@ -23,7 +23,6 @@ thread_local! {
 /// A body that is one `if` without an `else` and no tail has type `()`: the
 /// arm's value cannot escape the body, so it is one guarded clause, not a
 /// value. A tail would be the branch law's; an `else` is the branch law's.
-/// Returns the value when `!(!body.starts_with("if ") || body.contains(" else ") || !body.ends_with('}')) && !(!tail.trim().is_empty()) && !(inner.trim().is_empty())`, or `None` otherwise.
 pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
     let body = body.trim();
     if !body.starts_with("if ") || body.contains(" else ") || !body.ends_with('}') {

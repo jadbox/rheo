@@ -107,7 +107,6 @@ impl Guard {
 
     /// True when there exists at least one `ResponseContext` matching both
     /// guards. Used at catalog load time to reject shadowed/overlapping rows.
-    /// Returns `true` when `self.intent.overlaps(other.intent) && opt_overlaps(self.status, other.status) && opt_overlaps(self.tier, other.tier) && opt_overlaps(self.has_next, other.has_next) && opt_overlaps(self.frame, other.frame)`.
     pub fn overlaps(&self, other: &Self) -> bool {
         self.intent.overlaps(other.intent)
             && opt_overlaps(self.status, other.status)

@@ -30,7 +30,6 @@ pub struct Document {
 
 impl Document {
     /// Whether both spans fall in the same paragraph.
-    /// Returns `true` when `self.blocks.iter().any(|(start, end)| { (*start..=*end).contains(&a.line) && (*start..=*end).contains(&b.line) })`.
     pub fn same_block(&self, a: &Span, b: &Span) -> bool {
         self.blocks.iter().any(|(start, end)| {
             (*start..=*end).contains(&a.line) && (*start..=*end).contains(&b.line)

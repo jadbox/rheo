@@ -3588,7 +3588,6 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
 
 /// One constraint for the definitional law: a noun head, a postpositive
 /// intersective adjective, and a conclusion with the head as its object.
-/// Returns the value when `!(premise.pattern != "definition" || !matches!(premise.verb.as_str(), "is" | "are")) && !(!wordnet.is_noun(head) || wordnet.is_noun(modifier) || !postpositive_adjective(modifier))`, or `None` otherwise.
 pub fn definitional_witness(
     premise: &crate::graph::ClaimRow,
     conclusion: &crate::graph::ClaimRow,

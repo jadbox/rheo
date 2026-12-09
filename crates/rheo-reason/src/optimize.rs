@@ -3006,7 +3006,6 @@ fn pair_chain(folds: Vec<crate::core_ir::CoreIR>) -> crate::core_ir::CoreIR {
 /// The e-graph proof a run must carry: the pair projects, the fusion axiom
 /// fires, and the extraction is the fused form. A run without this
 /// proof may not be rewritten, however its text reads.
-/// Returns `true` when `graph.saturate_fusion(guards, 8) > 0 && graph.extract(root).is_some_and(|term| { matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fused") })`.
 pub fn fusion_proved(text: &str) -> bool {
     let Some((term, guards)) = fusion_site(text) else {
         return false;

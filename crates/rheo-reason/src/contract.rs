@@ -617,7 +617,6 @@ const RETURN_TRUE_CUES: [&str; 10] = [
 /// that scan for contract-shaped docs engage only this fragment (plus
 /// explicit Panics/Safety/Errors sections): a non-boolean return
 /// description is another judge's fragment, never a refusal here.
-/// Returns `true` when `RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))`.
 pub fn states_return_predicate(doc: &str) -> bool {
     let lower = doc.to_ascii_lowercase();
     RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))
@@ -1225,7 +1224,6 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
 /// Do the doc's condition and the body's expression state one condition?
 /// A plain doc accepts any quantifier; a stated comparison must match; a doc
 /// with no method, quantifier, or comparison never agrees (no vacuous proof).
-/// Returns `true` when `match (&doc.compare, &body.compare) { (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => { doc_op == body_op && (doc_bound.is_empty() || doc_bound == body_bound || body_bound.contains(doc_bound)) } (Some(_), None) => false, (None, _) => { !doc.methods.is_empty() || doc.quantifier != Quantifier::Plain || doc.presence.is_some() } }`.
 pub fn condition_agrees(doc: &str, body: &str) -> bool {
     let doc = doc_condition_facts(doc);
     let body = body_condition_facts(body);
@@ -1264,7 +1262,6 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
 /// polarity component-wise — agreement needs every component equal, a
 /// difference needs subject and relation shared. Anything else is
 /// incomparable rather than guessed.
-/// Returns `true` when `PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))`.
 pub fn compare_predicates(
     doc_expr: &str,
     body_expr: &str,
@@ -1397,10 +1394,21 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
             "the body return predicate is not a single binding or expression".to_string(),
         ));
     };
+    // A doc that quotes the condition as code is compared as code: the fenced
+    // expression must be the body's expression, not merely agree on the fact
+    // dimensions. Measured: the `wants_apply` doc (a cue list) was proved
+    // against `wants_overwrite` (a different list) because the fact comparator
+    // ignores the literals. A foreign body therefore refuses, never proves.
+    // A doc that quotes its condition as code is compared as code: the
+    // later strict comparator decides, not the fact reader (which ignores
+    // literals and once proved the `wants_apply` doc against
+    // `wants_overwrite`). A difference is a violation, not a refusal.
+    let code_quoted = found.partial && code_shaped(&found.expr);
     // A partial doc (`Returns true if <prose>`) has no closed expression to
     // compare. The condition organ reads the prose as facts; only an agreement
     // satisfies, and everything else keeps the existing refusal.
     if found.partial
+        && !code_quoted
         && let Some((rest, _)) = return_cue_rest(doc)
         && condition_agrees(&rest, &body_text)
     {
@@ -1411,7 +1419,7 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // The full-predicate path delegates to the one comparison law
     // (`compare_predicates`, shared with doc-drift); the partial path keeps
     // its stricter shared-threshold-only semantics.
-    let (difference, refused) = if found.partial {
+    let (difference, refused) = if found.partial && !code_quoted {
         match partial_difference(&doc_pred, &body_pred) {
             None => (
                 None,
@@ -2734,7 +2742,6 @@ impl FileFacts {
 /// only on an exact match of condition and both values; every other outcome
 /// is `None`, so this law can never invent a finding. Measured on glam's
 /// 270-row nonboolean gold: the 15 `step` rows satisfy, the rest refuse.
-/// Returns `true` when `select_doc(doc).is_some()`.
 pub fn has_select_return(doc: &str) -> bool {
     select_doc(doc).is_some()
 }
@@ -2924,7 +2931,6 @@ fn select_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
 /// `is_finite` guard, the `(value, true)` tail — are checked; with the lemma,
 /// `flag = false` iff the doc's condition holds. Measured on glam's 270-row
 /// nonboolean gold: the 19 `try_inverse` rows satisfy, nothing else does.
-/// Returns `true` when `delegated_doc(doc).is_some()`.
 pub fn has_delegated_flag_return(doc: &str) -> bool {
     delegated_doc(doc).is_some()
 }
@@ -3110,6 +3116,18 @@ pub fn derived_contract_cause(
         if condition.trim_start().starts_with("match ") || condition.contains("=>") {
             return Err("match_body");
         }
+        // A clause is not a condition either. A body-shaped "condition"
+        // (braces, statements, comments) is a dump of the body, and the loop
+        // once wrote 181 such doc lines; the law refuses it at the source.
+        if condition.contains('{')
+            || condition.contains('}')
+            || condition.contains(" return ")
+            || condition.contains("let ")
+            || condition.contains("fn ")
+            || condition.chars().count() > 200
+        {
+            return Err("body_dump");
+        }
         // The conjunction must *start* as a negated guard; `Some(format!("…"))`
         // also contains `!(` (the macro), which is a value, not a condition.
         let guard_form = condition.starts_with("!(")
@@ -3146,7 +3164,6 @@ pub fn derived_contract_cause(
 /// Does the doc carry a return cue at all? A doc with none states nothing
 /// about the returned value, so a derived contract adds a new claim rather
 /// than repairing an existing one.
-/// Returns `true` when `return_cue_rest(doc).is_some()`.
 pub fn has_return_cue(doc: &str) -> bool {
     return_cue_rest(doc).is_some()
 }
@@ -3168,7 +3185,6 @@ pub fn derived_sentence(contract: &DerivedContract) -> String {
 /// when either side states nothing comparable — a refusal, not a verdict. This
 /// is the one comparison law: the same `condition_agrees` the organ uses, with
 /// the body side read from the body rather than from a doc predicate.
-/// Returns the value when `!(facts.methods.is_empty() && facts.compare.is_none() && facts.presence.is_none())`, or `None` otherwise.
 pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> {
     // One law: the checker decides. A derived contract is the precondition
     // (the body must state one), and the verdict is the checker's — the same
