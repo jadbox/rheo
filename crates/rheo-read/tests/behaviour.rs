@@ -400,3 +400,57 @@ fn modality_check_counts_modals_and_a_plain_spec_reports_none() {
         "a plain specification has no modal:\n{plain_out}"
     );
 }
+
+/// Claim: `--policy-check` joins a declared virtual-workspace obligation in
+/// the policy document with the manifest's `members`. Mutants: a
+/// `default-members` line violates, a non-glob `members` violates, and a
+/// policy without the obligation refuses by name.
+#[test]
+fn policy_check_joins_the_obligation_with_the_manifest() {
+    let (policy, cache, dir) = fixture(
+        "policy",
+        "The root is a virtual workspace with members = crates/*.\n",
+    );
+    let ok = dir.join("ok.toml");
+    std::fs::write(&ok, "[workspace]\nmembers=[\"crates/*\"]\nresolver=\"2\"\n").unwrap();
+    let default_members = dir.join("bad.toml");
+    std::fs::write(
+        &default_members,
+        "[workspace]\nmembers=[\"crates/*\"]\ndefault-members=[\"crates/a\"]\n",
+    )
+    .unwrap();
+    let no_glob = dir.join("noglob.toml");
+    std::fs::write(&no_glob, "[workspace]\nmembers=[\"crates/a\"]\n").unwrap();
+    let verbnet = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
+    let check = |manifest: &Path, policy: &Path| {
+        let mut command = reader();
+        command
+            .arg("--policy-check")
+            .arg("--policy")
+            .arg(policy)
+            .arg("--manifest")
+            .arg(manifest)
+            .arg("--root")
+            .arg(&dir)
+            .arg("--wordnet")
+            .arg(wordnet())
+            .arg("--verbnet")
+            .arg(&verbnet);
+        run(command, &cache)
+    };
+    let (ok_success, ok_out) = check(&ok, &policy);
+    assert!(ok_success, "a glob-covered manifest passes:\n{ok_out}");
+    assert!(ok_out.contains("covers every crate"), "{ok_out}");
+    let (bad_success, bad_out) = check(&default_members, &policy);
+    assert!(!bad_success, "default-members violates:\n{bad_out}");
+    assert!(bad_out.contains("violation"), "{bad_out}");
+    let (glob_success, glob_out) = check(&no_glob, &policy);
+    assert!(!glob_success, "a non-glob members list violates:\n{glob_out}");
+    // Mutant: the obligation itself is missing from the policy.
+    let (nopolicy, _, nodir) = fixture("policy-none", "The workspace is ordinary.\n");
+    let (refused_success, refused) = check(&ok, &nopolicy);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&nodir).ok();
+    assert!(!refused_success, "a policy without the obligation refuses:\n{refused}");
+    assert!(refused.contains("no obligation about a virtual workspace"), "{refused}");
+}
