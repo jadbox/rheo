@@ -400,6 +400,16 @@ fn compounding_laws_against_the_labels() {
         own_grounded += grounded_own as usize;
         flow_grounded += grounded_flow as usize;
         own_only_equivalent += (grounded_own && truth) as usize;
+        if truth && !grounded_flow {
+            eprintln!(
+                "MISS {}:{} fn={} cond={:?}\n      roles={:?}",
+                file.rsplit('/').next().unwrap_or(file),
+                line,
+                located.name,
+                condition.chars().take(80).collect::<String>(),
+                own.chars().take(160).collect::<String>()
+            );
+        }
         match (grounded_flow, truth) {
             (true, true) => tp += 1,
             (true, false) => fp += 1,

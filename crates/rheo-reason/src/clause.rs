@@ -45,6 +45,38 @@ fn denied(text: &str) -> bool {
 /// `spec`; `is_some` -> `is`, `some`; `Pages` -> `pages`. A doc names a
 /// concept (`source kind`) where the code names a type (`SourceSpec`), so
 /// the comparison key is the parts, not the whole spelling.
+/// A general derivational stem: `supported` and `supports` share `support`;
+/// `titles` and `title` share `title`. Suffixes only — no dictionary, so an
+/// unrelated word cannot collide by lookup.
+pub fn stem(word: &str) -> String {
+    let word = word.to_ascii_lowercase();
+    for suffix in ["ing", "ed"] {
+        if let Some(stem) = word.strip_suffix(suffix)
+            && stem.len() >= 4
+            && stem.chars().all(|ch| ch.is_ascii_alphabetic())
+        {
+            return stem.to_string();
+        }
+    }
+    // A plural in `-es` drops both letters only after a sibilant (`boxes` ->
+    // `box`); `titles` and `sources` drop the `-s`.
+    if let Some(stem) = word.strip_suffix("es")
+        && stem.len() >= 3
+        && stem
+            .chars()
+            .next_back()
+            .is_some_and(|ch| matches!(ch, 's' | 'x' | 'z' | 'c' | 'h'))
+    {
+        return stem.to_string();
+    }
+    if let Some(stem) = word.strip_suffix('s')
+        && stem.len() >= 4
+    {
+        return stem.to_string();
+    }
+    word
+}
+
 pub fn identifier_parts(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -70,6 +102,7 @@ pub fn identifier_parts(text: &str) -> Vec<String> {
     }
     out.into_iter()
         .filter(|part| part.len() >= 3)
+        .map(|part| stem(&part))
         .collect()
 }
 
@@ -129,6 +162,7 @@ pub fn from_body_line(line: &str) -> Clause {
         stance: if trimmed.contains('!')
             || trimmed.contains("is_none")
             || trimmed.contains("is_empty")
+            || trimmed.contains("none")
             || trimmed.contains("return None")
             || trimmed.contains("return Err")
             || denied(trimmed)
@@ -175,6 +209,16 @@ pub fn corresponds(doc: &Clause, body: &Clause) -> bool {
 /// Whether a body line *tests* a binding: it carries a test operator or a
 /// predicate call, so a mere effect (`facts.insert(..)`) does not count.
 fn is_test(line: &str) -> bool {
+    // A guard *is* a test whatever its expression: `if support.iter().any(..)`
+    // tests `support` even though no listed operator appears.
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("if ")
+        || trimmed.starts_with("else if ")
+        || trimmed.starts_with("while ")
+        || trimmed.starts_with("match ")
+    {
+        return true;
+    }
     const TESTS: [&str; 14] = [
         "==", "!=", "<=", ">=", " > ", " < ", "matches!", "contains", "starts_with",
         "ends_with", "is_some", "is_none", "is_empty", "return None",
@@ -199,6 +243,7 @@ fn condition_identifiers(clause: &Clause) -> std::collections::BTreeSet<String> 
     words(&format!("{} {}", clause.subject, clause.predicate))
         .into_iter()
         .filter(|word| word.len() >= 4 && word.chars().any(|ch| ch.is_ascii_alphabetic()))
+        .map(|word| stem(&word))
         .collect()
 }
 
@@ -331,6 +376,10 @@ impl TermPack {
 pub fn binding_lines_with(doc: &Clause, lines: &[&str], pack: &TermPack) -> Vec<usize> {
     let mut identifiers = condition_identifiers(doc);
     identifiers.extend(pack.expand(doc));
+    // Precision gate: one shared identifier is a coincidence too often. A
+    // line binds when it shares **two** identifiers, or one plus a matching
+    // paraphrase schema.
+    let schema = schema_of(&format!("{} {}", doc.subject, doc.predicate));
     lines
         .iter()
         .enumerate()
@@ -340,7 +389,11 @@ pub fn binding_lines_with(doc: &Clause, lines: &[&str], pack: &TermPack) -> Vec<
                 || (body.role == Role::Refusal && doc.stance == Stance::Denied)
                 || (body.role == Role::Guard && doc.stance == Stance::Affirmed);
             let tested = tested_identifiers(line);
-            stance_ok && identifiers.iter().any(|word| tested.contains(word))
+            let shared = identifiers.iter().filter(|word| tested.contains(*word)).count();
+            stance_ok
+                && (shared >= 2
+                    || (shared == 1
+                        && schema.is_some_and(|schema| schema_grounded(schema, line))))
         })
         .map(|(index, _)| index)
         .collect()
@@ -387,7 +440,7 @@ mod tests {
         let binds = binding_lines(&doc, &lines);
         assert_eq!(binds, vec![0], "the effect line does not test the binding");
         // Two testers is an ambiguity the caller must refuse.
-        let two = ["if sources.is_some() {", "if !sources.is_empty() {"];
+        let two = ["if sources.is_some() {", "if sources.contains_key(key) {"];
         assert_eq!(binding_lines(&doc, &two).len(), 2);
         // A negated condition binds neither affirmed test.
         let negated = from_condition("the sources are not provided");
@@ -413,6 +466,22 @@ mod tests {
     }
 
     #[test]
+    fn a_derivational_stem_meets_its_own_spelling() {
+        assert_eq!(stem("supported"), "support");
+        assert_eq!(stem("titles"), "title");
+        assert_eq!(stem("boxes"), "box");
+        // Stemming alone does not bind: the precision gate needs two shared
+        // identifiers, or one plus a schema. `support` is one, with no
+        // schema, so it refuses — the stricter law, stated here.
+        let one = from_condition("one row is supported");
+        let lines = ["if support.iter().any(|supported| *supported) {"];
+        assert!(binding_lines(&one, &lines).is_empty(), "one identifier alone is a coincidence");
+        let two = from_condition("the support column is supported");
+        let lines = ["if support.iter().any(|supported| *supported) && column.len() > 0 {"];
+        assert_eq!(binding_lines(&two, &lines), vec![0], "two shared stems bind");
+    }
+
+    #[test]
     fn a_declared_term_binds_the_symbol_it_names() {
         let pack = TermPack::workspace();
         let doc = from_condition("the sentence names a source kind but not its document");
@@ -426,12 +495,16 @@ mod tests {
     #[test]
     fn a_type_name_tests_the_concept_it_names() {
         // `source kind` (doc) and `SourceSpec::Pages` (code) share `source`
-        // only when the identifier is split by case.
+        // only when the identifier is split by case — one shared part, which
+        // the precision gate refuses without a schema. The declared pack adds
+        // `spec`, giving the second part that binds.
         let doc = from_condition("the sentence names a source kind but not its document");
         let lines = ["matches!(self, SourceSpec::Pages { path: None, .. })"];
-        assert_eq!(binding_lines(&doc, &lines), vec![0]);
+        assert!(binding_lines(&doc, &lines).is_empty(), "one part is a coincidence");
+        let pack = TermPack::workspace();
+        assert_eq!(binding_lines_with(&doc, &lines, &pack), vec![0]);
         let swapped = from_condition("the sentence names a ledger kind");
-        assert!(binding_lines(&swapped, &lines).is_empty(), "no shared part");
+        assert!(binding_lines_with(&swapped, &lines, &pack).is_empty());
     }
 
     #[test]
