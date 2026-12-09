@@ -2991,6 +2991,54 @@ fn delegated_flag_return(doc: &str, source: &str, name: &str) -> Option<Verdict>
     Some(Verdict::Satisfied)
 }
 
+/// The contract the **body** states, cited to the body: the condition under
+/// which the present/true value is returned. A candidate, never an
+/// observation — it is derived from code, and it is the other side of the doc
+/// comparison when the doc states facts rather than a closed expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DerivedContract {
+    /// `option` (the guard condition on presence) or `predicate` (a bool).
+    pub kind: &'static str,
+    pub condition: String,
+    pub line: usize,
+}
+
+/// Read the operation's own return law. `None` when the body states no single
+/// readable condition (a loop, a dispatch, several exits).
+pub fn derived_contract(source: &str, name: &str) -> Option<DerivedContract> {
+    let needle = format!("fn {name}");
+    let at = source.rfind(&needle)?;
+    let open = at + source[at..].find('{')?;
+    let signature = &source[at..open];
+    let kind = if signature.contains("-> Option<") {
+        "option"
+    } else if signature.contains("-> bool") {
+        "predicate"
+    } else {
+        return None;
+    };
+    let (condition, line) = body_return_predicate(source, name)?;
+    Some(DerivedContract {
+        kind,
+        condition,
+        line,
+    })
+}
+
+/// Does the doc's stated facts agree with the body's derived condition? `None`
+/// when either side states nothing comparable — a refusal, not a verdict. This
+/// is the one comparison law: the same `condition_agrees` the organ uses, with
+/// the body side read from the body rather than from a doc predicate.
+pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> {
+    let derived = derived_contract(source, name)?;
+    let (rest, _) = return_cue_rest(doc)?;
+    let facts = doc_condition_facts(&rest);
+    if facts.methods.is_empty() && facts.compare.is_none() && facts.presence.is_none() {
+        return None;
+    }
+    Some(condition_agrees(&rest, &derived.condition))
+}
+
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     if let Some(verdict) = delegated_flag_return(doc, source, name) {
         return verdict;
