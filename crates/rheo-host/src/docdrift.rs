@@ -531,6 +531,115 @@ fn refusal_line(trimmed: &str) -> bool {
         || trimmed.contains("?;")
 }
 
+/// The identifiers immediately followed by `(` on one line, with their byte
+/// offsets. A keyword or an empty name is not a call.
+fn call_identifiers(line: &str) -> Vec<(&str, usize)> {
+    let mut out = Vec::new();
+    for (at, _) in line.match_indices('(') {
+        let mut start = at;
+        for (offset, ch) in line[..at].char_indices().rev() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                start = offset;
+            } else {
+                break;
+            }
+        }
+        let name = &line[start..at];
+        if name.is_empty() || name.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        if matches!(
+            name,
+            "if" | "for" | "while" | "match" | "loop" | "return" | "fn" | "in" | "as"
+        ) {
+            continue;
+        }
+        out.push((name, start));
+    }
+    out
+}
+
+/// Replace every node's lexical callers/tests with the language server's
+/// reference index: the compiler's own model of who uses the operation.
+/// Returns the number of operations with an exact caller, or `None` when no
+/// server is available — the lexical scan then stands as the labelled
+/// fallback, never silently mixed with exact edges.
+pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
+    let mut session = plugin_lsp::Session::open(root).ok()?;
+    let texts = crate_texts(root);
+    let mut symbols: BTreeMap<PathBuf, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let mut with_caller = 0;
+    for node in &mut graph.operations {
+        if node.name.is_empty() || node.file.is_empty() {
+            continue;
+        }
+        let file = PathBuf::from(&node.file);
+        let table = symbols.entry(file.clone()).or_insert_with(|| {
+            session
+                .document_symbols(&file)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|symbol| (symbol.name, symbol.line, symbol.character))
+                .collect()
+        });
+        let Some((_, line, character)) = table.iter().find(|(name, _, _)| name == &node.name)
+        else {
+            continue;
+        };
+        let Ok(references) = session.references(
+            &file,
+            plugin_lsp::Position {
+                line: *line,
+                character: *character,
+            },
+        ) else {
+            continue;
+        };
+        let mut callers = Vec::new();
+        let mut tests = Vec::new();
+        for (path, at, _) in references {
+            // The crate reader skips `benches/` and `examples/`, so a
+            // reference there is read on demand: the citation still carries
+            // the line it points at.
+            let on_demand = if cached_text(&texts, &path).is_none() {
+                std::fs::read_to_string(&path).ok()
+            } else {
+                None
+            };
+            let body = cached_text(&texts, &path).or(on_demand.as_ref());
+            let detail = body
+                .and_then(|text| text.lines().nth(at as usize))
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(120)
+                .collect::<String>();
+            let is_test = path.components().any(|part| part.as_os_str() == "tests")
+                || body.is_some_and(|text| {
+                    text.lines()
+                        .position(|line| line.trim_start().starts_with("#[cfg(test)]"))
+                        .is_some_and(|from| at as usize >= from)
+                });
+            let citation = ImpactCitation {
+                kind: if is_test { "test" } else { "call" },
+                cite: format!("{}:{}", path.display(), at + 1),
+                detail,
+            };
+            if is_test {
+                tests.push(citation);
+            } else {
+                callers.push(citation);
+            }
+        }
+        if !callers.is_empty() {
+            with_caller += 1;
+        }
+        node.callers = callers;
+        node.tests = tests;
+    }
+    Some(with_caller)
+}
+
 /// The crate fn index: name → (definition count, distinct files).
 /// A name defined exactly once in the crate resolves uniquely wherever
 /// it is called; a name defined twice or more is `multi_target` and
@@ -595,57 +704,42 @@ fn body_edges(
             });
         }
         if index > 0 {
-            for (callee, label) in callee_table {
-                if defines(line, callee) {
+            // One pass over the call identifiers on the line, looked up in the
+            // file's table. Scanning every table entry per line is
+            // O(lines x callees) and made a 912-function crate intractable.
+            let mut cited: BTreeSet<&str> = BTreeSet::new();
+            for (callee, at) in call_identifiers(line) {
+                if cited.contains(callee) || defines(line, callee) {
                     continue;
                 }
-                // Bare call, plus same-module qualified `self::name(`
-                // (label == name means same-file resolution). Other
-                // qualified paths (`crate::`, `super::`, `mod::`) are
-                // not resolved: the last segment alone does not prove
-                // the target without re-export/module resolution.
-                let needles: Vec<String> = if label == callee {
-                    vec![format!("{callee}("), format!("self::{callee}(")]
-                } else {
-                    vec![format!("{callee}(")]
+                let Some(label) = callee_table.get(callee) else {
+                    continue;
                 };
-                let mut found = false;
-                for needle in &needles {
-                    if found {
-                        break;
-                    }
-                    let mut at = 0;
-                    while let Some(rel) = line[at..].find(needle.as_str()) {
-                        let pos = at + rel;
-                        let before_ok = pos == 0
-                            || !line[..pos]
-                                .chars()
-                                .next_back()
-                                .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                        // A `::`-preceded occurrence is a qualified
-                        // path: the last segment alone does not prove
-                        // the target. Only `self::` (this module,
-                        // same-file resolution) proves it here.
-                        let before_ok = before_ok
-                            && (!line[..pos].ends_with("::")
-                                || (label == callee && line[..pos].ends_with("self::")));
-                        if before_ok {
-                            let detail = if label == callee {
-                                detail.clone()
-                            } else {
-                                format!("{detail} => {label}")
-                            };
-                            callees.push(ImpactCitation {
-                                kind: "callee",
-                                cite: cite.clone(),
-                                detail,
-                            });
-                            found = true;
-                            break;
-                        }
-                        at = pos + needle.len();
-                    }
+                let before = &line[..at];
+                let before_ok = !before
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                // A `::`-preceded occurrence is a qualified path: the last
+                // segment alone does not prove the target. Only `self::`
+                // (this module, same-file resolution) proves it here.
+                let before_ok = before_ok
+                    && (!before.ends_with("::")
+                        || (label == callee && before.ends_with("self::")));
+                if !before_ok {
+                    continue;
                 }
+                cited.insert(callee);
+                let detail = if label == callee {
+                    detail.clone()
+                } else {
+                    format!("{detail} => {label}")
+                };
+                callees.push(ImpactCitation {
+                    kind: "callee",
+                    cite: cite.clone(),
+                    detail,
+                });
             }
         }
     }
@@ -2479,7 +2573,7 @@ pub fn removal_impact_with(
             .lines()
             .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
         let in_tests_dir = path.components().any(|c| c.as_os_str() == "tests");
-        let bindings = binding_types(&body);
+        let bindings = binding_types(body);
         for (index, line) in body.lines().enumerate() {
             if line.contains(&definition) {
                 continue;
@@ -2568,6 +2662,55 @@ mod tests {
             body: "src/lib.rs:2".to_string(),
             law: "guard".to_string(),
         }
+    }
+
+    #[test]
+    #[ignore = "LSP corpus: needs rust-analyzer and a few seconds of indexing"]
+    fn exact_callers_are_the_compiler_reference_index() {
+        if std::process::Command::new("rust-analyzer")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| !status.success())
+            .unwrap_or(true)
+        {
+            eprintln!("skip: rust-analyzer not found");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("rheo-lsp-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"lsptest\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "/// A doc that mentions target() in prose.\npub fn target() {}\n\npub fn user() {\n    target();\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn uses_target() {\n        target();\n    }\n}\n",
+        )
+        .unwrap();
+        let mut graph = OperationGraph {
+            operations: vec![OperationNode {
+                id: format!("{}::target", lib.display()),
+                file: lib.display().to_string(),
+                name: "target".to_string(),
+                ..Default::default()
+            }],
+        };
+        let exact = exact_callers(&mut graph, &dir).expect("a server");
+        assert_eq!(exact, 1, "one operation with a caller");
+        let node = &graph.operations[0];
+        assert_eq!(node.callers.len(), 1, "{:?}", node.callers);
+        assert_eq!(node.tests.len(), 1, "{:?}", node.tests);
+        assert!(
+            node.callers
+                .iter()
+                .all(|caller| !caller.detail.contains("in prose")),
+            "the language server never cites a doc line"
+        );
     }
 
     #[test]

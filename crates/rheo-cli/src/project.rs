@@ -464,6 +464,14 @@ fn report_json(dir: &Path) -> Result<(), String> {
     // The holomovement join: each operation's own doc/body contract lands on
     // the same node as its callers, guards, refusals, and tests.
     operation_graph.join_contracts(&contract_report);
+    // Exact caller edges from the language server when asked. The lexical scan
+    // remains the labelled fallback: the two are never mixed.
+    if std::env::var_os("RHEO_GRAPH_LSP").is_some()
+        && let Some(exact) = rheo_host::docdrift::exact_callers(&mut operation_graph, dir)
+    {
+        json["denominators"]["cli_surface"]["operation_graph"]["exact_callers"] =
+            serde_json::json!(exact);
+    }
     // The CLI-surface ledger (P8.00): documented commands/flags against
     // implemented literals. Existence only — a resolved surface is not a
     // proof of matching behaviour, and a miss names which side may be stale.
@@ -646,6 +654,12 @@ fn report(dir: &Path) -> Result<(), String> {
         let retained = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
         let mut graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
         graph.join_contracts(&contract_report);
+        if std::env::var_os("RHEO_GRAPH_LSP").is_some() {
+            match rheo_host::docdrift::exact_callers(&mut graph, dir) {
+                Some(exact) => println!("  exact callers {exact} operations (LSP references)"),
+                None => println!("  exact callers unavailable (lexical fallback stands)"),
+            }
+        }
         if !graph.operations.is_empty() {
             println!(
                 "  operation graph {} operations ({} fn, {} module) \u{b7} complete context {} ({:.2}% of fn) \u{b7} attested {} rows on {} operations",

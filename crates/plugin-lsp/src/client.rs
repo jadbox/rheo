@@ -880,6 +880,40 @@ impl Session {
         Ok(parse_code_actions(&result))
     }
 
+    /// Every reference to the symbol at `position`, as `(file, line,
+    /// character)`. This is the compiler's own call/reference index: unlike a
+    /// word scan it resolves methods, generics, and receiver types, and it
+    /// never cites a doc comment.
+    pub fn references(
+        &mut self,
+        path: &Path,
+        position: Position,
+    ) -> Result<Vec<(PathBuf, u32, u32)>, String> {
+        self.open_document(path)?;
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/references",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                (
+                    "position",
+                    Value::object(vec![
+                        ("line", Value::number(position.line)),
+                        ("character", Value::number(position.character)),
+                    ]),
+                ),
+                (
+                    "context",
+                    Value::object(vec![("includeDeclaration", Value::Bool(false))]),
+                ),
+            ]),
+        )?;
+        parse_locations(&result)
+    }
+
     /// Hover at a symbol position: signature and doc comment.
     pub fn hover(&mut self, path: &Path, position: Position) -> Result<Option<Hover>, String> {
         self.open_document(path)?;
@@ -1346,6 +1380,36 @@ fn markup_text(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// `Location[]` from `textDocument/references`: each `uri` and the start of
+/// its range.
+fn parse_locations(value: &Value) -> Result<Vec<(PathBuf, u32, u32)>, String> {
+    let Value::Array(items) = value else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(uri) = item.get("uri").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(range) = item.get("range") else {
+            continue;
+        };
+        let Some(start) = range.get("start") else {
+            continue;
+        };
+        let line = start.get("line").and_then(Value::as_i64).unwrap_or(0).max(0) as u32;
+        let character = start
+            .get("character")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0) as u32;
+        if let Ok(path) = uri_path(uri) {
+            out.push((path, line, character));
+        }
+    }
+    Ok(out)
+}
+
 fn parse_hover(value: &Value) -> Option<Hover> {
     if value.is_null() {
         return None;
@@ -1718,6 +1782,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch");
         dir
+    }
+
+    #[test]
+    fn references_parse_into_file_line_character() {
+        // The `Location[]` shape `textDocument/references` returns.
+        let value = crate::json::Value::parse(
+            r#"[{"uri":"file:///tmp/a.rs","range":{"start":{"line":3,"character":7},"end":{"line":3,"character":9}}},{"uri":"file:///tmp/b.rs","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}]"#,
+        )
+        .expect("json");
+        let locations = parse_locations(&value).expect("locations");
+        assert_eq!(locations.len(), 2);
+        assert!(locations[0].0.ends_with("a.rs"));
+        assert_eq!((locations[0].1, locations[0].2), (3, 7));
+        assert!(locations[1].0.ends_with("b.rs"));
+        assert_eq!((locations[1].1, locations[1].2), (0, 0));
     }
 
     #[test]
