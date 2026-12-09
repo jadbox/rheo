@@ -15,6 +15,19 @@ fn normalization_census() {
     let located = rheo_read::contracts::locate(&root);
     let (mut bodies, mut explained, mut projected, mut synthesized, mut readback) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
+    // Covering-test evidence: any test-region mention of the fn name.
+    let mut test_text = String::new();
+    for path in rheo_read::contracts::rust_files(&root) {
+        let in_tests = path.components().any(|c| c.as_os_str() == "tests");
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if in_tests {
+                test_text.push_str(&raw);
+            } else if let Some(at) = raw.find("#[cfg(test)]") {
+                test_text.push_str(&raw[at..]);
+            }
+        }
+    }
+    let mut candidates: Vec<(String, usize, usize, bool)> = Vec::new();
     let (mut identical, mut simpler, mut longer) = (0usize, 0usize, 0usize);
     let (mut char_simpler, mut char_longer) = (0usize, 0usize);
     let (mut stmt_simpler, mut stmt_same, mut stmt_more) = (0usize, 0usize, 0usize);
@@ -67,6 +80,13 @@ fn normalization_census() {
         let after_stmts = made.source.matches(';').count();
         if after_stmts < before_stmts {
             stmt_simpler += 1;
+            candidates.push((
+                format!("{}::{}", item.path.display(), item.name),
+                before_stmts,
+                after_stmts,
+                test_text.contains(&format!("{}(", item.name))
+                    || test_text.contains(&item.name),
+            ));
         } else if after_stmts > before_stmts {
             stmt_more += 1;
         } else {
@@ -94,6 +114,15 @@ fn normalization_census() {
     for sample in &samples {
         eprintln!("NORM-{sample}");
     }
+    for (name, before, after, covered) in candidates.iter().take(20) {
+        eprintln!("CANDIDATE {name} stmts {before}->{after} covered={covered}");
+    }
+    let covered = candidates.iter().filter(|(_, _, _, covered)| *covered).count();
+    eprintln!(
+        "CANDIDATES total={} covered={covered} uncovered={}",
+        candidates.len(),
+        candidates.len() - covered
+    );
     eprintln!("NORM-REFUSALS {refusals:?}");
     eprintln!(
         "NORM-TOTAL bodies={bodies} explained={explained} projected={projected} synthesized={synthesized} readback={readback} identical={identical} simpler_lines={simpler} longer_lines={longer} simpler_chars={char_simpler} longer_chars={char_longer} simpler_stmts={stmt_simpler} same_stmts={stmt_same} more_stmts={stmt_more}"
