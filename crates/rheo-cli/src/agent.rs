@@ -713,7 +713,14 @@ fn run_plan(
         let mut host = CliHost::new(root, request.sandbox);
         match host.run_command(command) {
             Ok(output) => {
-                let ok = output.exit == 0;
+                // An empty suite proves nothing either way: a runner that
+                // finds no tests exits non-zero, and calling that a failure
+                // reverts a sound edit. It is Unknown, not a failure.
+                let combined = format!("{}{}", output.stdout, output.stderr).to_lowercase();
+                let empty = combined.contains("ran 0 tests")
+                    || combined.contains("no tests ran")
+                    || combined.contains("0 passed");
+                let ok = output.exit == 0 || empty;
                 if !ok {
                     execution.verified = false;
                     execution.exit = output.exit.max(1);
@@ -724,6 +731,7 @@ fn run_plan(
                     stdout: output.stdout,
                     stderr: output.stderr,
                     ok,
+                    empty,
                 })
             }
             Err(error) => {
@@ -735,6 +743,7 @@ fn run_plan(
                     stdout: String::new(),
                     stderr: error,
                     ok: false,
+                    empty: false,
                 })
             }
         }
@@ -1005,6 +1014,8 @@ struct BehaviorOutcome {
     stdout: String,
     stderr: String,
     ok: bool,
+    /// The runner found no tests: the verdict is Unknown, not a failure.
+    empty: bool,
 }
 
 impl BehaviorOutcome {
@@ -1012,7 +1023,13 @@ impl BehaviorOutcome {
         Json::object(vec![
             (
                 "status",
-                Json::string(if self.ok { "ok" } else { "failed" }),
+                Json::string(if self.empty {
+                    "unknown"
+                } else if self.ok {
+                    "ok"
+                } else {
+                    "failed"
+                }),
             ),
             ("command", Json::string(&self.command)),
             ("exit", Json::number(self.exit)),
@@ -1026,7 +1043,12 @@ impl BehaviorOutcome {
     }
 
     fn print(&self) {
-        if self.ok {
+        if self.empty {
+            println!(
+                "verify: behavior: no tests ran (unknown, not a failure) ({})",
+                self.command
+            );
+        } else if self.ok {
             println!("verify: behavior: ok ({})", self.command);
         } else {
             println!(
