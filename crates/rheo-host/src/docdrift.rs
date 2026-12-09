@@ -2403,8 +2403,17 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
     let original = std::fs::read_to_string(path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let mut report = HealReport::default();
-    let mut derived_lines: Vec<(usize, String, String)> = Vec::new();
-    for located in rheo_read::contracts::located_in(path, &original) {
+    // Every repair is computed from the original, then applied in one pass:
+    // reverse source order, so a line number computed on the original stays
+    // valid while earlier repairs are still pending. The file is written once
+    // and verified as a unit, or restored as a unit.
+    enum Action {
+        Derived(usize, String, String),
+        DocSide(rheo_read::contracts::LocatedFunction, String),
+    }
+    let mut actions: Vec<Action> = Vec::new();
+    let located_all = rheo_read::contracts::located_in(path, &original);
+    for located in located_all {
         let Some(contract) = rheo_reason::contract::derived_contract(&original, &located.name)
         else {
             report.refused.push((
@@ -2414,6 +2423,11 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
             continue;
         };
         let sentence = rheo_reason::contract::derived_sentence(&contract);
+        let fn_line = located
+            .fn_cite
+            .rsplit_once(':')
+            .and_then(|(_, line)| line.parse::<usize>().ok())
+            .unwrap_or(1);
         if !rheo_reason::contract::has_return_cue(&located.doc) {
             if !rheo_reason::contract::has_judgeable_return_predicate(&sentence) {
                 report.refused.push((
@@ -2422,9 +2436,6 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
                 ));
                 continue;
             }
-            // Only a worded comparison has two independent sides; a quoted
-            // conjunction is an echo (or, worse, a body dump such as
-            // `... && false`), and is refused rather than written.
             let worded = [
                 "greater than or equal to",
                 "less than or equal to",
@@ -2432,23 +2443,25 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
                 "less than",
                 "equal to",
                 "not equal to",
+                "is present",
+                "is not present",
+                "is empty",
+                "is not empty",
             ]
             .iter()
             .any(|phrase| sentence.contains(phrase));
             if !worded || rheo_reason::contract::is_echo(&sentence, &original, &located.name) {
                 report.refused.push((
                     located.name.clone(),
-                    "echo: only a worded comparison is a judgment".to_string(),
+                    "echo: only a worded condition is a judgment".to_string(),
                 ));
                 continue;
             }
-            let line_no = located
-                .fn_cite
-                .rsplit_once(':')
-                .and_then(|(_, line)| line.parse::<usize>().ok())
-                .unwrap_or(1);
-            derived_lines.push((line_no.saturating_sub(1), located.name.clone(), sentence));
-            report.repaired.push((located.name.clone(), RepairKind::DerivedDoc));
+            actions.push(Action::Derived(
+                fn_line.saturating_sub(1),
+                located.name.clone(),
+                sentence,
+            ));
             continue;
         }
         match rheo_reason::contract::doc_matches_derived(&located.doc, &original, &located.name) {
@@ -2459,56 +2472,7 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
                 ));
             }
             Some(false) => {
-                // The doc disagrees with the body's derived contract: rewrite
-                // its return sentence to that contract. One comparator, one
-                // writer — the same law the missing-contract repair uses.
-                if apply {
-                    match replace_return_line(&original, &located, &sentence) {
-                        Some(updated) => {
-                            std::fs::write(path, &updated)
-                                .map_err(|error| format!("{}: {error}", path.display()))?;
-                            // The write is accepted only when the sentence
-                            // now decides against the body.
-                            let reread = std::fs::read_to_string(path)
-                                .map_err(|error| format!("{}: {error}", path.display()))?;
-                            let doc = rheo_read::contracts::located_in(path, &reread)
-                                .into_iter()
-                                .find(|one| one.name == located.name)
-                                .map(|one| one.doc)
-                                .unwrap_or_default();
-                            // The oracle is the checker that counts: a repair
-                            // is accepted when the checker proves the pair,
-                            // not when the lighter comparator agrees.
-                            if matches!(
-                                rheo_reason::contract::check_in_file(
-                                    &doc,
-                                    &reread,
-                                    &located.name,
-                                    &located.doc_cite
-                                ),
-                                rheo_reason::contract::Verdict::Satisfied
-                            ) {
-                                report
-                                    .repaired
-                                    .push((located.name.clone(), RepairKind::DocSide));
-                            } else {
-                                std::fs::write(path, &original).map_err(|error| {
-                                    format!("{}: {error}", path.display())
-                                })?;
-                                report.refused.push((
-                                    located.name.clone(),
-                                    "rejected: the rewritten doc does not decide".to_string(),
-                                ));
-                            }
-                        }
-                        None => report.refused.push((
-                            located.name.clone(),
-                            "no_operator: the doc block has no return sentence".to_string(),
-                        )),
-                    }
-                } else {
-                    report.candidates.push(located.name.clone());
-                }
+                actions.push(Action::DocSide(located.clone(), sentence));
             }
             None => {
                 report.refused.push((
@@ -2518,10 +2482,90 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
             }
         }
     }
-    if apply && !derived_lines.is_empty() {
-        let updated = insert_doc_lines(&original, &derived_lines);
-        std::fs::write(path, updated)
+    if !apply {
+        for action in &actions {
+            match action {
+                Action::Derived(_, name, _) => {
+                    report.repaired.push((name.clone(), RepairKind::DerivedDoc))
+                }
+                Action::DocSide(located, _) => report.candidates.push(located.name.clone()),
+            }
+        }
+        return Ok(report);
+    }
+    if actions.is_empty() {
+        return Ok(report);
+    }
+    let mut working = original.clone();
+    // Reverse source order keeps the pending line numbers valid.
+    actions.sort_by_key(|action| match action {
+        Action::Derived(line, _, _) => *line,
+        Action::DocSide(located, _) => located.fn_cite
+            .rsplit_once(':')
+            .and_then(|(_, line)| line.parse::<usize>().ok())
+            .unwrap_or(0),
+    });
+    for action in actions.iter().rev() {
+        match action {
+            Action::Derived(line, _, sentence) => {
+                working = insert_doc_lines(
+                    &working,
+                    &[(line.saturating_sub(0), String::new(), sentence.clone())],
+                );
+            }
+            Action::DocSide(located, sentence) => {
+                let Some(updated) = replace_return_line(&working, located, sentence) else {
+                    report.refused.push((
+                        located.name.clone(),
+                        "no_operator: the doc block has no return sentence".to_string(),
+                    ));
+                    continue;
+                };
+                working = updated;
+            }
+        }
+    }
+    std::fs::write(path, &working)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    // Verify as a unit: every repaired doc must now decide against its body,
+    // and none may be an echo.
+    let reread = std::fs::read_to_string(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let located_now = rheo_read::contracts::located_in(path, &reread);
+    let mut failed = Vec::new();
+    for action in &actions {
+        let name = match action {
+            Action::Derived(_, name, _) => name.clone(),
+            Action::DocSide(located, _) => located.name.clone(),
+        };
+        let doc = located_now
+            .iter()
+            .find(|one| one.name == name)
+            .map(|one| one.doc.clone())
+            .unwrap_or_default();
+        if rheo_reason::contract::doc_matches_derived(&doc, &reread, &name) != Some(true) {
+            failed.push(name);
+        }
+    }
+    if !failed.is_empty() {
+        std::fs::write(path, &original)
             .map_err(|error| format!("{}: {error}", path.display()))?;
+        for name in failed {
+            report
+                .refused
+                .push((name, "rejected: the rewritten doc does not decide".to_string()));
+        }
+        return Ok(report);
+    }
+    for action in &actions {
+        match action {
+            Action::Derived(_, name, _) => {
+                report.repaired.push((name.clone(), RepairKind::DerivedDoc))
+            }
+            Action::DocSide(located, _) => {
+                report.repaired.push((located.name.clone(), RepairKind::DocSide))
+            }
+        }
     }
     Ok(report)
 }
