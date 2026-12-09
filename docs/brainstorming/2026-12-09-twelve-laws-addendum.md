@@ -120,9 +120,16 @@ satisfied by a tampered proof.
 **Law 7 (condition judged in context) — first join landed 2026-12-09.**
 `OperationGraph::join_contracts` puts the contract verdict on the same node as
 the callers/guards/refusals/tests: clifford **14 engaged, 4 proved**, our
-crates 0 engaged; judged-in-context is 0 because clifford cites **no refusal**
-(the reader knows only `return None`/`return Err`). The law is now a node with
-five edges, one of which is measurably empty on a real crate.
+crates 0 engaged. The first judgment (four-edge `complete` ∧ proved) was 0; the
+cause was not only the refusal reader (it now reads `=> Err(`, `Ok(None)`, `?`)
+but **caller resemblance**: the graph counted doc examples (`/// let e1 =
+Multivector::basis_vector(0);`, 104 "callers") and other types' methods
+(`Blade::basis_vector`). After skipping comments and resolving the `impl` owner,
+clifford is callers 15 · tests 3, and **judged-in-context = proved contract ∧
+caller ∧ test = 1/45**: `Multivector::vector`, doc `# Panics len > S::DIM` at
+:256 vs `assert!(len <= S::DIM)` at :282, two real callers in `arbitrary.rs`,
+tested. The law has one true instance on real code and a named reason the rest
+are not judged.
 
 ## Sources
 

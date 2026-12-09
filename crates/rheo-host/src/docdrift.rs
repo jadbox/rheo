@@ -253,18 +253,22 @@ impl OperationGraph {
             .filter(|op| op.contract.as_ref().is_some_and(|c| c.verdict == "proved"))
             .count()
     }
-    /// Judged in context: every context edge cited **and** a proved contract
-    /// on the same node. The holomovement denominator: an operation whose
-    /// condition is judged in situ, not by surface resemblance.
+    /// Judged in context: the doc's contract is proved **and** the two world
+    /// edges are cited — who calls it and what tests it. The guard/refusal
+    /// sides are the contract's own subject (the checker reads the body's
+    /// guard and decline to prove or violate it), so requiring a *separate*
+    /// refusal edge would mark an infallible function incomplete: measured, the
+    /// doc-cited functions of bytes and clifford have no decline path at all.
+    /// `complete()` stays the stricter four-edge census.
     pub fn judged_in_context(&self) -> usize {
         self.operations
             .iter()
             .filter(|op| {
-                op.complete()
-                    && op
-                        .contract
-                        .as_ref()
-                        .is_some_and(|contract| contract.verdict == "proved")
+                op.contract
+                    .as_ref()
+                    .is_some_and(|contract| contract.verdict == "proved")
+                    && !op.callers.is_empty()
+                    && !op.tests.is_empty()
             })
             .count()
     }
@@ -510,6 +514,23 @@ fn defines(line: &str, name: &str) -> bool {
         })
 }
 
+/// A line that states a declined outcome. The four forms a Rust body uses to
+/// refuse: a `None`/`Err` return, a `match` arm that constructs `Err`, an
+/// `Ok(None)` return, and the `?` operator (which propagates a refusal to the
+/// caller). A comment is never a refusal — `// why?` is prose, not a decline.
+fn refusal_line(trimmed: &str) -> bool {
+    if trimmed.starts_with("//") {
+        return false;
+    }
+    trimmed.starts_with("return None")
+        || trimmed.starts_with("return Err")
+        || trimmed.contains("return Err(")
+        || trimmed.contains("=> Err(")
+        || trimmed.contains("return Ok(None)")
+        || trimmed.ends_with('?')
+        || trimmed.contains("?;")
+}
+
 /// The crate fn index: name → (definition count, distinct files).
 /// A name defined exactly once in the crate resolves uniquely wherever
 /// it is called; a name defined twice or more is `multi_target` and
@@ -566,10 +587,7 @@ fn body_edges(
                 cite: cite.clone(),
                 detail: detail.clone(),
             });
-        } else if trimmed.starts_with("return None")
-            || trimmed.starts_with("return Err")
-            || trimmed.contains("return Err(")
-        {
+        } else if refusal_line(trimmed) {
             refusals.push(ImpactCitation {
                 kind: "refusal",
                 cite: cite.clone(),
@@ -2188,6 +2206,72 @@ pub struct ImpactCitation {
     pub detail: String,
 }
 
+/// The type of the nearest `impl` above a function definition. A free
+/// function has no owner (`""`).
+fn impl_owner(text: &str, name: &str) -> String {
+    let mut owner = String::new();
+    let mut depth = 0i32;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if depth == 0 && trimmed.starts_with("impl") {
+            owner = impl_type(trimmed);
+        }
+        if depth == 0 && defines(line, name) {
+            return owner;
+        }
+        depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+    }
+    owner
+}
+
+/// The type named by an `impl` header: `impl<T> Multivector<T, S>` -> the
+/// `Multivector`. A trait impl names the trait's type argument when present
+/// (`impl Add for Foo` -> `Foo`), else the trait itself.
+fn impl_type(header: &str) -> String {
+    let rest = header.trim_start_matches("impl").trim_start();
+    // Strip a generic parameter list on the impl itself.
+    let rest = if let Some(after) = rest.strip_prefix('<') {
+        match after.find('>') {
+            Some(end) => after[end + 1..].trim_start(),
+            None => rest,
+        }
+    } else {
+        rest
+    };
+    let rest = match rest.find(" for ") {
+        Some(at) => rest[at + 5..].trim_start(),
+        None => rest,
+    };
+    rest.chars()
+        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect()
+}
+
+/// Does the text before a call prove it targets this owner's function? A bare
+/// call, `Self::`/`self::`, or an owner-qualified path (`Multivector::`) does;
+/// another type's path or another receiver's method does not.
+fn target_is_receiver(before: &str, owner: &str) -> bool {
+    let before = before.trim_end();
+    if let Some(qualifier) = before.strip_suffix("::") {
+        let segment: String = qualifier
+            .chars()
+            .rev()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        return segment == "Self"
+            || segment == "self"
+            || (!owner.is_empty() && segment == owner);
+    }
+    if let Some(receiver) = before.strip_suffix('.') {
+        let receiver = receiver.trim_end();
+        return receiver.ends_with("self") || receiver.ends_with("Self");
+    }
+    true
+}
+
 /// Does a contract citation name this node's file? A cite is `path:line`
 /// (optionally ` (unfolded callee)`); the graph's file is a path. The paths
 /// are equal, or one is a suffix of the other when one side is root-relative.
@@ -2239,6 +2323,10 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
     }
     let needle = format!("{name}(");
     let definition = format!("fn {name}(");
+    // The owning type of the definition: a call qualified by another type
+    // (`Blade::basis_vector`) or a method on another receiver (`mv.set`) is a
+    // different operation, not a caller of this one.
+    let owner = impl_owner(&text, name);
     let root = crate_root_of(file);
     let mut files = rheo_read::contracts::rust_files(&root);
     files.sort();
@@ -2254,6 +2342,14 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
             if line.contains(&definition) {
                 continue;
             }
+            // A comment is not a caller. A doc example that mentions the
+            // function (`/// let e1 = Multivector::basis_vector(0);`) is prose
+            // about the API, and citing it as a call is resemblance, not a
+            // use. Measured: 104 "callers" of `basis_vector` were doc lines.
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") || trimmed.starts_with('*') {
+                continue;
+            }
             // Word-boundary: the char before the name must not extend it.
             let mut at = 0;
             let mut hit = false;
@@ -2264,7 +2360,7 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
                         .chars()
                         .next_back()
                         .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                if before_ok {
+                if before_ok && target_is_receiver(&line[..pos], &owner) {
                     hit = true;
                     break;
                 }
@@ -2273,9 +2369,9 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
             if !hit {
                 continue;
             }
-            let kind = if in_tests_dir
-                || (path == file && test_from.is_some_and(|from| index >= from))
-            {
+            // A test is a call under a `#[cfg(test)]` module **in any file**
+            // of the crate, or anywhere under a `tests/` directory.
+            let kind = if in_tests_dir || test_from.is_some_and(|from| index >= from) {
                 "test"
             } else {
                 "call"
@@ -2333,6 +2429,91 @@ mod tests {
     }
 
     #[test]
+    fn another_types_path_or_receiver_is_not_a_caller() {
+        let dir = std::env::temp_dir().join(format!("rheo-owner-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"owner\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "pub struct Blade;\npub struct Multivector;\n\nimpl Multivector {\n    pub fn scale(&self) {}\n\n    pub fn build(&self) {\n        let _ = Blade::scale();\n        let _ = self.scale();\n        let _ = Self::scale();\n    }\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            impl_owner(&std::fs::read_to_string(&lib).unwrap(), "scale"),
+            "Multivector"
+        );
+        let impact = removal_impact(&lib, "scale").expect("a function");
+        let calls: Vec<_> = impact.iter().filter(|cite| cite.kind == "call").collect();
+        // `self.scale()` and `Self::scale()` are callers; `Blade::scale()` is not.
+        assert_eq!(calls.len(), 2, "{impact:?}");
+        assert!(calls.iter().all(|cite| !cite.detail.contains("Blade::")));
+    }
+
+    #[test]
+    fn a_doc_mention_is_not_a_caller_and_a_test_call_is_a_test() {
+        let dir = std::env::temp_dir().join(format!("rheo-callers-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"callers\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "/// Uses foo(1) in prose.\npub fn bar() {\n    foo();\n}\n\npub fn foo() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn bar_is_tested() {\n        foo();\n    }\n}\n",
+        )
+        .unwrap();
+        let impact = removal_impact(&lib, "foo").expect("foo is a function");
+        let calls: Vec<_> = impact.iter().filter(|cite| cite.kind == "call").collect();
+        let tests: Vec<_> = impact.iter().filter(|cite| cite.kind == "test").collect();
+        assert_eq!(calls.len(), 1, "one real call: {impact:?}");
+        assert!(calls[0].detail.contains("foo();"));
+        assert_eq!(tests.len(), 1, "one test call: {impact:?}");
+        assert!(
+            impact
+                .iter()
+                .all(|cite| !cite.detail.contains("in prose")),
+            "a doc mention is not a call"
+        );
+    }
+
+    #[test]
+    fn a_refusal_is_cited_from_an_arm_a_try_and_an_ok_none_but_not_a_comment() {
+        let text = "\
+pub fn load(x: Option<u32>) -> Option<u32> {
+    // why?
+    let v = x?;
+    if v == 0 {
+        return None;
+    }
+    let n = parse(v).ok()?;
+    match n {
+        1 => Some(1),
+        _ => Err(()).ok()?,
+    }
+}
+";
+        let (_, refusals, _) =
+            body_edges(std::path::Path::new("src/lib.rs"), text, "load", &BTreeMap::new());
+        assert!(
+            refusals.len() >= 3,
+            "an arm, a try, and a None are refusals: {refusals:?}"
+        );
+        assert!(
+            refusals.iter().all(|refusal| !refusal.detail.contains("why?")),
+            "a comment question is not a refusal"
+        );
+    }
+
+    #[test]
     fn a_contract_joins_onto_the_operation_with_its_context_edges() {
         let mut graph = one_node();
         let mut report = rheo_read::contracts::ContractReport::default();
@@ -2341,13 +2522,16 @@ mod tests {
         assert_eq!(graph.proved_contract(), 1);
         assert_eq!(graph.judged_in_context(), 0, "no context edges yet");
 
-        // Every context edge cited: the same node is judged in situ.
-        let node = &mut graph.operations[0];
-        node.callers.push(citation("call", "src/lib.rs:9"));
-        node.guards.push(citation("guard", "src/lib.rs:3"));
-        node.refusals.push(citation("refusal", "src/lib.rs:4"));
-        node.tests.push(citation("test", "src/lib.rs:12"));
+        // The world edges (caller and test) are cited: the same node is
+        // judged in situ. A guard/refusal edge is the contract's own subject,
+        // so it is not required again for the judgment.
+        {
+            let node = &mut graph.operations[0];
+            node.callers.push(citation("call", "src/lib.rs:9"));
+            node.tests.push(citation("test", "src/lib.rs:12"));
+        }
         assert_eq!(graph.judged_in_context(), 1);
+        assert!(!graph.operations[0].complete(), "the four-edge census stays strict");
 
         // Remove the contract: the edges alone are not a judged operation.
         graph.operations[0].contract = None;

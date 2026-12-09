@@ -665,6 +665,29 @@ fn report(dir: &Path) -> Result<(), String> {
                 graph.with_refusals(),
                 graph.with_tests(),
             );
+            if std::env::var_os("RHEO_DEBUG_GRAPH").is_some() {
+                for node in &graph.operations {
+                    let Some(contract) = &node.contract else { continue };
+                    if contract.verdict != "proved" || node.callers.is_empty() || node.tests.is_empty()
+                    {
+                        continue;
+                    }
+                    println!(
+                        "    judged {} \u{b7} doc {} \u{b7} body {} \u{b7} {} callers, {} tests",
+                        node.id,
+                        contract.doc,
+                        contract.body,
+                        node.callers.len(),
+                        node.tests.len()
+                    );
+                    for caller in node.callers.iter().take(2) {
+                        println!("      caller {} \u{b7} {}", caller.cite, caller.detail);
+                    }
+                    for test in node.tests.iter().take(2) {
+                        println!("      test {} \u{b7} {}", test.cite, test.detail);
+                    }
+                }
+            }
             println!(
                 "  operation-in-context {} contract-engaged ({} proved) \u{b7} judged in context {} ({:.2}% of fn)",
                 graph.with_contract(),
