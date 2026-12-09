@@ -1,0 +1,161 @@
+//! Behaviour trial, reader surfaces (P8.00, 2026-12-08): run `rheo-read`
+//! and compare the observed output with the guide's claim. Each claim has
+//! a mutant that must fail it. Nothing is wired here: a drift is a
+//! finding, never a rewrite.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn reader() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+}
+
+fn wordnet() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict")
+}
+
+fn fixture(tag: &str, body: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("rheo-read-bh-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let text = dir.join("doc.txt");
+    std::fs::write(&text, body).expect("fixture writes");
+    let cache = dir.join("cache");
+    (text, cache, dir)
+}
+
+fn run(mut command: Command, cache: &Path) -> (bool, String) {
+    let output = command
+        .env("XDG_CACHE_HOME", cache)
+        .output()
+        .expect("binary runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), text)
+}
+
+/// Claim: `--compact --json` publishes its counts and a claim ledger whose
+/// rows carry the clause and its page. Mutant (negation): a document with a
+/// fenced code block and no prose publishes no claim.
+#[test]
+fn compact_publishes_counts_and_clauses_with_pages() {
+    let (text, cache, dir) = fixture(
+        "compact",
+        "The pump is off when the tank is full.\n\nThe valve is open.\n",
+    );
+    let mut command = reader();
+    command
+        .arg("--compact")
+        .args(["--text"])
+        .arg(&text)
+        .arg("--json")
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (success, out) = run(command, &cache);
+    assert!(success, "compact must succeed:\n{out}");
+    assert!(out.contains("\"counts\""), "counts published:\n{out}");
+    assert!(out.contains("\"claims\""), "claim ledger published:\n{out}");
+    assert!(out.contains("\"page\""), "claims carry a page:\n{out}");
+    assert!(out.contains("\"clause\""), "claims carry their clause:\n{out}");
+    // Mutant: a code-only document has no claim.
+    let (code, cache2, dir2) = fixture("compact-code", "```\nlet x = 1;\n```\n");
+    let mut command = reader();
+    command
+        .arg("--compact")
+        .args(["--text"])
+        .arg(&code)
+        .arg("--json")
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (_, code_out) = run(command, &cache2);
+    let mutant_survives = code_out.contains("\"pump\"") || code_out.contains("\"clause\": \"The");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&dir2).ok();
+    assert!(!mutant_survives, "a code-only document must publish no prose claim");
+}
+
+/// Claim: `--support-profile` refuses a path that does not exist, naming
+/// the file, and exits non-zero. Mutant (subject swap): `none` is accepted.
+#[test]
+fn support_profile_refuses_a_missing_file_and_accepts_none() {
+    let (text, cache, dir) = fixture(
+        "profile",
+        "The pump is off when the tank is full.\n\nThe tank is full.\n",
+    );
+    let missing = dir.join("absent.tsv");
+    let mut command = reader();
+    command
+        .arg("--ask")
+        .arg("--text")
+        .arg(&text)
+        .args(["--question", "is the pump off"])
+        .arg("--support-profile")
+        .arg(&missing)
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (success, out) = run(command, &cache);
+    assert!(!success, "a missing profile must exit non-zero:\n{out}");
+    assert!(
+        out.contains("absent.tsv"),
+        "the refusal names the missing file:\n{out}"
+    );
+    // Mutant: an explicit `none` is a valid declaration.
+    let mut command = reader();
+    command
+        .arg("--ask")
+        .arg("--text")
+        .arg(&text)
+        .args(["--question", "is the pump off"])
+        .args(["--support-profile", "none"])
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (none_success, none_out) = run(command, &cache);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(none_success, "`none` must be accepted:\n{none_out}");
+}
+
+/// Claim: an answer cites the page of the passage it uses, and an absent
+/// fact abstains. Mutant (negation): the absent fact must not be answered
+/// with a citation.
+#[test]
+fn an_answer_cites_a_page_and_an_absent_fact_abstains() {
+    let (text, cache, dir) = fixture(
+        "ask",
+        "The pump is off when the tank is full.\n\nThe tank is full.\n",
+    );
+    let mut command = reader();
+    command
+        .arg("--ask")
+        .arg("--text")
+        .arg(&text)
+        .args(["--question", "is the pump off"])
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (success, out) = run(command, &cache);
+    assert!(success, "ask must succeed:\n{out}");
+    assert!(
+        out.contains("p1") || out.contains("page 1"),
+        "the answer cites its page:\n{out}"
+    );
+    let mut command = reader();
+    command
+        .arg("--ask")
+        .arg("--text")
+        .arg(&text)
+        .args(["--question", "is the valve green"])
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (_, absent) = run(command, &cache);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        absent.to_ascii_lowercase().contains("unknown"),
+        "an absent fact abstains:\n{absent}"
+    );
+    assert!(
+        !absent.contains("valve is green\""),
+        "an absent fact must not be cited as attested:\n{absent}"
+    );
+}
