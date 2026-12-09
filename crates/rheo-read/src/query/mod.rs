@@ -2957,6 +2957,48 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             }
         }
     }
+    // Definitional chain: `A is B` and `B is C` entail `A is C`, both
+    // premises cited. Only when nothing is directly asserted or denied.
+    let mut chain: Option<(usize, String, usize, String, String)> = None;
+    if asserted.is_none() && denied.is_none() {
+        for (subject, predicate) in &splits {
+            if let Some(found) = definitional_chain(document, subject, predicate) {
+                chain = Some(found);
+                break;
+            }
+        }
+    }
+    if let Some((page_a, sentence_a, page_b, sentence_b, middle)) = &chain {
+        let question_subject = splits.first().map(|(subject, _)| subject.clone()).unwrap_or_default();
+        let question_predicate = splits.first().map(|(_, predicate)| predicate.clone()).unwrap_or_default();
+        let term = term_label(&question_subject);
+        let reply = Reply::new(
+            question,
+            Verdict::Passages {
+                term: term.clone(),
+                rows: vec![
+                    Row {
+                        label: term.clone(),
+                        page: *page_a,
+                        sentence: sentence_a.clone(),
+                        proof: None,
+                    },
+                    Row {
+                        label: term,
+                        page: *page_b,
+                        sentence: sentence_b.clone(),
+                        proof: None,
+                    },
+                ],
+            },
+        );
+        let mut reply = reply;
+        reply.polar = true;
+        reply.notes.push(format!(
+            "yes: the document entails `{question_subject} is {question_predicate}` by `{question_subject} is {middle}` (p{page_a}) and `{middle} is {question_predicate}` (p{page_b})"
+        ));
+        return Some(reply);
+    }
     if asserted.is_some() || denied.is_some() {
         let subject_for_label = asserted
             .as_ref()
@@ -3069,6 +3111,69 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(words)
+}
+
+/// Project the compact definitional chain into the answer path: two
+/// stated definitions `A is B` and `B is C` entail `A is C`. This is the
+/// same two-premise shape the compact graph derives
+/// (`knowledge`/`ops` rule `definitional-chain`); here it is read from the
+/// document text so an answer can cite both premises. It affirms only the
+/// middle-link shape — a missing premise or a different subject refuses.
+fn definitional_chain(
+    document: &str,
+    subject: &str,
+    predicate: &str,
+) -> Option<(usize, String, usize, String, String)> {
+    let flat = |text: &str| {
+        text.trim()
+            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+            .to_ascii_lowercase()
+    };
+    // Stated definitions, unguarded only: `X is Y` / `X are Y`.
+    let mut pairs: Vec<(String, String, usize, String)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if rheo_reason::spec::split_condition(&sentence).is_some() {
+                continue;
+            }
+            let body = sentence
+                .trim()
+                .trim_start_matches(['>', '-', '*', ' '])
+                .trim_end_matches('.');
+            let Some((left, right)) = body
+                .split_once(" is ")
+                .or_else(|| body.split_once(" are "))
+            else {
+                continue;
+            };
+            let (left, right) = (flat(left), flat(right));
+            if left.is_empty() || right.is_empty() || right.contains(" not ") || left.len() > 60 {
+                continue;
+            }
+            pairs.push((left, right, page.number, sentence.trim().to_string()));
+        }
+    }
+    let subject = flat(subject);
+    let predicate = flat(predicate);
+    let direct = |from: &str, to: &str| {
+        pairs
+            .iter()
+            .find(|(left, right, _, _)| left == from && right == to)
+    };
+    for (middle, _, _, _) in &pairs {
+        if let (Some((_, _, page_a, sentence_a)), Some((_, _, page_b, sentence_b))) =
+            (direct(&subject, middle), direct(middle, &predicate))
+        {
+            return Some((
+                *page_a,
+                sentence_a.clone(),
+                *page_b,
+                sentence_b.clone(),
+                middle.clone(),
+            ));
+        }
+    }
+    None
 }
 
 /// A polar verb question folds the prose on `subject (do|does|did) [not]

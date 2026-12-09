@@ -191,3 +191,50 @@ fn a_guarded_rule_answers_only_by_modus_ponens() {
         "a different consequent must abstain:\n{swapped}"
     );
 }
+
+/// Claim (inference): two stated definitions `A is B` and `B is C` entail
+/// `A is C`, with both premises cited. Controls and mutants: a stated
+/// conclusion is `asserts` (control), a missing premise abstains, and a
+/// different consequent abstains.
+#[test]
+fn a_definitional_chain_is_entailed_with_both_premises_cited() {
+    let (dir, _src) = temp_crate("chain");
+    let cache = temp_dir("cache-chain");
+    let chain = dir.join("chain.md");
+    std::fs::write(&chain, "A widget is a gadget. A gadget is a device.\n").unwrap();
+    let no_middle = dir.join("no_middle.md");
+    std::fs::write(&no_middle, "A widget is a gadget.\n").unwrap();
+    let stated = dir.join("stated.md");
+    std::fs::write(&stated, "A widget is a device.\n").unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let entailed = ask(&chain, "is a widget a device");
+    assert!(
+        entailed.contains("entails") && entailed.contains("(p1)"),
+        "the chain is entailed with both premises cited:\n{entailed}"
+    );
+    assert!(
+        entailed.contains("a widget is a gadget") && entailed.contains("a gadget is a device"),
+        "both premises are quoted:\n{entailed}"
+    );
+    let missing = ask(&no_middle, "is a widget a device");
+    assert!(
+        missing.to_ascii_lowercase().contains("unknown"),
+        "a missing premise abstains:\n{missing}"
+    );
+    let control = ask(&stated, "is a widget a device");
+    assert!(
+        control.contains("asserts"),
+        "a stated conclusion is the direct control:\n{control}"
+    );
+    let swapped = ask(&chain, "is a widget a machine");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+    assert!(
+        swapped.to_ascii_lowercase().contains("unknown"),
+        "a different consequent abstains:\n{swapped}"
+    );
+}
