@@ -3249,6 +3249,10 @@ pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> 
     // text was already correct), so it is retired here rather than kept as a
     // second opinion.
     derived_contract(source, name)?;
+    // An echo is not a judgment: the two sides are the same text.
+    if is_echo(doc, source, name) {
+        return None;
+    }
     match check_in_file(doc, source, name, "<derived>") {
         Verdict::Satisfied => Some(true),
         Verdict::Violated { .. } => Some(false),

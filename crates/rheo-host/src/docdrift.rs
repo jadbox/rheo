@@ -2312,7 +2312,11 @@ fn derived_doc_insertions(file: &Path, original: &str) -> Vec<(usize, String, St
         // noise dressed as a contract. Measured: Option sentences
         // (`Returns the value when …`) wrote 3 lines into `rheo-rust` and
         // engaged **0** docs.
-        if !rheo_reason::contract::has_judgeable_return_predicate(&sentence) {
+        // Only a sentence with two independent sides is written: a
+        // re-expression, never a quote of the body (the anti-echo law).
+        if !rheo_reason::contract::has_judgeable_return_predicate(&sentence)
+            || rheo_reason::contract::is_echo(&sentence, original, &located.name)
+        {
             continue;
         }
         additions.push((line_no.saturating_sub(1), located.name.clone(), sentence));
@@ -2415,6 +2419,26 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
                 report.refused.push((
                     located.name.clone(),
                     "no_operator: the derived sentence is outside the checker".to_string(),
+                ));
+                continue;
+            }
+            // Only a worded comparison has two independent sides; a quoted
+            // conjunction is an echo (or, worse, a body dump such as
+            // `... && false`), and is refused rather than written.
+            let worded = [
+                "greater than or equal to",
+                "less than or equal to",
+                "greater than",
+                "less than",
+                "equal to",
+                "not equal to",
+            ]
+            .iter()
+            .any(|phrase| sentence.contains(phrase));
+            if !worded || rheo_reason::contract::is_echo(&sentence, &original, &located.name) {
+                report.refused.push((
+                    located.name.clone(),
+                    "echo: only a worded comparison is a judgment".to_string(),
                 ));
                 continue;
             }
