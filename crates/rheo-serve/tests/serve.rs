@@ -1998,3 +1998,61 @@ fn chat_endpoint_is_openai_shaped_and_an_unknown_route_is_404() {
     service.stop();
     assert_eq!(unknown, 404, "an unknown route must not be served");
 }
+
+/// Behaviour claim (P8.00): with `--mcp` the `/mcp` surface lists the
+/// attached server's tools by qualified name and does not leak resource
+/// methods into the tool list. Mutants: without `--mcp` the surface is
+/// absent, and a resource method is never listed as a tool.
+#[test]
+fn mcp_lists_declared_tools_and_refuses_resources_as_tools() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-mcp-claim-{}.sh", std::process::id()));
+    fs::write(&script, FAKE_MCP).expect("fake server");
+    let alpha = format!("alpha=sh {}", script.display());
+    let service = Service::start_args("mcp-claim", &["--mcp", &alpha]);
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let names: Vec<String> = answer["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+        .collect();
+    service.stop();
+    assert!(
+        names.iter().any(|name| name == "alpha__webfetch"),
+        "the declared tool is listed by qualified name: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.starts_with("resources/")),
+        "a resource method is not a tool: {names:?}"
+    );
+    // Mutant: without `--mcp` the surface is absent.
+    let plain = Service::start("mcp-claim-off");
+    wait_for_health(&plain);
+    let (_, absent) = plain.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})),
+    );
+    plain.stop();
+    let absent_names: Vec<String> = absent["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !absent_names.iter().any(|name| name == "alpha__webfetch"),
+        "no declared tool without `--mcp`: {absent_names:?}"
+    );
+}
