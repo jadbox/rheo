@@ -2961,7 +2961,7 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     // premises cited. Only when nothing is directly asserted or denied.
     let mut chain: Option<crate::chain::Chain> = None;
     if asserted.is_none() && denied.is_none() {
-        let facts = definition_facts(document);
+        let facts = crate::chain::facts_from_text(document);
         for (subject, predicate) in &splits {
             if let Some(found) = crate::chain::definitional_chain(&facts, subject, predicate) {
                 chain = Some(found);
@@ -3117,46 +3117,6 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(words)
-}
-
-/// The document's unguarded `X is Y` pairs, as chain facts. The reasoning
-/// itself is `crate::chain::definitional_chain` — the same law the compact
-/// projection states over its is-a graph facts.
-fn definition_facts(document: &str) -> Vec<crate::chain::Definition> {
-    let flat = |text: &str| {
-        text.trim()
-            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
-            .to_ascii_lowercase()
-    };
-    let mut facts = Vec::new();
-    for page in crate::reader::pages(document) {
-        for sentence in crate::reader::sentences(&page.text) {
-            if rheo_reason::spec::split_condition(&sentence).is_some() {
-                continue;
-            }
-            let body = sentence
-                .trim()
-                .trim_start_matches(['>', '-', '*', ' '])
-                .trim_end_matches('.');
-            let Some((left, right)) = body
-                .split_once(" is ")
-                .or_else(|| body.split_once(" are "))
-            else {
-                continue;
-            };
-            let (left, right) = (flat(left), flat(right));
-            if left.is_empty() || right.is_empty() || right.contains(" not ") || left.len() > 60 {
-                continue;
-            }
-            facts.push(crate::chain::Definition {
-                subject: left,
-                object: right,
-                page: page.number,
-                sentence: sentence.trim().to_string(),
-            });
-        }
-    }
-    facts
 }
 
 /// A polar verb question folds the prose on `subject (do|does|did) [not]

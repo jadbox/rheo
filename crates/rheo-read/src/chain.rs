@@ -24,6 +24,46 @@ pub struct Chain {
     pub second: Definition,
 }
 
+/// The document's unguarded `X is Y` pairs as chain facts: the answer-path
+/// front-end. The compact projection supplies the same facts from its is-a
+/// graph atoms; the law below is the one both use.
+pub fn facts_from_text(document: &str) -> Vec<Definition> {
+    let flat = |text: &str| {
+        text.trim()
+            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+            .to_ascii_lowercase()
+    };
+    let mut facts = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if rheo_reason::spec::split_condition(&sentence).is_some() {
+                continue;
+            }
+            let body = sentence
+                .trim()
+                .trim_start_matches(['>', '-', '*', ' '])
+                .trim_end_matches('.');
+            let Some((left, right)) = body
+                .split_once(" is ")
+                .or_else(|| body.split_once(" are "))
+            else {
+                continue;
+            };
+            let (left, right) = (flat(left), flat(right));
+            if left.is_empty() || right.is_empty() || right.contains(" not ") || left.len() > 60 {
+                continue;
+            }
+            facts.push(Definition {
+                subject: left,
+                object: right,
+                page: page.number,
+                sentence: sentence.trim().to_string(),
+            });
+        }
+    }
+    facts
+}
+
 /// Entail `subject is predicate` through a stated middle. A missing middle
 /// link, a different subject, or a different predicate refuses (`None`).
 pub fn definitional_chain(

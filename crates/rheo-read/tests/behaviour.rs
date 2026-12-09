@@ -273,3 +273,42 @@ fn patterns_are_extracted_with_page_and_clause_columns() {
         "a code-only document parses no clause:\n{code_log}"
     );
 }
+
+/// Claim: `--rename --substitute OLD=NEW` rewrites in memory, reports the
+/// replacement count, maps every claim atom, and refuses an absent term by
+/// name with a non-zero exit. Mutant (negation): the absent term refuses.
+/// Recorded correction 2026-12-08: an earlier probe passed `--ask` too, so
+/// the flag was ignored — the documented invocation is `--rename --text`.
+#[test]
+fn rename_substitutes_in_memory_and_refuses_an_absent_term() {
+    let (text, cache, dir) = fixture(
+        "rename",
+        "The widget is a gadget. The gadget is a device.\n",
+    );
+    let mut command = reader();
+    command
+        .arg("--rename")
+        .arg("--text")
+        .arg(&text)
+        .args(["--substitute", "widget=thing"])
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (success, out) = run(command, &cache);
+    assert!(success, "a sound rename succeeds:\n{out}");
+    assert!(out.contains("rename widget -> thing: 1 replacements"), "{out}");
+    assert!(out.contains("claims 2 -> 2, diff 0"), "claims are mapped:\n{out}");
+    assert!(out.contains("sound"), "{out}");
+    // Mutant: an absent term is refused by name, not silently ignored.
+    let mut command = reader();
+    command
+        .arg("--rename")
+        .arg("--text")
+        .arg(&text)
+        .args(["--substitute", "absent=other"])
+        .arg("--wordnet")
+        .arg(wordnet());
+    let (absent_success, absent) = run(command, &cache);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(!absent_success, "an absent term must refuse:\n{absent}");
+    assert!(absent.contains("does not occur in the text"), "{absent}");
+}
