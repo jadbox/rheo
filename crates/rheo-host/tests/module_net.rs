@@ -337,108 +337,36 @@ fn guide_term_pack_census() {
     assert!(terms > 0, "expected backticked terms in guide module claims");
 }
 
-/// P8.00 slice 3: the CLI-surface net. The guide names CLI surfaces
-/// (`rheo-read --region`, `rheo clarify`), not operation identifiers,
-/// so the checkable level between guide and code is the implemented
-/// command/flag surface. A guide promise resolves when the literal
-/// appears in the crate sources; an unresolved flag or verb is a
-/// documented surface with no implementation (or a stale doc), printed
-/// for triage. Existence only — never a claim that the behaviour
-/// matches.
+/// P8.00 slice 3: the CLI-surface net, over the library law
+/// (`rheo_host::surface::surface`) — one implementation, no test copy.
+/// Measured 2026-12-08: flags 37 documented / 36 implemented / 1
+/// missing (`--rebuild`, promised at docs/whitepaper.md:739 and absent
+/// from every source); declared verbs 4 / 4 / 0. Existence only: a
+/// resolved surface is not proof its behaviour matches the words.
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
 fn cli_surface_net_census() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let crates = repo.join("crates");
-    let mut sources = String::new();
-    for path in rheo_read::contracts::rust_files(&crates) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            sources.push_str(&text);
-            sources.push('\n');
-        }
-    }
-    let guides: Vec<PathBuf> = ["README.md", "docs/whitepaper.md"]
-        .iter()
-        .map(|rel| repo.join(rel))
-        .filter(|path| path.is_file())
-        .collect();
-    let mut flags: BTreeMap<String, usize> = BTreeMap::new();
-    let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
-    for guide in &guides {
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
-        let text = prose_only(&raw);
-        for token in text.split(|ch: char| ch.is_whitespace() || "`(),.;:>|".contains(ch)) {
-            let token = token.trim();
-            if let Some(flag) = token.strip_prefix("--") {
-                let flag: String = flag
-                    .chars()
-                    .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
-                    .collect();
-                if flag.len() >= 3 {
-                    *flags.entry(format!("--{flag}")).or_default() += 1;
-                }
-            }
-        }
-        // Verbs resolve only inside the guide's own backticked
-        // invocation form (`rheo clarify <dir>`); bare prose ("rheo
-        // answers") is not a declared command.
-        for span in backticked(&text) {
-            let words: Vec<&str> = span.split_whitespace().collect();
-            if words.first().is_some_and(|word| word.starts_with("rheo")) {
-                if let Some(verb) = words.get(1) {
-                    let verb = verb
-                        .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-')
-                        .to_string();
-                    let is_verb = !verb.is_empty()
-                        && verb.chars().next().is_some_and(|ch| ch.is_ascii_lowercase())
-                        && verb
-                            .chars()
-                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
-                    if is_verb {
-                        *verbs.entry(verb).or_default() += 1;
-                    }
-                }
-            }
-        }
-    }
-    let flag_ok = |flag: &str| sources.contains(&format!("\"{flag}\"")) || sources.contains(flag);
-    let (mut flags_found, mut flags_missing) = (0usize, 0usize);
-    let mut miss_samples: Vec<String> = Vec::new();
-    for (flag, count) in &flags {
-        if flag_ok(flag) {
-            flags_found += 1;
-        } else {
-            flags_missing += 1;
-            if miss_samples.len() < 15 {
-                miss_samples.push(format!("{flag} x{count}"));
-            }
-        }
-    }
-    let (mut verbs_found, mut verbs_missing) = (0usize, 0usize);
-    let mut verb_misses: Vec<String> = Vec::new();
-    for (verb, count) in &verbs {
-        let literal = format!("\"{verb}\"");
-        if sources.contains(&literal) {
-            verbs_found += 1;
-        } else {
-            verbs_missing += 1;
-            if verb_misses.len() < 12 {
-                verb_misses.push(format!("{verb} x{count}"));
-            }
-        }
-    }
+    let surface = rheo_host::surface::surface(&repo.join("crates"));
     eprintln!(
-        "MN3-TOTAL flags={} found={flags_found} missing={flags_missing} verbs={} found={verbs_found} missing={verbs_missing}",
-        flags.len(),
-        verbs.len()
+        "MN3-TOTAL flags={} found={} missing={:?} verbs={} found={} missing={:?} bps={}",
+        surface.flags_documented,
+        surface.flags_implemented,
+        surface.flags_missing,
+        surface.verbs_documented,
+        surface.verbs_implemented,
+        surface.verbs_missing,
+        surface.missing_bps(),
     );
-    for sample in &miss_samples {
-        eprintln!("MN3-FLAGMISS {sample}");
-    }
-    for sample in &verb_misses {
-        eprintln!("MN3-VERBMISS {sample}");
-    }
-    assert!(!flags.is_empty(), "expected documented flags");
+    assert!(
+        surface.flags_documented >= 30,
+        "expected the documented flag surface: {surface:?}"
+    );
+    assert_eq!(
+        surface.flags_missing,
+        vec!["--rebuild".to_string()],
+        "the single deliberately recorded stale surface: {surface:?}"
+    );
+    assert!(surface.verbs_documented >= 4, "{surface:?}");
+    assert!(surface.verbs_missing.is_empty(), "{surface:?}");
 }

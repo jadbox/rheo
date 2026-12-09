@@ -336,7 +336,21 @@ fn report_json(dir: &Path) -> Result<(), String> {
     // Operation-in-context graph (P8.3): candidate operations collapsed by
     // canonical identity, edges cited, attestations as rows on nodes.
     let operation_graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
+    // The CLI-surface ledger (P8.00): documented commands/flags against
+    // implemented literals. Existence only — a resolved surface is not a
+    // proof of matching behaviour, and a miss names which side may be stale.
+    let cli_surface = rheo_host::surface::surface(dir);
     json["denominators"] = serde_json::json!({
+        "cli_surface": {
+            "guides": cli_surface.guides,
+            "flags_documented": cli_surface.flags_documented,
+            "flags_implemented": cli_surface.flags_implemented,
+            "flags_missing": cli_surface.flags_missing,
+            "verbs_documented": cli_surface.verbs_documented,
+            "verbs_implemented": cli_surface.verbs_implemented,
+            "verbs_missing": cli_surface.verbs_missing,
+            "missing_bps": cli_surface.missing_bps(),
+        },
         "contracts": {
             "proven": contract_report.proofs.len(),
             "findings": contract_report.findings.len(),
@@ -455,6 +469,8 @@ fn report(dir: &Path) -> Result<(), String> {
         && drift.findings.is_empty()
         && drift.refusals.is_empty()
         && drift.skipped == 0);
+    let surface = rheo_host::surface::surface(dir);
+    let any_denominators = any_denominators || surface.total_documented() > 0;
     if any_denominators {
         println!("denominators:");
         println!(
@@ -483,6 +499,21 @@ fn report(dir: &Path) -> Result<(), String> {
                 graph.attestation_rows(),
                 graph.attested_operations(),
             );
+        }
+        if surface.total_documented() > 0 {
+            println!(
+                "  cli surface {} documented \u{b7} {} implemented \u{b7} {} missing ({:.2}%)",
+                surface.total_documented(),
+                surface.total_implemented(),
+                surface.flags_missing.len() + surface.verbs_missing.len(),
+                surface.missing_bps() as f64 / 100.0,
+            );
+            for flag in &surface.flags_missing {
+                println!("    missing flag: {flag}");
+            }
+            for verb in &surface.verbs_missing {
+                println!("    missing verb: {verb}");
+            }
         }
     }
     // The fusion sites the census projected: a body where the e-graph can

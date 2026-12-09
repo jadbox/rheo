@@ -1,0 +1,246 @@
+//! The CLI-surface ledger (P8.00 slice 3): documented surfaces against
+//! implemented ones.
+//!
+//! The guide names CLI surfaces — `rheo clarify <dir>`, `rheo-read --region`
+//! — not operation identifiers, so the checkable level between guide and code
+//! is the command/flag surface. A documented flag resolves when the literal
+//! appears in the crate sources; a documented verb resolves when its literal
+//! does. Existence only: a resolved surface is **not** proof its behaviour
+//! matches the guide's words, and an unresolved one is named, never silently
+//! dropped — which side is stale is decided at the preview gate, never here.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Documented-vs-implemented surface counts, with every miss named.
+#[derive(Clone, Debug, Default)]
+pub struct CliSurface {
+    pub guides: Vec<String>,
+    pub flags_documented: usize,
+    pub flags_implemented: usize,
+    pub flags_missing: Vec<String>,
+    pub verbs_documented: usize,
+    pub verbs_implemented: usize,
+    pub verbs_missing: Vec<String>,
+}
+
+impl CliSurface {
+    pub fn total_documented(&self) -> usize {
+        self.flags_documented + self.verbs_documented
+    }
+    pub fn total_implemented(&self) -> usize {
+        self.flags_implemented + self.verbs_implemented
+    }
+    /// Documented surfaces with no implementation literal, in bps of
+    /// documented surfaces. `0` when nothing is documented.
+    pub fn missing_bps(&self) -> usize {
+        let documented = self.total_documented();
+        if documented == 0 {
+            return 0;
+        }
+        (self.flags_missing.len() + self.verbs_missing.len()) * 10_000 / documented
+    }
+}
+
+/// Guide prose only: fenced code, table rows, and heading markers are
+/// structure, not sentences.
+fn prose_only(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || trimmed.starts_with('|') || trimmed.starts_with('#') {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+fn backticked(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('`') else {
+            break;
+        };
+        let span = after[..close].trim();
+        if !span.is_empty() && span.len() <= 60 {
+            out.push(span.to_string());
+        }
+        rest = &after[close + 1..];
+    }
+    out
+}
+
+/// The guide files for one directory: its own `README.md` and
+/// `docs/whitepaper.md`, or the nearest ancestor's (a `crates/` report
+/// reads the repo guide).
+fn guides_of(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut current = Some(dir);
+    for _ in 0..3 {
+        let Some(at) = current else { break };
+        for rel in ["README.md", "docs/whitepaper.md"] {
+            let path = at.join(rel);
+            if path.is_file() && !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        if !out.is_empty() {
+            break;
+        }
+        current = at.parent();
+    }
+    out
+}
+
+/// The crate sources under `dir` (or `dir/crates` when the guide is a
+/// repo root).
+fn sources_of(dir: &Path) -> String {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut out = String::new();
+    for path in rheo_read::contracts::rust_files(&root) {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            out.push_str(&text);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The documented surface of the guides at/above `dir`, resolved
+/// against the crate sources beneath it.
+pub fn surface(dir: &Path) -> CliSurface {
+    let guides = guides_of(dir);
+    let sources = sources_of(dir);
+    let mut flags: BTreeMap<String, usize> = BTreeMap::new();
+    let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
+    let mut guide_names = Vec::new();
+    for guide in &guides {
+        guide_names.push(guide.display().to_string());
+        let Ok(raw) = std::fs::read_to_string(guide) else {
+            continue;
+        };
+        let text = prose_only(&raw);
+        for token in text.split(|ch: char| ch.is_whitespace() || "`(),.;:>|".contains(ch)) {
+            let Some(flag) = token.trim().strip_prefix("--") else {
+                continue;
+            };
+            let flag: String = flag
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+                .collect();
+            if flag.len() >= 3 {
+                *flags.entry(format!("--{flag}")).or_default() += 1;
+            }
+        }
+        // A verb resolves only inside the guide's own backticked
+        // invocation form (`rheo clarify <dir>`); bare prose ("rheo
+        // answers") is not a declared command.
+        for span in backticked(&text) {
+            let words: Vec<&str> = span.split_whitespace().collect();
+            if !words.first().is_some_and(|word| word.starts_with("rheo")) {
+                continue;
+            }
+            let Some(verb) = words.get(1) else { continue };
+            let verb = verb
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-')
+                .to_string();
+            let ok = !verb.is_empty()
+                && verb.chars().next().is_some_and(|ch| ch.is_ascii_lowercase())
+                && verb
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
+            if ok {
+                *verbs.entry(verb).or_default() += 1;
+            }
+        }
+    }
+    let mut surface = CliSurface {
+        guides: guide_names,
+        ..Default::default()
+    };
+    for flag in flags.keys() {
+        surface.flags_documented += 1;
+        if sources.contains(flag.as_str()) {
+            surface.flags_implemented += 1;
+        } else {
+            surface.flags_missing.push(flag.clone());
+        }
+    }
+    for verb in verbs.keys() {
+        surface.verbs_documented += 1;
+        if sources.contains(&format!("\"{verb}\"")) {
+            surface.verbs_implemented += 1;
+        } else {
+            surface.verbs_missing.push(verb.clone());
+        }
+    }
+    surface.flags_missing.sort();
+    surface.verbs_missing.sort();
+    surface
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prose_only_drops_fences_tables_and_headings() {
+        let text = "# Title\nkeep this.\n```\ncode\n```\n| a | b |\nkeep that.\n";
+        let prose = prose_only(text);
+        assert!(prose.contains("keep this."), "{prose}");
+        assert!(prose.contains("keep that."), "{prose}");
+        assert!(!prose.contains("code"), "{prose}");
+        assert!(!prose.contains("| a |"), "{prose}");
+        assert!(!prose.contains("Title"), "{prose}");
+    }
+
+    #[test]
+    fn a_documented_flag_resolves_only_on_its_literal() {
+        let dir = std::env::temp_dir().join(format!("rheo-surface-{}", std::process::id()));
+        let src = dir.join("crates/demo/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(dir.join("README.md"), "Run `demo --real` or `demo --absent`.\n").unwrap();
+        std::fs::write(
+            src.join("main.rs"),
+            "fn main() { let _ = \"--real\"; }\n",
+        )
+        .unwrap();
+        let surface = surface(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(surface.flags_documented, 2, "{surface:?}");
+        assert_eq!(surface.flags_implemented, 1, "{surface:?}");
+        assert_eq!(surface.flags_missing, vec!["--absent".to_string()], "{surface:?}");
+        assert!(surface.missing_bps() > 0);
+    }
+
+    #[test]
+    fn prose_after_rheo_is_not_a_verb() {
+        let dir = std::env::temp_dir().join(format!("rheo-surface-v-{}", std::process::id()));
+        let src = dir.join("crates/demo/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("README.md"),
+            "Rheo answers well.\nRun `rheo verify` for this.\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("main.rs"), "fn main() { let _ = \"verify\"; }\n").unwrap();
+        let surface = surface(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(surface.verbs_documented, 1, "{surface:?}");
+        assert_eq!(surface.verbs_implemented, 1, "{surface:?}");
+        assert!(surface.verbs_missing.is_empty(), "{surface:?}");
+    }
+}
