@@ -22,6 +22,10 @@ pub struct LawEntry {
     pub evidence: String,
     /// Bodies or contracts the law applied to on the pinned corpus.
     pub reach: usize,
+    /// What `reach` counts: `proofs`, `sentences`, or `bodies`. Two laws with
+    /// different units are not comparable, so the pairing/merge test refuses a
+    /// unit mismatch rather than comparing unlike numbers.
+    pub unit: &'static str,
 }
 
 /// A set of laws, digest-pinned.
@@ -44,6 +48,7 @@ impl LawPack {
                     .collect(),
                 evidence: "prose corpus: 40-doc span cut sound, 474 dropped".to_string(),
                 reach: 0,
+                unit: "sentences",
             })
             .collect();
         laws.push(LawEntry {
@@ -51,19 +56,22 @@ impl LawPack {
             obligations: Vec::new(),
             evidence: "rustdoc 4/22, code-shaped 4/18, blind 0/14; precision 1.00, zero survivors"
                 .to_string(),
-            reach: 64,
+            reach: 0,
+            unit: "proofs",
         });
         laws.push(LawEntry {
             name: "callee-unfolding".to_string(),
             obligations: Vec::new(),
             evidence: "glam 19 findings -> 0; 2 unfolded proofs on blind crates".to_string(),
-            reach: 21,
+            reach: 0,
+            unit: "proofs",
         });
         laws.push(LawEntry {
             name: "panic-fragment".to_string(),
             obligations: Vec::new(),
             evidence: "eight pinned crates: 1,331 proofs, 10 findings, 382 refusals".to_string(),
-            reach: 1331,
+            reach: 0,
+            unit: "proofs",
         });
         laws.sort_by(|a, b| a.name.cmp(&b.name));
         Self { laws }
@@ -111,6 +119,12 @@ impl LawPack {
                 else {
                     return Err(format!("{} is not in the first pack", law.name));
                 };
+                if target.unit != law.unit {
+                    return Err(format!(
+                        "{} counts {:?} in one pack and {:?} in another",
+                        law.name, target.unit, law.unit
+                    ));
+                }
                 target.reach += law.reach;
             }
         }
@@ -132,11 +146,12 @@ impl LawPack {
             .iter()
             .map(|law| {
                 format!(
-                    "{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}",
                     law.name,
                     law.obligations.join(","),
                     law.evidence,
-                    law.reach
+                    law.reach,
+                    law.unit
                 )
             })
             .collect::<Vec<_>>()
@@ -145,7 +160,7 @@ impl LawPack {
 
     /// The deterministic text: a digest header and one row per law.
     pub fn render(&self) -> String {
-        format!("LAWPACK 1 {:016x}\n{}", self.digest(), self.body())
+        format!("LAWPACK 2 {:016x}\n{}", self.digest(), self.body())
     }
 
     /// Parse and verify a pack. A body that does not match its digest refuses.
@@ -156,7 +171,7 @@ impl LawPack {
         if parts.next() != Some("LAWPACK") {
             return Err("not a law pack".to_string());
         }
-        if parts.next() != Some("1") {
+        if parts.next() != Some("2") {
             return Err("unsupported law-pack version".to_string());
         }
         let digest = parts
@@ -169,7 +184,7 @@ impl LawPack {
                 continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
-            if fields.len() != 4 {
+            if fields.len() != 5 {
                 return Err(format!("malformed law row: {line}"));
             }
             let reach = fields[3]
@@ -184,6 +199,12 @@ impl LawPack {
                     .collect(),
                 evidence: fields[2].to_string(),
                 reach,
+                unit: match fields[4] {
+                    "proofs" => "proofs",
+                    "sentences" => "sentences",
+                    "bodies" => "bodies",
+                    other => return Err(format!("unknown unit: {other}")),
+                },
             });
         }
         let pack = Self { laws };
@@ -231,8 +252,11 @@ mod tests {
         // Change a reach value without touching the header.
         let last = lines.len() - 1;
         let fields: Vec<&str> = lines[last].split('\t').collect();
-        assert_eq!(fields.len(), 4);
-        lines[last] = format!("{}\t{}\t{}\t{}", fields[0], fields[1], fields[2], 99999);
+        assert_eq!(fields.len(), 5);
+        lines[last] = format!(
+            "{}\t{}\t{}\t{}\t{}",
+            fields[0], fields[1], fields[2], 99999, fields[4]
+        );
         let tampered = lines.join("\n");
         let error = LawPack::parse(&tampered).expect_err("tamper refuses");
         assert!(error.contains("digest"), "{error}");
@@ -272,6 +296,29 @@ mod tests {
         );
         assert_eq!(LawPack::parse(&merged.render()).expect("round trip"), merged);
         assert!(LawPack::merge(&[]).is_err());
+    }
+
+    #[test]
+    fn a_unit_mismatch_refuses_to_merge() {
+        let a = LawPack::with_reach(&[("panic-fragment", 1)]).unwrap();
+        let mut b = LawPack::with_reach(&[("panic-fragment", 2)]).unwrap();
+        if let Some(law) = b.laws.iter_mut().find(|law| law.name == "panic-fragment") {
+            law.unit = "bodies";
+        }
+        let error = LawPack::merge(&[a, b]).expect_err("units differ");
+        assert!(error.contains("counts"), "{error}");
+    }
+
+    #[test]
+    fn every_law_declares_its_unit() {
+        for law in LawPack::builtin().laws {
+            assert!(
+                matches!(law.unit, "proofs" | "sentences" | "bodies"),
+                "{} has unit {}",
+                law.name,
+                law.unit
+            );
+        }
     }
 
     #[test]
