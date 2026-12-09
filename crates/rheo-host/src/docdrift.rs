@@ -2256,15 +2256,13 @@ fn drifted_in(text: &str, file: &Path) -> Vec<String> {
 /// to the body by derivation; the diff is shown, never written here. This is
 /// the loop closure: body → contract → doc claim, after which the doc is
 /// checkable and the operation is judged in context.
-pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
-    let original = std::fs::read_to_string(file)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
-    let mut additions: Vec<(usize, String)> = Vec::new();
-    for located in rheo_read::contracts::located_in(file, &original) {
+fn derived_doc_insertions(file: &Path, original: &str) -> Vec<(usize, String, String)> {
+    let mut additions = Vec::new();
+    for located in rheo_read::contracts::located_in(file, original) {
         if rheo_reason::contract::has_return_cue(&located.doc) {
             continue;
         }
-        let Some(contract) = rheo_reason::contract::derived_contract(&original, &located.name)
+        let Some(contract) = rheo_reason::contract::derived_contract(original, &located.name)
         else {
             continue;
         };
@@ -2273,19 +2271,20 @@ pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
             .rsplit_once(':')
             .and_then(|(_, line)| line.parse::<usize>().ok())
             .unwrap_or(1);
-        let sentence = rheo_reason::contract::derived_sentence(&contract);
-        additions.push((line_no.saturating_sub(1), sentence));
-    }
-    if additions.is_empty() {
-        return Err(format!(
-            "no derived contract to document in {}",
-            file.display()
+        additions.push((
+            line_no.saturating_sub(1),
+            located.name.clone(),
+            rheo_reason::contract::derived_sentence(&contract),
         ));
     }
-    let lines: Vec<&str> = original.lines().collect();
-    let mut out: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
-    additions.sort_by_key(|(line, _)| *line);
-    for (line, sentence) in additions.into_iter().rev() {
+    additions
+}
+
+fn insert_doc_lines(original: &str, additions: &[(usize, String, String)]) -> String {
+    let mut out: Vec<String> = original.lines().map(str::to_string).collect();
+    let mut sorted = additions.to_vec();
+    sorted.sort_by_key(|(line, _, _)| *line);
+    for (line, _, sentence) in sorted.into_iter().rev() {
         let indent: String = out[line]
             .chars()
             .take_while(|ch| ch.is_whitespace())
@@ -2296,10 +2295,45 @@ pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
     if original.ends_with('\n') {
         updated.push('\n');
     }
+    updated
+}
+
+pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
+    let original = std::fs::read_to_string(file)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let additions = derived_doc_insertions(file, &original);
+    if additions.is_empty() {
+        return Err(format!(
+            "no derived contract to document in {}",
+            file.display()
+        ));
+    }
+    let updated = insert_doc_lines(&original, &additions);
     Ok(unified_diff(file, &original, &updated))
 }
 
-/// Names of documented functions in the file whose comments drift./// Names of documented functions in the file whose comments drift.
+/// Write the derived sentence into the doc block of every operation that
+/// states a contract and has no return cue. The caller owns the backup (git);
+/// this returns the updated function names so the receipt can cite them. The
+/// sentence is the body's own law, so the write adds a claim the code already
+/// makes — never a guess.
+pub fn apply_derived_doc(file: &Path) -> Result<Vec<String>, String> {
+    let original = std::fs::read_to_string(file)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let additions = derived_doc_insertions(file, &original);
+    if additions.is_empty() {
+        return Err(format!(
+            "no derived contract to document in {}",
+            file.display()
+        ));
+    }
+    let updated = insert_doc_lines(&original, &additions);
+    std::fs::write(file, updated)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    Ok(additions.into_iter().map(|(_, name, _)| name).collect())
+}
+
+/// Names of documented functions in the file whose comments drift.
 pub fn drifted_functions(file: &Path) -> Result<Vec<String>, String> {
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -2885,6 +2919,19 @@ mod tests {
 
     #[test]
     #[test]
+    #[ignore = "corpus apply: set RHEO_DOC_APPLY_FILE"]
+    fn derived_doc_apply_for_a_file() {
+        let Ok(path) = std::env::var("RHEO_DOC_APPLY_FILE") else {
+            eprintln!("skip: no RHEO_DOC_APPLY_FILE");
+            return;
+        };
+        match apply_derived_doc(Path::new(&path)) {
+            Ok(names) => eprintln!("APPLIED {} -> {:?}", path, names),
+            Err(reason) => eprintln!("apply refused: {reason}"),
+        }
+    }
+
+    #[test]
     #[ignore = "corpus preview: set RHEO_DOC_PREVIEW_FILE"]
     fn derived_doc_preview_for_a_file() {
         let Ok(path) = std::env::var("RHEO_DOC_PREVIEW_FILE") else {
@@ -2895,6 +2942,50 @@ mod tests {
             Ok(diff) => eprintln!("{diff}"),
             Err(reason) => eprintln!("preview refused: {reason}"),
         }
+    }
+
+    #[test]
+    fn applying_the_derived_sentence_makes_the_doc_decide() {
+        let dir = std::env::temp_dir().join(format!("rheo-docapply-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp");
+        let file = dir.join("lib.rs");
+        std::fs::write(
+            &file,
+            "/// Counts numbers.\npub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n",
+        )
+        .unwrap();
+        assert!(
+            rheo_reason::contract::doc_matches_derived(
+                "Counts numbers.",
+                &std::fs::read_to_string(&file).unwrap(),
+                "looks_like"
+            )
+            .is_none(),
+            "no return cue: nothing to compare yet"
+        );
+        let written = apply_derived_doc(&file).expect("applied");
+        assert_eq!(written, vec!["looks_like".to_string()]);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("Returns `true` when"), "{text}");
+        eprintln!("TEXT {text:?}");
+        eprintln!(
+            "CAUSE {:?}",
+            rheo_reason::contract::derived_contract_cause(&text, "looks_like")
+        );
+        eprintln!(
+            "DOC {:?}",
+            rheo_read::contracts::located_in(&file, &text)[0].doc
+        );
+        assert_eq!(
+            rheo_reason::contract::doc_matches_derived(
+                &rheo_read::contracts::located_in(&file, &text)[0].doc,
+                &text,
+                "looks_like"
+            ),
+            Some(true),
+            "the written sentence decides against the body it came from"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn a_derived_contract_previews_one_doc_line() {

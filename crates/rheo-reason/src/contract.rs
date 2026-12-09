@@ -1056,7 +1056,7 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             methods.insert(format!("is_{adjective}"));
         }
     }
-    let compare: Option<(&'static str, String)> = [
+    let word_compare: Option<(&'static str, String)> = [
         ("less than or equal to", "<="),
         ("greater than or equal to", ">="),
         ("not equal to", "!="),
@@ -1076,6 +1076,26 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             (*op, bound)
         })
     });
+    // A doc may quote the comparison as code (`count_numbers(&lower) >= 2`):
+    // the writer emits the body's own expression, so the reader must be able
+    // to read what the writer writes.
+    let symbolic_compare: Option<(&'static str, String)> = if word_compare.is_some() {
+        None
+    } else {
+        ["<=", ">=", "==", "!=", "<", ">"]
+            .iter()
+            .find_map(|op| {
+                lower.split_once(op).map(|(_, rest)| {
+                    let bound = rest
+                        .split_whitespace()
+                        .next()
+                        .map(condition_identifier)
+                        .unwrap_or_default();
+                    (*op, bound)
+                })
+            })
+    };
+    let compare = word_compare.or(symbolic_compare);
     let presence = words
         .iter()
         .any(|word| *word == "none" || *word == "nothing" || *word == "empty")
