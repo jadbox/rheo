@@ -309,8 +309,9 @@ pub fn reply_with_plugins(
             Some(reply) => Ok(reply),
             None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
                 Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => Ok(
-                    does_counter_fold(&text, &lower, document)
-                        .or_else(|| possession_chain(&text, &lower, document))
+                    does_counter_fold(question, &lower, document)
+                        .or_else(|| possession_chain(question, &lower, document))
+                        .or_else(|| negative_chain(question, document))
                         .unwrap_or(reply),
                 ),
                 other => other,
@@ -3076,6 +3077,11 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
         ));
         return Some(reply);
     }
+    // The class question was not answered directly: the two inference
+    // forms that read a stated premise are tried here, before the refusal.
+    if let Some(reply) = negative_chain(question, Some(document)) {
+        return Some(reply);
+    }
     let (subject, predicate) = splits
         .first()
         .cloned()
@@ -3119,6 +3125,57 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(words)
+}
+
+/// Answer a class question negatively by negative inheritance: `A is B`
+/// and `No B are P` entail `No A are P`. The reply cites the definition
+/// and the negative; a missing negative or class refuses.
+fn negative_chain(question: &str, document: Option<&str>) -> Option<Reply> {
+    let document = document?;
+    // The question's class split is the copula path's own (`copula_terms`).
+    let words = copula_terms(&question.to_ascii_lowercase())?;
+    let definitions = crate::chain::facts_from_text(document);
+    let negatives = crate::chain::negatives_from_text(document);
+    for at in (1..words.len()).rev() {
+        let subject = words[..at].join(" ");
+        let predicate = words[at..].join(" ");
+        if subject.is_empty() || predicate.is_empty() {
+            continue;
+        }
+        let Some(found) =
+            crate::chain::negative_inheritance(&definitions, &negatives, &subject, &predicate)
+        else {
+            continue;
+        };
+        let term = term_label(&subject);
+        let mut reply = Reply::new(
+            question,
+            Verdict::Passages {
+                term: term.clone(),
+                rows: vec![
+                    Row {
+                        label: term.clone(),
+                        page: found.class.page,
+                        sentence: found.class.sentence.clone(),
+                        proof: None,
+                    },
+                    Row {
+                        label: term,
+                        page: found.negative.page,
+                        sentence: found.negative.sentence.clone(),
+                        proof: None,
+                    },
+                ],
+            },
+        );
+        reply.polar = true;
+        reply.notes.push(format!(
+            "no: the document entails that {subject} is not {predicate} by `{}` (p{}) and `{}` (p{})",
+            found.class.sentence, found.class.page, found.negative.sentence, found.negative.page
+        ));
+        return Some(reply);
+    }
+    None
 }
 
 /// A possession question folds by property inheritance: `does A have P?`

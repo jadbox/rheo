@@ -289,3 +289,49 @@ fn property_inheritance_answers_with_both_premises() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&cache).ok();
 }
+
+/// Claim (third inference form): negative inheritance `A is B` and
+/// `No B are P` entail `A is not P`, both premises cited. Labelled sample:
+/// dog→plant affirms the negative; a different subject, a missing negative,
+/// a missing class, and a positive question abstain or answer directly.
+#[test]
+fn negative_inheritance_answers_with_both_premises() {
+    let (dir, _src) = temp_crate("negative");
+    let cache = temp_dir("cache-negative");
+    let full = dir.join("full.md");
+    std::fs::write(&full, "A dog is a mammal. No mammals are plants.\n").unwrap();
+    let missing_negative = dir.join("missing_negative.md");
+    std::fs::write(&missing_negative, "A dog is a mammal.\n").unwrap();
+    let missing_class = dir.join("missing_class.md");
+    std::fs::write(&missing_class, "No mammals are plants.\n").unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let negative = ask(&full, "is a dog a plant");
+    assert!(
+        negative.contains("is not a plant")
+            && negative.contains("A dog is a mammal")
+            && negative.contains("No mammals are plants"),
+        "the negative is derived with both premises cited:\n{negative}"
+    );
+    for (doc, question, why) in [
+        (&full, "is a cat a plant", "a subject the document does not classify"),
+        (&missing_negative, "is a dog a plant", "a missing negative"),
+        (&missing_class, "is a dog a plant", "a missing class"),
+    ] {
+        let out = ask(doc, question);
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must abstain ({question}):\n{out}"
+        );
+    }
+    let positive = ask(&full, "is a dog a mammal");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+    assert!(
+        positive.contains("the document asserts"),
+        "a direct positive is not the negative law:\n{positive}"
+    );
+}

@@ -43,6 +43,15 @@ pub fn facts_from_text(document: &str) -> Vec<Definition> {
                 .trim()
                 .trim_start_matches(['>', '-', '*', ' '])
                 .trim_end_matches('.');
+            // A universal negative is a different fact (`No X are Y`),
+            // never a positive definition of `no X`.
+            let lowered = body.to_ascii_lowercase();
+            if lowered.starts_with("no ")
+                || lowered.starts_with("not ")
+                || lowered.starts_with("never ")
+            {
+                continue;
+            }
             let Some((left, right)) = body
                 .split_once(" is ")
                 .or_else(|| body.split_once(" are "))
@@ -172,6 +181,86 @@ pub fn has_facts_from_text(document: &str) -> Vec<HasFact> {
         }
     }
     facts
+}
+
+/// One stated universal negative (`No B are P`) with its provenance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Negative {
+    pub subject: String,
+    pub object: String,
+    pub page: usize,
+    pub sentence: String,
+}
+
+/// Negative inheritance: a class definition plus a universal negative.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NegativeInheritance {
+    pub class: Definition,
+    pub negative: Negative,
+}
+
+/// The document's unguarded `No X are Y` / `No X is Y` statements.
+pub fn negatives_from_text(document: &str) -> Vec<Negative> {
+    let flat = |text: &str| {
+        text.trim()
+            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+            .to_ascii_lowercase()
+    };
+    let mut facts = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if rheo_reason::spec::split_condition(&sentence).is_some() {
+                continue;
+            }
+            let body = sentence
+                .trim()
+                .trim_start_matches(['>', '-', '*', ' '])
+                .trim_end_matches('.');
+            let Some(rest) = body.strip_prefix("No ").or_else(|| body.strip_prefix("no ")) else {
+                continue;
+            };
+            let Some((left, right)) = rest
+                .split_once(" are ")
+                .or_else(|| rest.split_once(" is "))
+            else {
+                continue;
+            };
+            let (left, right) = (flat(left), flat(right));
+            if left.is_empty() || right.is_empty() {
+                continue;
+            }
+            facts.push(Negative {
+                subject: left,
+                object: right,
+                page: page.number,
+                sentence: sentence.trim().to_string(),
+            });
+        }
+    }
+    facts
+}
+
+/// Entail `No subject are predicate`: `A is B` and `No B are P` give
+/// `No A are P`. A missing negative or class refuses.
+pub fn negative_inheritance(
+    definitions: &[Definition],
+    negatives: &[Negative],
+    subject: &str,
+    predicate: &str,
+) -> Option<NegativeInheritance> {
+    let subject_key = key(subject);
+    let predicate_key = key(predicate);
+    let definition = definitions
+        .iter()
+        .find(|definition| key(&definition.subject) == subject_key)?;
+    let class_key = key(&definition.object);
+    let negative = negatives.iter().find(|fact| {
+        key(&fact.subject) == class_key && key(&fact.object) == predicate_key
+    })?;
+    Some(NegativeInheritance {
+        class: definition.clone(),
+        negative: negative.clone(),
+    })
 }
 
 /// Entail `subject has property` through a stated class: `A is B` and
