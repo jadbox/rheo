@@ -1813,6 +1813,30 @@ fn clean_sample(sentence: &str) -> String {
     format!("{cut}…")
 }
 
+/// A cause whose span the ledger ignores: the layout laws may remove it. One
+/// predicate, shared by the cut and the licensed ceiling.
+fn cuttable_cause(cause: CoverageCause) -> bool {
+    matches!(
+        cause,
+        CoverageCause::Code
+            | CoverageCause::PageFurniture
+            | CoverageCause::NoVerb
+            | CoverageCause::NoTerminal
+            | CoverageCause::NotDeclarative
+            | CoverageCause::Other
+    )
+}
+
+/// A neighbour whose removal can reclassify: a candidate, a table, a heading.
+/// The layout boundary is retained with its neighbour.
+fn is_layout_neighbour(sentence: &CompactSentence) -> bool {
+    sentence.class == SentenceClass::Candidate
+        || matches!(
+            sentence.cause,
+            Some(CoverageCause::Table) | Some(CoverageCause::Heading)
+        )
+}
+
 /// One licensed class of removal: the cut law, the obligations the compaction
 /// verifier discharged, and the count with one cited sample. The counts
 /// partition the dropped sentences, so a class with no law is a visible hole in
@@ -1945,6 +1969,12 @@ pub struct CompactReport {
     /// The span-cut condensation: source bytes minus the cuts whose removal
     /// leaves the ledger unchanged. Candidates are never cut (rule 29).
     pub span_cut: Option<SpanCondensation>,
+    /// Characters the layout laws can remove without changing the ledger (an
+    /// upper bound: boundary retention and the soundness restore remove some),
+    /// and the same as basis points of the rendered source. The user-facing
+    /// ceiling — a request above it is a labelled lossy condensation.
+    pub licensed_chars: usize,
+    pub licensed_bps: u32,
     /// The clean deletion render: the invariance witness.
     pub compacted_text: Option<String>,
     /// The same render plus the fenced cut ledger; the appendix is inert to
@@ -2184,6 +2214,11 @@ impl CompactReport {
                     "no checked derivation relation covers the dropped claims; the core is the admitted ledger"
                 },
             },
+            "licensed": {
+                "chars": self.licensed_chars,
+                "bps": self.licensed_bps,
+                "percent": self.licensed_bps as f64 / 100.0,
+            },
             "span_cut": self.span_cut.as_ref().map(|s| json!({
                 "kind": "span_cut",
                 "sound": s.sound,
@@ -2377,6 +2412,13 @@ impl CompactReport {
             for d in self.invariance.number_diff.iter().take(4) {
                 out.push_str(&format!("    number diff: {d}\n"));
             }
+        }
+        if self.licensed_chars > 0 || self.span_cut.is_some() {
+            out.push_str(&format!(
+                "\nlicensed ceiling: up to {} chars ({:.2}%) — layout the ledger ignores; the verified cut is lower (boundary retention and the ledger restore), and a larger cut is the labelled lossy condensation\n",
+                self.licensed_chars,
+                self.licensed_bps as f64 / 100.0
+            ));
         }
         if let Some(span_cut) = &self.span_cut {
             out.push_str(&format!(
@@ -5681,42 +5723,48 @@ fn compact_prose_inner(
     // (rule 29); unparsed/scaffolding/duplicate spans are. A sentence the
     // ledger diff names is restored, so the cut is counterexample-guided, not
     // a class whitelist.
+    // The licensed ceiling: the characters the layout laws may remove without
+    // changing the ledger. It is computed from the same predicates the span cut
+    // uses, so a user asking for a ratio is answered with the number the engine
+    // can actually license — never with the lossy condensation's ratio.
+    let baseline_chars = build_render(&span_index, &|_, _| true).chars().count();
+    let mut licensed_chars = 0usize;
+    for (index, sentence) in sentences.iter().enumerate() {
+        if sentence.class != SentenceClass::Unparsed {
+            continue;
+        }
+        let Some(cause) = sentence.cause else {
+            continue;
+        };
+        if !cuttable_cause(cause) {
+            continue;
+        }
+        let boundary = index
+            .checked_sub(1)
+            .and_then(|previous| sentences.get(previous))
+            .map(is_layout_neighbour)
+            .unwrap_or(false)
+            || sentences.get(index + 1).map(is_layout_neighbour).unwrap_or(false);
+        if !boundary {
+            licensed_chars += sentence.sentence.chars().count();
+        }
+    }
+    let licensed_bps = if baseline_chars == 0 {
+        0
+    } else {
+        (licensed_chars as u64 * 10_000 / baseline_chars as u64) as u32
+    };
     let span_cut = opts.span_cut.then(|| {
-        // A cut is safe only for a cause whose span the ledger ignores and
-        // whose removal cannot glue two rows into a new claim. A table row or a
-        // heading is layout: removing it reclassifies its neighbour, so it is
-        // never cut by this pass.
-        let span_cuttable = |cause: CoverageCause| {
-            matches!(
-                cause,
-                CoverageCause::Code
-                    | CoverageCause::PageFurniture
-                    | CoverageCause::NoVerb
-                    | CoverageCause::NoTerminal
-                    | CoverageCause::NotDeclarative
-                    | CoverageCause::Other
-            )
-        };
-        // A cut next to a table, a heading, or a candidate can reclassify the
-        // neighbour (a lone row stops looking like a table), so the layout
-        // boundary is retained with it.
-        let layout = |sentence: &CompactSentence| {
-            sentence.class == SentenceClass::Candidate
-                || matches!(
-                    sentence.cause,
-                    Some(CoverageCause::Table) | Some(CoverageCause::Heading)
-                )
-        };
         let mut cut = vec![false; sentences.len()];
         for (index, sentence) in sentences.iter().enumerate() {
             let boundary = index
                 .checked_sub(1)
                 .and_then(|previous| sentences.get(previous))
-                .map(layout)
+                .map(is_layout_neighbour)
                 .unwrap_or(false)
-                || sentences.get(index + 1).map(layout).unwrap_or(false);
+                || sentences.get(index + 1).map(is_layout_neighbour).unwrap_or(false);
             if sentence.class == SentenceClass::Unparsed
-                && sentence.cause.map(span_cuttable).unwrap_or(false)
+                && sentence.cause.map(cuttable_cause).unwrap_or(false)
                 && !boundary
             {
                 cut[index] = true;
@@ -5731,7 +5779,7 @@ fn compact_prose_inner(
         };
         // The baseline is the same renderer with no cuts, so the page headers
         // it adds are not counted as a reduction and a one-line cut is visible.
-        let before_chars = build_render(&span_index, &|_, _| true).chars().count();
+        let before_chars = baseline_chars;
         let mut text = build_render(&span_index, &|index, class| keep(&cut, index, class));
         let mut check =
             verify_with_base(&base, &text, wordnet, roster, &allowed);
@@ -6477,6 +6525,8 @@ fn compact_prose_inner(
         refusal,
         condensation,
         span_cut,
+        licensed_chars,
+        licensed_bps,
         compacted_text,
         annotated_text,
     })

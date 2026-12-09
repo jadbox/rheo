@@ -190,3 +190,33 @@ contracts at its call sites, not a cleverer matcher.
 - D. Bohm & B. J. Hiley, *The Undivided Universe* — enfoldment (p.382); levels
   beyond any specifiable level as the basis of intelligence (p.394).
 - Profiles of Carmack, Hiley, and Data: [`docs/brainstorming.md`](../brainstorming.md).
+
+## Addendum 2026-12-09 — the third factor, verified (Neon review)
+
+A second opinion (`2026-12-09-neon-prompt.md`, `-reply.md`) claimed the binding
+question misses a third cause. Checked against the source:
+
+1. **Callee delegation is real.** Of the 11 `predicate` docs, five describe a
+   condition that is not in the function's own body: `optimized` and
+   `calculated` are one-line delegators (`self.verdict.optimized()`),
+   `claim_function` delegates to `claim_name`, `parse`'s "a missing attribute is
+   0" is `attr`'s behaviour, and `check_file_lines` dispatches to
+   `check_ts`/`check_rust`/`check_py`. Verified by reading the bodies.
+2. **A field's doc sentence is a source-attested binding.** `is_lossless`'s doc
+   says "every declared member is re-derived and nothing is refused"; the
+   `Factorization` fields are documented as "The declared members…"
+   (`table`), "The number of original claims… re-derives" (`covered`), and
+   "…a refusal…" (`refusals`). The binding `member → table` is established by
+   the field's own sentence, in the same file, with a span. No pack review and
+   no induction are needed — the source states its own vocabulary.
+3. **Measured, not accepted:** with a lemma tier alone, local binding is
+   **3/11**; adding one-hop callee unfolding (name-based) gives **4/11**
+   (`check_file_lines → check_ts` is the new row). Neon's 8/11 assumed field-doc
+   bindings on top, which is untested. The 2×2 ablation (C0 local, C1 pack only,
+   C2 unfolding only, C3 both) is the gate that settles it.
+
+**Plan change accepted:** L2 pivots from caller-upward (`0/325` caller
+guarantees) to **callee-downward**: unfold a 1-hop delegator and read the
+type's field/variant doc sentences as the vocabulary. That is the holomovement
+step in its concrete form — the operation's meaning is its callee's effect and
+its type's declared terms, both cited in the same complex.

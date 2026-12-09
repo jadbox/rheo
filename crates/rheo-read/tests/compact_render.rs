@@ -1863,6 +1863,31 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
             .any(|licence| licence.law.starts_with("layout-")),
         "the noun phrase is cut under a layout law"
     );
+    // The licensed ceiling is reported before any cut is taken, and the noun
+    // phrase is inside it.
+    assert!(
+        report.licensed_chars >= "A quiet room.".len(),
+        "licensed {} chars",
+        report.licensed_chars
+    );
+}
+
+/// A document with no layout to cut reports a zero licensed ceiling: the
+/// estimate is a measurement, not a promise.
+#[test]
+fn a_clean_document_licenses_nothing() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let report = compact_prose(
+        "The door is open.\n\nThe window is shut.\n",
+        wordnet,
+        None,
+        CompactOptions::default(),
+    )
+    .expect("compact the fixture");
+    assert_eq!(report.licensed_chars, 0);
+    assert_eq!(report.licensed_bps, 0);
 }
 
 /// A stated syllogism in one sentence (`A is B, B is C, therefore A is C`)
