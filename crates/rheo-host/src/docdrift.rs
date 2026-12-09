@@ -167,6 +167,12 @@ pub struct OperationNode {
     /// server's reference index (exact). False is the lexical scan: the two
     /// sources are labelled, never merged in one count.
     pub edges_exact: bool,
+    /// The configuration the host does not build (`cfg(target_arch = …)`),
+    /// read from the module path. `None` is a function the host compiles.
+    pub configuration: Option<String>,
+    /// In-configuration callers: a call in the operation's own file, cited
+    /// at its line. They are not exact edges and never merge with them.
+    pub configured_callers: Vec<ImpactCitation>,
 }
 
 impl OperationNode {
@@ -257,6 +263,35 @@ impl OperationGraph {
             .filter(|op| op.contract.as_ref().is_some_and(|c| c.verdict == "proved"))
             .count()
     }
+    /// Judged within a configuration the host does not build: the contract
+    /// is proved and an in-configuration caller is cited in the operation's
+    /// own file. Reported beside `judged_in_context`, never merged with it:
+    /// a path-declared architecture is not a language-server edge.
+    pub fn configured_in_context(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| {
+                op.configuration.is_some()
+                    && op.contract.as_ref().is_some_and(|contract| {
+                        contract.verdict != "refused" && contract.law != "echo"
+                    })
+            })
+            .count()
+    }
+
+    /// The configurations the host does not build, with their operation
+    /// counts: `wasm32 6, avx2 3, …`. The denominator is the graph's, not a
+    /// sample.
+    pub fn configurations(&self) -> std::collections::BTreeMap<String, usize> {
+        let mut out: std::collections::BTreeMap<String, usize> = Default::default();
+        for op in &self.operations {
+            if let Some(configuration) = &op.configuration {
+                *out.entry(configuration.clone()).or_default() += 1;
+            }
+        }
+        out
+    }
+
     /// Judged in context: the doc's contract is **decided** — proved or
     /// violated, a verdict with two spans — and the two world edges are cited
     /// **exactly** (the compiler's reference index): who calls it and what
@@ -645,6 +680,34 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
                 callers.push(citation);
             }
         }
+        // A configuration the host does not build (an architecture module
+        // behind `cfg(target_arch = …)`) has no language-server reference:
+        // the function is not compiled. Its own file is the configuration,
+        // so a call in that file is an in-configuration caller, cited at its
+        // line and labelled `cfg` — never merged with an exact edge.
+        if callers.is_empty()
+            && let Some(configuration) = configuration_of(&node.file)
+            && let Some(text) = texts.get(&file)
+        {
+            for (at, line) in text.lines().enumerate() {
+                let trimmed = line.trim_start();
+                let definitionish = trimmed.starts_with("fn ")
+                    || trimmed.starts_with("pub fn ")
+                    || trimmed.starts_with("pub(crate) fn ")
+                    || trimmed.starts_with("unsafe fn ");
+                if definitionish || !line.contains(&format!("{}(", node.name)) {
+                    continue;
+                }
+                node.configured_callers.push(ImpactCitation {
+                    kind: "cfg",
+                    cite: format!("{}:{}", node.file, at + 1),
+                    detail: trimmed.chars().take(120).collect(),
+                });
+            }
+            if !node.configured_callers.is_empty() {
+                node.configuration = Some(configuration);
+            }
+        }
         if !callers.is_empty() {
             with_caller += 1;
         }
@@ -653,6 +716,35 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
         node.edges_exact = true;
     }
     Some(with_caller)
+}
+
+/// The configuration a module path declares: `arch/wasm32/…` is
+/// `target_arch = "wasm32"`, `arch/x86_64/avx2/…` adds
+/// `target_feature = "avx2"`. The path is the source's own declaration; a
+/// file outside an `arch/` tree is compiled by the host.
+fn configuration_of(file: &str) -> Option<String> {
+    let mut parts = file.split(['/', '\\']);
+    let mut configuration: Vec<String> = Vec::new();
+    while let Some(part) = parts.next() {
+        if part != "arch" {
+            continue;
+        }
+        for segment in parts.by_ref() {
+            let arch = match segment {
+                "wasm32" | "x86_64" | "aarch64" | "arm" | "riscv64" => {
+                    Some(format!("target_arch = \"{segment}\""))
+                }
+                "avx2" | "sse2" | "sse" | "neon" | "simd128" | "avx512" => {
+                    Some(format!("target_feature = \"{segment}\""))
+                }
+                _ => None,
+            };
+            if let Some(arch) = arch {
+                configuration.push(arch);
+            }
+        }
+    }
+    (!configuration.is_empty()).then(|| configuration.join(" + "))
 }
 
 /// The crate fn index: name → (definition count, distinct files).
@@ -3088,6 +3180,52 @@ pub fn removal_impact_indexed(
 
 #[cfg(test)]
 mod tests {
+    /// A configuration-judged operation is proved, carries the configuration
+    /// its path declares, and is counted beside — never inside — the exact
+    /// `judged_in_context` number.
+    #[test]
+    fn a_configuration_judged_operation_is_reported_beside_the_exact_count() {
+        use super::{ImpactCitation, OperationContract, OperationGraph, OperationNode};
+        let node = |configuration: Option<&str>, verdict: &'static str| OperationNode {
+            id: "memchr::find_raw".to_string(),
+            file: "src/arch/aarch64/neon/memchr.rs".to_string(),
+            name: "find_raw".to_string(),
+            contract: Some(OperationContract {
+                verdict,
+                doc: "doc".to_string(),
+                body: "body".to_string(),
+                law: "guard".to_string(),
+            }),
+            configuration: configuration.map(str::to_string),
+            configured_callers: vec![ImpactCitation {
+                kind: "cfg",
+                cite: "src/arch/aarch64/neon/memchr.rs:9".to_string(),
+                detail: "let i = find_raw(h, n);".to_string(),
+            }],
+            ..Default::default()
+        };
+        let graph = OperationGraph {
+            operations: vec![node(Some("target_arch = \"aarch64\""), "proved")],
+            ..Default::default()
+        };
+        assert_eq!(graph.configured_in_context(), 1);
+        assert_eq!(graph.judged_in_context(), 0, "cfg callers are not exact");
+        assert_eq!(
+            graph.configurations().get("target_arch = \"aarch64\""),
+            Some(&1)
+        );
+        let unconfigured = OperationGraph {
+            operations: vec![node(None, "proved")],
+            ..Default::default()
+        };
+        assert_eq!(unconfigured.configured_in_context(), 0);
+        let refused = OperationGraph {
+            operations: vec![node(Some("target_arch = \"aarch64\""), "refused")],
+            ..Default::default()
+        };
+        assert_eq!(refused.configured_in_context(), 0, "a refusal is not a judgment");
+    }
+
     use super::*;
     use rheo_read::contracts::{ContractFinding, ContractProof, ContractRefusal};
 

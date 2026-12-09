@@ -244,13 +244,14 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
         if !dir.is_dir() {
             return Err(format!("{} is not a directory", dir.display()));
         }
-        let code = dir.join("src").is_dir() || std::fs::read_dir(dir)
-            .map(|entries| {
-                entries.flatten().any(|entry| {
-                    entry.path().extension().is_some_and(|ext| ext == "rs")
+        let code = dir.join("src").is_dir()
+            || std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .any(|entry| entry.path().extension().is_some_and(|ext| ext == "rs"))
                 })
-            })
-            .unwrap_or(false);
+                .unwrap_or(false);
         if code {
             let report = rheo_read::contracts::report(dir);
             let unfolded = report
@@ -294,7 +295,10 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
             );
         }
         let wordnet = wordnet.as_ref().expect("loaded");
-        for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())?.flatten() {
+        for entry in std::fs::read_dir(dir)
+            .map_err(|error| error.to_string())?
+            .flatten()
+        {
             let path = entry.path();
             if path.extension().is_none_or(|ext| ext != "md") {
                 continue;
@@ -459,8 +463,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
     }
     // Operation-in-context graph (P8.3): candidate operations collapsed by
     // canonical identity, edges cited, attestations as rows on nodes.
-    let mut operation_graph =
-        rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
+    let mut operation_graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
     // The holomovement join: each operation's own doc/body contract lands on
     // the same node as its callers, guards, refusals, and tests.
     operation_graph.join_contracts(&contract_report);
@@ -681,8 +684,12 @@ fn report(dir: &Path) -> Result<(), String> {
             );
             if std::env::var_os("RHEO_DEBUG_GRAPH").is_some() {
                 for node in &graph.operations {
-                    let Some(contract) = &node.contract else { continue };
-                    if contract.verdict != "proved" || node.callers.is_empty() || node.tests.is_empty()
+                    let Some(contract) = &node.contract else {
+                        continue;
+                    };
+                    if contract.verdict != "proved"
+                        || node.callers.is_empty()
+                        || node.tests.is_empty()
                     {
                         continue;
                     }
@@ -713,6 +720,18 @@ fn report(dir: &Path) -> Result<(), String> {
                     graph.judged_in_context() as f64 * 100.0 / graph.fn_operations() as f64
                 },
             );
+            if graph.configured_in_context() > 0 {
+                let configurations = graph
+                    .configurations()
+                    .into_iter()
+                    .map(|(configuration, count)| format!("{configuration} {count}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!(
+                    "  configuration-judged {} (proved, with callers in a configuration this host does not build: {configurations})",
+                    graph.configured_in_context()
+                );
+            }
         }
         if surface.total_documented() > 0 {
             println!(
@@ -857,7 +876,8 @@ fn report(dir: &Path) -> Result<(), String> {
             if finding.name != "(file)"
                 && let Some(file) = finding.body.rsplit_once(':').map(|(path, _)| path)
             {
-                match rheo_host::docdrift::suggestion_for(std::path::Path::new(file), &finding.name) {
+                match rheo_host::docdrift::suggestion_for(std::path::Path::new(file), &finding.name)
+                {
                     Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
                         println!(
                             "  suggest: fix the comment ({evidence}) — fix drift comment {file}:{}",
@@ -980,17 +1000,19 @@ fn report(dir: &Path) -> Result<(), String> {
     // sketch receipts that pass the delta gate. A candidate whose receipt
     // is not a candidate is not listed; ranking is by projected saving.
     let sketches = rheo_rust::census::sketch_scan(&facts);
-    let candidates: Vec<(&rheo_rust::census::SketchCluster, &rheo_rust::census::ReductionReceipt)> =
-        sketches
-            .iter()
-            .filter_map(|cluster| {
-                cluster
-                    .receipt
-                    .as_ref()
-                    .filter(|receipt| receipt.candidate)
-                    .map(|receipt| (cluster, receipt))
-            })
-            .collect();
+    let candidates: Vec<(
+        &rheo_rust::census::SketchCluster,
+        &rheo_rust::census::ReductionReceipt,
+    )> = sketches
+        .iter()
+        .filter_map(|cluster| {
+            cluster
+                .receipt
+                .as_ref()
+                .filter(|receipt| receipt.candidate)
+                .map(|receipt| (cluster, receipt))
+        })
+        .collect();
     if !workspace_dups.is_empty() || !candidates.is_empty() {
         println!(
             "self-folds: {} cross-crate groups, {} sketch candidates",
@@ -1009,10 +1031,7 @@ fn report(dir: &Path) -> Result<(), String> {
         for (cluster, receipt) in candidates.iter().take(5) {
             println!(
                 "  sketch {}: ΔR_dist {} bps, ~{} lines saved, {} members — preview via optimize on a member file",
-                cluster.sketch,
-                receipt.delta_r_dist_bps,
-                receipt.saved_lines,
-                receipt.group
+                cluster.sketch, receipt.delta_r_dist_bps, receipt.saved_lines, receipt.group
             );
         }
     }
