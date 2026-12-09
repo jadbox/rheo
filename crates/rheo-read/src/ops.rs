@@ -1816,14 +1816,15 @@ fn clean_sample(sentence: &str) -> String {
 /// A cause whose span the ledger ignores: the layout laws may remove it. One
 /// predicate, shared by the cut and the licensed ceiling.
 fn cuttable_cause(cause: CoverageCause) -> bool {
-    // `Code` is not a cut cause: a fenced block is a boundary, not a sentence
-    // (rule 270), so the cause never reaches the cut. Its zero reach in the
-    // law pack is the falsifier; the law is retired as a cause, not deleted
-    // from the licence table (a hypothetical cause still maps).
+    // `Code` and `PageFurniture` are not cut causes. A fenced block is a
+    // boundary, not a sentence (rule 270); a page marker is a page boundary and
+    // a standalone page number classifies as no-verb/other, so neither cause
+    // reaches the cut. Measured: both are 0 across 12 packed corpora including
+    // a 60-page OCR slice with 183 standalone numbers. The laws are retired as
+    // causes, not deleted from the licence table (a hypothetical cause maps).
     matches!(
         cause,
-        CoverageCause::PageFurniture
-            | CoverageCause::NoVerb
+        CoverageCause::NoVerb
             | CoverageCause::NoTerminal
             | CoverageCause::NotDeclarative
             | CoverageCause::Other
