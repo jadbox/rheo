@@ -1404,6 +1404,18 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // literals and once proved the `wants_apply` doc against
     // `wants_overwrite`). A difference is a violation, not a refusal.
     let code_quoted = found.partial && code_shaped(&found.expr);
+    // A worded conjunction is compared as a set of atoms: equal sets satisfy,
+    // anything else refuses (never a finding invented from a paraphrase).
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && let Some(agrees) = conjunctive_agrees(&rest, &body_text)
+    {
+        return if agrees {
+            Some(Verdict::Satisfied)
+        } else {
+            None
+        };
+    }
     // A partial doc (`Returns true if <prose>`) has no closed expression to
     // compare. The condition organ reads the prose as facts; only an agreement
     // satisfies, and everything else keeps the existing refusal.
@@ -3180,6 +3192,180 @@ pub fn is_echo(doc: &str, source: &str, name: &str) -> bool {
     canon(&found.expr) == canon(&body)
 }
 
+/// Split a condition into top-level conjuncts. A nested `&&` inside brackets
+/// stays one atom.
+pub fn split_conjuncts(condition: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let bytes = condition.as_bytes();
+    let mut at = 0usize;
+    while at + 1 < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b'&' if depth == 0 && bytes[at + 1] == b'&' => {
+                out.push(condition[start..at].trim().to_string());
+                start = at + 2;
+                at += 1;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    out.push(condition[start..].trim().to_string());
+    out.retain(|atom| !atom.is_empty());
+    out
+}
+
+/// One atom re-expressed in words, or `None` when the atom has no worded
+/// form. The vocabulary is deliberately small: a comparison or a presence
+/// test, optionally negated.
+fn atom_words(atom: &str) -> Option<String> {
+    let atom = atom.trim();
+    // A negation is either `!(expr)` or a prefix `!expr` (the body's own
+    // spelling: `!tail.is_empty()`).
+    let (negated, core) = match atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
+        Some(core) => (true, core.trim()),
+        None => match atom.strip_prefix('!') {
+            Some(core) => (true, core.trim()),
+            None => (false, atom),
+        },
+    };
+    // `X.is_empty()` / `X.is_some()`
+    for (method, positive, negative) in [
+        ("is_empty()", "is empty", "is not empty"),
+        ("is_some()", "is present", "is not present"),
+        ("is_none()", "is absent", "is not absent"),
+    ] {
+        if let Some(receiver) = core.strip_suffix(method) {
+            let receiver = receiver.trim().trim_end_matches('.').trim();
+            if receiver.is_empty() {
+                return None;
+            }
+            let phrase = if negated { negative } else { positive };
+            return Some(format!("`{receiver}` {phrase}"));
+        }
+    }
+    // A simple comparison `lhs op rhs`.
+    let words: Vec<&str> = core.split_whitespace().collect();
+    if words.len() == 3 {
+        let op = match words[1] {
+            ">=" => "greater than or equal to",
+            "<=" => "less than or equal to",
+            ">" => "greater than",
+            "<" => "less than",
+            "==" => "equal to",
+            "!=" => "not equal to",
+            _ => return None,
+        };
+        let bound = words[2].trim();
+        if !bound.chars().any(|ch| ch.is_ascii_digit()) {
+            return None;
+        }
+        let phrase = format!("{} is {op} {bound}", words[0]);
+        return if negated {
+            Some(format!("it is not the case that {phrase}"))
+        } else {
+            Some(phrase)
+        };
+    }
+    None
+}
+
+/// Parse one worded atom back to its canonical form. The inverse of
+/// `atom_words`; `None` for anything it cannot map exactly.
+fn atom_canonical(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    let (negated, core) = match text.strip_prefix("it is not the case that ") {
+        Some(core) => (true, core.trim().to_string()),
+        None => (false, text.to_string()),
+    };
+    for (phrase, method, positive) in [
+        (" is not empty", "is_empty()", true),
+        (" is empty", "is_empty()", false),
+        (" is not present", "is_some()", true),
+        (" is present", "is_some()", false),
+        (" is not absent", "is_none()", true),
+        (" is absent", "is_none()", false),
+    ] {
+        if let Some(receiver) = core.strip_suffix(phrase) {
+            let receiver = receiver.trim().trim_matches('`').trim();
+            if receiver.is_empty() {
+                return None;
+            }
+            let atom = format!("{receiver}.{method}");
+            let negate = positive ^ negated;
+            return Some(if negate { format!("!({atom})") } else { atom });
+        }
+    }
+    // `<lhs> is <op-words> <bound>`
+    let words: Vec<&str> = core.split_whitespace().collect();
+    if words.len() >= 5 {
+        let lhs = words[0].trim_matches('`');
+        let op = match words[1..words.len() - 1].join(" ").as_str() {
+            "is greater than or equal to" => ">=",
+            "is less than or equal to" => "<=",
+            "is greater than" => ">",
+            "is less than" => "<",
+            "is equal to" => "==",
+            "is not equal to" => "!=",
+            _ => return None,
+        };
+        let bound = words[words.len() - 1].trim_matches('`');
+        if !bound.chars().any(|ch| ch.is_ascii_digit()) {
+            return None;
+        }
+        let atom = format!("{lhs} {op} {bound}");
+        return Some(if negated { format!("!({atom})") } else { atom });
+    }
+    None
+}
+
+/// A worded conjunction agrees with the body's condition when the canonical
+/// atom sets are equal. Equality, not subset: a doc that omits or adds a
+/// conjunct is not the same contract.
+/// Returns the value when !(clauses.len() is less than 2), or `None` otherwise.
+pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
+    let clauses: Vec<&str> = rest.split(';').collect();
+    if clauses.len() < 2 {
+        return None;
+    }
+    let mut doc_atoms = Vec::new();
+    for clause in clauses {
+        doc_atoms.push(atom_canonical(clause)?);
+    }
+    let mut body_atoms: Vec<String> = split_conjuncts(condition)
+        .into_iter()
+        .map(|atom| {
+            let atom = atom.trim();
+            match atom.strip_prefix('!') {
+                Some(inner) if !atom.starts_with("!(") => format!("!({})", inner.trim()),
+                _ => atom.to_string(),
+            }
+        })
+        .collect();
+    doc_atoms.sort();
+    body_atoms.sort();
+    doc_atoms.dedup();
+    body_atoms.dedup();
+    Some(doc_atoms == body_atoms)
+}
+
+/// The conjunction as a doc sentence, when every atom has a worded form.
+/// Returns the value when !(atoms.len() is less than 2), or `None` otherwise.
+pub fn conjunction_sentence(condition: &str) -> Option<String> {
+    let atoms = split_conjuncts(condition);
+    if atoms.len() < 2 {
+        return None;
+    }
+    let mut words = Vec::new();
+    for atom in &atoms {
+        words.push(atom_words(atom)?);
+    }
+    Some(words.join("; "))
+}
+
 /// Re-express a simple comparison in the doc's own vocabulary, so the proof
 /// has two independent sides. Anything else keeps its code quote and is
 /// labelled `echo` when it matches the body exactly.
@@ -3220,6 +3406,15 @@ pub fn has_return_cue(doc: &str) -> bool {
 /// condition is quoted, so a code-shaped predicate stays code-shaped.
 pub fn derived_sentence(contract: &DerivedContract) -> String {
     let condition = contract.condition.trim();
+    // A conjunction is stated as its atoms, separated by `;`, when every atom
+    // has a worded form: two independent sides, not an echo.
+    if let Some(worded) = conjunction_sentence(condition) {
+        return match contract.kind {
+            "option" => format!("Returns the value when {worded}, or `None` otherwise."),
+            "result" => format!("Returns `Ok` when {worded}."),
+            _ => format!("Returns `true` when {worded}."),
+        };
+    }
     // A simple comparison is stated in words: the doc's side must be its own
     // expression, or the proof is an echo (the anti-tautology law).
     if let Some(worded) = worded_comparison(condition) {
@@ -4194,6 +4389,32 @@ mod tests {
 
     #[test]
     #[test]
+    #[test]
+    #[test]
+    fn a_worded_conjunction_is_proved_and_a_changed_atom_refuses() {
+        let source = "pub fn ready(cache: Option<i32>, tail: &str) -> bool {\n    let ok = cache.is_some() && !tail.is_empty();\n    ok\n}\n";
+        // The derived condition is the body's own conjunction; the sentence
+        // states its atoms in words (two independent sides).
+        let contract = derived_contract(source, "ready").expect("a contract");
+        eprintln!("COND {}", contract.condition);
+        let sentence = derived_sentence(&contract);
+        eprintln!("SENT {sentence}");
+        assert!(!is_echo(&sentence, source, "ready"), "{sentence}");
+        assert!(matches!(
+            check_in_file(&sentence, source, "ready", "src.rs:1"),
+            Verdict::Satisfied
+        ), "{sentence}");
+        // One atom changed is a different contract: refused, not proved.
+        let changed = sentence.replace("is not empty", "is empty");
+        assert!(
+            !matches!(
+                check_in_file(&changed, source, "ready", "src.rs:1"),
+                Verdict::Satisfied
+            ),
+            "{changed}"
+        );
+    }
+
     #[test]
     fn an_echoed_condition_is_not_a_judgment_and_a_worded_one_is() {
         let source = "pub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n";
