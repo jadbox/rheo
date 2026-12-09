@@ -42,6 +42,16 @@ pub(crate) fn prompt(args: &[String]) -> Option<String> {
         .map(|request| request.prompt)
 }
 
+/// The prompt and the document the router split out of it. A prose path in a
+/// verb prompt becomes the request's document, so a verb that takes a file
+/// must read both.
+pub(crate) fn prompt_and_document(args: &[String]) -> Option<(String, Option<String>)> {
+    parse_request(args)
+        .ok()
+        .flatten()
+        .map(|request| (request.prompt, request.document))
+}
+
 /// Run the agent plugin when the prompt is an action; return `None` otherwise
 /// so the caller falls through to the normal answer path.
 pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {

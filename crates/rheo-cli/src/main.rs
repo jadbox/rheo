@@ -16,6 +16,7 @@ mod ask;
 mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
+mod core;
 mod crawl;
 mod docs;
 mod doctor;

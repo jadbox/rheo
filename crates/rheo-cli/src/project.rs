@@ -379,7 +379,7 @@ pub(crate) fn maybe_ambiguous_condense(args: &[String]) -> Result<Option<ExitCod
     Ok(Some(ExitCode::from(2)))
 }
 
-fn first_verb(prompt: &str) -> Option<&str> {
+pub(crate) fn first_verb(prompt: &str) -> Option<&str> {
     prompt
         .split_whitespace()
         .next()

@@ -1319,6 +1319,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::project::maybe_report(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::core::maybe_core(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::project::maybe_pack(args)? {
         return Ok(code);
     }
