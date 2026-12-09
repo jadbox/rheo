@@ -1,0 +1,39 @@
+# A hand-labelled sample of the `extract_scoped_no_law` refusal class.
+#
+# Sampling rule: the first 20 distinct citations with cause `extract_scoped_no_law`
+# in the clarification ledger, in ledger order (deterministic, not chosen).
+# Each row is the doc sentence and the function the doc block belongs to (the
+# next `fn` at or after the doc's first line).
+#
+# Classes:
+#   predicate  the doc states a condition, a presence, or a returned value that
+#              the body computes — comparable in principle
+#   rule       the doc states a multi-condition law (conjunction or precedence)
+#              the body implements
+#   purpose    what the function is for, how to use it, or a description of a
+#              message/effect — no returned predicate
+#   cite       the citation does not name a doc line at all
+#
+# The denominator is this file: 20 labelled, and the counts in the test are the
+# measurement. It is not a claim that 55% of the whole class is comparable.
+cite	class	function	doc_first_sentence
+crates/rheo-library/src/bm25.rs:72	predicate	query_ranked	Returns `(relpath, score)` sorted by score descending; only documents with a positive score are returned.
+crates/rheo-read/src/closure.rs:31	purpose	is_function_word	Everything the grammar may skip when it looks for a verb or a kind.
+crates/plugin-formalities/src/lib.rs:89	purpose	formality_only	The courtesy a prompt is, when it is one and nothing else.
+crates/rheo-build/src/lib.rs:376	predicate	apply_followup	A revision either replaces the typed value slot or adds a declared feature.
+crates/rheo-code/src/code_reader.rs:346	purpose	not_a_function	One refusal for an unknown function name: the context the caller knows and the qualified form.
+crates/rheo-host/src/update.rs:368	predicate	check_file_lines	A function is in scope when its body intersects one of them.
+crates/rheo-library/src/dir.rs:20	rule	ledger_dir	Directory for the ledger: `$RHEO_LEDGER_DIR` > the parent of the library directory.
+crates/rheo-reason/src/factoring.rs:34	predicate	is_lossless	A factoring is lossless when every declared member is re-derived and nothing is refused.
+crates/rheo-read/src/query/reply.rs:321	predicate	optimized	The solved optimization plan, when the question is an optimization.
+crates/rheo-read/src/query/reply.rs:331	predicate	calculated	The exact calculation, when the answer is arithmetic.
+crates/rheo-reason/src/abduction.rs:62	predicate	typed_action	The typed action for an inquiry, or `None` when there is nothing to ask.
+crates/rheo-read/src/query/mod.rs:54	rule	reply_scoped	Scope cues in the question itself are parsed here; the two must agree when both are present.
+crates/rheo-read/src/layout.rs:51	predicate	parse	A missing attribute is `0`.
+crates/rheo-build/src/lib.rs:255	purpose	project_branch	Render a branch result as a Markdown report; the report names the assumption.
+crates/rheo-library/src/ops.rs:21	purpose	sync_entries	Sync the library or one entry (incremental).
+crates/rheo-read/src/query/prose.rs:761	predicate	claim_function	The function a claim names, if the token is an identifier.
+crates/rheo-reason/src/contract.rs:657	predicate	has_judgeable_return_predicate	Whether a doc's boolean return predicate is judgeable: a cue whose condition is fenced or code-shaped.
+crates/rheo-reason/src/spec.rs:10429	rule	bridge_relation	A relation that carries an object needs an explicit encoding when the body is a guard.
+crates/rheo-reason/src/refine.rs:202	predicate	accepted	A move is accepted when every obligation is proved and the after profile strictly Pareto-dominates the before.
+crates/rheo-host/src/docdrift.rs:1544	cite	locate_one_text	(the citation is a code line, not a doc sentence)
