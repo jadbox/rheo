@@ -3152,6 +3152,14 @@ reference is not erased — the sole-field inline keeps the step's position. The
 binding *spelling* is the adapter's (`let`/`const`/`var`, or Python's bare
 `name = value`); the obligation is one function.
 
+**A substitution does not lengthen a line past the formatter's width.** A
+one-read substitution is a legal step-preserving inline, but a splice that
+pushes the result over 100 characters buys a removed line with a line no one
+would keep. The law refuses it and names the binding: `offset` keeps its name in
+`text[..offset]`, while `days` still folds into
+`civil_from_days(ts.div_euclid(86_400))`. The width is the formatter's default,
+one constant shared by the erased-binding and call-argument laws.
+
 **A mutation inside a block is a statement of that block.** A whole body that
 is one mutation is the state law's; the same clause inside a loop, a guard, or a
 scope is a step of that block, with the same relation (`appends`, `drop_last`,

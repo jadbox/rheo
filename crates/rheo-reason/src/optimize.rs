@@ -15,6 +15,10 @@ use crate::cegis::{Certificate as CegisCertificate, EGraphWitness, Obligation};
 use crate::core_ir::CoreIR;
 use crate::egraph;
 
+/// The formatter's width (`rustfmt` default). A substitution that overflows it
+/// is refused: the rewrite's claim is a smaller sequence, never a longer line.
+const MAX_LINE_WIDTH: usize = 100;
+
 /// A rewrite's proof obligation: it must not erase a binding that names a
 /// computation. `let x = 1;` is a literal and may be folded away; `let program
 /// = parse(&input)?;` is a step the source named, and collapsing it into one
@@ -205,6 +209,22 @@ pub fn erased_binding_with_locals(
         }
         let made: Vec<String> = work.iter().map(|line| squeeze_line(line)).collect();
         if made == after_lines {
+            // The splice is exact, so the rewrite is the same sequence. Telos:
+            // a substitution that overflows the formatter's width buys a
+            // removed line with a line no one would keep. Measured on
+            // `docdrift::body_edges`, where inlining `offset` produced a
+            // 106-character index; the law's job is a smaller program, not a
+            // longer line.
+            if let Some(wide) = made
+                .iter()
+                .find(|line| line.chars().count() > MAX_LINE_WIDTH)
+            {
+                let culprit = chosen
+                    .iter()
+                    .find(|(_, value)| wide.contains(value.as_str()))
+                    .map(|(name, _)| (*name).to_string());
+                return culprit.or_else(|| removals.first().map(|(_, name, _)| name.clone()));
+            }
             return None;
         }
     }
@@ -982,6 +1002,11 @@ pub fn inline_call_argument_with_syntax(
             && !uses_elsewhere(&lines, &b.name, at, syntax)
             && form_allows(&lines, at, &b)
             && let Some(replaced) = replace_word_with(next, &b.name, &b.value, syntax)
+            // Telos: an inlined argument that overflows the formatter's width
+            // buys a removed line with a line no one would keep. Measured on
+            // `docdrift::body_edges`, where inlining `offset` produced a
+            // 106-character index.
+            && replaced.chars().count() <= MAX_LINE_WIDTH
         {
             out.push(replaced);
             inlined += 1;
@@ -4923,6 +4948,23 @@ mod proof_obligation_tests {
     }
 
     #[test]
+    fn a_substitution_that_overflows_the_formatter_width_is_refused() {
+        // The real `docdrift::body_edges` finding: inlining `offset` produced a
+        // 106-character index. The splice is exact, so only the telos guard
+        // refuses it, and the refusal names the binding.
+        let before = "let offset = slice.as_ptr() as usize - text.as_ptr() as usize;\n    let start_line = text[..offset].matches('\\n').count() + 1;";
+        let after = "    let start_line = text[..(slice.as_ptr() as usize - text.as_ptr() as usize)].matches('\\n').count() + 1;";
+        assert_eq!(
+            erased_binding(before, after, &["let "]).as_deref(),
+            Some("offset")
+        );
+        // Under the width the same law substitutes: one rule, not two.
+        let before = "let days = ts.div_euclid(86_400);\n        let (y, m, d) = civil_from_days(days);";
+        let after = "        let (y, m, d) = civil_from_days(ts.div_euclid(86_400));";
+        assert_eq!(erased_binding(before, after, &["let "]), None);
+    }
+
+    #[test]
     fn a_single_read_substitution_is_not_an_erasure() {
         // The one use is the next line, and the rewrite carries that line with
         // the initializer in place of the name: the name went because its use
@@ -6016,27 +6058,16 @@ mod tests {
     }
 
     #[test]
-    fn a_call_value_inlines_when_the_other_args_are_pure() {
-        // base64 0.22.1: the length is bound once, then read by `cmp::min`
-        // whose other argument is a name.
+    fn a_call_inline_that_overflows_the_line_is_refused() {
+        // Two measured shapes, one law: base64 0.22.1 binds a descriptive
+        // length and reads it in `cmp::min`, and `docdrift::body_edges` binds
+        // `offset` and reads it in an index. Both splices are exact, and both
+        // inlined lines overflow the formatter's width. A de-binding that buys
+        // no pass and lengthens a line is not a simplification (rules 131/317).
         let body = "        let input_complete_chunks_len = input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE);\n        let input_chunks_to_encode_len = cmp::min(input_complete_chunks_len, max_input_len);\n";
         let (text, n) = inline_call_argument(body);
-        let first = body.lines().next().unwrap();
-        let next = body.lines().nth(1).unwrap();
-        let b = binding(first).unwrap();
-        println!(
-            "free_in_call={}",
-            effect_free_in_call(&b.value, next, &b.name)
-        );
-        println!("reads_once={}", call_reads_once(next, &b.name));
-        println!("n={n}");
-        assert_eq!(n, 1);
-        assert!(
-            text.contains(
-                "cmp::min(input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE), max_input_len)"
-            ),
-            "{text}"
-        );
+        assert_eq!(n, 0);
+        assert!(text.contains("let input_complete_chunks_len"), "{text}");
         // Another argument that is a call is an order change: keep the binding.
         let (_, n) = inline_call_argument("  let x = a();\n  g(x, b());");
         assert_eq!(n, 0);

@@ -64,6 +64,12 @@ S0–S5, P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 
   compiled grid), obligations discharged, RHS **emit-writable**, emitted body **re-reads**
   to the same key. Falsifier: an admitted law no adapter can emit, or an emitted body that
   does not read back.
+  *Dogfood 2026-12-09:* on our own `crates/` the engine found a real fusion site
+  (`docdrift::flow_of`) and a **telos defect**: inlining `offset` produced a
+  106-character index. The width guard (`MAX_LINE_WIDTH`, shared by the
+  erased-binding and call-argument laws) landed with the real site as the
+  regression and a measured red-before; proposals on `docdrift.rs` 3 → 2. The
+  two survivors have no covering test, so nothing was written.
 - [ ] **P10.5 Two searches, one cache.** Name both families instead of expecting one:
   (a) *equivalence reduction* (one term → Pareto-minimal term, `cegis::Synthesis`);
   (b) *cross-artifact factoring* (N artifacts → one law + table, `ReductionReceipt` with
