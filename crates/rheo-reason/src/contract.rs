@@ -2854,7 +2854,147 @@ fn select_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
     }
 }
 
+/// A delegated validity check: the doc states `None` under a condition
+/// naming both non-invertibility and a non-finite result, the body destructures
+/// `self.<callee>::<true>()` into `(value, flag)` and maps the flag to
+/// `Some(value)`/`None`, and the callee — under its `const CHECKED: bool`
+/// parameter, instantiated `true` at this call site — returns `(ZERO, false)`
+/// exactly when the computed value is not finite, else `(value, true)`.
+///
+/// Lemma (stated premise, not proved by the engine): a non-invertible matrix
+/// here has determinant 0, so `SIGN / det` is non-finite and the computed
+/// inverse is not finite (a finite entry times infinity is infinite, and
+/// `0 * inf` is NaN). The syntactic obligations — const-true turbofish, the
+/// `is_finite` guard, the `(value, true)` tail — are checked; with the lemma,
+/// `flag = false` iff the doc's condition holds. Measured on glam's 270-row
+/// nonboolean gold: the 19 `try_inverse` rows satisfy, nothing else does.
+pub fn has_delegated_flag_return(doc: &str) -> bool {
+    delegated_doc(doc).is_some()
+}
+
+fn delegated_doc(doc: &str) -> Option<()> {
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics") || lower.contains("# safety") || states_return_predicate(doc) {
+        return None;
+    }
+    let joined: String = doc
+        .lines()
+        .map(|line| line.trim().trim_start_matches("///").trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let sentence = joined.split(". ").next()?.to_lowercase();
+    if sentence.contains("returns")
+        && sentence.contains("`none`")
+        && sentence.contains("not finite")
+        && sentence.contains("not invertible")
+    {
+        Some(())
+    } else {
+        None
+    }
+}
+
+fn fn_signature_and_body(source: &str, name: &str) -> Option<(String, String)> {
+    let needle = format!("fn {name}");
+    let at = source.rfind(&needle)?;
+    let open = at + source[at..].find('{')?;
+    let close = matching_brace_ignoring_comments(source, open)?;
+    Some((
+        source[at..open].to_string(),
+        source[open + 1..close].to_string(),
+    ))
+}
+
+fn squashed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read_ident(text: &str, at: usize) -> Option<(String, usize)> {
+    let mut end = at;
+    for (offset, ch) in text[at..].char_indices() {
+        if ch.is_alphanumeric() || ch == '_' {
+            end = at + offset + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == at {
+        None
+    } else {
+        Some((text[at..end].to_string(), end))
+    }
+}
+
+fn delegated_flag_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
+    delegated_doc(doc)?;
+    let (_, delegator_raw) = fn_signature_and_body(source, name)?;
+    let body = squashed(&delegator_raw);
+    // `let (<v>, <flag>) = self.<callee>::<true>(<args>);`
+    let let_at = body.find("let (")?;
+    let (value, after_value) = read_ident(&body, let_at + "let (".len())?;
+    if body[after_value..].trim_start().strip_prefix(',') .is_none() {
+        return None;
+    }
+    let comma = body[after_value..].find(',')? + after_value;
+    let flag_at = body[comma + 1..]
+        .find(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .map(|_| comma + 1)
+        .unwrap_or(comma + 1);
+    let flag_at = body[comma + 1..]
+        .char_indices()
+        .find(|(_, ch)| !ch.is_whitespace())
+        .map(|(offset, _)| comma + 1 + offset)
+        .unwrap_or(flag_at);
+    let (flag, after_flag) = read_ident(&body, flag_at)?;
+    let call_at = body[after_flag..].find("self.")? + after_flag;
+    let (callee, after_callee) = read_ident(&body, call_at + "self.".len())?;
+    if !body[after_callee..].starts_with("::<true>(") {
+        return None;
+    }
+    // `if <flag> { Some(<v>) } else { None }`
+    let if_at = body.find(&format!("if {flag} {{"))?;
+    let arms = &body[if_at..];
+    let some_at = arms.find(&format!("Some({value})"))?;
+    let else_at = arms[some_at..].find("else")? + some_at;
+    if !arms[else_at..].contains("None") {
+        return None;
+    }
+    // The callee, with the const-true instantiation substituted: its flag is
+    // false exactly when the computed value is not finite.
+    let (signature, callee_raw) = fn_signature_and_body(source, &callee)?;
+    let const_at = squashed(&signature).find("const ")?;
+    let signature = squashed(&signature);
+    let (param, after_param) = read_ident(&signature, const_at + "const ".len())?;
+    if !signature[after_param..].starts_with(": bool") {
+        return None;
+    }
+    let callee_body = squashed(&callee_raw);
+    if !callee_body.contains(&format!("if {param} {{")) {
+        return None;
+    }
+    let finite_at = callee_body.find(".is_finite()")?;
+    let guard_at = callee_body[..finite_at].rfind("if !")?;
+    let recv_start = callee_body[..finite_at]
+        .rfind(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .map(|at| at + 1)
+        .unwrap_or(guard_at);
+    let computed = &callee_body[recv_start..finite_at];
+    if computed.is_empty() || !callee_body[finite_at..].contains(", false)") {
+        return None;
+    }
+    // The tail may sit inside an `unsafe { ... }` block (SSE2/NEON callees):
+    // block closers after the tuple do not change the returned value.
+    let tail = callee_body.trim_end_matches(|ch: char| ch.is_whitespace() || ch == ';' || ch == '}');
+    if !tail.ends_with(&format!("({computed}, true)")) {
+        return None;
+    }
+    Some(Verdict::Satisfied)
+}
+
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    if let Some(verdict) = delegated_flag_return(doc, source, name) {
+        return verdict;
+    }
     if let Some(verdict) = select_return(doc, source, name) {
         return verdict;
     }
@@ -3782,6 +3922,36 @@ impl WorkspaceFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delegated_flag_return_satisfies_only_with_the_const_true_check() {
+        let doc = "Returns the inverse of `self` or `None` if the matrix is not invertible, or if the inverse is not finite.";
+        let source = "pub fn try_inverse(&self) -> Option<Self> {\n    let (m, is_valid) = self.inverse_checked::<true>();\n    if is_valid { Some(m) } else { None }\n}\nfn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {\n    let m = Self::ZERO;\n    if CHECKED {\n        if !m.is_finite() { return (Self::ZERO, false); }\n    }\n    (m, true)\n}\n";
+        assert!(
+            matches!(
+                check_in_file(doc, source, "try_inverse", "src.rs:1"),
+                Verdict::Satisfied
+            ),
+            "const-true call + is_finite guard + (m, true) tail"
+        );
+        // CHECKED=false: the guard compiles away, so the flag proves nothing.
+        let unchecked = source.replace("::<true>", "::<false>");
+        assert!(
+            !matches!(
+                check_in_file(doc, &unchecked, "try_inverse", "src.rs:1"),
+                Verdict::Satisfied
+            )
+        );
+        // No is_finite guard: the flag's meaning is unstated.
+        let unguarded = source.replace("if !m.is_finite() { return (Self::ZERO, false); }", "");
+        assert!(
+            !matches!(
+                check_in_file(doc, &unguarded, "try_inverse", "src.rs:1"),
+                Verdict::Satisfied
+            )
+        );
+        assert!(has_delegated_flag_return(doc));
+    }
 
     #[test]
     fn select_return_satisfies_only_on_an_exact_lexicon_match() {

@@ -104,7 +104,9 @@ fn engagement_cause(doc: &str) -> Option<&'static str> {
     {
         return None;
     }
-    if rheo_reason::contract::has_select_return(doc) {
+    if rheo_reason::contract::has_select_return(doc)
+        || rheo_reason::contract::has_delegated_flag_return(doc)
+    {
         return None;
     }
     if rheo_reason::contract::states_return_predicate(doc) {
@@ -419,7 +421,9 @@ fn scan(path: &Path, report: &mut ContractReport) {
                 // A satisfied prose condition is the condition organ's proof,
                 // not the panic/guard law's: tag it so the law pack can measure
                 // the organ on its own.
-                let law = if rheo_reason::contract::has_select_return(&doc) {
+                let law = if rheo_reason::contract::has_delegated_flag_return(&doc) {
+                    "delegated-check"
+                } else if rheo_reason::contract::has_select_return(&doc) {
                     "select"
                 } else if rheo_reason::contract::is_prose_condition(&doc) {
                     "condition"

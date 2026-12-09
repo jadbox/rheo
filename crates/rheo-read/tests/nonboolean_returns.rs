@@ -4,7 +4,8 @@
 //! returns: a law must satisfy rows in `gold/nonboolean-returns.tsv` at
 //! precision 1.00 with zero body-swap survivors (each satisfied doc judged
 //! against the next function's body). The select-return law satisfies the
-//! 15 `step` rows; the other 255 stay refused with this denominator.
+//! 15 `step` rows and the delegated-check law the 19 `try_inverse` rows;
+//! the other 236 stay refused with this denominator.
 
 use std::path::PathBuf;
 
@@ -86,7 +87,7 @@ fn the_nonboolean_returns_stay_disengaged_until_a_gated_law() {
     assert!(rows >= 250, "the nonboolean gold has 270 rows, read {rows}");
     assert_eq!(survivors, 0, "a satisfied doc must not survive a body swap");
     assert_eq!(
-        satisfied, 15,
-        "the select-return law satisfies the 15 step rows; update with evidence"
+        satisfied, 34,
+        "select (15 step) + delegated-check (19 try_inverse); update with evidence"
     );
 }
