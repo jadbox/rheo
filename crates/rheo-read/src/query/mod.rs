@@ -686,6 +686,7 @@ pub fn question_term(question: &str) -> Option<String> {
 
 /// Whether the question is a yes/no question. A scope must not prefix a
 /// definition, entity, or passage answer with `yes:`.
+/// Returns `true` when `matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)`.
 pub fn is_yes_no_question(question: &str) -> bool {
     let lower = question.trim().to_lowercase();
     matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)
@@ -694,6 +695,7 @@ pub fn is_yes_no_question(question: &str) -> bool {
 /// Whether the question asks for a term, description, or procedure rather than
 /// a truth value. These answers lead with the term and its first passage.
 /// `what is X` / `who is X` asks for a definition, not for a mention.
+/// Returns `true` when `["what is ", "what are ", "who is ", "who are ", "define "].iter().any(|cue| lower.starts_with(cue))`.
 pub fn asks_definition(question: &str) -> bool {
     let lower = question.trim().to_ascii_lowercase();
     ["what is ", "what are ", "who is ", "who are ", "define "]
@@ -711,6 +713,7 @@ pub fn is_term_question(question: &str) -> bool {
 
 /// Property questions ask for what a thing is like, not merely whether the
 /// term occurs. A passage is evidence for such a question, never a definition.
+/// Returns `true` when `PROPERTY_CUES.iter().any(|cue| lower.contains(cue))`.
 pub fn is_property_question(question: &str) -> bool {
     let lower = question.trim().to_ascii_lowercase();
     PROPERTY_CUES.iter().any(|cue| lower.contains(cue))
@@ -1419,6 +1422,7 @@ pub enum ReaderShape {
 
 /// Whether the question is a document-level consistency question. The CLI uses
 /// this to answer in-process instead of spawning the discovery reader.
+/// Returns `true` when `consistency_question(&question.to_lowercase()).is_some()`.
 pub fn is_consistency_question(question: &str) -> bool {
     consistency_question(&question.to_lowercase()).is_some()
 }
@@ -1430,6 +1434,7 @@ pub fn is_consistency_question(question: &str) -> bool {
 /// `reader_shape` alone misses the `what is the difference…` register
 /// (definition wins there), so routers that must not fold a whole scope
 /// over a term question ask this directly.
+/// Returns `true` when `comparison_terms(&question.to_lowercase()).is_some()`.
 pub fn is_term_comparison(question: &str) -> bool {
     comparison_terms(&question.to_lowercase()).is_some()
 }
@@ -1438,6 +1443,7 @@ pub fn is_term_comparison(question: &str) -> bool {
 /// most likely indicates. The cue is the likelihood/differential frame,
 /// never a finding: which findings count is settled by attestation in the
 /// document, so the same shape serves any domain with definitions.
+/// Returns `true` when `profile_cue(&question.to_lowercase())`.
 pub fn is_profile_match_question(question: &str) -> bool {
     profile_cue(&question.to_lowercase())
 }

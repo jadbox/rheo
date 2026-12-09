@@ -246,6 +246,7 @@ impl Source {
     }
 
     /// Whether a page attests `quote`, ignoring line-wrap whitespace.
+    /// Returns `true` when `normalized(&page.text).contains(&normalized(quote))`.
     pub fn page_has(&self, number: usize, quote: &str) -> bool {
         let Some(page) = self.page(number) else {
             return false;
@@ -305,6 +306,7 @@ pub fn plural(word: &str) -> String {
 }
 
 /// Whether a character is a word/identifier character (`alphanumeric` or `_`).
+/// Returns `true` when `ch.is_alphanumeric() || ch == '_'`.
 pub fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }

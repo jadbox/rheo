@@ -24,6 +24,7 @@ static NODE: NodeOracle = NodeOracle;
 
 /// Install the Node oracle for this process. A second call is a no-op, and a
 /// process that already installed the Rust oracle keeps it.
+/// Returns `true` when `install_oracle(OracleKind::Ts, &NODE)`.
 pub fn install() -> bool {
     install_oracle(OracleKind::Ts, &NODE)
 }

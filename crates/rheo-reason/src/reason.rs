@@ -801,12 +801,14 @@ impl<'a> BranchView<'a> {
     }
 
     /// True once either a shared overlay or a full snapshot is available.
+    /// Returns `true` when `|| self.shared.get().is_some_and(|overlay| overlay.is_ok())`.
     pub fn is_materialized(&self) -> bool {
         self.materialized.get().is_some()
             || self.shared.get().is_some_and(|overlay| overlay.is_ok())
     }
 
     /// True when the branch is a shared delta over the base rather than a copy.
+    /// Returns `true` when `self.shared.get().is_some_and(|overlay| overlay.is_ok())`.
     pub fn is_shared(&self) -> bool {
         self.shared.get().is_some_and(|overlay| overlay.is_ok())
     }

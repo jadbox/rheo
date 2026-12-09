@@ -96,6 +96,7 @@ pub const CONVERT_VERSION: u64 = 3;
 ///
 /// Keyed by library-relative path (`notes/book.pdf` -> `text/notes/book.pdf.v3.txt`)
 /// so a mirror can never collide with a real sibling text file.
+/// Returns `true` when `mirror_is_fresh(&text_mirror(relpath), source)`.
 pub fn text_mirror(relpath: &str) -> PathBuf {
     crate::dir::text_dir().join(format!("{relpath}.v{CONVERT_VERSION}.txt"))
 }
@@ -125,6 +126,7 @@ fn mirror_is_fresh(mirror: &Path, source: &Path) -> bool {
 }
 
 /// Whether a folder PDF already has a fresh converted-text mirror.
+/// Returns `true` when `mirror_is_fresh(&text_mirror(relpath), source)`.
 pub fn text_mirror_fresh(relpath: &str, source: &Path) -> bool {
     mirror_is_fresh(&text_mirror(relpath), source)
 }
@@ -268,6 +270,7 @@ fn entry_from_file(path: &Path, name: String) -> Option<Entry> {
 }
 
 /// Cheap check for a usable library: reads the directory, never a folder tree.
+/// Returns `true` when `read_dir.flatten().any(|item| { let name = item.file_name().to_string_lossy().to_string(); if name.starts_with('.') || name == "ledger.json" || name == "manifest.tsv" { return false; } supported_extension(&item.path()) || item.file_type().is_ok_and(|kind| kind.is_symlink()) })`.
 pub fn has_entries() -> bool {
     let Ok(read_dir) = fs::read_dir(library_dir()) else {
         return false;

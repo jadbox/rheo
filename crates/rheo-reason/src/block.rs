@@ -1142,6 +1142,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
 
 /// A place: a name, a deref, a field path, or an index chain — the target of
 /// an assignment. A call or a binary expression is not a place.
+/// Returns `true` when `let head_end = rest.find(['.', '[']).unwrap_or(rest.len()); if !identifier(rest[..head_end].trim()) { return false; } let mut depth = 0i32; for ch in rest[head_end..].chars() { match ch { '[' => depth += 1, ']' => { depth -= 1; if depth < 0 { return false; } } _ if depth > 0 => {} '.' | '_' => {} ch if ch.is_ascii_alphanumeric() => {} _ => return false, } } depth == 0`.
 pub fn place(text: &str) -> bool {
     let text = text.trim();
     if text.is_empty() || !crate::code_source::is_expression(text) {
@@ -1238,6 +1239,7 @@ pub(crate) fn control_head(text: &str) -> bool {
 }
 
 /// A statement whose body is a block: it needs no semicolon of its own.
+/// Returns `true` when `(control_head(text) || text.starts_with('{')) && text.ends_with('}')`.
 pub fn block_statement(text: &str) -> bool {
     let text = text.trim();
     (control_head(text) || text.starts_with('{')) && text.ends_with('}')
@@ -1247,6 +1249,7 @@ pub fn block_statement(text: &str) -> bool {
 /// `async { … };`, `async move { … };`. A control block (`if`, `for`, …) needs
 /// no terminator and the source usually omits it; an expression block's `;` is
 /// part of its spelling and is kept.
+/// Returns `true` when `["unsafe", "const", "async"].iter().any(|cue| { head.strip_prefix(cue).is_some_and(|rest| { let rest = rest.trim_start(); rest.starts_with('{') || rest.strip_prefix("move").is_some_and(|tail| tail.trim_start().starts_with('{')) }) })`.
 pub fn expression_block(text: &str) -> bool {
     let text = text.trim();
     if !text.ends_with('}') {

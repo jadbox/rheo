@@ -81,6 +81,7 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
 /// A persistent task list: a command-line store with add/list/done/pending,
 /// a text state file, and a stdin title. The state and branching are generated
 /// modules, not the caller's glue.
+/// Returns `true` when `unit && cli && persist && !lower.contains("word") && !lower.contains("line count")`.
 pub fn is_task_list(request: &str) -> bool {
     let lower = request.to_lowercase().replace("to-do", "todo");
     let unit = lower.contains("task") || lower.contains("todo");
@@ -130,6 +131,7 @@ pub fn assemble_task_list(request: &str) -> Result<GeneratedProgram, String> {
 }
 
 /// Whether the request asks for a word-frequency report over a stream.
+/// Returns `true` when `words && ranked`.
 pub fn is_counting(request: &str) -> bool {
     let lower = request.to_lowercase();
     let words = lower.contains("word") || lower.contains("token");
@@ -144,6 +146,7 @@ pub fn is_counting(request: &str) -> bool {
 /// word, the action is counting, and the source is a stream. The shape decides,
 /// not the wording — "counts words in files" and "a CLI that counts tokens" are
 /// the same request.
+/// Returns `true` when `unit && counting && stream`.
 pub fn is_word_count(request: &str) -> bool {
     let lower = request
         .to_lowercase()
@@ -287,6 +290,7 @@ fn geometry_runs(columns: usize, rows: usize, run: usize) -> Vec<Vec<usize>> {
 }
 
 /// Whether the request asks for the marks game in TypeScript.
+/// Returns `true` when `is_marks(request) && (lower.contains("typescript") || lower.contains(" ts ") || lower.ends_with(" ts"))`.
 pub fn is_marks_ts(request: &str) -> bool {
     let lower = request.to_lowercase();
     is_marks(request)
@@ -595,6 +599,7 @@ fn win_length(lower: &str) -> Option<usize> {
 
 /// Whether the request asks for a marks game. A named tic-tac-toe is the 3x3
 /// case; `places marks` plus a stated grid and win length is the general one.
+/// Returns `true` when `lower.contains("places marks") && board_grid(&lower).is_some() && win_length(&lower).is_some()`.
 pub fn is_marks(request: &str) -> bool {
     let lower = request.to_lowercase();
     let named = lower.contains("tic tac toe")
@@ -629,6 +634,7 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
 }
 
 /// Whether the request asks for a Connect Four style board.
+/// Returns `true` when `lower.contains("connect four") || lower.contains("connect 4")`.
 pub fn is_connect(request: &str) -> bool {
     let lower = request.to_lowercase();
     lower.contains("connect four") || lower.contains("connect 4")
@@ -1167,6 +1173,7 @@ mod geometry_tests {
 /// Whether the request asks for the neighbour count of a grid. This is a
 /// count-only program: the sentence states no birth/survival rule, so the
 /// family computes counts and does not invent a next generation.
+/// Returns `true` when `(lower.contains("neighbour") || lower.contains("neighbor")) && lower.contains("count") && rheo_reason::program_plan::grid(&lower).is_some()`.
 pub fn is_neighbour_count(request: &str) -> bool {
     let lower = request.to_lowercase();
     (lower.contains("neighbour") || lower.contains("neighbor"))
@@ -1303,6 +1310,7 @@ mod marks_variant_tests {
 
 /// Whether the request asks for a connect-and-retry program: a connection to a
 /// server plus a retry law. No grid is implied.
+/// Returns `true` when `connects && retries`.
 pub fn is_retry(request: &str) -> bool {
     let lower = request.to_lowercase();
     let connects = lower.contains("connect")

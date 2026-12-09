@@ -38,6 +38,7 @@ pub enum RuleProposal {
 impl RuleProposal {
     /// True only for a fully attested proposal. A `Consistent` proposal is
     /// still `Hypothesized`; this predicate does not admit it.
+    /// Returns `true` when `matches!(self, Self::Consistent { .. })`.
     pub fn is_consistent(&self) -> bool {
         matches!(self, Self::Consistent { .. })
     }

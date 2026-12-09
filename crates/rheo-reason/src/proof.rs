@@ -513,6 +513,7 @@ impl ProofGraph {
 
     /// True when the graph verifies and no node other than `root` can be
     /// deleted without breaking verification or changing `root_signature`.
+    /// Returns `true` when `!(self.verify().is_err()) && !(self.root_signature(root).is_some()) && !(index == root)`.
     pub fn is_irreducible(&self, root: NodeId) -> bool {
         if self.verify().is_err() {
             return false;

@@ -398,6 +398,7 @@ pub fn recognizes(prompt: &str) -> bool {
 /// Whether the prompt writes a named file literally (`create a file named x
 /// with the text y`). That is a file operation, not a construction over a code
 /// kind: the authoring verb names the object, and the object is the file.
+/// Returns `true` when `split_clauses(prompt).iter().any(|clause| { let lower = clause.trim().trim_end_matches(['.', '?', '!']).to_ascii_lowercase(); strip_file_clause(clause, &lower).is_some() })`.
 pub fn writes_named_file(prompt: &str) -> bool {
     split_clauses(prompt).iter().any(|clause| {
         let lower = clause
@@ -542,12 +543,14 @@ fn named_file_examples() {
 /// Whether a clause is a code-example request. The host refuses a failed one
 /// outright (`refused:`), so a command-`--help` listing does not hide the real
 /// reason.
+/// Returns `true` when `code_request(&prompt.trim().to_ascii_lowercase())`.
 pub fn is_code_request(prompt: &str) -> bool {
     code_request(&prompt.trim().to_ascii_lowercase())
 }
 
 /// Whether planning this prompt could cite a document page. Callers use it to
 /// load a basis document only when the code-example path might need one.
+/// Returns `true` when `!has_quoted_code(prompt.trim()) && strip_file_clause(prompt.trim(), &lower).is_none() && strip_mkdir_clause(prompt.trim(), &lower).is_none()`.
 pub fn needs_evidence(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
     if !code_request(&lower) {
@@ -2752,6 +2755,7 @@ fn compile_command_help_clause(
 }
 
 /// Whether a command is found on `PATH` (or is an executable path).
+/// Returns `true` when `std::env::split_paths(&path).any(|dir| is_executable(&dir.join(cmd)))`.
 pub fn command_on_path(cmd: &str) -> bool {
     let as_path = Path::new(cmd);
     if as_path.components().count() > 1 {

@@ -1597,6 +1597,7 @@ fn valid_context(value: &str) -> bool {
 
 /// A conservative `.rhl` constant: lowercase letter first, then alphanumerics
 /// or underscores. No spaces, punctuation, or variables.
+/// Returns `true` when `first.is_ascii_lowercase() && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')`.
 pub fn is_ident(value: &str) -> bool {
     let mut chars = value.chars();
     let Some(first) = chars.next() else {

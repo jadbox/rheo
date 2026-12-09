@@ -572,6 +572,7 @@ pub fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str,
 /// Whether `needle` occurs outside every code span. A `[` inside a fenced
 /// value is data, not a block delimiter, and a ` is ` inside one is not a
 /// pattern cue.
+/// Returns `true` when `!(text[at..].chars().next().is_some()) && !(ch == '`') && !(fence == 0) && !(fence == 0 && ch == needle) && false`.
 pub fn contains_outside_fences(text: &str, needle: char) -> bool {
     let mut at = 0usize;
     let mut fence = 0usize;

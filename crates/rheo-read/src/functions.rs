@@ -22,6 +22,7 @@ pub fn relation_noun(subject: &str) -> Option<&str> {
 }
 
 /// Whether `subject` names a relation the document declared functional.
+/// Returns `true` when `relation_noun(subject).is_some_and(|noun| functional.contains(noun))`.
 pub fn functional_subject(subject: &str, functional: &BTreeSet<String>) -> bool {
     relation_noun(subject).is_some_and(|noun| functional.contains(noun))
 }

@@ -79,6 +79,7 @@ impl SourceSpec {
     }
 
     /// True when the sentence names a source kind but not its document.
+    /// Returns `true` when `matches!( self, SourceSpec::Pages { path: None, .. } | SourceSpec::Sections { path: None } )`.
     pub fn needs_scope(&self) -> bool {
         matches!(
             self,
@@ -302,6 +303,7 @@ pub fn project_branch(projection: BranchProjection) -> Result<Build, String> {
 
 /// A creation request names a code artifact, whether or not the typed grammar
 /// can build it. This only routes; it never licenses a synthesis.
+/// Returns `true` when `verb && artifact`.
 pub fn code_request(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
     let verb = [
@@ -554,6 +556,7 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
 /// Whether the builder *claims* a sentence: it names a target **and** the
 /// grammar types it. A target-prefixed sentence the grammar cannot type is not
 /// a construct here; another adapter gets the sentence and its own refusal.
+/// Returns `true` when `recognizes(prompt) && parse_request(prompt).ok().flatten().is_some()`.
 pub fn claims(prompt: &str) -> bool {
     recognizes(prompt) && parse_request(prompt).ok().flatten().is_some()
 }

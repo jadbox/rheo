@@ -2271,11 +2271,16 @@ fn derived_doc_insertions(file: &Path, original: &str) -> Vec<(usize, String, St
             .rsplit_once(':')
             .and_then(|(_, line)| line.parse::<usize>().ok())
             .unwrap_or(1);
-        additions.push((
-            line_no.saturating_sub(1),
-            located.name.clone(),
-            rheo_reason::contract::derived_sentence(&contract),
-        ));
+        let sentence = rheo_reason::contract::derived_sentence(&contract);
+        // Write only what the checker can check: a sentence outside its
+        // engagement fragment is a doc the engine cannot judge, which is
+        // noise dressed as a contract. Measured: Option sentences
+        // (`Returns the value when …`) wrote 3 lines into `rheo-rust` and
+        // engaged **0** docs.
+        if !rheo_reason::contract::has_judgeable_return_predicate(&sentence) {
+            continue;
+        }
+        additions.push((line_no.saturating_sub(1), located.name.clone(), sentence));
     }
     additions
 }
@@ -2331,6 +2336,21 @@ pub fn apply_derived_doc(file: &Path) -> Result<Vec<String>, String> {
     std::fs::write(file, updated)
         .map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(additions.into_iter().map(|(_, name, _)| name).collect())
+}
+
+/// Apply the derived sentence to every file under `dir` (a crate root). The
+/// caller gates the crate's suite and owns the backup (git). Returns
+/// `(file, functions)` for each file that changed.
+pub fn apply_derived_doc_tree(dir: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, String> {
+    let mut changed = Vec::new();
+    for file in rheo_read::contracts::rust_files(dir) {
+        if let Ok(names) = apply_derived_doc(&file)
+            && !names.is_empty()
+        {
+            changed.push((file, names));
+        }
+    }
+    Ok(changed)
 }
 
 /// Names of documented functions in the file whose comments drift.
@@ -2918,6 +2938,24 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    #[ignore = "corpus apply: set RHEO_DOC_APPLY_DIR"]
+    fn derived_doc_apply_for_a_tree() {
+        let Ok(dir) = std::env::var("RHEO_DOC_APPLY_DIR") else {
+            eprintln!("skip: no RHEO_DOC_APPLY_DIR");
+            return;
+        };
+        match apply_derived_doc_tree(Path::new(&dir)) {
+            Ok(changed) => {
+                for (file, names) in &changed {
+                    eprintln!("APPLIED {} -> {names:?}", file.display());
+                }
+                eprintln!("APPLIED files={}", changed.len());
+            }
+            Err(reason) => eprintln!("apply refused: {reason}"),
+        }
+    }
+
     #[test]
     #[ignore = "corpus apply: set RHEO_DOC_APPLY_FILE"]
     fn derived_doc_apply_for_a_file() {

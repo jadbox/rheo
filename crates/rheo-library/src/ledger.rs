@@ -44,6 +44,7 @@ impl Default for EmbedderConfig {
 
 impl EmbedderConfig {
     /// True once the corpus average length has been fitted.
+    /// Returns `true` when `self.avgdl > 0.0`.
     pub fn is_fitted(&self) -> bool {
         self.avgdl > 0.0
     }
@@ -76,6 +77,7 @@ pub struct LedgerRecord {
 
 impl LedgerRecord {
     /// A document that was seen but cannot be text-embedded (e.g. a PDF).
+    /// Returns `true` when `!self.embedding.is_empty()`.
     pub fn is_searchable(&self) -> bool {
         !self.embedding.is_empty()
     }

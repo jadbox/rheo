@@ -206,6 +206,7 @@ fn subordinate_split(prompt: &str) -> Option<(String, String)> {
 
 /// An auxiliary-initial clause is a yes/no question (`Could X ...`,
 /// `Did X ...`). WH-initial clauses are handled by their own shapes.
+/// Returns `true` when `AUXILIARIES.contains(&first_word(text).as_str())`.
 pub fn auxiliary_initial(text: &str) -> bool {
     AUXILIARIES.contains(&first_word(text).as_str())
 }

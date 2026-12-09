@@ -18,6 +18,7 @@ pub enum Language {
 impl Language {
     /// Only Rust returns a bare tail expression; TypeScript, Python, and Go
     /// require an explicit `return`.
+    /// Returns `true` when `matches!(self, Language::Rust)`.
     pub fn implicit_tail(self) -> bool {
         matches!(self, Language::Rust)
     }

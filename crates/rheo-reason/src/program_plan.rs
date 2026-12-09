@@ -367,6 +367,7 @@ fn controls(lower: &str) -> Option<&'static str> {
 }
 
 /// Does the text carry a `<width>x<height>` grid?
+/// Returns `true` when `grid(&text.to_lowercase()).is_some()`.
 pub fn has_grid(text: &str) -> bool {
     grid(&text.to_lowercase()).is_some()
 }

@@ -1061,6 +1061,7 @@ pub(crate) fn mentions(text: &str, name: &str) -> bool {
 /// Whether the `/` at `at` opens a regular-expression literal. A slash after
 /// a value — a name, a number, `)`, `]`, a closing quote — is division; after
 /// an operator, a bracket, a comma, a semicolon or a keyword it opens a regex.
+/// Returns `true` when `match before.chars().last() { None => true, Some(ch) => matches!( ch, '(' | '[' | '{' | ',' | ';' | '=' | ':' | '!' | '&' | '|' | '?' | '+' | '-' | '*' | '%' | '>' | '~' | '^' ), }`.
 pub fn opens_regex(text: &str, at: usize) -> bool {
     let before = text[..at].trim_end();
     let word = before
@@ -1219,6 +1220,7 @@ pub fn is_expression(text: &str) -> bool {
 /// The same scan without the prose/code marker. A span the sentence quoted is
 /// code by provenance (decision 0180): the marker rule exists only to tell an
 /// unquoted phrase from an expression, and it is not asked of a quoted span.
+/// Returns `true` when `expression(text, false)`.
 pub fn is_code_expression(text: &str) -> bool {
     expression(text, false)
 }
@@ -1841,6 +1843,7 @@ pub fn normalize_code(text: &str) -> String {
 }
 
 /// A block comment outside a string or a char literal.
+/// Returns `true` when `text.bytes().enumerate().any(|(at, byte)| byte == b'/' && mask[at] && text.as_bytes().get(at + 1) == Some(&b'*'))`.
 pub fn has_block_comment(text: &str) -> bool {
     let mask = code_mask(text);
     text.bytes()
@@ -1954,6 +1957,7 @@ pub fn block_brace_mask(text: &str) -> Vec<bool> {
 }
 
 /// Whether `text` carries a brace that delimits a block, not a macro argument.
+/// Returns `true` when `text.bytes().enumerate().any(|(at, byte)| matches!(byte, b'{' | b'}') && mask[at])`.
 pub fn has_block_brace(text: &str) -> bool {
     let mask = block_brace_mask(text);
     text.bytes()
@@ -2309,6 +2313,7 @@ fn mask_template(bytes: &[u8], mask: &mut [bool], start: usize) -> usize {
 }
 
 /// Whether the `'` at `at` opens a char literal rather than a lifetime.
+/// Returns `true` when `rest[first.len_utf8()..].starts_with('\'')`.
 pub fn closes_char(text: &str, at: usize) -> bool {
     let rest = &text[at + 1..];
     let Some(first) = rest.chars().next() else {
@@ -2325,6 +2330,7 @@ pub fn closes_char(text: &str, at: usize) -> bool {
 /// Reader and writer share this one test, so a unit function's tail is a
 /// statement in both: the reader names it `then`, the writer emits no
 /// `return`. A declared value keeps `return`.
+/// Returns `true` when `match crate::contract::return_text(head) { None => true, Some(returned) => returned.trim().trim_end_matches('{').trim() == "()", }`.
 pub fn declares_unit(head: &str) -> bool {
     // The return arrow is the one after the parameter list's closing paren; a
     // `->` inside a parameter type (`key: impl Fn(NodeId) -> (Tier, u64)`) is

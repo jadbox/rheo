@@ -183,11 +183,13 @@ pub fn adapter_for(path: &Path) -> Option<Adapter> {
 /// Whether the engine has a code adapter for this path. The CLI walks with
 /// this predicate, so a new language is one arm here, not another list. It
 /// agrees with `adapter_for(path).language.is_some()`.
+/// Returns `true` when `adapter_for(path).is_some_and(|adapter| adapter.language.is_some())`.
 pub fn is_code_path(path: &Path) -> bool {
     adapter_for(path).is_some_and(|adapter| adapter.language.is_some())
 }
 
 /// Whether the engine reads this path as prose.
+/// Returns `true` when `matches!( path.extension().and_then(|ext| ext.to_str()), Some("md" | "markdown" | "txt") )`.
 pub fn is_prose_path(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|ext| ext.to_str()),
@@ -289,6 +291,7 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
 /// Whether a function is an entry point: the test harness or a consumer calls
 /// it, not a name in this source, so it is never a dead candidate. The *law* is
 /// one line here; each adapter owns its own spelling of it.
+/// Returns `true` when `match language { Language::Rust => rheo_rust::code_prose::entry_point(source, name), Language::TypeScript => rheo_ts::entry_point(source, name), Language::Python => rheo_py::entry_point(source, name), }`.
 pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
     // `main` is the process entry point in every supported language.
     if name == "main" {

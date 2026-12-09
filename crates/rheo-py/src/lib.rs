@@ -25,6 +25,7 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 /// role is a redefinition: the later binding is the function.
 /// Whether the function is an entry point in Python: pytest calls `test_*` by
 /// convention, so a test body is never a dead candidate.
+/// Returns `true` when `name.rsplit('.').next().unwrap_or(name).starts_with("test_")`.
 pub fn entry_point(_source: &str, name: &str) -> bool {
     name.rsplit('.').next().unwrap_or(name).starts_with("test_")
 }
@@ -48,6 +49,7 @@ pub fn bare_name(name: &str) -> &str {
 /// Whether the source spells a `def`/`async def`, even one whose name cannot
 /// be read (`def broken`, with no parameter list). A file that names functions
 /// but yields no body must refuse, not report a clean pass.
+/// Returns `true` when `source.lines().any(|line| { let text = line.trim_start(); text.strip_prefix("async def ").or_else(|| text.strip_prefix("def ")).is_some() })`.
 pub fn declares_a_function(source: &str) -> bool {
     source.lines().any(|line| {
         let text = line.trim_start();
@@ -2365,6 +2367,7 @@ pub struct GeneratedPy {
 /// The declared parameter list of the function a printed name resolves to:
 /// the source's own spelling, between the balanced parentheses.
 /// Whether the function's own header spells `async`.
+/// Returns `true` when `function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))`.
 pub fn is_async(source: &str, name: &str) -> bool {
     function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))
 }

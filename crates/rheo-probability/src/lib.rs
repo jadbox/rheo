@@ -107,12 +107,14 @@ pub fn answer(question: &str) -> Outcome {
 
 /// Whether this prompt is a probability or roll request, without counting.
 /// The host uses this to carry a session seed into the next roll.
+/// Returns `true` when `!matches!(classify(question), Request::NotMine)`.
 pub fn recognizes(question: &str) -> bool {
     !matches!(classify(question), Request::NotMine)
 }
 
 /// Whether `dice` d `sides` is a space the engine admits. The builder and the
 /// CLI share one bounds law: a page cannot carry a space a roll refuses.
+/// Returns `true` when `space::valid(space::Kind::Die, dice, sides)`.
 pub fn valid_space(dice: u32, sides: u32) -> bool {
     space::valid(space::Kind::Die, dice, sides)
 }

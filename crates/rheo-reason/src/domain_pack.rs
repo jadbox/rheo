@@ -473,6 +473,7 @@ impl DomainPack {
     }
 
     /// The digest still commits to the body.
+    /// Returns `true` when `self.hash == fnv1a64(self.body.as_bytes())`.
     pub fn check(&self) -> bool {
         self.hash == fnv1a64(self.body.as_bytes())
     }
@@ -565,6 +566,7 @@ impl DomainPack {
 
     /// Whether the pack's model and rules prove a ground atom. The rules are
     /// domain data; the engine derives the answer.
+    /// Returns `true` when `matches!( knowledge.answer(&query), crate::Answer::Proven { .. } )`.
     pub fn derives(&self, pred: &str, args: &[&str]) -> bool {
         let Ok(program) = self.program() else {
             return false;

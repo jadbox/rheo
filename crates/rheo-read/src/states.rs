@@ -113,6 +113,7 @@ impl States {
 
     /// Whether the adjective is a declared state. Only declared states feed the
     /// contradiction law; every other adjective is a colour or a compound noun.
+    /// Returns `true` when `self.canonical.contains_key(&crate::index::normalize(surface))`.
     pub fn declares(&self, surface: &str) -> bool {
         self.canonical
             .contains_key(&crate::index::normalize(surface))
@@ -129,6 +130,7 @@ impl States {
 
     /// Whether two adjectives are declared complementary antonyms: they cannot
     /// both hold at once.
+    /// Returns `true` when `self.complementary.get(&left).is_some_and(|antonym| *antonym == right)`.
     pub fn complementary(&self, left: &str, right: &str) -> bool {
         if left == right {
             return false;
@@ -142,6 +144,7 @@ impl States {
 
     /// Whether two adjectives are declared members of one exclusive group:
     /// they are alternatives and cannot both hold.
+    /// Returns `true` when `left == right`.
     pub fn same_group(&self, left: &str, right: &str) -> bool {
         if left == right {
             return false;

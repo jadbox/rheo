@@ -196,6 +196,7 @@ fn strip_comments(body: &str) -> String {
 /// Whether the function is an entry point in TypeScript/JavaScript: `export`
 /// makes it the module's API, called from outside the file, so it is never a
 /// dead candidate.
+/// Returns `true` when `source.lines().any(|line| { let trimmed = line.trim_start(); trimmed.starts_with("export ") && (trimmed.contains(&format!("function {bare}")) || trimmed.contains(&format!("{bare} =")) || trimmed.contains(&format!("class {bare}"))) })`.
 pub fn entry_point(source: &str, name: &str) -> bool {
     // A callable bound at a call is invoked by that call — the test or bench
     // framework owns it — so it is never a dead candidate.
@@ -219,6 +220,7 @@ pub fn entry_point(source: &str, name: &str) -> bool {
 /// A declaration source: every `function` it spells is a signature (no body),
 /// so there is nothing to read. A TypeScript declaration file (`.d.ts`) is
 /// this shape. The extension is provenance; the syntax decides.
+/// Returns `true` when `while let Some(offset) = source[from..].find("function ") { let at = from + offset; from = at + "function ".len(); if !mask.get(at).copied().unwrap_or(true) { continue; } let Some(open) = source[from..].find('(').map(|index| from + index) else { return false; }; if !mask.get(open).copied().unwrap_or(true) { continue; } let Some(close) = matching(source, open, '(', ')') else { return false; }; // The next brace or semicolon at depth zero decides: a body opens a // block, a signature ends. A return type may hold brackets/generics. let mut depth = 0i32; let mut at = close + 1; let mut body = false; while at < bytes.len() { if !mask.get(at).copied().unwrap_or(true) { at += 1; continue; } match bytes[at] { b'{' if depth == 0 => { body = true; break; } b';' if depth == 0 => break, b'(' | b'[' => depth += 1, b')' | b']' => depth -= 1, _ => {} } at += 1; } if body { return false; } saw = true; } saw`.
 pub fn declarations_only(source: &str) -> bool {
     let mask = rheo_reason::adapter::code_mask(source);
     let bytes = source.as_bytes();
@@ -5279,6 +5281,7 @@ fn close_for(header: &str) -> &'static str {
 /// Whether the function in `slice` is an arrow whose body is an expression
 /// (`(x) => expr`) rather than a block (`(x) => { … }`). The header alone
 /// cannot say: both end at the arrow.
+/// Returns `true` when `slice.contains("=>") && body_open(slice).is_none()`.
 pub fn arrow_expression(slice: &str) -> bool {
     slice.contains("=>") && body_open(slice).is_none()
 }
@@ -6625,6 +6628,7 @@ pub fn call_site(source: &str, name: &str) -> Option<CallSite> {
 }
 
 /// Whether a name names a callable bound at a call rather than a declaration.
+/// Returns `true` when `call_site(source, name).is_some()`.
 pub fn is_callable(source: &str, name: &str) -> bool {
     call_site(source, name).is_some()
 }

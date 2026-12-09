@@ -81,6 +81,7 @@ pub fn collection_row(name: &str) -> Option<&'static CollectionRow> {
 
 /// Does `value` over `collection` discharge the law's obligations? A missing
 /// row refuses: an undeclared model is not a default.
+/// Returns `true` when `(!need.associative || value.associative) && (!need.total || value.total) && (!need.ordered || collection.ordered)`.
 pub fn admits(value: &str, collection: &str, need: Requirement) -> bool {
     let Some(value) = value_row(value) else {
         return false;

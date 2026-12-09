@@ -24,11 +24,13 @@ pub fn is_auxiliary(token: &str) -> bool {
 /// A personal or demonstrative pronoun that can head a subject. A pronoun is a
 /// subject (`It is raining`), but not a definiendum: a definition needs a term,
 /// so the copula reader admits a pronoun for a state/property/value only.
+/// Returns `true` when `PRONOUNS.contains(&token)`.
 pub fn is_pronoun(token: &str) -> bool {
     PRONOUNS.contains(&token)
 }
 
 /// Everything the grammar may skip when it looks for a verb or a kind.
+/// Returns `true` when `is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)`.
 pub fn is_function_word(token: &str) -> bool {
     is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)
 }

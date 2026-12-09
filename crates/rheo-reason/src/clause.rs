@@ -189,6 +189,7 @@ pub fn from_body_line(line: &str) -> Clause {
 /// identifier, and a compatible role: a guard meets a guard, and a denial
 /// meets a guard or a refusal (a denied condition is what a function
 /// refuses).
+/// Returns `true` when `doc_tokens.iter().any(|token| body_tokens.iter().any(|body| body == token))`.
 pub fn corresponds(doc: &Clause, body: &Clause) -> bool {
     if doc.stance != body.stance {
         return false;
@@ -295,6 +296,7 @@ pub fn schema_of(condition: &str) -> Option<Schema> {
 /// Whether a body line states the same schema. Only presence/absence tests
 /// count (`is_some`, `is_none`, emptiness, `None`/`Err` refusals); an effect
 /// that happens to contain the identifier is not a schema statement.
+/// Returns `true` when `|| lower.contains("get(") || lower.contains("some("); let absence = lower.contains("is_none") || lower.contains("!contains_key") || lower.contains("is_empty") || lower.contains("return none") || lower.contains("return err") || lower.contains("none =>"); // `!toc.is_empty()` puts the binding between `!` and `is_empty`, so the // negation is a property of the line, not of the adjacent tokens. let non_empty = (lower.contains('!') && lower.contains("is_empty")) || lower.contains("len() >") || lower.contains("len() !=") || lower.contains("not empty"); match schema { Schema::Presence => presence && !absence, Schema::Absence => absence && !((lower.contains('!') && lower.contains("is_empty")) || non_empty), Schema::NonEmpty => non_empty, }`.
 pub fn schema_grounded(schema: Schema, line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     let presence = lower.contains("is_some")
@@ -373,6 +375,7 @@ pub fn outcome_verb(condition: &str) -> Option<String> {
 /// Effect grounding: an outcome claim grounds against an **effect** line
 /// that performs its verb (`ledger::rebuild(..)` for `the ledger is rebuilt`),
 /// with the same stance. A test line is not an effect.
+/// Returns `true` when `lines.iter().any(|line| { let body = from_body_line(line); let stance_ok = doc.stance == body.stance; stance_ok && body.role != Role::Guard && identifier_parts(line).iter().any(|part| part == &verb) })`.
 pub fn effect_grounded(doc: &Clause, lines: &[&str]) -> bool {
     let Some(verb) = outcome_verb(&format!("{} {}", doc.subject, doc.predicate)) else {
         return false;
@@ -390,6 +393,7 @@ pub fn effect_grounded(doc: &Clause, lines: &[&str]) -> bool {
 /// operation states the same schema or binds the same identifier — the
 /// caller's guard, the callee's roles, or the fn's own. One law over the
 /// whole inquiry; the caller supplies the edge sets.
+/// Returns `true` when `!binding_lines_with(doc, edge_lines, pack).is_empty()`.
 pub fn grounded_by_any(
     doc: &Clause,
     edge_lines: &[&str],

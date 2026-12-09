@@ -184,6 +184,7 @@ impl Refinement {
     /// form. An equal profile is admitted only in that direction; the reverse
     /// is refused, so the normalizer terminates. A5's strict Pareto is
     /// `accepted`.
+    /// Returns `true` when `self.to.canonical_rank() > self.from.canonical_rank() && self.after.passes <= self.before.passes && axes.iter().all(|(after, before)| after <= before) && self.obligations.iter().all(|(_, obligation)| *obligation == Obligation::Proved)`.
     pub fn accepted_normalization(&self) -> bool {
         let axes = [
             (self.after.comparisons, self.before.comparisons),
@@ -201,6 +202,7 @@ impl Refinement {
 
     /// A move is accepted when every obligation is proved and the after
     /// profile strictly Pareto-dominates the before profile.
+    /// Returns `true` when `self.after.dominates(&self.before) == Some(true) && self.obligations.iter().all(|(_, obligation)| *obligation == Obligation::Proved)`.
     pub fn accepted(&self) -> bool {
         self.after.dominates(&self.before) == Some(true)
             && self

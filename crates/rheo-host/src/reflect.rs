@@ -42,6 +42,7 @@ const JSON_CUES: &[&str] = &[
 
 /// Whether the prompt asks for a JSON answer. This is a directive, not a
 /// content word: the request says how to answer, not what to answer.
+/// Returns `true` when `JSON_CUES.iter().any(|cue| lower.contains(cue))`.
 pub fn wants_json(prompt: &str) -> bool {
     let lower = prompt.to_ascii_lowercase();
     JSON_CUES.iter().any(|cue| lower.contains(cue))

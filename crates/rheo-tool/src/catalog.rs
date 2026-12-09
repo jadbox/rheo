@@ -101,6 +101,7 @@ pub struct ToolSpec {
 
 impl ToolSpec {
     /// True when a result from this tool is external provenance.
+    /// Returns `true` when `matches!( self.capability, Capability::WebFetch | Capability::WebSearch )`.
     pub fn external(&self) -> bool {
         matches!(
             self.capability,

@@ -125,6 +125,7 @@ pub fn split_commas(text: &str, backticks: bool) -> Vec<&str> {
 
 /// Whether a directory name is outside the project's own source. A dot
 /// directory (`.git`, `.venv`) is skipped by the same rule.
+/// Returns `true` when `name.starts_with('.') || SKIP_DIRS.contains(&name)`.
 pub fn skipped_dir(name: &str) -> bool {
     name.starts_with('.') || SKIP_DIRS.contains(&name)
 }

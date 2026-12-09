@@ -134,6 +134,7 @@ pub fn recognizes(prompt: &str) -> bool {
 
 /// Whether a form-shaped request asks for generation instead of retrieval
 /// (`write a poem in the style of Rumi`). rheo refuses; it does not imitate.
+/// Returns `true` when `CUES.iter().any(|cue| lower.starts_with(cue)) && GENERATION.iter().any(|cue| lower.contains(cue))`.
 pub fn is_generation(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
     CUES.iter().any(|cue| lower.starts_with(cue))
@@ -143,6 +144,7 @@ pub fn is_generation(prompt: &str) -> bool {
 /// Whether a source name attests the requested form: `poems-…` attests `poem`,
 /// `105 Stories and Fables` attests `story`. This is morphology over the
 /// source's own name, not a table of forms.
+/// Returns `true` when `words(name).iter().any(|word| { *word == form || *word == format!("{form}s") || *word == format!("{form}es") || (form.ends_with('y') && *word == format!("{}ies", &form[..form.len() - 1])) })`.
 pub fn attests(name: &str, form: &str) -> bool {
     let form = form.to_ascii_lowercase();
     words(name).iter().any(|word| {

@@ -310,6 +310,7 @@ impl Audit {
     }
 
     /// A real overrun or dimension error, as opposed to an unattributed bound.
+    /// Returns `true` when `self.findings.iter().any(|finding| { matches!( finding, Finding::Overrun(_) | Finding::DimensionError { .. } ) })`.
     pub fn contradicts(&self) -> bool {
         self.findings.iter().any(|finding| {
             matches!(

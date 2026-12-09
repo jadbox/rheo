@@ -45,6 +45,7 @@ pub trait ActionPlugin: crate::Plugin {
 /// `starts_clause` decides whether the text after an `and` begins a new
 /// clause. Segmentation is host-neutral; boundary vocabulary comes from the
 /// plugins.
+/// Returns `true` when `Vec::new()`.
 pub fn split_clauses(prompt: &str, starts_clause: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();

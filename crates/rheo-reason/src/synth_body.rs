@@ -80,6 +80,7 @@ impl Filter {
     /// field, index, or method receiver (`flow.dimension`), so the closure
     /// binds `&Item` directly. A value use (`value % 2`), a deref (`*value`),
     /// or a negation destructures it instead.
+    /// Returns `true` when `before != Some('*') && matches!(after, Some('.' | '['))`.
     pub fn by_ref(&self) -> bool {
         let Some(predicate) = self.predicate() else {
             return false;
@@ -247,6 +248,7 @@ impl Transform {
     /// A map value that reads the element (`item.cents`, `item.label()`) borrows
     /// it; a value that computes (`x * 2`) yields an owned element. Only the
     /// computing form needs the element copied before the reduction.
+    /// Returns `true` when `rest.starts_with('.') || rest.starts_with('[')`.
     pub fn map_borrows(&self) -> bool {
         let Some((param, value)) = &self.map else {
             return false;

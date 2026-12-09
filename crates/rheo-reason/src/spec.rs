@@ -596,6 +596,7 @@ pub fn device_clause_plan(spec: &Spec, subject: &str) -> Result<DevicePlan, Stri
 /// clause (the boolean-state naming law). A clause that does not compose,
 /// or that changes the subject, refuses the whole composition by name. One
 /// clause is not a composition.
+/// Returns `true` when `Ok(ComposedSpec { subject: subject.unwrap_or_default(), clauses, })`.
 pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String> {
     project_composed_with_verbs(label, text, &|_| false)
 }
@@ -603,6 +604,7 @@ pub fn project_composed(label: &str, text: &str) -> Result<ComposedSpec, String>
 /// `project_composed` with the lexicon's verb forms, so guard-only clauses
 /// can recover their subject. Without a verb selector those clauses refuse
 /// by name (no action, no subject) — the pre-existing boundary.
+/// Returns `true` when `Ok(ComposedSpec { subject: subject.unwrap_or_default(), clauses, })`.
 pub fn project_composed_with_verbs(
     label: &str,
     text: &str,
@@ -2749,6 +2751,7 @@ fn conclusion_body(body: &str) -> (&str, bool) {
 
 /// Whether a sentence is an argument's conclusion (`∴ S`, `Therefore, S`). A
 /// conclusion is what the argument derives, not a premise and not an assertion.
+/// Returns `true` when `conclusion_body(body).1`.
 pub fn is_conclusion(sentence: &str) -> bool {
     let body = sentence.trim();
     let body = body.strip_suffix('.').unwrap_or(body);
@@ -2797,12 +2800,14 @@ fn negate_condition(text: &str) -> String {
 /// Modus ponens over a document's projected claims: a guarded claim whose
 /// condition is asserted elsewhere derives its consequent. The premise must be
 /// a guard-free predicate claim; a second guarded claim is not an assertion.
+/// Returns `true` when `Vec::new()`.
 pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
     modus_ponens_in(specs, |_, _| true)
 }
 
 /// Modus ponens restricted to one argument block: a premise in another
 /// paragraph is another argument or worked example, not a premise of this one.
+/// Returns `true` when `Vec::new()`.
 pub fn modus_ponens_in(
     specs: &[Spec],
     same_block: impl Fn(&Span, &Span) -> bool,
@@ -2893,12 +2898,14 @@ pub fn modus_ponens_in(
 /// Modus tollens: `C -> S` and an asserted `not S` give `not C`. The dual of
 /// `modus_ponens`, and the form the D1 audit named as the natural book's
 /// strongest sound close-miss.
+/// Returns `true` when `Vec::new()`.
 pub fn modus_tollens(specs: &[Spec]) -> Vec<Derivation> {
     modus_tollens_in(specs, |_, _| true)
 }
 
 /// Modus tollens restricted to one argument block, for the same reason as
 /// `modus_ponens_in`: a premise in another paragraph is another argument.
+/// Returns `true` when `Vec::new()`.
 pub fn modus_tollens_in(
     specs: &[Spec],
     same_block: impl Fn(&Span, &Span) -> bool,
@@ -3007,6 +3014,7 @@ pub fn modus_tollens_in(
 /// `C` is the nearest preceding admitted claim. The antecedent is the nearest
 /// complete sentence (the render's own rule), not a resolved semantic
 /// referent; the page asserts the implication, and the engine follows it.
+/// Returns `true` when `Vec::new()`.
 pub fn demonstrative_implication(specs: &[Spec]) -> Vec<Derivation> {
     demonstrative_implication_in(specs, |_, _| true)
 }
@@ -3097,6 +3105,7 @@ pub fn demonstrative_implication_in(
 /// (guarded specs), not conclusions; the middle term must match exactly. The
 /// derived sentence is a rule, so it never cuts a stated claim; a stated
 /// conditional conclusion marks it `stated`.
+/// Returns `true` when `Vec::new()`.
 pub fn hypothetical_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     hypothetical_syllogism_in(specs, |_, _| true)
 }
@@ -3186,6 +3195,7 @@ fn plausible_conditional(text: &str) -> bool {
 /// conditional `not B -> not A`. The receipt cites the antecedent guard and the
 /// consequent claim of the same sentence; a conditional whose antecedent or
 /// consequent is already negative is a named refusal in this slice.
+/// Returns `true` when `Vec::new()`.
 pub fn contraposition(specs: &[Spec]) -> Vec<Derivation> {
     contraposition_in(specs, |_, _| true)
 }
@@ -3252,6 +3262,7 @@ pub fn contraposition_in(
 /// A constructive dilemma: a disjunction `A or B`, a conditional `A -> C`,
 /// and a conditional `B -> D` give `C or D`. All three supports are cited; the
 /// third is `extra_spans`, so the receipt never loses a premise.
+/// Returns `true` when `Vec::new()`.
 pub fn constructive_dilemma(specs: &[Spec]) -> Vec<Derivation> {
     constructive_dilemma_in(specs, |_, _| true)
 }
@@ -3336,6 +3347,7 @@ pub fn constructive_dilemma_in(
 
 /// A destructive dilemma: `A -> B`, `C -> D`, and `not B or not D` give
 /// `not A or not C`. The three supports are cited, the third in `extra_spans`.
+/// Returns `true` when `Vec::new()`.
 pub fn destructive_dilemma(specs: &[Spec]) -> Vec<Derivation> {
     destructive_dilemma_in(specs, |_, _| true)
 }
@@ -3438,6 +3450,7 @@ pub fn destructive_dilemma_in(
 /// Absorption: a stated conditional `A -> B` gives `A -> (A and B)`. The
 /// derived conditional is a rule, not a claim; the two spans are the guard and
 /// the consequent of the premise.
+/// Returns `true` when `Vec::new()`.
 pub fn absorption(specs: &[Spec]) -> Vec<Derivation> {
     absorption_in(specs, |_, _| true)
 }
@@ -3483,6 +3496,7 @@ pub fn absorption_in(
 
 /// Exportation: `(A and B) -> C` gives `A -> (B -> C)`. The premise's guard
 /// is a two-part conjunction; the receipt cites the guard and the consequent.
+/// Returns `true` when `Vec::new()`.
 pub fn exportation(specs: &[Spec]) -> Vec<Derivation> {
     exportation_in(specs, |_, _| true)
 }
@@ -3538,6 +3552,7 @@ pub fn exportation_in(
 
 /// Material implication: `Either not A or B` gives the conditional `A -> B`.
 /// The one premise is the disjunction; the consequence is the conditional.
+/// Returns `true` when `Vec::new()`.
 pub fn material_implication(specs: &[Spec]) -> Vec<Derivation> {
     material_implication_in(specs, |_, _| true)
 }
@@ -3741,6 +3756,7 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 /// implication, double negation, then a disjunctive syllogism. One entry per
 /// rule
 /// and conclusion, each carrying its form and both citations.
+/// Returns `true` when `modus_ponens_in(specs, &same_block)`.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
 }
@@ -5580,6 +5596,7 @@ pub fn certify_body(wanted: &Spec, back: &Spec, source: &str) -> Result<(), Stri
 /// Whether the text is a construction request: the one verb set the builder
 /// and the code-target router share. The router must let a construction reach
 /// the builder; a question about a code file is not one.
+/// Returns `true` when `[ "add a function ", "create a function ", "write a function ", "implement a function ", "make a function ", "code a function ", "add a method ", "create a method ", "add a class ", "create a class ", ].iter().any(|prefix| lower.starts_with(prefix))`.
 pub fn is_construction(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
     [
@@ -5600,6 +5617,7 @@ pub fn is_construction(text: &str) -> bool {
 
 /// The name, the optional signature, and the mechanism clause of a request.
 /// The adapter routes the clause through its language's translator.
+/// Returns `true` when `|| [ "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "adds ", "subtracts ", "multiplies ", "divides ", "counts ", "skips ", "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ", "for each ", "when ", "does nothing", ].iter().any(|cue| clause.starts_with(cue))`.
 pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), String> {
     let lowered = text.trim().to_lowercase();
     let (name, signature, clause) = request_parts(&lowered, text.trim())?;
@@ -5628,6 +5646,7 @@ pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), St
 /// clause cue, or a normalized action (`the count starts when …`). A prose
 /// phrase with none is not a mechanism, so the quoted fallback is never
 /// reached by accident.
+/// Returns `true` when `|| [ "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "adds ", "subtracts ", "multiplies ", "divides ", "counts ", "skips ", "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ", "for each ", "when ", "does nothing", ].iter().any(|cue| clause.starts_with(cue))`.
 pub fn request_clause_declared(clause: &str) -> bool {
     clause.contains('`')
         || clause.contains(" when ")
@@ -9182,6 +9201,7 @@ fn finite(verb: &str, subject: &[&str]) -> bool {
 
 /// A noun phrase is a determiner-led sentence with no finite verb. It is a
 /// named `Skip`, never a predicate claim: `A quiet plan` is not `A quiet`.
+/// Returns `true` when `!(words.is_empty() || !determiner(words[0])) && !((is_verb(bare) || auxiliary(bare)) && finite(bare, &words[..index]))`.
 pub fn is_noun_phrase(sentence: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
     let body = sentence.strip_suffix('.').unwrap_or(sentence);
     let words: Vec<&str> = body.split_whitespace().collect();
@@ -10204,6 +10224,7 @@ fn literal_or_ident(text: &str) -> String {
 
 /// A synthesized parameter name: lowercase snake_case. A capitalized name
 /// (`None`) is a value or a variant, not a slot.
+/// Returns `true` when `!text.is_empty() && text.chars().next().is_some_and(|ch| ch.is_ascii_lowercase() || ch == '_') && text.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')`.
 pub fn slot_name(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -10239,6 +10260,7 @@ fn collection_slot(text: &str) -> String {
 /// Whether a text is a binder: one name or a comma-separated pattern of
 /// names (`x`, `old, new`). A pattern is a surface, not an identifier; the
 /// emitter spells it (Python `old, new`, a tuple elsewhere).
+/// Returns `true` when `!text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))`.
 pub fn is_binder_pattern(text: &str) -> bool {
     let text = text.trim();
     !text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))
@@ -10247,6 +10269,7 @@ pub fn is_binder_pattern(text: &str) -> bool {
 /// Whether a destructuring target has an element that is a *place* and not a
 /// name: `self.a`, `items[0]`. Python unpacks into fields and indexes; a
 /// pattern grammar that spells names only (`let (a, b)`, `const [a, b]`) cannot.
+/// Returns `true` when `target_parts(inner).iter().any(|part| crate::block::place(part) && !plain_ident(part))`.
 pub fn has_place_element(text: &str) -> bool {
     let text = text.trim();
     let inner = outer_group(text).map(str::trim).unwrap_or(text);
@@ -10258,6 +10281,7 @@ pub fn has_place_element(text: &str) -> bool {
 /// A value that is a product: `f(), g()`. It is the mirror of a destructuring
 /// target -- each element is an expression, and the source stated the product
 /// with a top-level comma. A lone expression is not a product.
+/// Returns `true` when `parts.len() > 1 && parts.iter().all(|part| crate::code_source::is_expression(part))`.
 pub fn is_value_product(text: &str) -> bool {
     let text = text.trim();
     if outer_group(text).is_some() {
@@ -10273,6 +10297,7 @@ pub fn is_value_product(text: &str) -> bool {
 /// A product of names only: `a, b`, `(a, b)`, `((a, b), _)`. Rust and
 /// TypeScript destructure names; a field or an index in the product is a place
 /// their pattern grammar cannot spell.
+/// Returns `true` when `inner.split(',').all(|part| part.trim().is_empty() || plain_ident(part.trim()))`.
 pub fn is_name_product(text: &str) -> bool {
     let text = text.trim();
     let inner = outer_group(text).map(str::trim).unwrap_or(text);
@@ -10285,6 +10310,7 @@ pub fn is_name_product(text: &str) -> bool {
 /// `(self.x, _)`, a nested `((a, b), c)` and a trailing comma are one relation:
 /// each element is a place, or a nested product, and an omitted element is a
 /// hole. A lone `self.x` is a place, not a product.
+/// Returns `true` when `match outer_group(text) { Some(inner) => { let parts = target_parts(inner); !parts.is_empty() && parts.iter().all(|part| is_target_pattern(part) || crate::block::place(part)) } None => { // A top-level comma is what makes a bare list a product; a comma // inside a bracket is data, and unbalanced text has no product. let parts = target_parts(text); parts.len() > 1 && parts.iter().all(|part| is_target_pattern(part) || crate::block::place(part)) } }`.
 pub fn is_target_pattern(text: &str) -> bool {
     let text = text.trim();
     match outer_group(text) {
@@ -10428,6 +10454,7 @@ pub fn ident(text: &str) -> String {
 
 /// A relation that carries an object (`report temperature`) needs an explicit
 /// encoding when the body is a guard.
+/// Returns `true` when `relation.split_whitespace().count() > 1`.
 pub fn bridge_relation(relation: &str) -> bool {
     relation.split_whitespace().count() > 1
 }

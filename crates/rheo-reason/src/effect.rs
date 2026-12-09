@@ -59,6 +59,7 @@ impl Class {
 
     /// Whether the call has no way to be observed: the only class that makes a
     /// discarded result removable.
+    /// Returns `true` when `self == Self::PURE`.
     pub fn is_pure(self) -> bool {
         self == Self::PURE
     }
@@ -66,6 +67,7 @@ impl Class {
     /// Repeating the body does not add an observation: exactly `idempotent`,
     /// with no observable or fallible part. `pure` is not idempotent here; the
     /// loop law accepts either, because the empty set also repeats safely.
+    /// Returns `true` when `self == Self::IDEMPOTENT`.
     pub fn is_idempotent(self) -> bool {
         self == Self::IDEMPOTENT
     }
@@ -99,6 +101,7 @@ pub enum Liveness {
 /// object whose `valueOf` throws) or a debug overflow is the falsifier; the
 /// covering test is the oracle, and an unannotated body that does not pass
 /// this test stays `Unknown`.
+/// Returns `true` when `!(text.is_empty()) && !(text.contains(cue)) && !(ch == '(') && !(ch == '!' && matches!(text[at + 1..].chars().next(), Some('(' | '[')))`.
 pub fn closed_body_is_pure(body: &str) -> bool {
     let text = body.trim().trim_end_matches(';').trim();
     if text.is_empty() {

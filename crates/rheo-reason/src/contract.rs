@@ -372,6 +372,11 @@ fn split_top<'a>(text: &'a str, token: &str) -> Option<(&'a str, &'a str)> {
     let mut quote: Option<u8> = None;
     let mut at = 0usize;
     while at < bytes.len() {
+        // A byte walk must not slice inside a multi-byte character.
+        if !text.is_char_boundary(at) {
+            at += 1;
+            continue;
+        }
         let ch = bytes[at];
         if let Some(mark) = quote {
             if ch == b'\\' {
@@ -404,6 +409,12 @@ fn threshold(text: &str) -> Option<(String, String, String)> {
     let mut depth = 0i32;
     let mut at = 0usize;
     while at < bytes.len() {
+        // A byte walk must not slice inside a multi-byte character (an
+        // em-dash in prose, a Unicode identifier).
+        if !text.is_char_boundary(at) {
+            at += 1;
+            continue;
+        }
         let ch = bytes[at];
         match ch {
             b'(' | b'[' | b'{' => depth += 1,
@@ -598,6 +609,7 @@ const RETURN_TRUE_CUES: [&str; 6] = [
 /// that scan for contract-shaped docs engage only this fragment (plus
 /// explicit Panics/Safety/Errors sections): a non-boolean return
 /// description is another judge's fragment, never a refusal here.
+/// Returns `true` when `RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))`.
 pub fn states_return_predicate(doc: &str) -> bool {
     let lower = doc.to_ascii_lowercase();
     RETURN_TRUE_CUES.iter().any(|cue| lower.contains(cue))
@@ -1136,6 +1148,12 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
     let bytes = expr.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
+        // The walker advances by bytes; a multi-byte character (an em-dash in
+        // prose, a Unicode identifier) must not leave the index inside a char.
+        if !expr.is_char_boundary(index) {
+            index += 1;
+            continue;
+        }
         if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
             let start = index;
             while index < bytes.len()
@@ -1199,6 +1217,7 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
 /// Do the doc's condition and the body's expression state one condition?
 /// A plain doc accepts any quantifier; a stated comparison must match; a doc
 /// with no method, quantifier, or comparison never agrees (no vacuous proof).
+/// Returns `true` when `match (&doc.compare, &body.compare) { (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => { doc_op == body_op && (doc_bound.is_empty() || doc_bound == body_bound || body_bound.contains(doc_bound)) } (Some(_), None) => false, (None, _) => { !doc.methods.is_empty() || doc.quantifier != Quantifier::Plain || doc.presence.is_some() } }`.
 pub fn condition_agrees(doc: &str, body: &str) -> bool {
     let doc = doc_condition_facts(doc);
     let body = body_condition_facts(body);
@@ -1237,6 +1256,7 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
 /// polarity component-wise — agreement needs every component equal, a
 /// difference needs subject and relation shared. Anything else is
 /// incomparable rather than guessed.
+/// Returns `true` when `PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))`.
 pub fn compare_predicates(
     doc_expr: &str,
     body_expr: &str,
@@ -2706,6 +2726,7 @@ impl FileFacts {
 /// only on an exact match of condition and both values; every other outcome
 /// is `None`, so this law can never invent a finding. Measured on glam's
 /// 270-row nonboolean gold: the 15 `step` rows satisfy, the rest refuse.
+/// Returns `true` when `select_doc(doc).is_some()`.
 pub fn has_select_return(doc: &str) -> bool {
     select_doc(doc).is_some()
 }
@@ -2895,6 +2916,7 @@ fn select_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
 /// `is_finite` guard, the `(value, true)` tail — are checked; with the lemma,
 /// `flag = false` iff the doc's condition holds. Measured on glam's 270-row
 /// nonboolean gold: the 19 `try_inverse` rows satisfy, nothing else does.
+/// Returns `true` when `delegated_doc(doc).is_some()`.
 pub fn has_delegated_flag_return(doc: &str) -> bool {
     delegated_doc(doc).is_some()
 }
@@ -3112,6 +3134,7 @@ pub fn derived_contract_cause(
 /// Does the doc carry a return cue at all? A doc with none states nothing
 /// about the returned value, so a derived contract adds a new claim rather
 /// than repairing an existing one.
+/// Returns `true` when `return_cue_rest(doc).is_some()`.
 pub fn has_return_cue(doc: &str) -> bool {
     return_cue_rest(doc).is_some()
 }

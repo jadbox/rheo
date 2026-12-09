@@ -603,6 +603,7 @@ impl PageCatalog {
     }
 
     /// Whether a kind is a state effect: the class, never the kind's name.
+    /// Returns `true` when `self.lookup(kind).is_some_and(|definition| definition.class == RenderClass::State)`.
     pub fn is_state(&self, kind: &str) -> bool {
         self.lookup(kind)
             .is_some_and(|definition| definition.class == RenderClass::State)

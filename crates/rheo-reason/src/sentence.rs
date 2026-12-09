@@ -290,6 +290,7 @@ fn clauses(stmts: &[Stmt], nested_return: bool) -> Option<String> {
 /// Whether two blocks state the same order. Source layout is not structure
 /// (0176): an arm's unbraced spelling is canonicalized, so closure compares the
 /// block with its layout flags cleared.
+/// Returns `true` when `left.without_layout() == right.without_layout()`.
 pub fn same_order(left: &Block, right: &Block) -> bool {
     left.without_layout() == right.without_layout()
 }
