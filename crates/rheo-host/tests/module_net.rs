@@ -444,20 +444,38 @@ fn capability_claim_census() {
             claim.sentence
         );
     }
+    // Mutant battery: every supported claim must die when a surface is
+    // tampered, and a two-owner flag must refuse (ambiguity).
+    let (mut kills, mut total) = (0usize, 0usize);
+    for claim in &supported {
+        let (k, t) = claim.mutants_dead(&repo.join("crates"));
+        if k != t {
+            eprintln!(
+                "MN5-SURVIVOR crate={} killed={k}/{t} surfaces={:?}",
+                claim.crate_name,
+                claim.surfaces.iter().map(|(span, _)| span.as_str()).collect::<Vec<_>>()
+            );
+        }
+        kills += k;
+        total += t;
+    }
+    eprintln!("MN5-MUTANTS kills={kills} total={total}");
     eprintln!(
         "MN5-TOTAL claims={} with_surfaces={} supported={}",
         claims.len(),
         claims.iter().filter(|claim| !claim.surfaces.is_empty()).count(),
         supported.len()
     );
+    assert_eq!(kills, total, "a supported claim survived a mutant");
     assert!(!claims.is_empty(), "expected module capability claims");
 }
 
 /// P8.00 slice 5 partition pin: every partial capability claim hand-labelled
-/// 2026-12-08. The residue is one genuine doc drift (`--rebuild`), one
-/// cross-crate code surface (`artifactChanges`/`--sarif` live in rheo-cli's
-/// SARIF reader), and seven prose-level names (vocabulary, concepts, a code
-/// fragment, an external dependency, a decision id, a historical file).
+/// 2026-12-08. The residue is one genuine doc drift (`--rebuild`) and seven
+/// prose-level names (vocabulary, concepts, a code fragment, an external
+/// dependency, a decision id, a historical file). The cross-crate row
+/// (`artifactChanges`/`--sarif` in rheo-cli's SARIF reader) resolved once
+/// per-surface ownership and unique-implementer rules landed.
 #[test]
 fn capability_partial_partition_is_pinned() {
     let gold = include_str!("gold/capability-partials.tsv");
@@ -466,10 +484,10 @@ fn capability_partial_partition_is_pinned() {
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
         .map(|line| line.split('\t').collect())
         .collect();
-    assert_eq!(rows.len(), 9, "{rows:?}");
+    assert_eq!(rows.len(), 8, "{rows:?}");
     let count = |label: &str| rows.iter().filter(|row| row[3] == label).count();
     assert_eq!(count("drift"), 1, "{rows:?}");
-    assert_eq!(count("cross_crate"), 1, "{rows:?}");
+    assert_eq!(count("cross_crate"), 0, "{rows:?}");
     assert_eq!(count("prose"), 7, "{rows:?}");
     let drift = rows.iter().find(|row| row[3] == "drift").expect("drift row");
     assert_eq!(drift[2], "--rebuild", "{drift:?}");

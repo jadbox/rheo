@@ -515,23 +515,54 @@ fn surface_found(
     // A crate path (`rheo-reason::support`): the module must be declared
     // in the crate the path names.
     if let Some((owner, module)) = span.split_once("::") {
+        // The path's own owner must be a crate (dashes map from the
+        // guide's underscores); a path whose owner is not a crate is
+        // prose, never resolved against the claim's crate.
+        let dashed = owner.replace('_', "-");
         let owner_crate = if crates.contains_key(owner) {
-            owner
+            Some(owner.to_string())
+        } else if crates.contains_key(&dashed) {
+            Some(dashed)
         } else {
-            crate_name
+            None
         };
         let name = module.rsplit("::").next().unwrap_or(module);
-        let owner_src = in_crate(owner_crate);
+        let Some(owner_crate) = owner_crate else {
+            // Not a crate: the path may be a module inside the claim's
+            // own crate (`consistency::check`). The module must be
+            // declared there, and the item must exist in the crate.
+            let declared = sources.contains(&format!("mod {owner};"))
+                || sources.contains(&format!("mod {owner} "));
+            let item = sources.contains(&format!("fn {name}("))
+                || sources.contains(&format!("\"{name}\""))
+                || sources.contains(&format!("{name}("));
+            return declared && item;
+        };
+        let owner_src = in_crate(&owner_crate);
         return owner_src.contains(&format!("mod {name};"))
-            || owner_src.contains(&format!("mod {name} "))
-            || owner_src.contains(&format!("fn {name}("));
+            || owner_src.contains(&format!("mod {name} "));
     }
     let head: &str = span
         .split(|ch: char| ch.is_whitespace() || ch == '=' || ch == '<')
         .next()
         .unwrap_or(span);
     if head.starts_with("--") {
-        return head.len() >= 4 && sources.contains(head);
+        if head.len() < 4 {
+            return false;
+        }
+        if sources.contains(head) {
+            return true;
+        }
+        // Cross-crate surface: the flag may be implemented by the one
+        // crate that owns the binary the section describes. Resolve only
+        // when exactly one crate implements it — a second implementer is
+        // ambiguous and refuses.
+        let implementers: Vec<&String> = crates
+            .iter()
+            .filter(|(_, body)| body.contains(head))
+            .map(|(name, _)| name)
+            .collect();
+        return implementers.len() == 1;
     }
     if head.starts_with("rheo") {
         // A command line: the binary names the crate, and its verb or
@@ -563,6 +594,19 @@ fn surface_found(
     // A PascalCase name is a type or a named concept: it resolves only
     // against a definition form or a quoted literal, never a lowercase
     // call (`Explain` is not `explain(`).
+    // A camelCase schema field (`artifactChanges`) is a data symbol:
+    // it resolves workspace-wide as a quoted literal.
+    let camel = head.chars().any(|ch| ch.is_ascii_uppercase()) && head.chars().count() > 3;
+    if camel {
+        // A data symbol must appear as a real symbol: a quoted literal or
+        // a field access — never merely inside a doc comment or a larger
+        // quoted snippet.
+        return crates.values().any(|body| {
+            body.contains(&format!("\"{head}\""))
+                || body.contains(&format!(".{head}"))
+                || body.contains(&format!("{head}:"))
+        });
+    }
     let pascal = head.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
     if pascal {
         // A type is a workspace symbol: it may be defined in an engine
@@ -753,6 +797,71 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
         flush(&marker, &mut paragraph);
     }
     out
+}
+
+/// The crate sources of a workspace, keyed by crate directory name.
+fn workspace_crates(dir: &Path) -> BTreeMap<String, String> {
+    let mut crates: BTreeMap<String, String> = BTreeMap::new();
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    for path in rheo_read::contracts::rust_files(&root) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let display = path.display().to_string();
+        let Some(at) = display.rfind("/crates/") else {
+            continue;
+        };
+        let name = display[at + "/crates/".len()..]
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        if !name.is_empty() {
+            crates.entry(name.to_string()).or_default().push_str(&text);
+        }
+    }
+    crates
+}
+
+impl CapabilityClaim {
+    /// The mutant battery for this claim: every named surface tampered
+    /// must refuse, and a flag that two crates implement must refuse
+    /// (ambiguity). Returns `(kills, total)`.
+    pub fn mutants_dead(&self, dir: &Path) -> (usize, usize) {
+        let crates = workspace_crates(dir);
+        let (mut kills, mut total) = (0usize, 0usize);
+        for (span, _) in &self.surfaces {
+            total += 1;
+            let tampered = match span.strip_prefix("--") {
+                Some(rest) => format!("--zzz-{rest}"),
+                None => format!("zzz_{span}"),
+            };
+            if !surface_found(&tampered, &self.crate_name, &crates, dir) {
+                kills += 1;
+            }
+        }
+        // Ambiguity mutant: only a *cross-crate* flag (absent from the
+        // attributed crate) may refuse for having two implementers; a
+        // flag the attributed crate implements is resolved, not guessed.
+        if let Some((span, _)) = self.surfaces.iter().find(|(span, _)| span.starts_with("--")) {
+            let flag = span.split_whitespace().next().unwrap_or(span);
+            let attributed_has = crates
+                .get(&self.crate_name)
+                .map(|body| body.contains(flag))
+                .unwrap_or(false);
+            let owners = crates.values().filter(|body| body.contains(flag)).count();
+            if !attributed_has && owners >= 2 {
+                total += 1;
+                if !surface_found(flag, &self.crate_name, &crates, dir) {
+                    kills += 1;
+                }
+            }
+        }
+        (kills, total)
+    }
 }
 
 #[cfg(test)]
