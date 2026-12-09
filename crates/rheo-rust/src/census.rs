@@ -69,6 +69,46 @@ pub struct BodyFact {
     pub fusion_guards: FusionGuards,
     /// The function slice's source lines: the receipt's line measure.
     pub source_lines: usize,
+    /// The observable effects the body has beyond its value: a mutation of an
+    /// input, an ordering it leaves behind, or a panic. Two bodies are one
+    /// reusable operation only when they share this set; a cluster that hides
+    /// a `sort` behind a shared helper changes the caller's data (the
+    /// `site-pair` refusal).
+    pub effects: Effects,
+}
+
+/// The observable effects of one body, read from its source slice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Effects {
+    /// It writes through a reference (`&mut`, `push`, `insert`, `remove`, …).
+    pub mutates_input: bool,
+    /// It leaves an order behind (`sort*`, `reverse`).
+    pub orders: bool,
+    /// It can panic (`unwrap`, `expect`, an index, an assertion).
+    pub can_panic: bool,
+}
+
+impl Effects {
+    /// The effect set of one body slice.
+    pub fn of(slice: &str) -> Self {
+        let mutates_input = [
+            "&mut ", "push(", "push_str(", "insert(", "remove(", "swap(", "sort", "clear()",
+            "retain(", "extend(",
+        ]
+        .iter()
+        .any(|needle| slice.contains(needle));
+        let orders = ["sort", "reverse("]
+            .iter()
+            .any(|needle| slice.contains(needle));
+        let can_panic = ["unwrap(", "expect(", "panic!", "assert", "[0]", "[1]"]
+            .iter()
+            .any(|needle| slice.contains(needle));
+        Self {
+            mutates_input,
+            orders,
+            can_panic,
+        }
+    }
 }
 
 /// The census totals. `accepted` is the denominator: the bodies the reader
@@ -303,6 +343,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
                 fusion,
                 fusion_guards,
                 source_lines: slice.lines().count(),
+                effects: Effects::of(slice),
             });
         }
     }
@@ -345,9 +386,18 @@ pub struct ReductionReceipt {
     /// LGG adds. A negative value is a net-negative abstraction; it introduces
     /// at least as many distinctions as it removes (rule 239).
     pub delta_r_dist_bps: i64,
-    /// `restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0`. A
-    /// zero or negative line projection is refused, and so is a net-negative
-    /// distinction abstraction.
+    /// A member sorts a borrowed input: the ordering is the caller's data, so
+    /// a shared helper that returns only the first element changes what the
+    /// caller observes (the `site-pair` refusal).
+    pub borrowed_order: bool,
+    /// The members do not share one observable-effect set: hoisting them would
+    /// change what a caller observes (an ordering, a mutation, a panic). A
+    /// shared helper may only be introduced when every member has the same
+    /// effects.
+    pub effect_mismatch: bool,
+    /// `restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0 &&
+    /// !effect_mismatch`. A zero or negative line projection is refused, and
+    /// so is a net-negative distinction abstraction or an effect change.
     pub candidate: bool,
 }
 
@@ -755,6 +805,20 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
         skeleton == "seq" && sketch.split(',').count() >= 6 && saved_lines >= 30 && params <= 2;
     let domain = (matches!(skeleton, "fold" | "app") && !std_combinator) || deep_seq;
     let group = entries.len();
+    let first_effects = members
+        .iter()
+        .find(|fact| fact.core.is_some())
+        .map(|fact| fact.effects);
+    let borrowed_order = members
+        .iter()
+        .filter(|fact| fact.core.is_some())
+        .any(|fact| fact.effects.orders && fact.effects.mutates_input);
+    let effect_mismatch = first_effects.is_some_and(|effects| {
+        members
+            .iter()
+            .filter(|fact| fact.core.is_some())
+            .any(|fact| fact.effects != effects)
+    });
     let delta_r_dist_bps = if group == 0 {
         0
     } else {
@@ -771,7 +835,14 @@ pub fn reduction_receipt(members: &[BodyFact], sketch: &str) -> Option<Reduction
         call_lines,
         saved_lines,
         delta_r_dist_bps,
-        candidate: restores && domain && saved_lines > 0 && delta_r_dist_bps >= 0,
+        borrowed_order,
+        effect_mismatch,
+        candidate: restores
+            && domain
+            && saved_lines > 0
+            && delta_r_dist_bps >= 0
+            && !effect_mismatch
+            && !borrowed_order,
     })
 }
 

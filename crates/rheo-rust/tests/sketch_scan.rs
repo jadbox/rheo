@@ -212,7 +212,20 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
         fusion: None,
         fusion_guards: Default::default(),
         source_lines: source.lines().count(),
+        effects: rheo_rust::census::Effects::of(source),
     }
+}
+
+/// The effect set is read from the source: a sort of a borrowed vector is a
+/// caller-visible ordering, and the shared helper that returns the first
+/// element would change the caller's data.
+#[test]
+fn a_borrowed_order_is_an_effect() {
+    use rheo_rust::census::Effects;
+    let sorting = Effects::of("pub fn f(items: &mut Vec<i64>) -> i64 { items.sort_by_key(|x| *x); *items.first().unwrap() }");
+    assert!(sorting.orders && sorting.mutates_input && sorting.can_panic);
+    let reading = Effects::of("pub fn f(items: &[i64]) -> i64 { *items.iter().min().unwrap() }");
+    assert!(!reading.orders && !reading.mutates_input && reading.can_panic);
 }
 
 #[test]
@@ -377,7 +390,11 @@ fn the_site_projection_lets_an_eclass_pair_restore() {
     assert!(receipt.restores, "{receipt:?}");
     assert_eq!(receipt.skeleton, "app", "{receipt:?}");
     assert_eq!(receipt.params, 1, "{receipt:?}");
-    assert!(receipt.candidate, "{receipt:?}");
+    // The fixture sorts a borrowed `&mut` vector before taking the first
+    // element: the projection restores, and the effect gate refuses the
+    // hoist because the ordering is the caller's data.
+    assert!(receipt.borrowed_order, "{receipt:?}");
+    assert!(!receipt.candidate, "{receipt:?}");
 }
 
 /// S12.6: the census receipt and the inquiry agree on every measured
