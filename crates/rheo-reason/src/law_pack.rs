@@ -244,16 +244,21 @@ mod tests {
         let a = LawPack::with_reach(&[("panic-fragment", 4), ("callee-unfolding", 2)]).unwrap();
         let b = LawPack::with_reach(&[("panic-fragment", 11)]).unwrap();
         let merged = LawPack::merge(&[a.clone(), b.clone()]).expect("one law set");
-        let reach = |name: &str| {
-            merged
-                .laws
+        let reach = |pack: &LawPack, name: &str| {
+            pack.laws
                 .iter()
                 .find(|law| law.name == name)
                 .map(|law| law.reach)
                 .unwrap()
         };
-        assert_eq!(reach("panic-fragment"), 15);
-        assert_eq!(reach("callee-unfolding"), 2);
+        assert_eq!(
+            reach(&merged, "panic-fragment"),
+            reach(&a, "panic-fragment") + reach(&b, "panic-fragment")
+        );
+        assert_eq!(
+            reach(&merged, "callee-unfolding"),
+            reach(&a, "callee-unfolding") + reach(&b, "callee-unfolding")
+        );
         assert_eq!(LawPack::parse(&merged.render()).expect("round trip"), merged);
         assert!(LawPack::merge(&[]).is_err());
     }
