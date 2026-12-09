@@ -68,7 +68,10 @@ fn caller_guard_and_callee_contract_compose() {
             continue;
         };
         projected += 1;
-        let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, None) else {
+        let signature = rheo_reason::adapter::declared_signature(
+            rheo_reason::code_source::function_slice(&text, &node.name).unwrap_or_default(),
+        );
+        let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) else {
             failures.push(format!("{}: does not synthesize", node.id));
             continue;
         };

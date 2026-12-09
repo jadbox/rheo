@@ -45,7 +45,10 @@ fn clause_table_ceiling() {
                 continue;
             };
             projected += 1;
-            let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, None) else {
+            // A quoted body needs its declared signature: the census
+            // first passed `None` and under-measured delegation.
+            let signature = rheo_reason::adapter::declared_signature(slice);
+            let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) else {
                 *refusals.entry("outside the table").or_default() += 1;
                 if samples.len() < 6 {
                     samples.push(format!("SYNTH {}: {sentence}", name));
@@ -62,15 +65,28 @@ fn clause_table_ceiling() {
                 *refusals.entry("emitted body does not project").or_default() += 1;
                 continue;
             };
-            let forward = rheo_reason::core_ir::compare_laws(
-                &rheo_reason::core_ir::laws_from_spec(&spec),
-                &rheo_reason::core_ir::laws_from_spec(&back_spec),
-                &|_: &str| false,
-            );
+            let wanted_laws = rheo_reason::core_ir::laws_from_spec(&spec);
+            let back_laws = rheo_reason::core_ir::laws_from_spec(&back_spec);
+            // A quote-only spec has no `Law` node; its read-back is the
+            // sentence itself, not a law comparison (which refuses).
+            let forward = if wanted_laws.is_empty() && back_laws.is_empty() {
+                if sentence.trim() == back.trim() {
+                    rheo_reason::core_ir::ClaimComparison::Supported
+                } else {
+                    rheo_reason::core_ir::ClaimComparison::Unknown(
+                        rheo_reason::core_ir::ClaimUnknown::NoDocLaws,
+                    )
+                }
+            } else {
+                rheo_reason::core_ir::compare_laws(&wanted_laws, &back_laws, &|_: &str| false)
+            };
             if matches!(forward, rheo_reason::core_ir::ClaimComparison::Supported) {
                 readback += 1;
             } else {
                 *refusals.entry("read-back differs").or_default() += 1;
+                if samples.len() < 12 {
+                    samples.push(format!("BACK {name}: want `{sentence}` got `{back}`"));
+                }
             }
         }
     }
