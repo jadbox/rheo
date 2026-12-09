@@ -3170,13 +3170,18 @@ pub fn derived_sentence(contract: &DerivedContract) -> String {
 /// the body side read from the body rather than from a doc predicate.
 /// Returns the value when `!(facts.methods.is_empty() && facts.compare.is_none() && facts.presence.is_none())`, or `None` otherwise.
 pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> {
-    let derived = derived_contract(source, name)?;
-    let (rest, _) = return_cue_rest(doc)?;
-    let facts = doc_condition_facts(&rest);
-    if facts.methods.is_empty() && facts.compare.is_none() && facts.presence.is_none() {
-        return None;
+    // One law: the checker decides. A derived contract is the precondition
+    // (the body must state one), and the verdict is the checker's — the same
+    // verdict judged-in-context counts. The old fact-comparator disagreed with
+    // the checker on docs the checker proves (measured: 20 "repairs" whose
+    // text was already correct), so it is retired here rather than kept as a
+    // second opinion.
+    derived_contract(source, name)?;
+    match check_in_file(doc, source, name, "<derived>") {
+        Verdict::Satisfied => Some(true),
+        Verdict::Violated { .. } => Some(false),
+        Verdict::Refused(_) => None,
     }
-    Some(condition_agrees(&rest, &derived.condition))
 }
 
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
