@@ -302,9 +302,111 @@ fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordne
         .any(|word| mentions(&word))
 }
 
+/// Induced lexicon transfer: derive term→symbol entries from the **first
+/// half's equivalent pairs only**, then measure the second half. This is the
+/// honest version of "author a lexicon": if a mapping derived from labels
+/// does not transfer, authoring at scale is a human/LLM task, not a rule.
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
-fn structural_reader_against_the_labels() {
+fn induced_lexicon_transfers_or_not() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let drift = report(&root);
+    let dict = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let mut pairs: Vec<(String, String, String)> = Vec::new();
+    let mut texts: BTreeMap<std::path::PathBuf, String> = BTreeMap::new();
+    for doc in drift.candidate_docs() {
+        if pairs.len() >= 60 {
+            break;
+        }
+        let Some((file, line)) = doc.cite.rsplit_once(':') else {
+            continue;
+        };
+        let resolved = root
+            .join(file.trim_start_matches("./crates/"))
+            .canonicalize()
+            .unwrap_or_else(|_| root.join(file.trim_start_matches("./crates/")));
+        let text = texts
+            .entry(resolved.clone())
+            .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default())
+            .clone();
+        let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+            .into_iter()
+            .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+        else {
+            continue;
+        };
+        let flat = located.doc.replace('\n', " ");
+        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
+            .iter()
+            .find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            })
+        else {
+            continue;
+        };
+        pairs.push((condition, text, located.name));
+    }
+    // Derived entries: every content word of an equivalent condition maps to
+    // every identifier part the body tests.
+    let mut entries: Vec<(String, Vec<String>)> = Vec::new();
+    for (index, (condition, text, name)) in pairs.iter().enumerate().take(30) {
+        if !EQUIVALENT[index] {
+            continue;
+        }
+        let roles = guard_refusal_text(text, name);
+        let body_parts: Vec<String> = roles
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .flat_map(rheo_reason::clause::identifier_parts)
+            .collect();
+        for word in condition
+            .to_ascii_lowercase()
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|word| word.len() >= 4)
+        {
+            let symbols: Vec<String> = body_parts
+                .iter()
+                .filter(|part| part.len() >= 4)
+                .cloned()
+                .collect();
+            if !symbols.is_empty() {
+                entries.push((word.to_string(), symbols));
+            }
+        }
+    }
+    let mut pack = rheo_reason::clause::TermPack::default();
+    for (term, symbols) in &entries {
+        let leaked: Vec<&'static str> = symbols
+            .iter()
+            .map(|symbol| &*Box::leak(symbol.clone().into_boxed_str()))
+            .collect();
+        pack.entries.push((&*Box::leak(term.clone().into_boxed_str()), leaked));
+    }
+    let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    for (offset, (condition, text, name)) in pairs.iter().enumerate().skip(30) {
+        index += 1;
+        let roles = guard_refusal_text(text, name);
+        let lines: Vec<&str> = roles.lines().collect();
+        let doc = rheo_reason::clause::from_condition(condition);
+        let agrees = rheo_reason::clause::binding_lines_with(&doc, &lines, &pack).len() == 1;
+        let truth = EQUIVALENT[offset];
+        match (agrees, truth) {
+            (true, true) => tp += 1,
+            (true, false) => fp += 1,
+            (false, true) => fn_ += 1,
+            (false, false) => tn += 1,
+        }
+    }
+    eprintln!(
+        "INDUCE entries={} held_out={index} tp={tp} fp={fp} fn={fn_} tn={tn}",
+        entries.len()
+    );
+    assert_eq!(index, 30, "the held-out half must be 30 pairs");
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("crates");
