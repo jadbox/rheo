@@ -624,9 +624,27 @@ fn surface_found(
                 .iter()
                 .any(|body| body.contains(&format!("{head} {{")) || body.contains(&format!("{head}(")));
     }
-    sources.contains(&format!("\"{normalized}\""))
-        || sources.contains(&format!("fn {normalized}("))
+    // A lowercase word is a declared cue (cue table), a match arm or
+    // JSON key, a code-use literal (a quoted argument), or a real
+    // identifier — a bare occurrence anywhere is not a surface.
+    if let Some(extension) = span.strip_prefix('.') {
+        // A leading-dot token is a file-format extension, declared as a
+        // quoted literal anywhere in the workspace.
+        let extension = extension.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        return !extension.is_empty()
+            && crates.values().any(|body| {
+                body.contains(&format!("\"{extension}\""))
+                    || body.contains(&format!(".{extension}\""))
+            });
+    }
+    let declared = declared_cues(crates);
+    sources.contains(&format!("fn {normalized}("))
         || sources.contains(&format!("{normalized}("))
+        || sources.contains(&format!("\"{normalized}\" =>"))
+        || sources.contains(&format!("=> \"{normalized}\""))
+        || sources.contains(&format!("\"{normalized}\":"))
+        || sources.contains(&format!("\"{normalized}\")"))
+        || declared.contains(&normalized)
         // A type, module, trait, or constant the guide names by its own
         // spelling (PascalCase stays PascalCase in source).
         || sources.contains(&format!("struct {head}"))
@@ -799,6 +817,38 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
     out
 }
 
+/// The declared cue vocabulary of the workspace: every quoted token in a
+/// `const *_CUES: &[&str] = &[ … ]` table. Modality and hedge words are
+/// data the engine declares, so a modality surface resolves only against
+/// a declaration — never against an arbitrary occurrence.
+fn declared_cues(crates: &BTreeMap<String, String>) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for body in crates.values() {
+        let mut in_table = false;
+        for line in body.lines() {
+            if !in_table
+                && line.contains("const ")
+                && line.contains("CUES")
+                && line.contains("&[&str]")
+            {
+                in_table = true;
+            }
+            if in_table {
+                for piece in line.split('"').skip(1).step_by(2) {
+                    let token = piece.trim();
+                    if !token.is_empty() && token.len() <= 20 {
+                        out.insert(token.to_string());
+                    }
+                }
+                if line.contains("];") {
+                    in_table = false;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The crate sources of a workspace, keyed by crate directory name.
 fn workspace_crates(dir: &Path) -> BTreeMap<String, String> {
     let mut crates: BTreeMap<String, String> = BTreeMap::new();
@@ -939,6 +989,32 @@ mod tests {
             scoped.rows.is_empty(),
             "a URI must not attribute a flag: {scoped:?}"
         );
+    }
+
+    #[test]
+    fn a_modality_word_resolves_only_when_declared_or_used_in_code() {
+        let dir = std::env::temp_dir().join(format!("rheo-modal-{}", std::process::id()));
+        let src = dir.join("crates/rheo-demo/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            src.join("lib.rs"),
+            "const MODAL_CUES: &[&str] = &[\"must\", \"should\"];\n\n\
+             pub fn classify(text: &str) -> bool {\n    \
+             // seldom is only prose here\n    \
+             text.contains(\"may\") || text.contains(\"seldomly\")\n}\n",
+        )
+        .unwrap();
+        let crates = workspace_crates(&dir);
+        let resolved = |word: &str| surface_found(word, "rheo-demo", &crates, &dir);
+        let must = resolved("must");
+        let should = resolved("should");
+        let may = resolved("may");
+        let prose_only = resolved("seldom");
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(must, "a declared cue resolves");
+        assert!(should, "a declared cue resolves");
+        assert!(may, "a code-use literal resolves");
+        assert!(!prose_only, "a word that appears only in prose must refuse");
     }
 
     #[test]
