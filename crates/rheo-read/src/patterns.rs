@@ -2025,7 +2025,7 @@ fn relations(
         // Measured: without it, `The paper describes the architecture.` had no
         // parse at all, and the Other/NoVerb causes carried ordinary
         // transitive sentences.
-        if !(verbs.contains(verb) || verb_stem_in(verb, verbs))
+        if !verbs.contains(verb)
             || is_auxiliary(verb)
             || is_definition_verb(verb)
             || passive.contains(&index)
