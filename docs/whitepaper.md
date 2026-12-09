@@ -625,6 +625,19 @@ that rolls per request and carries the seed in an HTML comment; the page's space
 and the prompt's roll are one space. Decision
 [`0161`](./decisions/0161-probability-and-rolls.md).
 
+**A law pack is the only learning, and it is offline.** A pack is a
+digest-pinned list of laws — each with its obligations, the measurement that
+admits it, and its measured reach — built from named corpora and loaded
+read-only. It carries *form* (reason, logic, laws), never content: no sentences,
+no identifiers, no user data. A tampered body refuses by digest, and a law the
+corpus never exercises stays `0` and is counted as unmeasured rather than
+hidden. There is **no runtime store**: no bundle identity, session, epoch, LRU,
+or promotion daemon; a clarification stays `user_attested` for its session.
+An LLM quantises common patterns into continuous weights and answers by
+similarity; the pack quantises reason, logic, and laws into an inspectable
+symbolic form and answers by proof — a law can be cited, disputed, and revoked;
+a weight cannot. Decision [`0205`](./decisions/0205-offline-law-packs.md).
+
 ## 8. Translator
 
 The translator is a separate, measured stage:
