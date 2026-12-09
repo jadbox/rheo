@@ -34,4 +34,9 @@ mod tests {
     fn at_least_two_is_tested() {
         assert!(at_least_two(2));
     }
+
+    #[test]
+    fn gates_is_tested() {
+        assert_eq!(gates(5), (true, true));
+    }
 }
