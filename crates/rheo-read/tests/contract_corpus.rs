@@ -26,6 +26,11 @@ fn the_contract_corpus_census() {
     for (cause, count) in &report.disengaged_causes {
         eprintln!("  disengaged {cause}={count}");
     }
+    if std::env::var_os("RHEO_PRINT_DISENGAGED").is_some() {
+        for disengaged in &report.disengaged {
+            eprintln!("DISENGAGED\t{}\t{}", disengaged.cause, disengaged.doc);
+        }
+    }
     for proof in report.proofs.iter().take(20000) {
         eprintln!("  proof {} [{}] {} vs {}", proof.name, proof.law, proof.doc, proof.body);
     }
