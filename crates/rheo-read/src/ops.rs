@@ -3770,7 +3770,7 @@ fn canonical_claim_key(claim: &crate::graph::ClaimRow) -> CanonicalClaimKey {
 /// the columns are the source's layout, not a clause. The row is data; the
 /// invariance ledger compares prose. The render still keeps every kept row's
 /// bytes.
-fn has_table_layout(text: &str) -> bool {
+pub(crate) fn has_table_layout(text: &str) -> bool {
     let mut runs = 0usize;
     for line in text.lines() {
         let chars: Vec<char> = line.chars().collect();

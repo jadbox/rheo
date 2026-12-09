@@ -501,12 +501,64 @@ fn backticked_subject(parse: &patterns::PatternParse) -> bool {
 /// A short active relation is a claim only when it is the sentence's single
 /// active parse, the sentence has no admitted shape, and the sentence is not
 /// page furniture or meta-discourse. The filters are shared with compaction.
+/// A coordinated subject is a composition, not a longer name: `An arm, a
+/// body, and a crowd` is three noun-phrase conjuncts, each short enough to
+/// type. The rule admits only 2–4 conjuncts, each ≤4 words, none deictic —
+/// the same constraints a single subject must meet.
+fn coordinated_subject(subject: &str) -> Option<Vec<String>> {
+    let normalized = subject.replace(", and ", ", ").replace(" and ", ", ");
+    let parts: Vec<&str> = normalized
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() < 2 || parts.len() > 4 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        if part.split_whitespace().count() > 4 {
+            return None;
+        }
+        if !part.chars().any(|ch| ch.is_alphabetic() && ch.is_ascii_lowercase()) {
+            return None;
+        }
+        let first = part
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        if matches!(
+            first.as_str(),
+            "we" | "we'll"
+                | "we've"
+                | "we're"
+                | "you"
+                | "i"
+                | "this"
+                | "that"
+                | "there"
+                | "they"
+                | "these"
+                | "those"
+                | "it"
+        ) {
+            return None;
+        }
+        out.push(part.to_string());
+    }
+    Some(out)
+}
+
 fn is_active_rule(parse: &patterns::PatternParse) -> bool {
     if parse.pattern != "relation_active"
         || parse.subject.trim().is_empty()
         || parse.object.trim().is_empty()
-        || parse.subject.split_whitespace().count() > 4
     {
+        return false;
+    }
+    let words = parse.subject.split_whitespace().count();
+    if words > 4 && coordinated_subject(&parse.subject).is_none() {
         return false;
     }
     if !parse
@@ -542,13 +594,61 @@ fn is_active_rule(parse: &patterns::PatternParse) -> bool {
         // conclusion** (`Therefore, I need oxygen`) is a stated instance.
         return false;
     }
-    if is_page_furniture(&parse.sentence) || is_meta_discourse(&parse.sentence) {
+    if is_page_furniture(&parse.sentence)
+        || is_meta_discourse(&parse.sentence)
+        // A table row is data, not a clause (its columns are layout). A
+        // coordinated-looking row is still a row.
+        || crate::ops::has_table_layout(&parse.sentence)
+    {
         return false;
     }
     !matches!(
         parse.verb.as_str(),
         "be" | "have" | "do" | "say" | "see" | "make" | "get"
     )
+}
+
+#[cfg(test)]
+mod coordinated_tests {
+    use super::*;
+    use crate::patterns::PatternParse;
+
+    fn parse(subject: &str, object: &str) -> PatternParse {
+        PatternParse {
+            page: 0,
+            sentence: format!("{subject} admits {object}."),
+            clause: String::new(),
+            pattern: "relation_active".to_string(),
+            subject: subject.to_string(),
+            verb: "admits".to_string(),
+            object: object.to_string(),
+            negative: false,
+            roles: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn a_coordinated_subject_is_typed_conjunct_by_conjunct() {
+        assert!(is_active_rule(&parse(
+            "An arm, a body, and a crowd",
+            "different useful descriptions"
+        )));
+        // One deictic conjunct refuses the whole composition.
+        assert!(!is_active_rule(&parse(
+            "An arm, a body, and it",
+            "different useful descriptions"
+        )));
+        // A conjunct longer than four words refuses it.
+        assert!(!is_active_rule(&parse(
+            "An arm, a body, and a crowd of very many people",
+            "different useful descriptions"
+        )));
+        // A single long subject is still refused.
+        assert!(!is_active_rule(&parse(
+            "the crowd of very many people",
+            "different useful descriptions"
+        )));
+    }
 }
 
 fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, String>) -> String {
