@@ -241,12 +241,15 @@ fn automatic_doc_comment_signatures_are_measured() {
         precision >= 0.85,
         "precision {precision:.4} below the 0.85 floor: {failures:#?}"
     );
-    // The audited residue: `into_raw_parts` and `decode` state a tuple in a
-    // form the cue table does not read, and `as_str` is a true doc/code
-    // contradiction (`None` in prose, `Result` in the declaration). A new
-    // name here is a parser regression until audited.
+    // The audited residue, re-measured 2026-12-09 after the quoted-claim rule
+    // fixed `has_select_return` (a backticked `Returns a vector …` example is
+    // shown, not stated): `into_raw_parts` and `decode` describe a tuple by
+    // its members, `as_str` is a true doc/code contradiction, and the three
+    // `try_update` impls say "Returns a `Result` …" whose body reads as an
+    // option (`Some(_)` in the same clause). A new name here is a parser
+    // regression until audited.
     assert!(
-        mismatches <= 3,
+        mismatches <= 6,
         "unaudited mismatch set grew to {mismatches}: {failures:#?}"
     );
     assert_eq!(

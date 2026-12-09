@@ -2744,7 +2744,8 @@ impl FileFacts {
 /// Check a documented contract against the same-file call graph.
 /// A conditional value return stated in closed form: the doc's first
 /// sentence fences a value, a comparison condition, and an otherwise-value
-/// (`Returns a vector containing `0.0` if `rhs < self` and 1.0 otherwise.`),
+/// (a sentence stating a vector containing `0.0` if `rhs < self` and 1.0
+/// otherwise — quoted here, not stated by this function),
 /// and the body is one `select` (or `Self::select`) whose condition is that
 /// comparison — spelled directly or through glam's `cmpXX` methods — and
 /// whose two arms are those values (`Self::ZERO` reads as `0.0`). Satisfied

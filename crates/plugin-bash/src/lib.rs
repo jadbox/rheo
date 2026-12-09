@@ -1258,6 +1258,7 @@ fn dependency_listing(
 /// A parsed source listing: its example plus the content words of its code and
 /// its section heading, so the finder and the artifact selector can score it
 /// without re-parsing the document.
+#[derive(Clone)]
 struct Listing {
     example: CodeExample,
     code_words: std::collections::BTreeSet<String>,
@@ -1415,7 +1416,16 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                     }
                     break;
                 }
-                let open = code.last().is_some_and(|line| opens_block(line));
+                // A Go file continues after its completed `import ( … )`
+                // block with a top-level declaration; an open brace is not
+                // the only continuation.
+                let continues = ahead < lines.len()
+                    && {
+                        let head = lines[ahead].1.trim_start();
+                        head.starts_with("func ") || head.starts_with("type ")
+                    };
+                let open = code.last().is_some_and(|line| opens_block(line))
+                    || (continues && code.last().is_some_and(|line| line.trim() == ")"));
                 if ahead < lines.len()
                     && lines[ahead].0 != page
                     && let Some(resume) =
@@ -1552,6 +1562,42 @@ fn behavior_tokens(prompt: &str, artifacts: &[(usize, String)]) -> Vec<String> {
         }
         if seen.insert(lower.clone()) {
             out.push(lower);
+        }
+    }
+    out
+}
+
+/// A code-shaped line that names `token`: a call, an assignment, or a field
+/// access. A caption paragraph (`end-of-file condition`) is prose.
+fn code_line_mentions(line: &str, token: &str) -> bool {
+    let code_shaped = line.contains('(')
+        || line.contains('=')
+        || line.contains(":=")
+        || line.trim_end().ends_with(';')
+        || line.trim_end().ends_with('{');
+    code_shaped && contains_word(&line.to_ascii_lowercase().split(|ch: char| !ch.is_alphanumeric()).map(str::to_string).collect(), token)
+}
+
+/// The object a request acts on: a content word right after an article
+/// (`reads a file`, `sends an email`). The object names the program's subject
+/// matter; the verb alone does not.
+fn object_tokens(prompt: &str) -> Vec<String> {
+    let words: Vec<&str> = prompt
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut out = Vec::new();
+    for (index, word) in words.iter().enumerate() {
+        if !matches!(word.to_ascii_lowercase().as_str(), "a" | "an" | "the") {
+            continue;
+        }
+        let Some(next) = words.get(index + 1) else {
+            continue;
+        };
+        let next = next.to_ascii_lowercase();
+        const DETERMINERS: &[&str] = &["and", "or", "for", "with", "into", "from", "that", "this"];
+        if next.len() > 2 && !DETERMINERS.contains(&next.as_str()) && !out.contains(&next) {
+            out.push(next);
         }
     }
     out
