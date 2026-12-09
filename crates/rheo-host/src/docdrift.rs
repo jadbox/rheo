@@ -269,10 +269,11 @@ impl OperationGraph {
             .iter()
             .filter(|op| {
                 op.edges_exact
-                    && op
-                        .contract
-                        .as_ref()
-                        .is_some_and(|contract| contract.verdict != "refused")
+                    && op.contract.as_ref().is_some_and(|contract| {
+                        // A proof that echoes the body is a tautology, not a
+                        // judgment: the two sides must be independent.
+                        contract.verdict != "refused" && contract.law != "echo"
+                    })
                     && !op.callers.is_empty()
                     && !op.tests.is_empty()
             })

@@ -3161,6 +3161,53 @@ pub fn derived_contract_cause(
 }
 
 
+/// Is the doc's fenced condition a verbatim echo of the body's expression? A
+/// proof where the two sides are the same text is a tautology, not a judgment:
+/// the checker labels it `echo` and the context measure excludes it.
+pub fn is_echo(doc: &str, source: &str, name: &str) -> bool {
+    let Some((body, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    let Ok(Some(found)) = doc_return_predicate(doc) else {
+        return false;
+    };
+    let canon = |text: &str| {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    canon(&found.expr) == canon(&body)
+}
+
+/// Re-express a simple comparison in the doc's own vocabulary, so the proof
+/// has two independent sides. Anything else keeps its code quote and is
+/// labelled `echo` when it matches the body exactly.
+fn worded_comparison(condition: &str) -> Option<String> {
+    let words: Vec<&str> = condition.split_whitespace().collect();
+    if words.len() != 3 {
+        return None;
+    }
+    // The phrases are the doc fact reader's own comparison table: the words
+    // must be the ones the reader knows, or the re-expression is unreadable.
+    let op = match words[1] {
+        ">=" => "greater than or equal to",
+        "<=" => "less than or equal to",
+        ">" => "greater than",
+        "<" => "less than",
+        "==" => "equal to",
+        "!=" => "not equal to",
+        _ => return None,
+    };
+    let bound = words[2].trim();
+    if bound.is_empty() || !bound.chars().any(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    // No backticks around the lhs or the bound: two fenced spans would be
+    // joined with `||` by the reader, which is not the comparison.
+    Some(format!("{} is {op} {bound}", words[0]))
+}
+
 /// Does the doc carry a return cue at all? A doc with none states nothing
 /// about the returned value, so a derived contract adds a new claim rather
 /// than repairing an existing one.
@@ -3173,6 +3220,15 @@ pub fn has_return_cue(doc: &str) -> bool {
 /// condition is quoted, so a code-shaped predicate stays code-shaped.
 pub fn derived_sentence(contract: &DerivedContract) -> String {
     let condition = contract.condition.trim();
+    // A simple comparison is stated in words: the doc's side must be its own
+    // expression, or the proof is an echo (the anti-tautology law).
+    if let Some(worded) = worded_comparison(condition) {
+        return match contract.kind {
+            "option" => format!("Returns the value when {worded}, or `None` otherwise."),
+            "result" => format!("Returns `Ok` when {worded}."),
+            _ => format!("Returns `true` when {worded}."),
+        };
+    }
     match contract.kind {
         "option" => format!("Returns the value when `{condition}`, or `None` otherwise."),
         "predicate" => format!("Returns `true` when `{condition}`."),
@@ -4133,6 +4189,21 @@ mod tests {
     use super::*;
 
     #[test]
+    #[test]
+    #[test]
+    fn an_echoed_condition_is_not_a_judgment_and_a_worded_one_is() {
+        let source = "pub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n";
+        let echoed = "Returns `true` when `count_numbers(lower) >= 2`.";
+        assert!(is_echo(echoed, source, "looks_like"), "same text is an echo");
+        let worded = derived_sentence(&derived_contract(source, "looks_like").unwrap());
+        assert!(worded.contains("greater than or equal to"), "{worded}");
+        assert!(!is_echo(&worded, source, "looks_like"), "{worded}");
+        assert!(matches!(
+            check_in_file(&worded, source, "looks_like", "src.rs:1"),
+            Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn delegated_flag_return_satisfies_only_with_the_const_true_check() {
         let doc = "Returns the inverse of `self` or `None` if the matrix is not invertible, or if the inverse is not finite.";

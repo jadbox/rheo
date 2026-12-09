@@ -421,7 +421,9 @@ fn scan(path: &Path, report: &mut ContractReport) {
                 // A satisfied prose condition is the condition organ's proof,
                 // not the panic/guard law's: tag it so the law pack can measure
                 // the organ on its own.
-                let law = if rheo_reason::contract::has_delegated_flag_return(&doc) {
+                let law = if rheo_reason::contract::is_echo(&doc, &text, name) {
+                    "echo"
+                } else if rheo_reason::contract::has_delegated_flag_return(&doc) {
                     "delegated-check"
                 } else if rheo_reason::contract::has_select_return(&doc) {
                     "select"
@@ -573,7 +575,9 @@ mod tests {
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
-        assert_eq!(proofs[0].law, "guard", "{proofs:?}");
+        // The doc quotes the body verbatim: a proof, but an echo — the
+        // anti-tautology law labels it, and the context measure excludes it.
+        assert_eq!(proofs[0].law, "echo", "{proofs:?}");
         assert!(findings(&dir).is_empty());
     }
 
@@ -587,7 +591,7 @@ mod tests {
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
-        assert_eq!(proofs[0].law, "guard", "{proofs:?}");
+        assert_eq!(proofs[0].law, "echo", "{proofs:?}");
 
         let dir = rheo_host::test_support::temp_crate(
             "contracts-when-bad",
