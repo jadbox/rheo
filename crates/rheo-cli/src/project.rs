@@ -263,11 +263,19 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 .iter()
                 .filter(|proof| proof.law == "condition")
                 .count();
-            let duplicates: usize = rheo_rust::census::duplicate_groups(&rheo_rust::census::bodies(dir))
-                .iter()
-                .map(|group| group.members.len())
-                .sum();
-            *reach.entry("duplicate-operation").or_default() += duplicates;
+            // The duplicate quotient is the **removable** bodies: a group of `k`
+            // identical bodies is one operation with `k - 1` redundant spans,
+            // not `k`. The census is the expensive half (it explains every body),
+            // so it is opt-in: `RHEO_PACK_CENSUS=1` measures it, and without the
+            // env var the law stays unmeasured rather than silently counted 0.
+            if std::env::var_os("RHEO_PACK_CENSUS").is_some() {
+                let duplicates: usize =
+                    rheo_rust::census::duplicate_groups(&rheo_rust::census::bodies(dir))
+                        .iter()
+                        .map(|group| group.members.len().saturating_sub(1))
+                        .sum();
+                *reach.entry("duplicate-operation").or_default() += duplicates;
+            }
             *reach.entry("panic-fragment").or_default() += report.proofs.len() - organ;
             *reach.entry("condition-organ").or_default() += organ;
             *reach.entry("callee-unfolding").or_default() += unfolded;

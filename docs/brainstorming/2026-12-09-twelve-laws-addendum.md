@@ -94,11 +94,19 @@ next distinctness test.
 
 ## Tasks
 
-- [ ] Add certificate replay, duplicate, generator, and boundary to the pack as
-      laws with their units and reach (proofs/bodies/sentences).
-- [ ] Test idempotence against closure: if every closed set is fixed under a
-      second `close`, it is a corollary and is recorded as one.
-- [ ] Publish the revised twelve with their certified/hypothesis split.
+- [x] Add certificate replay, duplicate, generator, and boundary to the pack as
+      laws with their units and reach (proofs/bodies/sentences). **Landed:** 14
+      laws, each with its gate in `evidence`; `duplicate-operation` counts
+      removable bodies (`members - 1`) and is opt-in (`RHEO_PACK_CENSUS=1`).
+- [x] Test idempotence against closure: if every closed set is fixed under a
+      second `close`, it is a corollary and is recorded as one. **Measured:**
+      `closure_idempotent.rs` re-closes a chain's closure and the atom set is
+      identical, so idempotence is a corollary of law 2, not a thirteenth law.
+- [x] Publish the revised twelve with their certified/hypothesis split. See the
+      decision table above; the caller-guarantee falsifier (law 7) is **0 in
+      both fragments** — the four "paired" sites were artifacts (a local, an
+      early-exit branch, a loop branch), and real equality preconditions are
+      never restated at a call site.
 
 ## Falsifier
 
