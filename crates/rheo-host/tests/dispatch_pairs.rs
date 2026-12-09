@@ -57,9 +57,30 @@ fn guard_at(file: &Path, line: usize, name: &str) -> Option<String> {
 #[ignore = "corpus census: run with --ignored --nocapture"]
 fn dispatch_pairs() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // A hermetic caller-condition corpus: six callers place their call in an
+    // `if` condition, each callee states both arms. Written per run so the
+    // measurement is reproducible (the authored `tmpagent` copy is ignored).
+    let fixture = std::env::temp_dir().join(format!("rheo-dispatch-{}", std::process::id()));
+    std::fs::create_dir_all(fixture.join("src")).expect("fixture");
+    std::fs::write(
+        fixture.join("Cargo.toml"),
+        "[package]\nname = \"dispatch-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("manifest");
+    let mut source = String::from("//! Caller-condition dispatch fixtures.\n\n");
+    for i in 1..=6 {
+        source.push_str(&format!(
+            "/// The ledger is stale when the cache is absent.\npub fn pick_{i}(x: i32) -> i32 {{\n    if x > {i} {{\n        {i}\n    }} else {{\n        0\n    }}\n}}\n\n"
+        ));
+        source.push_str(&format!(
+            "/// The ledger is stale when the cache is absent.\npub fn use_{i}(y: i32) -> i32 {{\n    if pick_{i}(y) > 0 {{\n        1\n    }} else {{\n        2\n    }}\n}}\n\n"
+        ));
+    }
+    std::fs::write(fixture.join("src/lib.rs"), source).expect("fixture source");
     // The local workspace plus two read-only corpora, so the sample is not
     // four bodies wide.
     let roots: Vec<PathBuf> = [
+        fixture.clone(),
         repo.join("crates"),
         repo.join("../dzog3d/crates"),
         repo.join("../dzoglang2d/crates"),
