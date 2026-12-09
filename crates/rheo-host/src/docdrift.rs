@@ -1743,6 +1743,27 @@ pub fn report(dir: &Path) -> DriftReport {
         let mut file_body: Vec<CoreIR> = Vec::new();
         for located in &fns {
             let flat = located.doc.replace('\n', " ");
+            // One law: a pair the contract checker proves is not drift. The
+            // drift comparator once flagged `count` vs `count(x)` on a doc the
+            // checker proved; the checker is the authority.
+            if matches!(
+                rheo_reason::contract::check_in_file(
+                    &located.doc,
+                    text,
+                    &located.name,
+                    &located.doc_cite
+                ),
+                rheo_reason::contract::Verdict::Satisfied
+            ) {
+                skip(
+                    &mut report,
+                    "contract_proved",
+                    "proof",
+                    flow_of(path, &located.name),
+                    &located.doc_cite,
+                );
+                continue;
+            }
             let claims = doc_claims(&flat, &located.doc_cite, Some(&located.name));
             if claims.is_empty() {
                 let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
@@ -1910,6 +1931,16 @@ fn drifting_sentences_text(
     String,
 > {
     let located = locate_one_text(text, file, name)?;
+    // One law: when the contract checker proves the doc against this body, the
+    // drift comparator must not call the same pair stale. Measured: the drift
+    // path flagged `count` vs `count(x)` on a doc the checker proved.
+    if matches!(
+        rheo_reason::contract::check_in_file(&located.doc, text, name, &located.doc_cite),
+        rheo_reason::contract::Verdict::Satisfied
+    ) {
+        let (body_sentence, body) = body_sentence(text, name)?;
+        return Ok((Vec::new(), body_sentence, body, located));
+    }
     let (body_sentence, body) = body_sentence(text, name)?;
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
