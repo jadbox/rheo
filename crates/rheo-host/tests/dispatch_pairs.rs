@@ -1,0 +1,114 @@
+//! P8.00 (2026-12-08): real pairs for the composed dispatch shape.
+//!
+//! The lawful composed form is `returns <then> when <guard>; otherwise
+//! <else>`. A real pair needs a callee whose own body supplies both arms and
+//! a caller whose guard supplies the condition. This census publishes the
+//! available-pair denominator and, for each pair, whether it synthesizes and
+//! reads back — nothing is wired.
+
+use rheo_host::docdrift::{operation_graph, report};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// `A` and `B` from "`f` returns `A` when `C`; otherwise `B`."
+fn arms_of(sentence: &str) -> Option<(String, String)> {
+    let then = sentence.split(" returns ").nth(1)?;
+    let then = then.split(" when ").next()?.trim().trim_matches('`');
+    let otherwise = sentence.split("otherwise").nth(1)?.trim();
+    let otherwise = otherwise.trim_end_matches('.').trim().trim_matches('`');
+    if then.is_empty() || otherwise.is_empty() {
+        return None;
+    }
+    Some((then.to_string(), otherwise.to_string()))
+}
+
+fn guard_at(file: &Path, line: usize, name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let start: usize = text.lines().take(line - 1).map(|l| l.len() + 1).sum();
+    let at = start + text[start..].find(name)?;
+    let guard = rheo_rust::core_ast::guard_span(&text, at)?;
+    let guard = guard.trim();
+    if guard.starts_with("let ") || guard.contains(" = ") || guard.starts_with("match ") {
+        return None;
+    }
+    Some(guard.to_string())
+}
+
+#[test]
+#[ignore = "corpus census: run with --ignored --nocapture"]
+fn dispatch_pairs() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let drift = report(&root);
+    let graph = operation_graph(&drift, &root, &[]);
+    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let (mut with_arms, mut with_guard, mut composed, mut synthesized, mut readback) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    for node in &graph.operations {
+        if node.name.is_empty() {
+            continue;
+        }
+        let file = PathBuf::from(&node.file);
+        let text = texts
+            .entry(file.clone())
+            .or_insert_with(|| std::fs::read_to_string(&file).unwrap_or_default())
+            .clone();
+        let Some(slice) = rheo_reason::code_source::function_slice(&text, &node.name) else {
+            continue;
+        };
+        let Ok(sentence) = rheo_rust::code_prose::explain_function(slice) else {
+            continue;
+        };
+        let Some((then, otherwise)) = arms_of(&sentence) else {
+            continue;
+        };
+        with_arms += 1;
+        let Some(caller) = node.callers.first() else {
+            continue;
+        };
+        let Some((cfile, cline)) = caller.cite.rsplit_once(':') else {
+            continue;
+        };
+        let Ok(line) = cline.parse::<usize>() else {
+            continue;
+        };
+        let Some(guard) = guard_at(Path::new(cfile), line, &node.name) else {
+            continue;
+        };
+        with_guard += 1;
+        let composed_sentence =
+            format!("`{}` returns `{then}` when `{guard}`; otherwise `{otherwise}`.", node.name);
+        let Ok(spec) = rheo_reason::spec::project_prose("composed", &composed_sentence) else {
+            continue;
+        };
+        composed += 1;
+        let signature = rheo_reason::adapter::declared_signature(slice);
+        let Ok(made) = rheo_rust::spec_rust::synth_with(&spec, signature.as_deref()) else {
+            continue;
+        };
+        synthesized += 1;
+        let Ok(back) = rheo_rust::code_prose::explain_function(&made.source) else {
+            continue;
+        };
+        let Ok(back_spec) = rheo_reason::spec::project_prose("back", &back) else {
+            continue;
+        };
+        if back.trim() == composed_sentence.trim() {
+            readback += 1;
+            continue;
+        }
+        let forward = rheo_reason::core_ir::compare_laws(
+            &rheo_reason::core_ir::laws_from_spec(&spec),
+            &rheo_reason::core_ir::laws_from_spec(&back_spec),
+            &|_: &str| false,
+        );
+        if matches!(forward, rheo_reason::core_ir::ClaimComparison::Supported) {
+            readback += 1;
+        }
+    }
+    eprintln!(
+        "DISPATCH-TOTAL with_arms={with_arms} with_guard={with_guard} composed={composed} synthesized={synthesized} readback={readback}"
+    );
+    assert!(with_arms > 0, "expected two-arm bodies");
+}
