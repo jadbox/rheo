@@ -3935,3 +3935,92 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod normal_form_census {
+    use super::*;
+
+    /// P8.00 measurement (nothing wired): does the chain's shared normal
+    /// key (articles dropped, plurals singularised) lift fragment doc/body
+    /// alignment? Every candidate doc's extracted condition is compared
+    /// with its body's returned predicate as written and normalised.
+    #[test]
+    #[ignore = "corpus census: run with --ignored --nocapture"]
+    fn normal_form_alignment_census() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("crates");
+        let report = report(&root);
+        let Some(forms) = verb_forms() else {
+            panic!("lexicon required for census");
+        };
+        let is_verb = |word: &str| forms.contains(word);
+        let normalise = |text: &str| {
+            text.split_whitespace()
+                .map(rheo_read::chain::key)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        let (mut tried, mut raw_agree, mut normal_agree, mut gained) = (0usize, 0usize, 0usize, 0usize);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for doc in report.candidate_docs() {
+            if !seen.insert(doc.cite.clone()) {
+                continue;
+            }
+            let Some((file_part, line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file_part.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(file_part.trim_start_matches("./crates/")));
+            let text = texts
+                .entry(resolved.clone())
+                .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default())
+                .clone();
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+            else {
+                continue;
+            };
+            let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(&text, &located.name)
+            else {
+                continue;
+            };
+            let flat = located.doc.replace('\n', " ");
+            let Some(condition) = spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
+            else {
+                continue;
+            };
+            tried += 1;
+            let agree = |left: &str, right: &str| {
+                matches!(
+                    rheo_reason::contract::compare_predicates(left, right, &is_verb),
+                    rheo_reason::contract::PredicateComparison::Agree
+                )
+            };
+            let raw = agree(&condition, &body_pred);
+            let normal = agree(&normalise(&condition), &normalise(&body_pred));
+            raw_agree += raw as usize;
+            normal_agree += normal as usize;
+            if normal && !raw {
+                gained += 1;
+                eprintln!(
+                    "NORMGAIN {} fn={} cond={condition:?} body={body_pred:?}",
+                    doc.cite, located.name
+                );
+            }
+        }
+        eprintln!(
+            "NORM-TOTAL tried={tried} raw_agree={raw_agree} normal_agree={normal_agree} gained={gained}"
+        );
+        assert!(tried > 0, "expected candidate conditions");
+    }
+}

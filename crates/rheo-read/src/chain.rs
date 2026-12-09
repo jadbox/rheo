@@ -109,7 +109,7 @@ pub fn facts_from_graph(graph: &crate::graph::GraphReport) -> Vec<Definition> {
 /// dropped, and a plural `-s` singularised. The graph front-end already
 /// strips articles and lemmatises while text does not, so the law compares
 /// keys — the cited sentence keeps its own spelling.
-fn key(term: &str) -> String {
+pub fn key(term: &str) -> String {
     let mut text = term.trim().to_ascii_lowercase();
     loop {
         let stripped = ["a ", "an ", "the ", "every ", "each ", "all ", "some ", "no ", "any ", "this ", "that "]
