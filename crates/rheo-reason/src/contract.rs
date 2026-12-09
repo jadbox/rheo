@@ -798,11 +798,7 @@ fn partial_difference(doc: &Pred, body: &Pred) -> Option<String> {
 fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     // Prefer the LAST definition of the name (a helper may share it);
     // fall back to the first when there is only one.
-    let needle = format!("fn {name}");
-    let at = source.rfind(&needle).unwrap_or_else(|| source.find(&needle).unwrap_or(usize::MAX));
-    if at == usize::MAX {
-        return None;
-    }
+    let at = definition_offset(source, name)?;
     let open = at + source[at..].find('{')?;
     let close = matching_brace_ignoring_comments(source, open)?;
     let body = &source[open + 1..close];
@@ -1089,6 +1085,7 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             let bound = rest
                 .split_whitespace()
                 .map(condition_identifier)
+                .map(|word| word.trim_end_matches('.').to_string())
                 .rev()
                 .find(|word| !word.is_empty())
                 .unwrap_or_default();
@@ -2970,8 +2967,7 @@ fn delegated_doc(doc: &str) -> Option<()> {
 }
 
 fn fn_signature_and_body(source: &str, name: &str) -> Option<(String, String)> {
-    let needle = format!("fn {name}");
-    let at = source.rfind(&needle)?;
+    let at = definition_offset(source, name)?;
     let open = at + source[at..].find('{')?;
     let close = matching_brace_ignoring_comments(source, open)?;
     Some((
@@ -3090,8 +3086,7 @@ pub fn derived_contract_cause(
     source: &str,
     name: &str,
 ) -> Result<DerivedContract, &'static str> {
-    let needle = format!("fn {name}");
-    let Some(at) = source.rfind(&needle) else {
+    let Some(at) = definition_offset(source, name) else {
         return Err("not_found");
     };
     let Some(open) = source[at..].find('{').map(|offset| at + offset) else {
@@ -3172,6 +3167,23 @@ pub fn derived_contract_cause(
     Err("no_readable_guard")
 }
 
+
+/// The offset of the **last** definition of `name` in `source`. The name must
+/// end there (`fn at_least_five(`), so a longer name that starts with it
+/// (`fn at_least_five_is_tested`) is a different function — a prefix is not
+/// the name.
+fn definition_offset(source: &str, name: &str) -> Option<usize> {
+    let needle = format!("fn {name}");
+    let mut found = None;
+    for (at, _) in source.match_indices(&needle) {
+        let after = &source[at + needle.len()..];
+        let next = after.chars().next();
+        if matches!(next, Some('(' | '<') | None) || next.is_some_and(|ch| ch.is_whitespace()) {
+            found = Some(at);
+        }
+    }
+    found
+}
 
 /// Is the doc's fenced condition a verbatim echo of the body's expression? A
 /// proof where the two sides are the same text is a tautology, not a judgment:
