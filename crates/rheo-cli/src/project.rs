@@ -759,12 +759,25 @@ fn report(dir: &Path) -> Result<(), String> {
         }
     }
     // The symbolic embedding: the law set this run was judged by, pinned by
-    // digest. Read-only, offline-built; there is no runtime memory (0205).
-    let pack = rheo_reason::law_pack::LawPack::builtin();
+    // digest. Read-only and offline-built; there is no runtime memory (0205).
+    // Reach is the corpus's own measurement — a law the corpus never exercises
+    // stays 0, which the line says rather than hides.
+    let unfolded = contract_report
+        .proofs
+        .iter()
+        .filter(|proof| proof.body.contains("(unfolded"))
+        .count();
+    let pack = rheo_reason::law_pack::LawPack::with_reach(&[
+        ("panic-fragment", contract_report.proofs.len()),
+        ("callee-unfolding", unfolded),
+    ])
+    .unwrap_or_else(|_| rheo_reason::law_pack::LawPack::builtin());
+    let unmeasured = pack.laws.iter().filter(|law| law.reach == 0).count();
     println!(
-        "law pack: {} laws, digest {:016x}",
+        "law pack: {} laws, digest {:016x} (panic-fragment={}, callee-unfolding={unfolded}, unmeasured={unmeasured})",
         pack.laws.len(),
-        pack.digest()
+        pack.digest(),
+        contract_report.proofs.len()
     );
     let arch = crate::arch::findings(dir);
     // P7.4 self-fold queue: the ranked candidates for hyper-optimizing this
