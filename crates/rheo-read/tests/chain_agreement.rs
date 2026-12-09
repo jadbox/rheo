@@ -54,12 +54,34 @@ fn the_two_chain_projections_agree_on_every_corpus_chain() {
             agree += 1;
         }
     }
+    // The compact front-end: facts taken from the graph's own admitted
+    // copula claims, so one derivation feeds both projections.
+    let graph_facts = rheo_read::chain::facts_from_graph(&graph);
+    let mut graph_agree = 0usize;
+    for entailment in &chains {
+        let parts: Vec<&str> = entailment.witness.split(" and ").collect();
+        if parts.len() != 2 {
+            continue;
+        }
+        let (Some(first), Some(second)) = (pair(parts[0]), pair(parts[1])) else {
+            continue;
+        };
+        if rheo_read::chain::definitional_chain(&graph_facts, &first.0, &second.1).is_some() {
+            graph_agree += 1;
+        }
+    }
     eprintln!(
-        "AGREE graph_chains={} parsed={parsed} agree={agree} facts={}",
+        "AGREE graph_chains={} parsed={parsed} agree={agree} facts={} graph_facts={} graph_agree={graph_agree}",
         chains.len(),
-        facts.len()
+        facts.len(),
+        graph_facts.len()
     );
     assert!(!chains.is_empty(), "expected the chain corpus");
     assert_eq!(parsed, chains.len(), "every graph chain parses for the check");
     assert_eq!(agree, chains.len(), "one law: both projections agree");
+    assert_eq!(
+        graph_agree,
+        chains.len(),
+        "the graph's own facts feed the same law to every chain"
+    );
 }

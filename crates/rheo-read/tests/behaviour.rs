@@ -350,3 +350,53 @@ fn compact_profiles_its_phases_only_under_the_variable() {
         "without the variable no phase is reported:\n{quiet}"
     );
 }
+
+/// Claim: `--modality-check` extracts modal sentences from a specification
+/// and checks them (counts modals, mapped, refused, violations). Mutant
+/// (negation): a specification with no modal reports zero modals.
+#[test]
+fn modality_check_counts_modals_and_a_plain_spec_reports_none() {
+    let (spec, cache, dir) = fixture("modality", "The valve must close.\nThe pump should start.\n");
+    let root = dir.join("root");
+    std::fs::create_dir_all(root.join("src")).expect("root");
+    std::fs::write(root.join("src/lib.rs"), "pub fn close() {}\n").expect("lib");
+    let verbnet = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
+    let mut command = reader();
+    command
+        .arg("--modality-check")
+        .arg("--spec")
+        .arg(&spec)
+        .arg("--root")
+        .arg(&root)
+        .arg("--wordnet")
+        .arg(wordnet())
+        .arg("--verbnet")
+        .arg(verbnet);
+    let (success, out) = run(command, &cache);
+    assert!(success, "modality-check succeeds:\n{out}");
+    assert!(out.contains("2 modals"), "two modals extracted:\n{out}");
+    assert!(out.contains("0 violations"), "{out}");
+    // Mutant: no modal in the specification.
+    let (plain, cache2, dir2) = fixture("modality-plain", "The tank is full.\n");
+    let root2 = dir2.join("root");
+    std::fs::create_dir_all(root2.join("src")).expect("root");
+    std::fs::write(root2.join("src/lib.rs"), "pub fn full() {}\n").expect("lib");
+    let mut command = reader();
+    command
+        .arg("--modality-check")
+        .arg("--spec")
+        .arg(&plain)
+        .arg("--root")
+        .arg(&root2)
+        .arg("--wordnet")
+        .arg(wordnet())
+        .arg("--verbnet")
+        .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3"));
+    let (_, plain_out) = run(command, &cache2);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&dir2).ok();
+    assert!(
+        plain_out.contains("0 modals"),
+        "a plain specification has no modal:\n{plain_out}"
+    );
+}

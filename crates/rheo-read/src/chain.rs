@@ -64,6 +64,61 @@ pub fn facts_from_text(document: &str) -> Vec<Definition> {
     facts
 }
 
+/// The graph's admitted copula claims as chain facts: the compact
+/// projection's front-end. Every `state`/`definition`/`property` claim whose
+/// subject and object are words becomes one fact, so the same `Chain` law
+/// below answers from the ledger exactly as it does from text.
+pub fn facts_from_graph(graph: &crate::graph::GraphReport) -> Vec<Definition> {
+    let flat = |text: &str| {
+        text.trim()
+            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
+            .to_ascii_lowercase()
+    };
+    let mut facts = Vec::new();
+    for claim in &graph.claims {
+        if claim.status != "admitted" {
+            continue;
+        }
+        let (subject, object) = (flat(&claim.subject), flat(&claim.object));
+        if subject.is_empty() || object.is_empty() || object.contains(" not ") {
+            continue;
+        }
+        if claim.verb != "is" && claim.verb != "are" {
+            continue;
+        }
+        facts.push(Definition {
+            subject,
+            object,
+            page: claim.page,
+            sentence: claim.sentence.clone(),
+        });
+    }
+    facts
+}
+
+/// The comparison key for a class term: lowercase, articles/quantifiers
+/// dropped, and a plural `-s` singularised. The graph front-end already
+/// strips articles and lemmatises while text does not, so the law compares
+/// keys — the cited sentence keeps its own spelling.
+fn key(term: &str) -> String {
+    let mut text = term.trim().to_ascii_lowercase();
+    loop {
+        let stripped = ["a ", "an ", "the ", "every ", "each ", "all ", "some ", "no ", "any ", "this ", "that "]
+            .iter()
+            .find_map(|prefix| text.strip_prefix(prefix));
+        match stripped {
+            Some(rest) => text = rest.trim_start().to_string(),
+            None => break,
+        }
+    }
+    if text.ends_with("ies") && text.len() > 4 {
+        text = format!("{}y", &text[..text.len() - 3]);
+    } else if text.ends_with('s') && !text.ends_with("ss") && text.len() > 3 {
+        text.truncate(text.len() - 1);
+    }
+    text
+}
+
 /// Entail `subject is predicate` through a stated middle. A missing middle
 /// link, a different subject, or a different predicate refuses (`None`).
 pub fn definitional_chain(
@@ -71,16 +126,22 @@ pub fn definitional_chain(
     subject: &str,
     predicate: &str,
 ) -> Option<Chain> {
+    let subject = key(subject);
+    let predicate = key(predicate);
     let find = |from: &str, to: &str| {
         definitions
             .iter()
-            .find(|definition| definition.subject == from && definition.object == to)
+            .find(|definition| key(&definition.subject) == from && key(&definition.object) == to)
     };
     for definition in definitions {
-        let middle = &definition.object;
-        if let (Some(first), Some(second)) = (find(subject, middle), find(middle, predicate)) {
+        let middle_key = key(&definition.object);
+        if let (Some(first), Some(second)) =
+            (find(&subject, &middle_key), find(&middle_key, &predicate))
+        {
             return Some(Chain {
-                middle: middle.clone(),
+                // The display term keeps the premise's own spelling; only
+                // the comparison above uses the normal key.
+                middle: definition.object.clone(),
                 first: first.clone(),
                 second: second.clone(),
             });
@@ -107,8 +168,17 @@ mod tests {
         let facts = vec![definition("a widget", "a gadget", 1), definition("a gadget", "a device", 2)];
         let chain = definitional_chain(&facts, "a widget", "a device").expect("chain");
         assert_eq!(chain.middle, "a gadget");
+        assert_eq!(chain.first.sentence, "a widget is a gadget.");
         assert_eq!(chain.first.page, 1);
         assert_eq!(chain.second.page, 2);
+    }
+
+    #[test]
+    fn articles_and_plurals_share_one_key() {
+        let facts = vec![definition("a dog", "a mammal", 1), definition("mammals", "animals", 2)];
+        let chain = definitional_chain(&facts, "dogs", "animal").expect("articles and plurals agree");
+        assert_eq!(chain.middle, "a mammal");
+        assert!(definitional_chain(&facts, "a cat", "an animal").is_none());
     }
 
     #[test]
