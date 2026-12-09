@@ -3106,6 +3106,10 @@ pub fn derived_contract_cause(
         if kind == "result" {
             return Err("result_reader_missing");
         }
+        // A dispatch is not a condition: a `match` tail selects among arms.
+        if condition.trim_start().starts_with("match ") || condition.contains("=>") {
+            return Err("match_body");
+        }
         // The conjunction must *start* as a negated guard; `Some(format!("…"))`
         // also contains `!(` (the macro), which is a value, not a condition.
         let guard_form = condition.starts_with("!(")

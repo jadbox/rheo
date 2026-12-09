@@ -2338,6 +2338,98 @@ pub fn apply_derived_doc(file: &Path) -> Result<Vec<String>, String> {
     Ok(additions.into_iter().map(|(_, name, _)| name).collect())
 }
 
+/// The cause-to-operator table: which named failure a repair can answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairKind {
+    /// The body states a contract and the doc states none: write it.
+    DerivedDoc,
+    /// The doc states a contract that the body does not meet: repair the
+    /// side the evidence names (the comment), through the drift writer.
+    DocSide,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct HealReport {
+    pub repaired: Vec<(String, RepairKind)>,
+    /// A doc-side candidate the preview did not attempt; the writer may still
+    /// refuse it, so it is never counted as repaired before the write.
+    pub candidates: Vec<String>,
+    pub refused: Vec<(String, String)>,
+}
+
+/// Heal a file from its own named failures. Each operation is accepted only
+/// when re-reading shows the doc decides against the body; an operator that
+/// cannot resolve its cause is refused by name. `apply = false` is a preview.
+pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
+    let original = std::fs::read_to_string(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut report = HealReport::default();
+    let mut derived_lines: Vec<(usize, String, String)> = Vec::new();
+    for located in rheo_read::contracts::located_in(path, &original) {
+        let Some(contract) = rheo_reason::contract::derived_contract(&original, &located.name)
+        else {
+            report.refused.push((
+                located.name.clone(),
+                "no_operator: the body states no readable contract".to_string(),
+            ));
+            continue;
+        };
+        let sentence = rheo_reason::contract::derived_sentence(&contract);
+        if !rheo_reason::contract::has_return_cue(&located.doc) {
+            if !rheo_reason::contract::has_judgeable_return_predicate(&sentence) {
+                report.refused.push((
+                    located.name.clone(),
+                    "no_operator: the derived sentence is outside the checker".to_string(),
+                ));
+                continue;
+            }
+            let line_no = located
+                .fn_cite
+                .rsplit_once(':')
+                .and_then(|(_, line)| line.parse::<usize>().ok())
+                .unwrap_or(1);
+            derived_lines.push((line_no.saturating_sub(1), located.name.clone(), sentence));
+            report.repaired.push((located.name.clone(), RepairKind::DerivedDoc));
+            continue;
+        }
+        match rheo_reason::contract::doc_matches_derived(&located.doc, &original, &located.name) {
+            Some(true) => {
+                report.refused.push((
+                    located.name.clone(),
+                    "no_operator: the doc already agrees with the body".to_string(),
+                ));
+            }
+            Some(false) => {
+                // The doc disagrees: the drift writer rewrites the comment to
+                // the body's own law. It refuses when there is no drifting
+                // sentence, and the refusal is the report.
+                if apply {
+                    match apply_code_fix(path, &located.name) {
+                        Ok(_) => report.repaired.push((located.name.clone(), RepairKind::DocSide)),
+                        Err(reason) => {
+                            report.refused.push((located.name.clone(), reason));
+                        }
+                    }
+                } else {
+                    report.candidates.push(located.name.clone());
+                }
+            }
+            None => {
+                report.refused.push((
+                    located.name.clone(),
+                    "no_operator: the doc states no comparable fact".to_string(),
+                ));
+            }
+        }
+    }
+    if apply && !derived_lines.is_empty() {
+        let updated = insert_doc_lines(&original, &derived_lines);
+        std::fs::write(path, updated)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(report)
+}
+
 /// Apply the derived sentence to every file under `dir` (a crate root). The
 /// caller gates the crate's suite and owns the backup (git). Returns
 /// `(file, functions)` for each file that changed.
@@ -2939,6 +3031,32 @@ mod tests {
 
     #[test]
     #[test]
+    #[ignore = "corpus heal: set RHEO_HEAL_DIR"]
+    fn the_repair_queue_over_a_tree() {
+        let Ok(dir) = std::env::var("RHEO_HEAL_DIR") else {
+            eprintln!("skip: no RHEO_HEAL_DIR");
+            return;
+        };
+        let mut repaired = 0usize;
+        let mut candidates = 0usize;
+        let mut refused: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for file in rheo_read::contracts::rust_files(Path::new(&dir)) {
+            let apply = std::env::var_os("RHEO_HEAL_APPLY").is_some();
+            let Ok(report) = heal_file(&file, apply) else {
+                continue;
+            };
+            repaired += report.repaired.len();
+            candidates += report.candidates.len();
+            for (_, reason) in report.refused {
+                let class = reason.split(':').next().unwrap_or("other").to_string();
+                *refused.entry(class).or_default() += 1;
+            }
+        }
+        eprintln!("HEAL repaired={repaired} candidates={candidates} refused={refused:?}");
+    }
+
+    #[test]
     #[ignore = "corpus apply: set RHEO_DOC_APPLY_DIR"]
     fn derived_doc_apply_for_a_tree() {
         let Ok(dir) = std::env::var("RHEO_DOC_APPLY_DIR") else {
@@ -2980,6 +3098,53 @@ mod tests {
             Ok(diff) => eprintln!("{diff}"),
             Err(reason) => eprintln!("preview refused: {reason}"),
         }
+    }
+
+    #[test]
+    fn the_repair_queue_heals_a_missing_contract_and_refuses_a_mutant() {
+        let dir = std::env::temp_dir().join(format!("rheo-heal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp");
+        // A body that states a readable contract and a doc that states none.
+        let good = dir.join("good.rs");
+        std::fs::write(
+            &good,
+            "/// Counts numbers.\npub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n",
+        )
+        .unwrap();
+        let preview = heal_file(&good, false).expect("preview");
+        assert_eq!(preview.repaired.len(), 1, "{preview:?}");
+        assert_eq!(preview.repaired[0].1, RepairKind::DerivedDoc);
+        assert_eq!(
+            std::fs::read_to_string(&good).unwrap(),
+            "/// Counts numbers.\npub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n",
+            "a preview writes nothing"
+        );
+        let applied = heal_file(&good, true).expect("apply");
+        assert_eq!(applied.repaired.len(), 1, "{applied:?}");
+        let text = std::fs::read_to_string(&good).unwrap();
+        let doc = &rheo_read::contracts::located_in(&good, &text)[0].doc;
+        assert_eq!(
+            rheo_reason::contract::doc_matches_derived(doc, &text, "looks_like"),
+            Some(true),
+            "the cause is gone only when the doc decides"
+        );
+
+        // Mutant: a loop body states no readable contract, so no operator.
+        let mutant = dir.join("mutant.rs");
+        std::fs::write(
+            &mutant,
+            "/// Counts numbers.\npub fn looks_like(flag: u8) -> bool {\n    match flag {\n        0 => true,\n        _ => false,\n    }\n}\n",
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(&mutant).unwrap();
+        let report = heal_file(&mutant, true).expect("mutant");
+        assert!(report.repaired.is_empty(), "{report:?}");
+        assert!(
+            report.refused.iter().any(|(_, reason)| reason.contains("no_operator")),
+            "{report:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&mutant).unwrap(), before, "a mutant is untouched");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
