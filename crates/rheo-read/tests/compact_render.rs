@@ -1836,6 +1836,33 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
     assert!(rendered.contains("The door is open."));
     assert!(rendered.contains("The window is shut."));
     assert_eq!(cut.retained.len(), 0);
+    // Every dropped sentence names its law, and the licences partition the
+    // dropped set: a class with no licence would be a silent removal.
+    assert!(cut.dropped > 0, "the fixture cuts something");
+    assert_eq!(
+        cut.licences.iter().map(|licence| licence.dropped).sum::<usize>(),
+        cut.dropped,
+        "licences partition the dropped sentences"
+    );
+    for licence in &cut.licences {
+        assert!(
+            rheo_reason::license::CutLaw::ALL
+                .iter()
+                .any(|law| law.name() == licence.law),
+            "{} is a declared cut law",
+            licence.law
+        );
+        assert!(!licence.obligations.is_empty());
+        for obligation in licence.obligations {
+            assert!(rheo_reason::license::is_declared(obligation));
+        }
+    }
+    assert!(
+        cut.licences
+            .iter()
+            .any(|licence| licence.law.starts_with("layout-")),
+        "the noun phrase is cut under a layout law"
+    );
 }
 
 /// A stated syllogism in one sentence (`A is B, B is C, therefore A is C`)
@@ -1903,6 +1930,8 @@ fn the_gold_corpus_span_cut_is_sound_and_near_the_ceiling() {
     let mut sum = 0u64;
     let mut min = u32::MAX;
     let mut max = 0u32;
+    let mut licences: std::collections::BTreeMap<(&'static str, &'static str), (usize, usize)> =
+        Default::default();
     for entry in fs::read_dir(gold_dir()).expect("gold dir") {
         let path = entry.expect("entry").path();
         if !path
@@ -1926,6 +1955,17 @@ fn the_gold_corpus_span_cut_is_sound_and_near_the_ceiling() {
         let cut = report.span_cut.expect("span cut requested");
         assert!(cut.sound, "{}: {:?}", path.display(), cut.refusal);
         assert!(cut.diffs.is_empty(), "{}: {:?}", path.display(), cut.diffs);
+        assert_eq!(
+            cut.licences.iter().map(|licence| licence.dropped).sum::<usize>(),
+            cut.dropped,
+            "{}: licences partition the dropped sentences",
+            path.display()
+        );
+        for licence in &cut.licences {
+            let entry = licences.entry((licence.law, licence.cause)).or_default();
+            entry.0 += licence.dropped;
+            entry.1 += licence.chars;
+        }
         docs += 1;
         sum += u64::from(cut.reduction_bps);
         min = min.min(cut.reduction_bps);
@@ -1934,6 +1974,12 @@ fn the_gold_corpus_span_cut_is_sound_and_near_the_ceiling() {
     assert_eq!(docs, 40, "the gold corpus has 40 documents");
     let mean = sum / docs as u64;
     eprintln!("span-cut: {docs} sound, mean {mean} bps, min {min}, max {max}");
+    let quoted: usize = licences.values().map(|(dropped, _)| dropped).sum();
+    let chars: usize = licences.values().map(|(_, chars)| chars).sum();
+    eprintln!("span-cut licences: {quoted} dropped / {chars} chars by law");
+    for ((law, cause), (dropped, chars)) in &licences {
+        eprintln!("  {law} / {cause}: {dropped} sentence(s), {chars} chars");
+    }
     assert!(
         mean >= 850,
         "the span cut mean is {mean} bps, below the 8.5% floor"

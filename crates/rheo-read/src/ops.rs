@@ -1802,6 +1802,32 @@ pub struct SpanRetained {
     pub sentence: String,
 }
 
+/// A licence sample is a citation pointer, not a paragraph: collapse layout
+/// and stop at 80 characters.
+fn clean_sample(sentence: &str) -> String {
+    let collapsed: String = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= 80 {
+        return collapsed;
+    }
+    let cut: String = collapsed.chars().take(79).collect();
+    format!("{cut}…")
+}
+
+/// One licensed class of removal: the cut law, the obligations the compaction
+/// verifier discharged, and the count with one cited sample. The counts
+/// partition the dropped sentences, so a class with no law is a visible hole in
+/// the receipt rather than a silent removal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutLicence {
+    pub law: &'static str,
+    pub cause: &'static str,
+    pub obligations: &'static [&'static str],
+    pub dropped: usize,
+    pub chars: usize,
+    pub sample_page: usize,
+    pub sample: String,
+}
+
 /// The span-cut condensation: source bytes minus the verified cuts. It keeps
 /// every candidate; only unparsed/scaffolding/duplicate spans are cut, and a
 /// sentence named by the claim/event/number diff is restored.
@@ -1815,6 +1841,10 @@ pub struct SpanCondensation {
     pub sound: bool,
     pub iterations: usize,
     pub retained: Vec<SpanRetained>,
+    /// Every dropped class with its law, obligations, count, and one citation.
+    pub licences: Vec<CutLicence>,
+    /// Sentences the render drops; the licences must sum to this.
+    pub dropped: usize,
     /// The residual ledger diff when the cut is unsound, prefixed by kind.
     pub diffs: Vec<String>,
     pub refusal: Option<String>,
@@ -2163,6 +2193,15 @@ impl CompactReport {
                 "reduction_percent": s.reduction_bps as f64 / 100.0,
                 "iterations": s.iterations,
                 "retained": s.retained.iter().map(|r| json!({"cause": r.cause, "sentence": r.sentence})).collect::<Vec<_>>(),
+                "licences": s.licences.iter().map(|l| json!({
+                    "law": l.law,
+                    "cause": l.cause,
+                    "obligations": l.obligations,
+                    "dropped": l.dropped,
+                    "chars": l.chars,
+                    "sample_page": l.sample_page,
+                    "sample": l.sample,
+                })).collect::<Vec<_>>(),
                 "diffs": s.diffs,
                 "refusal": s.refusal,
                 "text": s.text,
@@ -2348,6 +2387,18 @@ impl CompactReport {
                 span_cut.sound,
                 span_cut.retained.len()
             ));
+            for licence in &span_cut.licences {
+                out.push_str(&format!(
+                    "  licence {} / {} [{}]: {} sentence(s), {} chars, p{}, {}\n",
+                    licence.law,
+                    licence.cause,
+                    licence.obligations.join(" & "),
+                    licence.dropped,
+                    licence.chars,
+                    licence.sample_page,
+                    licence.sample
+                ));
+            }
             if let Some(refusal) = &span_cut.refusal {
                 out.push_str(&format!("  {refusal}\n"));
             }
@@ -5860,6 +5911,68 @@ fn compact_prose_inner(
                 retained.len()
             ))
         };
+        // Every dropped sentence names its law. The counts partition the
+        // dropped set, so a class with no licence is a hole in the receipt.
+        let cause_law = |cause: CoverageCause| match cause {
+            CoverageCause::Code => rheo_reason::license::CutLaw::LayoutCode,
+            CoverageCause::PageFurniture => rheo_reason::license::CutLaw::LayoutFurniture,
+            CoverageCause::NoVerb
+            | CoverageCause::NoTerminal
+            | CoverageCause::NotDeclarative => rheo_reason::license::CutLaw::LayoutNonClaim,
+            _ => rheo_reason::license::CutLaw::LayoutOther,
+        };
+        let mut licences: Vec<(&'static str, &'static str, usize, usize, usize, String)> =
+            Vec::new();
+        let mut dropped_sentences = 0usize;
+        for (index, sentence) in sentences.iter().enumerate() {
+            let (law, cause) = if cut[index] {
+                let cause = sentence.cause.unwrap_or(CoverageCause::Other);
+                (cause_law(cause), cause.label())
+            } else {
+                match sentence.class {
+                    SentenceClass::Scaffolding => (rheo_reason::license::CutLaw::Scaffolding, "scaffolding"),
+                    SentenceClass::Duplicate => (rheo_reason::license::CutLaw::Duplicate, "duplicate"),
+                    SentenceClass::Entailed => (rheo_reason::license::CutLaw::Entailed, "entailed"),
+                    _ => continue,
+                }
+            };
+            let chars = sentence.sentence.chars().count();
+            dropped_sentences += 1;
+            match licences
+                .iter_mut()
+                .find(|(name, cited, ..)| *name == law.name() && *cited == cause)
+            {
+                Some(entry) => {
+                    entry.2 += 1;
+                    entry.3 += chars;
+                }
+                None => licences.push((
+                    law.name(),
+                    cause,
+                    1,
+                    chars,
+                    sentence.page,
+                    sentence.sentence.clone(),
+                )),
+            }
+        }
+        licences.sort_by_key(|(law, cause, ..)| (*law, *cause));
+        let licences: Vec<CutLicence> = licences
+            .into_iter()
+            .map(|(law, cause, dropped, chars, sample_page, sample)| CutLicence {
+                law,
+                cause,
+                obligations: rheo_reason::license::CutLaw::ALL
+                    .iter()
+                    .find(|candidate| candidate.name() == law)
+                    .map(|candidate| candidate.obligations())
+                    .unwrap_or(&[]),
+                dropped,
+                chars,
+                sample_page,
+                sample: clean_sample(&sample),
+            })
+            .collect();
         SpanCondensation {
             text: check.sound.then_some(text),
             before_chars,
@@ -5868,6 +5981,8 @@ fn compact_prose_inner(
             sound: check.sound,
             iterations,
             retained,
+            licences,
+            dropped: dropped_sentences,
             diffs: check
                 .claim_diff
                 .iter()
