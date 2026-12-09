@@ -304,14 +304,15 @@ pub fn reply_with_plugins(
             .split_whitespace()
             .last()
             .is_some_and(|word| matches!(word, "this" | "that" | "it"));
+    let bundle = crate::chain::FactBundle::from_graph(graph, document);
     let reply_result = match shape {
-        Shape::YesNo => match copula_contrast(&text, &lower, document) {
+        Shape::YesNo => match copula_contrast(&text, &lower, document, Some(&bundle)) {
             Some(reply) => Ok(reply),
             None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
                 Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => Ok(
                     does_counter_fold(question, &lower, document)
-                        .or_else(|| possession_chain(question, &lower, document))
-                        .or_else(|| negative_chain(question, document))
+                        .or_else(|| possession_chain(question, &lower, document, Some(&bundle)))
+                        .or_else(|| negative_chain(question, document, Some(&bundle)))
                         .unwrap_or(reply),
                 ),
                 other => other,
@@ -2821,7 +2822,12 @@ fn copula_terms(lower: &str) -> Option<Vec<String>> {
 /// deny it, or only contrast X and Y. The subject/predicate boundary is
 /// resolved by attestation, longest subject first, so a compound predicate
 /// (`general and necessary`) is one slot.
-fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
+fn copula_contrast(
+    question: &str,
+    lower: &str,
+    document: Option<&str>,
+    bundle: Option<&crate::chain::FactBundle>,
+) -> Option<Reply> {
     let words = copula_terms(lower)?;
     let document = document?;
     // A noun phrase cannot end in a function word: `the table the` is not a
@@ -2999,11 +3005,10 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
         // proof sentences are cited in the note below via `premise_page`
         // plus the rule page already carried by `conditional`.
         if asserted.is_none() {
-            let definitions = crate::chain::facts_from_text(document);
-            let possessions = crate::chain::has_facts_from_text(document);
-            let negatives = crate::chain::negatives_from_text(document);
-            let rules = crate::chain::rules_from_text(document);
-            let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+            let closure = match bundle {
+                Some(bundle) => bundle.close(),
+                None => crate::chain::FactBundle::from_text(document).close(),
+            };
             if let Some(fact) = closure.is_facts.iter().find(|fact| {
                 fact.subject == crate::chain::key(subject.as_str())
                     && fact.predicate == crate::chain::key(predicate.as_str())
@@ -3017,7 +3022,10 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     // premises cited. Only when nothing is directly asserted or denied.
     let mut chain: Option<crate::chain::Chain> = None;
     if asserted.is_none() && denied.is_none() {
-        let facts = crate::chain::facts_from_text(document);
+        let facts = match bundle {
+            Some(bundle) => bundle.definitions.clone(),
+            None => crate::chain::facts_from_text(document),
+        };
         for (subject, predicate) in &splits {
             if let Some(found) = crate::chain::definitional_chain(&facts, subject, predicate) {
                 chain = Some(found);
@@ -3029,11 +3037,10 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     // is its special case, so a longer derivation is tried only when the
     // direct chain refuses. The closure's proof carries every hop.
     if chain.is_none() && asserted.is_none() && denied.is_none() {
-        let facts = crate::chain::facts_from_text(document);
-        let possessions = crate::chain::has_facts_from_text(document);
-        let negatives = crate::chain::negatives_from_text(document);
-        let rules = crate::chain::rules_from_text(document);
-        let closure = crate::chain::close(&facts, &possessions, &negatives, &rules);
+        let closure = match bundle {
+            Some(bundle) => bundle.close(),
+            None => crate::chain::FactBundle::from_text(document).close(),
+        };
         for (subject, predicate) in &splits {
             if let Some(fact) = closure.is(subject, predicate).filter(|fact| fact.proof.len() >= 2) {
                 let term = term_label(subject);
@@ -3110,11 +3117,10 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             .first()
             .cloned()
             .unwrap_or_else(|| (String::new(), String::new()));
-        let definitions = crate::chain::facts_from_text(document);
-        let possessions = crate::chain::has_facts_from_text(document);
-        let negatives = crate::chain::negatives_from_text(document);
-        let rules = crate::chain::rules_from_text(document);
-        let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+        let closure = match bundle {
+            Some(bundle) => bundle.close(),
+            None => crate::chain::FactBundle::from_text(document).close(),
+        };
         let derived = closure
             .not_is(&subject, &predicate)
             .filter(|fact| fact.proof.len() >= 2);
@@ -3224,7 +3230,7 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     }
     // The class question was not answered directly: the two inference
     // forms that read a stated premise are tried here, before the refusal.
-    if let Some(reply) = negative_chain(question, Some(document)) {
+    if let Some(reply) = negative_chain(question, Some(document), bundle) {
         return Some(reply);
     }
     let (subject, predicate) = splits
@@ -3275,15 +3281,18 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
 /// Answer a class question negatively by negative inheritance: `A is B`
 /// and `No B are P` entail `No A are P`. The reply cites the definition
 /// and the negative; a missing negative or class refuses.
-fn negative_chain(question: &str, document: Option<&str>) -> Option<Reply> {
+fn negative_chain(
+    question: &str,
+    document: Option<&str>,
+    bundle: Option<&crate::chain::FactBundle>,
+) -> Option<Reply> {
     let document = document?;
     // The question's class split is the copula path's own (`copula_terms`).
     let words = copula_terms(&question.to_ascii_lowercase())?;
-    let definitions = crate::chain::facts_from_text(document);
-    let possessions = crate::chain::has_facts_from_text(document);
-    let negatives = crate::chain::negatives_from_text(document);
-    let rules = crate::chain::rules_from_text(document);
-    let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+    let closure = match bundle {
+        Some(bundle) => bundle.close(),
+        None => crate::chain::FactBundle::from_text(document).close(),
+    };
     for at in (1..words.len()).rev() {
         let subject = words[..at].join(" ");
         let predicate = words[at..].join(" ");
@@ -3329,7 +3338,12 @@ fn negative_chain(question: &str, document: Option<&str>) -> Option<Reply> {
 /// answers `yes` only when `A is B` and `B has P` are both stated, citing
 /// the definition and the possession. A missing class or possession
 /// refuses (falls through to the reader's own answer).
-fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
+fn possession_chain(
+    question: &str,
+    lower: &str,
+    document: Option<&str>,
+    bundle: Option<&crate::chain::FactBundle>,
+) -> Option<Reply> {
     let document = document?;
     let lower = lower.trim().trim_end_matches('?').trim();
     let rest = lower
@@ -3342,11 +3356,10 @@ fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Opti
     if subject.is_empty() || property.is_empty() {
         return None;
     }
-    let definitions = crate::chain::facts_from_text(document);
-    let possessions = crate::chain::has_facts_from_text(document);
-    let negatives = crate::chain::negatives_from_text(document);
-    let rules = crate::chain::rules_from_text(document);
-    let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+    let closure = match bundle {
+        Some(bundle) => bundle.close(),
+        None => crate::chain::FactBundle::from_text(document).close(),
+    };
     let found = closure.has(subject, property)?;
     let term = term_label(subject);
     let rows = found
@@ -8200,6 +8213,7 @@ mod tests {
             "is the implicate order general and necessary?",
             "is the implicate order general and necessary?",
             Some(document),
+            None,
         )
         .expect("a reply");
         let rendered = reply.to_string();
@@ -8229,6 +8243,7 @@ mod tests {
             "is the table the query path?",
             "is the table the query path?",
             Some(document),
+            None,
         )
         .expect("a reply");
         let rendered = reply.to_string();
@@ -8410,6 +8425,7 @@ mod tests {
             "is the implicate order mechanical?",
             "is the implicate order mechanical?",
             Some(document),
+            None,
         )
         .expect("a reply");
         let rendered = reply.to_string();
@@ -8425,6 +8441,7 @@ mod tests {
             "is the droplet classical?",
             "is the droplet classical?",
             Some(document),
+            None,
         );
         if let Some(reply) = reply {
             let rendered = reply.to_string();

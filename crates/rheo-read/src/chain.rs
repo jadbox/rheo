@@ -891,3 +891,54 @@ mod closure_tests {
         assert!(closure.has("a mammal", "a heartbeat").is_none());
     }
 }
+
+/// One fact derivation for a document, whichever front-end supplies the
+/// sentences: the graph's admitted claims when a graph exists, else the
+/// document text. Definitions and possessions come from the graph when
+/// present; negatives and rules are text derivations (the ledger carries
+/// no rule facts), so a bundle is always complete.
+#[derive(Clone, Debug, Default)]
+pub struct FactBundle {
+    pub definitions: Vec<Definition>,
+    pub possessions: Vec<HasFact>,
+    pub negatives: Vec<Negative>,
+    pub rules: Vec<RuleFact>,
+}
+
+impl FactBundle {
+    /// From document text alone (the answer path without a graph).
+    pub fn from_text(document: &str) -> Self {
+        Self {
+            definitions: facts_from_text(document),
+            possessions: has_facts_from_text(document),
+            negatives: negatives_from_text(document),
+            rules: rules_from_text(document),
+        }
+    }
+
+    /// From the compact ledger when one exists, with text rules and
+    /// negatives (the graph states no rule facts of its own).
+    pub fn from_graph(graph: &crate::graph::GraphReport, document: Option<&str>) -> Self {
+        let mut bundle = Self {
+            definitions: facts_from_graph(graph),
+            possessions: possessions_from_graph(graph),
+            negatives: Vec::new(),
+            rules: Vec::new(),
+        };
+        if let Some(document) = document {
+            bundle.negatives = negatives_from_text(document);
+            bundle.rules = rules_from_text(document);
+        }
+        bundle
+    }
+
+    /// The fixed-point closure over this bundle's facts.
+    pub fn close(&self) -> Closure {
+        close(
+            &self.definitions,
+            &self.possessions,
+            &self.negatives,
+            &self.rules,
+        )
+    }
+}
