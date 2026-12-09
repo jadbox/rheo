@@ -109,6 +109,7 @@ impl BookLaw {
 /// line (`lhs = rhs`, e.g. `F = m * a`, `scalar = a1 * b1 + a2 * b2`,
 /// `profit = revenue - cost`). Refuses prose sentences, comparisons (`==`/`<=`),
 /// constant-only assignments (`x = 5`), and self-referential updates.
+/// Returns the value when `!(rhs_raw.contains('=')) && !(!is_ident(lhs)) && !(!has_op || vars.is_empty() || vars.iter().any(|v| v == lhs))`, or `None` otherwise.
 pub fn extract_equation_law(source_doc: &str, page: usize, line: &str) -> Option<BookLaw> {
     let trimmed = line.trim().trim_end_matches(['.', ',', ';']);
     if trimmed.contains("==")

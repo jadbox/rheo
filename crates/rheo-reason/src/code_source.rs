@@ -507,6 +507,7 @@ fn private_free(source: &str, at: usize) -> bool {
 }
 
 /// The named function's forwarder form, or `None` when it is not one.
+/// Returns the value when `!(name.contains('.') || name == "main") && !(!private_free(source, at)) && !(callee == name) && !(args.len() != params.len() || args.iter().zip(&params).any(|(arg, param)| arg != param))`, or `None` otherwise.
 pub fn forwarder(source: &str, name: &str) -> Option<Forwarder> {
     // `main` is an entry point, not a wrapper: eliding it would leave the
     // program with no entry.

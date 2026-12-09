@@ -1189,6 +1189,7 @@ pub fn identifier(text: &str) -> bool {
 /// longer the writer's law, because a compound update has its own relation and
 /// the sentence carries the operator. It stays for callers that ask what a
 /// source's equivalent compound spelling would be.
+/// Returns the value when `!(left.is_empty() || !crate::block::place(left)) && !(tail.is_empty())`, or `None` otherwise.
 pub fn compound_update(value: &str) -> Option<String> {
     let value = value.trim_end_matches(';').trim();
     let (left, right) = value.split_once(" = ")?;

@@ -1078,6 +1078,7 @@ pub fn sort_then_first_certificate() -> Option<Certificate> {
 /// The site proof: this collection and key, under this site's obligations.
 /// The two terms join only when the obligations hold, and the extraction says
 /// which form the writer emits. A site that does not join has no certificate.
+/// Returns the value when `!(!matches!(&realization.node, CoreNode::App { op, .. } if op == "argmin"))`, or `None` otherwise.
 pub fn sort_then_first_site(collection: &str, key: &str, guards: Guards) -> Option<Certificate> {
     let mut graph = EGraph::new();
     let (first, argmin) = sort_then_first_terms(collection, key);

@@ -97,6 +97,7 @@ const STOP: &[&str] = &[
 ];
 
 /// Parse a retrieval cue into its form and subject words.
+/// Returns the value when `!(GENERATION.iter().any(|cue| lower.contains(cue)))`, or `None` otherwise.
 pub fn request(prompt: &str) -> Option<Request> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_ascii_lowercase();

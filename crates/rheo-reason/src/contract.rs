@@ -595,13 +595,21 @@ fn outside_fences(text: &str) -> String {
     out
 }
 
-const RETURN_TRUE_CUES: [&str; 6] = [
+const RETURN_TRUE_CUES: [&str; 10] = [
     "returns `true` iff",
     "returns `true` if",
     "returns `true` when",
     "returns true iff",
     "returns true if",
     "returns true when",
+    // The derived-contract writer states a presence condition this way for an
+    // Option return. The sentences are the engine's own, so the reader must
+    // read its writer's vocabulary; the comparator is the same
+    // `condition_agrees`.
+    "returns the value when",
+    "returns the value if",
+    "returns `some` when",
+    "returns some when",
 ];
 
 /// Whether a doc states a boolean return predicate in the checker's
@@ -3156,6 +3164,7 @@ pub fn derived_sentence(contract: &DerivedContract) -> String {
 /// when either side states nothing comparable — a refusal, not a verdict. This
 /// is the one comparison law: the same `condition_agrees` the organ uses, with
 /// the body side read from the body rather than from a doc predicate.
+/// Returns the value when `!(facts.methods.is_empty() && facts.compare.is_none() && facts.presence.is_none())`, or `None` otherwise.
 pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> {
     let derived = derived_contract(source, name)?;
     let (rest, _) = return_cue_rest(doc)?;

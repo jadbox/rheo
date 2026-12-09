@@ -696,6 +696,7 @@ fn project_claim_subject_less(
 /// function in a backticked token (in its subject or object); its own render is
 /// the prose side, so the verdict is between what the document said and what
 /// the code declares. `None` when the claim names no function at all.
+/// Returns the value when `!(doc.ret == ReturnKind::Unknown) && !(body_kind == ReturnKind::Unknown) && !(agree)`, or `None` otherwise.
 pub fn compare_claim(spec: &Spec, source: &str) -> Option<rheo_reason::signature::Verdict> {
     let (partial, doc_span) = claim_partial(spec)?;
     Some(rheo_reason::signature::compare_partial(
@@ -727,6 +728,7 @@ pub fn claim_partial(spec: &Spec) -> Option<(rheo_reason::signature::PartialSign
 /// constructs. The declaration names the wrapper; the prose names the payload,
 /// so `Some(1)` is a number, not only an option. A body the scan cannot
 /// classify is a refusal, not a guess.
+/// Returns the value when `!(doc.ret == ReturnKind::Unknown) && !(body_kind == ReturnKind::Unknown) && !(agree)`, or `None` otherwise.
 pub fn compare_claim_body(spec: &Spec, body: &str) -> Option<rheo_reason::signature::Verdict> {
     use rheo_reason::signature::{
         ReturnKind, Verdict, from_doc, kind_from_body, payload_from_body,

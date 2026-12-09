@@ -2059,6 +2059,7 @@ mod span_cue_tests {
 /// A compound update of a place: `t += v` -> `adds `v` to `t``. One clause for
 /// both readers and for an edit prompt written in the older `sets t to t + v`
 /// wording.
+/// Returns the value when `!(!crate::block::place(target))`, or `None` otherwise.
 pub fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<String> {
     if !crate::block::place(target) {
         return None;

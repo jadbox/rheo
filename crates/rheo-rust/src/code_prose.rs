@@ -21,6 +21,7 @@ pub fn core_of(source: &str) -> Result<CoreIR, String> {
 /// value chain, in the source's shape. `None` for any other body; the sentence
 /// law remains the fallback. This is structural — it reads the braces, not a
 /// flat sentence.
+/// Returns the value when `!(value.is_empty() || value.contains(';')) && !(!after[..open].trim().is_empty()) && !(!after[close + 1..].trim().is_empty() || then_value.is_empty()) && !(otherwise.is_empty())`, or `None` otherwise.
 pub fn guard_chain_effects(slice: &str, label: &str) -> Option<Vec<rheo_reason::adapter::Effect>> {
     let (_, body) = function_body(slice).ok()?;
     let (condition, first, tail) = if_block(body)?;

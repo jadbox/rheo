@@ -741,6 +741,7 @@ pub enum AttributionQuestion {
 /// `Who said (that) …?`, `Is it true that …?`, `Is the door locked?` —
 /// the last interrogative sentence of the prompt, auxiliaries removed
 /// into the proposition key.
+/// Returns the value when `!(key.is_empty())`, or `None` otherwise.
 pub fn parse_attribution_question(text: &str) -> Option<AttributionQuestion> {
     let end = text.rfind('?')?;
     let upto = &text[..end];
@@ -1624,6 +1625,7 @@ pub struct RiverQuestion {
 /// Read a farmer/river crossing question. Requires the river, the farmer,
 /// and the wolf/goat/cabbage trio in the text; a compartments phrase selects
 /// the compartments pack.
+/// Returns the value when `!(!lower.contains("river") || !lower.contains("farmer")) && !(!asks)`, or `None` otherwise.
 pub fn parse_river_question(text: &str) -> Option<RiverQuestion> {
     let lower = text.to_lowercase();
     if !lower.contains("river") || !lower.contains("farmer") {

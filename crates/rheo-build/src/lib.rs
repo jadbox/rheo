@@ -382,6 +382,7 @@ enum Revision {
 /// previous request's goal, so the surface never has to guess which phrase to
 /// replace. An explicit `instead of <old>` is a guard: it must match the typed
 /// slot or the revision refuses.
+/// Returns the value when `!(!same_value(&old, &slot))`, or `None` otherwise.
 pub fn apply_followup(previous: &str, followup: &str) -> Option<String> {
     match revision(followup)? {
         Revision::Value {

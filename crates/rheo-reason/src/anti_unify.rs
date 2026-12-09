@@ -370,6 +370,7 @@ pub struct ArmCluster {
 /// set, then require every arm to specialize it. One arm that does not share
 /// the template makes the set heterogeneous, and it refuses (rule 131: a
 /// vacuous abstraction is a distinction destroyed, not a law found).
+/// Returns the value when `!(rest.is_empty())`, or `None` otherwise.
 pub fn cluster_arms(terms: &[CoreIR]) -> Option<ArmCluster> {
     let (first, rest) = terms.split_first()?;
     if rest.is_empty() {

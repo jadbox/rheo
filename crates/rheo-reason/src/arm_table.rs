@@ -110,6 +110,7 @@ pub struct ArmTable {
 /// Enfold sibling arms. The rows must be at least two, have distinct patterns
 /// (a shadowed arm is not a table), and share one `CoreIR` template. A
 /// heterogeneous set refuses: there is no one operation to name.
+/// Returns the value when `!(rows.len() < 2)`, or `None` otherwise.
 pub fn enfold(coll: &str, index: &str, rows: Vec<ArmRow>) -> Option<ArmTable> {
     if rows.len() < 2 {
         return None;

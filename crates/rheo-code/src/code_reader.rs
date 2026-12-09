@@ -387,6 +387,7 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
 /// around it. Earlier iterations are not undone by this body, so a failure is
 /// a partial effect. The statement is read from the source, not guessed from a
 /// method name; a handler inside the loop or enclosing it is silent.
+/// Returns the value when `!(enclosing_try(&body, start))`, or `None` otherwise.
 pub fn body_contract(language: Language, source: &str, name: &str) -> Option<String> {
     let body = function_body(language, source, name)?;
     let (start, block) = loop_block(&body)?;

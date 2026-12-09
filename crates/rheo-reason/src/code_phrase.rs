@@ -191,6 +191,7 @@ fn count_phrase(text: &str) -> Option<(&str, &str)> {
 /// language's own predicate (`pair.key.length > 0`, `!pair.key.is_empty()`,
 /// `pair.key`). One law, three spellings; a noun equal to the binder is the
 /// element itself, and any other noun is the element's field.
+/// Returns the value when `!(language == Language::Python)`, or `None` otherwise.
 pub fn element_predicate(language: Language, condition: &str, binder: &str) -> Option<String> {
     let text = condition.trim().trim_end_matches('.').trim();
     let (subject, empty, negated) = [
