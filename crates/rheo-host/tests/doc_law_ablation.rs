@@ -289,6 +289,7 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
         Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C2 unfold", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C4 engine compare", true_positives: 0, false_agreements: 0, survivors: 0 },
     ];
     for (cite, function, doc, _class) in rows {
         let Some(path) = resolve(cite) else {
@@ -345,8 +346,53 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
                 }
             }
         }
+        // C4: the engine's own comparison law, on the unfolded body. A prose
+        // condition parses to no predicate, so `Incomparable` is the expected
+        // outcome for it — the cell measures the law, not a strawman.
+        let (value, condition) = split_law(doc);
+        let doc_expr = if condition.is_empty() { value } else { condition };
+        let mut c4 = false;
+        let mut c4_survives = false;
+        if let Some(body_expr) = body_predicate(&unfolded) {
+            c4 = matches!(
+                rheo_reason::contract::compare_predicates(&doc_expr, &body_expr, &|_| false),
+                rheo_reason::contract::PredicateComparison::Agree
+            );
+            if c4 {
+                if let Some(next_expr) = body_predicate(&next) {
+                    c4_survives = matches!(
+                        rheo_reason::contract::compare_predicates(&doc_expr, &next_expr, &|_| false),
+                        rheo_reason::contract::PredicateComparison::Agree
+                    );
+                }
+            }
+        }
+        let cell = cells.last_mut().expect("C4 cell");
+        if c4 {
+            if agree_expected {
+                cell.true_positives += 1;
+            } else {
+                cell.false_agreements += 1;
+            }
+            if c4_survives {
+                cell.survivors += 1;
+            }
+        }
     }
     cells
+}
+
+/// The body's returned expression: the last line before the closing brace.
+fn body_predicate(body: &str) -> Option<String> {
+    let mut lines: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && *line != "}")
+        .collect();
+    let last = lines.pop()?;
+    let last = last.strip_prefix("return ").unwrap_or(last);
+    let last = last.trim_end_matches(';').trim();
+    (!last.is_empty()).then(|| last.to_string())
 }
 
 fn gold_from(text: &str, classes: &[&str]) -> Vec<(String, String, String, String)> {
