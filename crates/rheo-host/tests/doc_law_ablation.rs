@@ -1,0 +1,369 @@
+//! The pre-registered 2×2 ablation for the Understand faculty.
+//!
+//! Four cells, one labelled gold (`tests/gold/doc-scoped-laws.tsv`, 14 rows:
+//! predicate + rule), one comparator family (lemma bag-of-words with a name
+//! match on the doc's value):
+//!
+//! - **C0** local body, no vocabulary
+//! - **C1** local body + type-scoped field/variant doc vocabulary
+//! - **C2** 1-hop callee-unfolded body, no vocabulary
+//! - **C3** unfolded body + vocabulary
+//!
+//! The mutant is a **body swap**: the same doc judged against the next
+//! function's body. A matcher that still agrees has not read the body, so its
+//! agreement carries no evidence.
+//!
+//! Pre-registered decision: the faculty passes only at **≥9 of 11 true
+//! positives, zero false agreements, zero mutant survivors**. Below that it is
+//! a named refusal, and the denominator is the gold.
+
+use std::collections::BTreeMap;
+
+/// Hand labels: does the doc's condition actually hold of the body?
+/// Eleven true (the doc describes the body's condition, possibly through a
+/// callee), three false (`reply_scoped` states a scope-agreement rule,
+/// `claim_function`'s "identifier" is not in the body, `bridge_relation`
+/// states rationale).
+const EXPECTED: &[(&str, bool)] = &[
+    ("query_ranked", true),
+    ("apply_followup", true),
+    ("check_file_lines", true),
+    ("ledger_dir", true),
+    ("is_lossless", true),
+    ("optimized", true),
+    ("calculated", true),
+    ("typed_action", true),
+    ("reply_scoped", false),
+    ("parse", true),
+    ("claim_function", false),
+    ("has_judgeable_return_predicate", true),
+    ("bridge_relation", false),
+    ("accepted", true),
+];
+
+const STOP: &[&str] = &[
+    "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "be", "by", "for", "with",
+    "and", "or", "when", "if", "its", "it", "this", "that", "which", "as", "from", "not", "no",
+    "one", "only", "every", "any", "into", "than", "then", "there",
+];
+
+fn lemma(word: &str) -> String {
+    for (suffix, replace) in [
+        ("ations", "ate"),
+        ("ation", "ate"),
+        ("ions", ""),
+        ("ion", ""),
+        ("ings", ""),
+        ("ing", ""),
+        ("ies", "y"),
+        ("ied", "y"),
+        ("es", ""),
+        ("ed", ""),
+        ("s", ""),
+    ] {
+        if word.ends_with(suffix) && word.len() - suffix.len() >= 3 {
+            return format!("{}{replace}", &word[..word.len() - suffix.len()]);
+        }
+    }
+    word.to_string()
+}
+
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if ch.is_alphanumeric() || ch == '_' {
+            current.push(ch);
+        } else if !current.is_empty() {
+            out.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out.into_iter()
+        .map(|word| lemma(&word.to_lowercase()))
+        .filter(|word| !STOP.contains(&word.as_str()))
+        .collect()
+}
+
+/// `value when condition` (or `… if …`); no cue means the whole sentence is
+/// the value and the condition is empty.
+fn split_law(doc: &str) -> (String, String) {
+    let doc = doc.trim().trim_end_matches('.');
+    for cue in [" when ", " if "] {
+        if let Some((value, condition)) = doc.split_once(cue) {
+            return (value.trim().to_string(), condition.trim().to_string());
+        }
+    }
+    (doc.to_string(), String::new())
+}
+
+/// The body of `fn name`, by brace matching.
+fn body_of(lines: &[&str], name: &str) -> Option<(String, usize)> {
+    let needle = format!("fn {name}");
+    for (at, line) in lines.iter().enumerate() {
+        let Some(_) = line.find(&needle) else {
+            continue;
+        };
+        let mut depth = 0i32;
+        let mut started = false;
+        let mut end = at;
+        for (offset, body_line) in lines.iter().enumerate().skip(at) {
+            depth += body_line.matches('{').count() as i32;
+            depth -= body_line.matches('}').count() as i32;
+            started |= body_line.contains('{');
+            end = offset;
+            if started && depth <= 0 {
+                break;
+            }
+        }
+        return Some((lines[at..=end].join("\n"), at));
+    }
+    None
+}
+
+/// Type-scoped vocabulary: a field's or variant's doc sentence defines the
+/// field's name in the doc's words. No induction, no review: the source states
+/// its own vocabulary, with a span.
+fn type_vocabulary(lines: &[&str]) -> BTreeMap<String, String> {
+    let mut vocab = BTreeMap::new();
+    let mut at = 0usize;
+    while at < lines.len() {
+        let trimmed = lines[at].trim_start();
+        let is_type = (trimmed.starts_with("struct ") || trimmed.starts_with("enum ")
+            || trimmed.starts_with("pub struct ")
+            || trimmed.starts_with("pub enum "))
+            && trimmed.contains('{');
+        if !is_type {
+            at += 1;
+            continue;
+        }
+        let mut depth = lines[at].matches('{').count() as i32 - lines[at].matches('}').count() as i32;
+        let mut cursor = at + 1;
+        while cursor < lines.len() && depth > 0 {
+            depth += lines[cursor].matches('{').count() as i32;
+            depth -= lines[cursor].matches('}').count() as i32;
+            let field = lines[cursor].trim();
+            let name_end = field.find([':', ',']).unwrap_or(0);
+            let candidate = field[..name_end].trim_start_matches("pub ").trim();
+            let named = !candidate.is_empty()
+                && candidate
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                && !field.starts_with("//");
+            if named {
+                let mut above = cursor;
+                let mut doc = Vec::new();
+                while above > at {
+                    let line = lines[above - 1].trim_start();
+                    let Some(text) = line.strip_prefix("//") else {
+                        break;
+                    };
+                    doc.push(text.trim().to_string());
+                    above -= 1;
+                }
+                for word in words(&doc.join(" ")) {
+                    vocab.entry(word).or_insert_with(|| candidate.to_string());
+                }
+            }
+            cursor += 1;
+        }
+        at = cursor;
+    }
+    vocab
+}
+
+/// The first same-file callee of a body, by name.
+fn first_callee(lines: &[&str], body: &str, name: &str) -> Option<String> {
+    for (at, _) in body.match_indices('(') {
+        let prefix = &body[..at];
+        let start = prefix
+            .rfind(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == ':'))
+            .map_or(0, |index| index + 1);
+        let head = &prefix[start..];
+        let callee = head.rsplit("::").next().unwrap_or(head);
+        if callee.is_empty() || callee == name {
+            continue;
+        }
+        if lines.iter().any(|line| line.contains(&format!("fn {callee}"))) {
+            return Some(callee.to_string());
+        }
+    }
+    None
+}
+
+fn name_matches(value: &str, function: &str) -> bool {
+    let value_words: Vec<String> = words(value);
+    let function_words: Vec<String> = function
+        .split(['_', '-'])
+        .filter(|part| !part.is_empty() && *part != "is")
+        .map(|part| lemma(&part.to_lowercase()))
+        .collect();
+    value_words.iter().any(|word| {
+        function_words
+            .iter()
+            .any(|part| part == word || part.trim_end_matches('s') == word.trim_end_matches('s'))
+    })
+}
+
+/// One cell: does the doc agree with this body under this vocabulary?
+fn agrees(doc: &str, body: &str, function: &str, vocab: &BTreeMap<String, String>) -> bool {
+    let (value, condition) = split_law(doc);
+    if !name_matches(&value, function) {
+        return false;
+    }
+    if condition.is_empty() {
+        return true;
+    }
+    let mapped: Vec<String> = words(&condition)
+        .into_iter()
+        .map(|word| lemma(vocab.get(&word).map_or(word.as_str(), String::as_str)))
+        .collect();
+    if mapped.is_empty() {
+        return true;
+    }
+    let hits = mapped.iter().filter(|word| body.contains(word.as_str())).count();
+    hits * 2 >= mapped.len()
+}
+
+struct Cell {
+    name: &'static str,
+    true_positives: usize,
+    false_agreements: usize,
+    survivors: usize,
+}
+
+fn run(rows: &[(String, String, String, String)]) -> Vec<Cell> {
+    let mut cells = vec![
+        Cell { name: "C0 local", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C2 unfold", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
+    ];
+    for (cite, function, doc, _class) in rows {
+        let cited = cite.rsplit_once(':').expect("cite").0;
+        // The gold cites are workspace-relative; the test's cwd is the crate.
+        let path = if cited.starts_with("crates/") {
+            format!("../../{cited}")
+        } else {
+            cited.to_string()
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let Some((local, at)) = body_of(&lines, function) else {
+            continue;
+        };
+        let callee = first_callee(&lines, &local, function);
+        let unfolded = callee
+            .as_deref()
+            .and_then(|callee| body_of(&lines, callee))
+            .map(|(body, _)| format!("{local}\n{body}"))
+            .unwrap_or_else(|| local.clone());
+        // The mutant: the next function's body after this one.
+        let next = lines
+            .iter()
+            .enumerate()
+            .skip(at + 1)
+            .find(|(_, line)| line.contains("fn "))
+            .and_then(|(index, _)| {
+                let rest = &lines[index..];
+                let name = rest[0].split("fn ").nth(1)?.split(['(', '<', ' ']).next()?;
+                body_of(&lines, name)
+            })
+            .map(|(body, _)| body)
+            .unwrap_or_default();
+        let plain = BTreeMap::new();
+        let vocab = type_vocabulary(&lines);
+        let bodies = [
+            (&local, &plain),
+            (&local, &vocab),
+            (&unfolded, &plain),
+            (&unfolded, &vocab),
+        ];
+        let expected = EXPECTED
+            .iter()
+            .find(|(name, _)| name == function)
+            .map(|(_, expected)| *expected)
+            .unwrap_or(false);
+        for (cell, (body, terms)) in cells.iter_mut().zip(bodies) {
+            if agrees(doc, body, function, terms) {
+                if expected {
+                    cell.true_positives += 1;
+                } else {
+                    cell.false_agreements += 1;
+                }
+                if !next.is_empty() && agrees(doc, &next, function, terms) {
+                    cell.survivors += 1;
+                }
+            }
+        }
+    }
+    cells
+}
+
+fn gold() -> Vec<(String, String, String, String)> {
+    let text = include_str!("gold/doc-scoped-laws.tsv");
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 4 || fields[0] == "cite" || !matches!(fields[1], "predicate" | "rule") {
+            continue;
+        }
+        out.push((
+            fields[0].to_string(),
+            fields[2].to_string(),
+            fields[3].to_string(),
+            fields[1].to_string(),
+        ));
+    }
+    out
+}
+
+#[test]
+fn the_understand_ablation_publishes_its_matrix() {
+    let rows = gold();
+    assert_eq!(rows.len(), 14, "the labelled gold is 14 predicate/rule rows");
+    let expected_true = EXPECTED.iter().filter(|(_, expected)| *expected).count();
+    assert_eq!(expected_true, 11, "eleven rows should agree");
+    let cells = run(&rows);
+    for cell in &cells {
+        let precision = if cell.true_positives + cell.false_agreements == 0 {
+            0.0
+        } else {
+            cell.true_positives as f64
+                / (cell.true_positives + cell.false_agreements) as f64
+        };
+        eprintln!(
+            "UNDERSTAND {}: tp={} fp={} precision={:.2} recall={:.2} mutant_survivors={}",
+            cell.name,
+            cell.true_positives,
+            cell.false_agreements,
+            precision,
+            cell.true_positives as f64 / expected_true as f64,
+            cell.survivors
+        );
+    }
+    let best = cells
+        .iter()
+        .max_by_key(|cell| cell.true_positives)
+        .expect("a cell");
+    // Pre-registered bar: >= 9 of 11 true positives, no false agreement, no
+    // mutant survivor. Below it the faculty is a named refusal, and this test
+    // pins the denominator so an improvement must re-open the decision.
+    let passes = best.true_positives >= 9 && best.false_agreements == 0 && best.survivors == 0;
+    assert!(
+        !passes,
+        "the ablation passed ({} true positives); re-open the Understand decision",
+        best.true_positives
+    );
+    eprintln!(
+        "UNDERSTAND decision: REFUSED — best cell {} at {}/11 true positives",
+        best.name, best.true_positives
+    );
+}
