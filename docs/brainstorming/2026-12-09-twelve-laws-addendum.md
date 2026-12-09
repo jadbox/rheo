@@ -96,7 +96,10 @@ next distinctness test.
 
 - [x] Add certificate replay, duplicate, generator, and boundary to the pack as
       laws with their units and reach (proofs/bodies/sentences). **Landed:** 14
-      laws, each with its gate in `evidence`; `duplicate-operation` counts
+      entries, each with its gate in `evidence`. The pack now kinds every entry:
+      `cut` (reach-bearing), `gate` (pass/fail: certificate replay, generator,
+      boundary), `retired` (a cut law whose zero reach retired it). A gate and a
+      retired law are **not** counted as unmeasured. `duplicate-body` counts
       removable bodies (`members - 1`) and is opt-in (`RHEO_PACK_CENSUS=1`).
 - [x] Test idempotence against closure: if every closed set is fixed under a
       second `close`, it is a corollary and is recorded as one. **Measured:**

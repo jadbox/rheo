@@ -323,17 +323,21 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
     }
     let measured: Vec<(&str, usize)> = reach.into_iter().collect();
     let pack = rheo_reason::law_pack::LawPack::with_reach(&measured)?;
-    let unmeasured = pack.laws.iter().filter(|law| law.reach == 0).count();
     std::fs::write("law-pack.txt", pack.render())
         .map_err(|error| format!("write law-pack.txt: {error}"))?;
     println!(
-        "law pack: {} laws, digest {:016x}, corpora {}, unmeasured {unmeasured} -> law-pack.txt",
+        "law pack: {} laws, digest {:016x}, corpora {}, unmeasured {} (cut laws), gates {} -> law-pack.txt",
         pack.laws.len(),
         pack.digest(),
-        dirs.len()
+        dirs.len(),
+        pack.unmeasured(),
+        pack.gates().count()
     );
     for law in &pack.laws {
-        println!("  {} reach={} unit={}", law.name, law.reach, law.unit);
+        println!(
+            "  {:<18} reach={:<6} unit={:<9} kind={}",
+            law.name, law.reach, law.unit, law.kind
+        );
     }
     Ok(Some(ExitCode::SUCCESS))
 }
@@ -898,12 +902,13 @@ fn report(dir: &Path) -> Result<(), String> {
         ("callee-unfolding", unfolded),
     ])
     .unwrap_or_else(|_| rheo_reason::law_pack::LawPack::builtin());
-    let unmeasured = pack.laws.iter().filter(|law| law.reach == 0).count();
     println!(
-        "law pack: {} laws, digest {:016x} (panic-fragment={}, callee-unfolding={unfolded}, unmeasured={unmeasured})",
+        "law pack: {} laws, digest {:016x} (panic-fragment={}, callee-unfolding={unfolded}, unmeasured={}, gates={})",
         pack.laws.len(),
         pack.digest(),
-        contract_report.proofs.len()
+        contract_report.proofs.len(),
+        pack.unmeasured(),
+        pack.gates().count()
     );
     let arch = crate::arch::findings(dir);
     // P7.4 self-fold queue: the ranked candidates for hyper-optimizing this

@@ -26,6 +26,13 @@ pub struct LawEntry {
     /// different units are not comparable, so the pairing/merge test refuses a
     /// unit mismatch rather than comparing unlike numbers.
     pub unit: &'static str,
+    /// `cut` (a law with corpus sites, whose reach counts them), `gate` (a
+    /// pass/fail property with no corpus reach: a tampered proof refuses, a
+    /// generated file is not edited), or `retired` (a cut law whose zero reach
+    /// on every packed corpus retired it as a cause). Neither a gate nor a
+    /// retired law is an unmeasured cut: a zero is their nature or their verdict,
+    /// not a missing corpus.
+    pub kind: &'static str,
 }
 
 /// A set of laws, digest-pinned.
@@ -49,6 +56,7 @@ impl LawPack {
                 evidence: "prose corpus: 40-doc span cut sound, 474 dropped".to_string(),
                 reach: 0,
                 unit: "sentences",
+                kind: "cut",
             })
             .collect();
         laws.push(LawEntry {
@@ -58,6 +66,7 @@ impl LawPack {
                 .to_string(),
             reach: 0,
             unit: "proofs",
+            kind: "cut",
         });
         laws.push(LawEntry {
             name: "callee-unfolding".to_string(),
@@ -65,6 +74,7 @@ impl LawPack {
             evidence: "glam 19 findings -> 0; 2 unfolded proofs on blind crates".to_string(),
             reach: 0,
             unit: "proofs",
+            kind: "cut",
         });
         laws.push(LawEntry {
             name: "certificate-replay".to_string(),
@@ -72,14 +82,17 @@ impl LawPack {
             evidence: "gate: a tampered .rheom step or pack body refuses (engine tests)".to_string(),
             reach: 0,
             unit: "proofs",
+            kind: "gate",
         });
         laws.push(LawEntry {
-            name: "duplicate-operation".to_string(),
+            name: "duplicate-body".to_string(),
             obligations: Vec::new(),
-            evidence: "gate: feature census 0 internal duplicate bodies; folds net -16 and -10"
+            evidence: "census: 0 internal duplicate bodies; folds net -16 and -10; the body \
+                       projection of the `duplicate` law"
                 .to_string(),
             reach: 0,
             unit: "bodies",
+            kind: "cut",
         });
         laws.push(LawEntry {
             name: "generator".to_string(),
@@ -87,6 +100,7 @@ impl LawPack {
             evidence: "gate: a generated projection is edited only in its generator".to_string(),
             reach: 0,
             unit: "bodies",
+            kind: "gate",
         });
         laws.push(LawEntry {
             name: "boundary".to_string(),
@@ -95,6 +109,7 @@ impl LawPack {
                 .to_string(),
             reach: 0,
             unit: "sentences",
+            kind: "gate",
         });
         laws.push(LawEntry {
             name: "panic-fragment".to_string(),
@@ -102,7 +117,20 @@ impl LawPack {
             evidence: "eight pinned crates: 1,331 proofs, 10 findings, 382 refusals".to_string(),
             reach: 0,
             unit: "proofs",
+            kind: "cut",
         });
+        // Two layout causes were retired by their own zero reach: a fenced block
+        // is a boundary (rule 270), and a page marker/number is a page boundary
+        // (a 60-page OCR slice with 183 standalone numbers produced no cause).
+        for law in &mut laws {
+            if matches!(law.name.as_str(), "layout-code" | "layout-furniture") {
+                law.kind = "retired";
+                law.evidence = format!(
+                    "retired: zero reach on 12 corpora (incl. a 60-page OCR slice); {}",
+                    law.evidence
+                );
+            }
+        }
         laws.sort_by(|a, b| a.name.cmp(&b.name));
         Self { laws }
     }
@@ -116,6 +144,20 @@ impl LawPack {
             law.reach = 0;
         }
         pack
+    }
+
+    /// Cut laws the corpus never exercised. A gate is not unmeasured: its zero
+    /// reach is its nature (a pass/fail property has no sites).
+    pub fn unmeasured(&self) -> usize {
+        self.laws
+            .iter()
+            .filter(|law| law.kind == "cut" && law.reach == 0)
+            .count()
+    }
+
+    /// The gates in this pack, with the evidence that checks them.
+    pub fn gates(&self) -> impl Iterator<Item = &LawEntry> {
+        self.laws.iter().filter(|law| law.kind == "gate")
     }
 
     /// The offline build: the shipped laws with their reach set from a
@@ -176,12 +218,13 @@ impl LawPack {
             .iter()
             .map(|law| {
                 format!(
-                    "{}\t{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}\t{}",
                     law.name,
                     law.obligations.join(","),
                     law.evidence,
                     law.reach,
-                    law.unit
+                    law.unit,
+                    law.kind
                 )
             })
             .collect::<Vec<_>>()
@@ -190,7 +233,7 @@ impl LawPack {
 
     /// The deterministic text: a digest header and one row per law.
     pub fn render(&self) -> String {
-        format!("LAWPACK 2 {:016x}\n{}", self.digest(), self.body())
+        format!("LAWPACK 3 {:016x}\n{}", self.digest(), self.body())
     }
 
     /// Parse and verify a pack. A body that does not match its digest refuses.
@@ -201,7 +244,7 @@ impl LawPack {
         if parts.next() != Some("LAWPACK") {
             return Err("not a law pack".to_string());
         }
-        if parts.next() != Some("2") {
+        if parts.next() != Some("3") {
             return Err("unsupported law-pack version".to_string());
         }
         let digest = parts
@@ -214,7 +257,7 @@ impl LawPack {
                 continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
-            if fields.len() != 5 {
+            if fields.len() != 6 {
                 return Err(format!("malformed law row: {line}"));
             }
             let reach = fields[3]
@@ -234,6 +277,12 @@ impl LawPack {
                     "sentences" => "sentences",
                     "bodies" => "bodies",
                     other => return Err(format!("unknown unit: {other}")),
+                },
+                kind: match fields[5] {
+                    "cut" => "cut",
+                    "gate" => "gate",
+                    "retired" => "retired",
+                    other => return Err(format!("unknown law kind: {other}")),
                 },
             });
         }
@@ -282,10 +331,10 @@ mod tests {
         // Change a reach value without touching the header.
         let last = lines.len() - 1;
         let fields: Vec<&str> = lines[last].split('\t').collect();
-        assert_eq!(fields.len(), 5);
+        assert_eq!(fields.len(), 6);
         lines[last] = format!(
-            "{}\t{}\t{}\t{}\t{}",
-            fields[0], fields[1], fields[2], 99999, fields[4]
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            fields[0], fields[1], fields[2], 99999, fields[4], fields[5]
         );
         let tampered = lines.join("\n");
         let error = LawPack::parse(&tampered).expect_err("tamper refuses");
@@ -348,21 +397,72 @@ mod tests {
                 law.name,
                 law.unit
             );
+            assert!(
+                matches!(law.kind, "cut" | "gate" | "retired"),
+                "{} has kind {}",
+                law.name,
+                law.kind
+            );
         }
     }
 
     #[test]
     fn the_four_added_laws_are_in_the_pack() {
         let pack = LawPack::builtin();
-        for name in ["certificate-replay", "duplicate-operation", "generator", "boundary"] {
+        // Three are gates (a tamper, a generator, a boundary); one is the body
+        // projection of the duplicate law and is a cut with a census reach.
+        for name in ["certificate-replay", "generator", "boundary"] {
             let law = pack
                 .laws
                 .iter()
                 .find(|law| law.name == name)
                 .unwrap_or_else(|| panic!("{name} missing"));
-            assert!(matches!(law.unit, "proofs" | "sentences" | "bodies"));
-            assert!(law.evidence.contains("gate:"), "{} has no gate", law.name);
+            assert_eq!(law.kind, "gate", "{name} is a gate");
+            assert!(law.evidence.contains("gate:"), "{name} has no gate");
         }
+        let body = pack
+            .laws
+            .iter()
+            .find(|law| law.name == "duplicate-body")
+            .expect("duplicate-body missing");
+        assert_eq!(body.kind, "cut");
+        assert_eq!(body.unit, "bodies");
+    }
+
+    #[test]
+    fn a_gate_is_not_counted_as_unmeasured() {
+        let pack = LawPack::builtin();
+        let gates = pack.gates().count();
+        assert_eq!(gates, 3, "the three gates are certificate, generator, boundary");
+        // Every gate has zero reach; none of them is an unmeasured cut.
+        assert!(pack.gates().all(|law| law.reach == 0));
+        // The two retired layout causes are not unmeasured either.
+        let retired = pack
+            .laws
+            .iter()
+            .filter(|law| law.kind == "retired")
+            .count();
+        assert_eq!(retired, 2, "layout-code and layout-furniture retire");
+        assert_eq!(
+            pack.unmeasured(),
+            pack.laws.len() - gates - retired,
+            "gates and retired laws are not unmeasured cuts"
+        );
+        let measured = LawPack::with_reach(&[
+            ("panic-fragment", 1),
+            ("callee-unfolding", 1),
+            ("condition-organ", 1),
+            ("duplicate-body", 1),
+            ("entailed", 1),
+            ("scaffolding", 1),
+            ("layout-nonclaim", 1),
+            ("layout-other", 1),
+            ("duplicate", 1),
+            ("layout-code", 1),
+            ("layout-furniture", 1),
+        ])
+        .unwrap();
+        assert_eq!(measured.unmeasured(), 0, "every cut law is measured");
     }
 
     #[test]
