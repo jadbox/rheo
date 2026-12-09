@@ -44,6 +44,7 @@ pub mod fold;
 pub mod inquiry;
 mod join;
 pub mod json;
+pub mod law_pack;
 pub mod license;
 pub mod line;
 pub mod measure;

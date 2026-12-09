@@ -1,0 +1,204 @@
+//! A law pack: the engine's symbolic embedding.
+//!
+//! An LLM quantises common patterns into continuous weights and answers by
+//! similarity. Rheo quantises reason, logic, and laws into an inspectable
+//! symbolic form and answers by proof. The pack is that form: a deterministic,
+//! digest-pinned list of `(law, obligations, evidence, measured reach)`.
+//!
+//! The pack carries *form*, never content — no sentences, no identifiers, no
+//! user data. It is built offline from named corpora and loaded read-only; a
+//! tampered pack refuses by digest. There is no runtime store, no session, no
+//! tenant, and no promotion daemon (decision 0205).
+
+use crate::license::CutLaw;
+
+/// One law in the pack: what it removes or proves, what it requires, the
+/// measurement that admits it, and how far it reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LawEntry {
+    pub name: String,
+    pub obligations: Vec<String>,
+    /// The measurement that admits the law, in words with its denominator.
+    pub evidence: String,
+    /// Bodies or contracts the law applied to on the pinned corpus.
+    pub reach: usize,
+}
+
+/// A set of laws, digest-pinned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LawPack {
+    pub laws: Vec<LawEntry>,
+}
+
+impl LawPack {
+    /// The laws the engine ships, with the measurements that admit them.
+    pub fn builtin() -> Self {
+        let mut laws: Vec<LawEntry> = CutLaw::ALL
+            .iter()
+            .map(|law| LawEntry {
+                name: law.name().to_string(),
+                obligations: law
+                    .obligations()
+                    .iter()
+                    .map(|name| name.to_string())
+                    .collect(),
+                evidence: "prose corpus: 40-doc span cut sound, 474 dropped".to_string(),
+                reach: 0,
+            })
+            .collect();
+        laws.push(LawEntry {
+            name: "condition-organ".to_string(),
+            obligations: Vec::new(),
+            evidence: "rustdoc 4/22, code-shaped 4/18, blind 0/14; precision 1.00, zero survivors"
+                .to_string(),
+            reach: 64,
+        });
+        laws.push(LawEntry {
+            name: "callee-unfolding".to_string(),
+            obligations: Vec::new(),
+            evidence: "glam 19 findings -> 0; 2 unfolded proofs on blind crates".to_string(),
+            reach: 21,
+        });
+        laws.push(LawEntry {
+            name: "panic-fragment".to_string(),
+            obligations: Vec::new(),
+            evidence: "eight pinned crates: 1,331 proofs, 10 findings, 382 refusals".to_string(),
+            reach: 1331,
+        });
+        laws.sort_by(|a, b| a.name.cmp(&b.name));
+        Self { laws }
+    }
+
+    /// FNV-1a 64 over the rendered body: the digest a caller pins.
+    pub fn digest(&self) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in self.body().bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash
+    }
+
+    fn body(&self) -> String {
+        self.laws
+            .iter()
+            .map(|law| {
+                format!(
+                    "{}\t{}\t{}\t{}",
+                    law.name,
+                    law.obligations.join(","),
+                    law.evidence,
+                    law.reach
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The deterministic text: a digest header and one row per law.
+    pub fn render(&self) -> String {
+        format!("LAWPACK 1 {:016x}\n{}", self.digest(), self.body())
+    }
+
+    /// Parse and verify a pack. A body that does not match its digest refuses.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut lines = text.lines();
+        let header = lines.next().ok_or("empty pack")?;
+        let mut parts = header.split_whitespace();
+        if parts.next() != Some("LAWPACK") {
+            return Err("not a law pack".to_string());
+        }
+        if parts.next() != Some("1") {
+            return Err("unsupported law-pack version".to_string());
+        }
+        let digest = parts
+            .next()
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+            .ok_or("the header has no digest")?;
+        let mut laws = Vec::new();
+        for line in lines {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() != 4 {
+                return Err(format!("malformed law row: {line}"));
+            }
+            let reach = fields[3]
+                .parse::<usize>()
+                .map_err(|_| format!("bad reach: {}", fields[3]))?;
+            laws.push(LawEntry {
+                name: fields[0].to_string(),
+                obligations: fields[1]
+                    .split(',')
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+                evidence: fields[2].to_string(),
+                reach,
+            });
+        }
+        let pack = Self { laws };
+        if pack.digest() != digest {
+            return Err(format!(
+                "the pack body does not match its digest: {} != {digest:016x}",
+                pack.digest()
+            ));
+        }
+        Ok(pack)
+    }
+}
+
+/// Whether a law name is declared in the one obligation vocabulary.
+pub fn names_are_declared(pack: &LawPack) -> Option<String> {
+    for law in &pack.laws {
+        for obligation in &law.obligations {
+            if !crate::license::is_declared(obligation) {
+                return Some(format!("{} cites undeclared {obligation}", law.name));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_builtin_pack_round_trips_and_names_are_declared() {
+        let pack = LawPack::builtin();
+        assert!(pack.laws.len() >= 8, "{}", pack.laws.len());
+        assert_eq!(names_are_declared(&pack), None);
+        let text = pack.render();
+        let parsed = LawPack::parse(&text).expect("round trip");
+        assert_eq!(parsed, pack);
+    }
+
+    #[test]
+    fn a_tampered_pack_refuses_by_digest() {
+        let pack = LawPack::builtin();
+        let text = pack.render();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        // Change a reach value without touching the header.
+        let last = lines.len() - 1;
+        let fields: Vec<&str> = lines[last].split('\t').collect();
+        assert_eq!(fields.len(), 4);
+        lines[last] = format!("{}\t{}\t{}\t{}", fields[0], fields[1], fields[2], 99999);
+        let tampered = lines.join("\n");
+        let error = LawPack::parse(&tampered).expect_err("tamper refuses");
+        assert!(error.contains("digest"), "{error}");
+    }
+
+    #[test]
+    fn every_cut_law_is_in_the_pack() {
+        let pack = LawPack::builtin();
+        for law in CutLaw::ALL {
+            assert!(
+                pack.laws.iter().any(|entry| entry.name == law.name()),
+                "{} missing",
+                law.name()
+            );
+        }
+    }
+}
