@@ -2994,6 +2994,24 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                 break;
             }
         }
+        // Derived premise (P9.5): the condition may itself be derived by the
+        // shared fixed-point — chain facts close, then ponens fires. The
+        // proof sentences are cited in the note below via `premise_page`
+        // plus the rule page already carried by `conditional`.
+        if asserted.is_none() {
+            let definitions = crate::chain::facts_from_text(document);
+            let possessions = crate::chain::has_facts_from_text(document);
+            let negatives = crate::chain::negatives_from_text(document);
+            let rules = crate::chain::rules_from_text(document);
+            let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+            if let Some(fact) = closure.is_facts.iter().find(|fact| {
+                fact.subject == crate::chain::key(subject.as_str())
+                    && fact.predicate == crate::chain::key(predicate.as_str())
+            }) {
+                asserted = Some((*page, sentence.clone(), subject.clone(), predicate.clone()));
+                premise_page = Some(fact.proof.first().map(|(page, _)| *page).unwrap_or(*page));
+            }
+        }
     }
     // Definitional chain: `A is B` and `B is C` entail `A is C`, both
     // premises cited. Only when nothing is directly asserted or denied.

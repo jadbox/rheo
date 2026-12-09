@@ -486,3 +486,47 @@ fn a_three_hop_chain_is_derived_with_every_premise_cited() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&cache).ok();
 }
+
+/// Claim (P9.5 derived premise): a rule whose condition is itself derived
+/// by a chain answers through the shared fixed-point. Mutants: without the
+/// middle link the condition is unproven and the answer abstains; a subject
+/// swap abstains.
+#[test]
+fn a_derived_premise_feeds_ponens_through_the_fixed_point() {
+    let (dir, _src) = temp_crate("derived-ponens");
+    let cache = temp_dir("cache-derived-ponens");
+    let full = dir.join("full.md");
+    std::fs::write(
+        &full,
+        "A dog is a mammal. A mammal is an animal. When a dog is an animal, the laboratory is closed.\n",
+    )
+    .unwrap();
+    let broken = dir.join("broken.md");
+    std::fs::write(
+        &broken,
+        "A dog is a mammal. When a dog is an animal, the laboratory is closed.\n",
+    )
+    .unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let derived = ask(&full, "is the laboratory closed");
+    assert!(
+        derived.contains("the laboratory is closed") && derived.contains("premise:"),
+        "the derived premise fires ponens with its citation:\n{derived}"
+    );
+    for (doc, question, why) in [
+        (&broken, "is the laboratory closed", "a broken middle link"),
+        (&full, "is the kennel closed", "a subject swap"),
+    ] {
+        let out = ask(doc, question);
+        assert!(
+            out.to_ascii_lowercase().contains("unknown"),
+            "{why} must abstain ({question}):\n{out}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cache).ok();
+}

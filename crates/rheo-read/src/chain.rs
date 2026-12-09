@@ -505,3 +505,339 @@ mod tests {
         assert!(definitional_chain(&full, "a widget", "a machine").is_none());
     }
 }
+
+/// A stated rule (`When C, S`) with its provenance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleFact {
+    pub condition: String,
+    pub consequent: String,
+    pub page: usize,
+    pub sentence: String,
+}
+
+/// The document's rules, from subordinate-led sentences.
+pub fn rules_from_text(document: &str) -> Vec<RuleFact> {
+    let mut rules = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if let Some((condition, consequent)) = rheo_reason::spec::split_condition(&sentence) {
+                rules.push(RuleFact {
+                    condition: condition.trim().to_string(),
+                    consequent: consequent.trim().to_string(),
+                    page: page.number,
+                    sentence: sentence.trim().to_string(),
+                });
+            }
+        }
+    }
+    rules
+}
+
+/// One derived fact with its proof (page, sentence) steps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DerivedFact {
+    pub subject: String,
+    pub predicate: String,
+    pub proof: Vec<(usize, String)>,
+}
+
+/// The closed world over one document's facts: every `Is`, `Has`, and
+/// `NotIs` fact reachable by the five rules. This is the one fixed-point;
+/// the answer arms are queries over it.
+#[derive(Clone, Debug, Default)]
+pub struct Closure {
+    pub is_facts: Vec<DerivedFact>,
+    pub has_facts: Vec<DerivedFact>,
+    pub not_facts: Vec<DerivedFact>,
+}
+
+fn clause_key(text: &str) -> Option<(String, String, bool)> {
+    let lower = text.trim().trim_end_matches('.').to_ascii_lowercase();
+    let denied = lower.starts_with("not ")
+        || lower.contains(" is not ")
+        || lower.contains(" are not ");
+    // A rule condition keeps its subordinator ("when a dog is an animal");
+    // the clause it states is what follows it.
+    let without_lead = match lower.split_once(' ') {
+        Some((first, rest))
+            if matches!(
+                first,
+                "when" | "whenever" | "if" | "unless" | "while" | "whereas" | "because"
+                    | "although" | "though" | "since" | "after" | "before" | "until" | "once"
+            ) =>
+        {
+            rest
+        }
+        _ => &lower,
+    };
+    let without_lead = without_lead.strip_prefix("then ").unwrap_or(without_lead);
+    let body = without_lead.strip_prefix("not ").unwrap_or(without_lead);
+    let (subject, predicate) = body
+        .split_once(" is not ")
+        .or_else(|| body.split_once(" are not "))
+        .or_else(|| body.split_once(" is "))
+        .or_else(|| body.split_once(" are "))
+        .or_else(|| body.split_once(" has "))?;
+    Some((key(subject), key(predicate), denied))
+}
+
+fn contains(facts: &[DerivedFact], subject: &str, predicate: &str) -> bool {
+    facts
+        .iter()
+        .any(|fact| fact.subject == subject && fact.predicate == predicate)
+}
+
+fn push_unique(facts: &mut Vec<DerivedFact>, fact: DerivedFact) {
+    if !contains(facts, &fact.subject, &fact.predicate) {
+        facts.push(fact);
+    }
+}
+
+/// Close the document's facts under all five rules to a fixed point.
+/// Bounded by the fact count squared; documents are small.
+pub fn close(
+    definitions: &[Definition],
+    possessions: &[HasFact],
+    negatives: &[Negative],
+    rules: &[RuleFact],
+) -> Closure {
+    let mut closure = Closure::default();
+    for definition in definitions {
+        if !definition.subject.is_empty() && !definition.object.is_empty() {
+            push_unique(
+                &mut closure.is_facts,
+                DerivedFact {
+                    subject: key(&definition.subject),
+                    predicate: key(&definition.object),
+                    proof: vec![(definition.page, definition.sentence.clone())],
+                },
+            );
+        }
+    }
+    for fact in possessions {
+        push_unique(
+            &mut closure.has_facts,
+            DerivedFact {
+                subject: key(&fact.subject),
+                predicate: key(&fact.property),
+                proof: vec![(fact.page, fact.sentence.clone())],
+            },
+        );
+    }
+    for fact in negatives {
+        push_unique(
+            &mut closure.not_facts,
+            DerivedFact {
+                subject: key(&fact.subject),
+                predicate: key(&fact.object),
+                proof: vec![(fact.page, fact.sentence.clone())],
+            },
+        );
+    }
+    loop {
+        let before = (
+            closure.is_facts.len(),
+            closure.has_facts.len(),
+            closure.not_facts.len(),
+        );
+        // Chain: Is(A,B) + Is(B,C) => Is(A,C).
+        let is_snapshot = closure.is_facts.clone();
+        for first in &is_snapshot {
+            for second in &is_snapshot {
+                if first.predicate == second.subject {
+                    let mut proof = first.proof.clone();
+                    proof.extend(second.proof.clone());
+                    push_unique(
+                        &mut closure.is_facts,
+                        DerivedFact {
+                            subject: first.subject.clone(),
+                            predicate: second.predicate.clone(),
+                            proof,
+                        },
+                    );
+                }
+            }
+        }
+        // Inheritance: Is(A,B) + Has(B,P) => Has(A,P).
+        let has_snapshot = closure.has_facts.clone();
+        for fact in &is_snapshot {
+            for has in &has_snapshot {
+                if fact.predicate == has.subject {
+                    let mut proof = fact.proof.clone();
+                    proof.extend(has.proof.clone());
+                    push_unique(
+                        &mut closure.has_facts,
+                        DerivedFact {
+                            subject: fact.subject.clone(),
+                            predicate: has.predicate.clone(),
+                            proof,
+                        },
+                    );
+                }
+            }
+        }
+        // Negative inheritance: Is(A,B) + Not(B,P) => Not(A,P).
+        let not_snapshot = closure.not_facts.clone();
+        for fact in &is_snapshot {
+            for negative in &not_snapshot {
+                if fact.predicate == negative.subject {
+                    let mut proof = fact.proof.clone();
+                    proof.extend(negative.proof.clone());
+                    push_unique(
+                        &mut closure.not_facts,
+                        DerivedFact {
+                            subject: fact.subject.clone(),
+                            predicate: negative.predicate.clone(),
+                            proof,
+                        },
+                    );
+                }
+            }
+        }
+        // Ponens and tollens over rules.
+        for rule in rules {
+            let (Some((cond_subj, cond_pred, cond_denied)), Some((cons_subj, cons_pred, _))) =
+                (clause_key(&rule.condition), clause_key(&rule.consequent))
+            else {
+                continue;
+            };
+            if !cond_denied
+                && (contains(&closure.is_facts, &cond_subj, &cond_pred)
+                    || contains(&closure.has_facts, &cond_subj, &cond_pred))
+            {
+                let premise = closure
+                    .is_facts
+                    .iter()
+                    .chain(closure.has_facts.iter())
+                    .find(|fact| fact.subject == cond_subj && fact.predicate == cond_pred)
+                    .map(|fact| fact.proof.clone())
+                    .unwrap_or_default();
+                let mut proof = vec![(rule.page, rule.sentence.clone())];
+                proof.extend(premise);
+                push_unique(
+                    &mut closure.is_facts,
+                    DerivedFact {
+                        subject: cons_subj.clone(),
+                        predicate: cons_pred.clone(),
+                        proof,
+                    },
+                );
+            }
+            if contains(&closure.not_facts, &cons_subj, &cons_pred) {
+                let denial = closure
+                    .not_facts
+                    .iter()
+                    .find(|fact| fact.subject == cons_subj && fact.predicate == cons_pred)
+                    .map(|fact| fact.proof.clone())
+                    .unwrap_or_default();
+                let mut proof = vec![(rule.page, rule.sentence.clone())];
+                proof.extend(denial);
+                push_unique(
+                    &mut closure.not_facts,
+                    DerivedFact {
+                        subject: cond_subj.clone(),
+                        predicate: cond_pred.clone(),
+                        proof,
+                    },
+                );
+            }
+        }
+        let after = (
+            closure.is_facts.len(),
+            closure.has_facts.len(),
+            closure.not_facts.len(),
+        );
+        if after == before {
+            break;
+        }
+    }
+    closure
+}
+
+impl Closure {
+    pub fn is(&self, subject: &str, predicate: &str) -> Option<&DerivedFact> {
+        self.is_facts
+            .iter()
+            .find(|fact| fact.subject == key(subject) && fact.predicate == key(predicate))
+    }
+    pub fn has(&self, subject: &str, property: &str) -> Option<&DerivedFact> {
+        self.has_facts
+            .iter()
+            .find(|fact| fact.subject == key(subject) && fact.predicate == key(property))
+    }
+    pub fn not_is(&self, subject: &str, predicate: &str) -> Option<&DerivedFact> {
+        self.not_facts
+            .iter()
+            .find(|fact| fact.subject == key(subject) && fact.predicate == key(predicate))
+    }
+}
+
+#[cfg(test)]
+mod closure_tests {
+    use super::*;
+
+    fn def(subject: &str, object: &str, page: usize) -> Definition {
+        Definition {
+            subject: subject.to_string(),
+            object: object.to_string(),
+            page,
+            sentence: format!("{subject} is {object}."),
+        }
+    }
+
+    fn has(subject: &str, property: &str, page: usize) -> HasFact {
+        HasFact {
+            subject: subject.to_string(),
+            property: property.to_string(),
+            page,
+            sentence: format!("{subject} has {property}."),
+        }
+    }
+
+    #[test]
+    fn a_derived_premise_feeds_ponens() {
+        let definitions = vec![def("a dog", "a mammal", 1), def("a mammal", "an animal", 2)];
+        let rules = vec![RuleFact {
+            condition: "a dog is an animal".to_string(),
+            consequent: "the laboratory is closed".to_string(),
+            page: 3,
+            sentence: "When a dog is an animal, the laboratory is closed.".to_string(),
+        }];
+        let closure = close(&definitions, &[], &[], &rules);
+        let fact = closure
+            .is("the laboratory", "closed")
+            .expect("ponens over a derived premise");
+        assert_eq!(fact.proof.len(), 3, "{fact:?}");
+    }
+
+    #[test]
+    fn a_derived_denial_feeds_tollens() {
+        let definitions = vec![def("a dog", "a mammal", 1)];
+        let negatives = vec![Negative {
+            subject: "mammals".to_string(),
+            object: "classified".to_string(),
+            page: 2,
+            sentence: "No mammals are classified.".to_string(),
+        }];
+        let rules = vec![RuleFact {
+            condition: "a dog is classified".to_string(),
+            consequent: "the laboratory is closed".to_string(),
+            page: 3,
+            sentence: "When a dog is classified, the laboratory is closed.".to_string(),
+        }];
+        let closure = close(&definitions, &[], &negatives, &rules);
+        let fact = closure
+            .not_is("a dog", "classified")
+            .expect("tollens over a derived denial");
+        assert!(!fact.proof.is_empty(), "{fact:?}");
+    }
+
+    #[test]
+    fn a_broken_chain_derives_nothing() {
+        let definitions = vec![def("a dog", "a mammal", 1)];
+        let possessions = vec![has("an animal", "a heartbeat", 2)];
+        let closure = close(&definitions, &possessions, &[], &[]);
+        assert!(closure.has("a dog", "a heartbeat").is_none());
+        assert!(closure.has("a mammal", "a heartbeat").is_none());
+    }
+}
