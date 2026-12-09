@@ -3218,9 +3218,17 @@ fn clean_name_token(raw: &str) -> Option<String> {
 /// Refuse absolute paths, `..` traversal, or paths escaping `root`.
 fn safe_rel_path(raw: &str, root: &Path, cwd: &Path) -> Result<PathBuf, String> {
     let path = Path::new(raw);
-    if path.is_absolute() {
-        return Err(format!("path `{raw}` is absolute; refused"));
-    }
+    // An absolute path *inside* the sandbox root is the same file as its
+    // relative form: accept it by stripping the root. Only an absolute path
+    // outside the root is a refusal.
+    let path = if path.is_absolute() {
+        match path.strip_prefix(root) {
+            Ok(rel) => rel,
+            Err(_) => return Err(format!("path `{raw}` is absolute and outside the root; refused")),
+        }
+    } else {
+        path
+    };
     let mut depth = 0usize;
     let rel_cwd = cwd.strip_prefix(root).unwrap_or(Path::new(""));
     for comp in rel_cwd.components() {

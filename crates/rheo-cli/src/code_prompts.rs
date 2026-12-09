@@ -1146,6 +1146,54 @@ fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &s
 /// Edits rank by witness strength — certificate-bearing algorithmic
 /// rewrites first, law-witnessed line laws next, plain peephole proposals
 /// last — so a preview's signal is not buried under let-inlines.
+/// A site digest for a proposal: the function body it would rewrite. A lawyer
+/// pack records losers by this digest, so a changed body is a new site and an
+/// old record cannot suppress it.
+fn site_digest(body: &str) -> String {
+    let canonical: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut hash = 1469598103934665603u64;
+    for byte in canonical.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("body:{hash:016x}")
+}
+
+/// Load the offline loser records from `law-pack.txt` in the working
+/// directory. A missing pack is no filter, not a failure.
+fn loser_pack() -> Option<rheo_reason::law_pack::LawPack> {
+    let text = std::fs::read_to_string("law-pack.txt").ok()?;
+    rheo_reason::law_pack::LawPack::parse(&text).ok()
+}
+
+/// Would the pack suppress this proposal? A recorded site digest is skipped;
+/// no pack, or an unrecorded site, is not.
+fn loser_skips(pack: Option<&rheo_reason::law_pack::LawPack>, before: &str) -> bool {
+    let Some(pack) = pack else {
+        return false;
+    };
+    let site = site_digest(before);
+    pack.losers.iter().any(|loser| loser.site == site)
+}
+
+#[cfg(test)]
+mod loser_tests {
+    use super::*;
+
+    #[test]
+    fn a_recorded_loser_is_skipped_and_an_unrecorded_proposal_appears() {
+        let body = "let close = rest.rfind('x').map(|at| at + 1).unwrap_or(0);";
+        let mut pack = rheo_reason::law_pack::LawPack::builtin();
+        assert!(!loser_skips(Some(&pack), body), "unrecorded: shown");
+        pack.record_loser(&site_digest(body), "debinding", "clarity-negative peephole");
+        assert!(loser_skips(Some(&pack), body), "recorded: skipped");
+        // A changed body is a different site, so the record expires itself.
+        let changed = "let close = rest.rfind('y').map(|at| at + 1).unwrap_or(0);";
+        assert!(!loser_skips(Some(&pack), changed), "changed body: shown");
+        assert!(!loser_skips(None, body), "no pack: no filter");
+    }
+}
+
 fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
     if report.edits.is_empty() {
         println!("{}: already canonical", file.display());
@@ -1163,7 +1211,18 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
                 2
             }
         };
-        let mut ranked: Vec<&rheo_host::update::OptimizeEdit> = report.edits.iter().collect();
+        // A recorded loser is not re-proposed. The pack keys by the body
+        // digest; a changed body is a different site, so the record expires.
+        let pack = loser_pack();
+        let mut skipped = 0usize;
+        let mut ranked: Vec<&rheo_host::update::OptimizeEdit> = Vec::new();
+        for edit in &report.edits {
+            if loser_skips(pack.as_ref(), &edit.before) {
+                skipped += 1;
+                continue;
+            }
+            ranked.push(edit);
+        }
         ranked.sort_by_key(|edit| tier(&edit.name));
         let tiers = (0..3)
             .map(|t| ranked.iter().filter(|e| tier(&e.name) == t).count())
@@ -1179,6 +1238,11 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
             report.refused.len()
         );
         let source = fs::read_to_string(file).unwrap_or_default();
+        if skipped > 0 {
+            println!(
+                "  {skipped} proposal(s) skipped: recorded losers in law-pack.txt"
+            );
+        }
         for edit in ranked {
             let note = if report.law_proven.iter().any(|n| n == &edit.name) {
                 " (by law witness: the crate suite is the oracle)"

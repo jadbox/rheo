@@ -15,6 +15,13 @@ use std::process::ExitCode;
 /// migraine?"` arrives as one string whose cue sits mid-prompt; neither
 /// shape names a spec document, so the spec route stands down for both.
 fn is_definition_prompt(prompt: &str) -> bool {
+    // An interrogative prompt is the reader's, not a spec prompt: a spec
+    // request is imperative, and a question's second sentence may name a
+    // document it is not asking about (`Who is Pablo? Pablo is short for
+    // Paul.`).
+    if prompt.contains('?') {
+        return true;
+    }
     if rheo_read::query::definition_question(prompt).is_some()
         || rheo_read::query::is_profile_match_question(prompt)
     {
