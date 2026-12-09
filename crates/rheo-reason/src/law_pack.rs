@@ -39,6 +39,18 @@ pub struct LawEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LawPack {
     pub laws: Vec<LawEntry>,
+    /// Offline losers: a site-body digest, the law that was refused or
+    /// reverted there, and the measured cause. A loser is never re-proposed;
+    /// a changed body has a different digest, so the record expires itself.
+    pub losers: Vec<Loser>,
+}
+
+/// A recorded failure, keyed by the body it was tried on.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Loser {
+    pub site: String,
+    pub law: String,
+    pub cause: String,
 }
 
 impl LawPack {
@@ -132,7 +144,10 @@ impl LawPack {
             }
         }
         laws.sort_by(|a, b| a.name.cmp(&b.name));
-        Self { laws }
+        Self {
+            laws,
+            losers: Vec::new(),
+        }
     }
 
     /// The shipped laws with every reach zero: the base for an offline build.
@@ -144,6 +159,28 @@ impl LawPack {
             law.reach = 0;
         }
         pack
+    }
+
+    /// Record a loser: a law refused or reverted at a site. Idempotent; the
+    /// digest covers it, so a tampered record refuses like any other row.
+    pub fn record_loser(&mut self, site: &str, law: &str, cause: &str) {
+        let entry = Loser {
+            site: site.to_string(),
+            law: law.to_string(),
+            cause: cause.to_string(),
+        };
+        if !self.losers.contains(&entry) {
+            self.losers.push(entry);
+            self.losers.sort();
+        }
+    }
+
+    /// Would this proposal be re-proposed? A recorded (site, law) loser is
+    /// skipped; an unrecorded site or law is not.
+    pub fn is_loser(&self, site: &str, law: &str) -> bool {
+        self.losers
+            .iter()
+            .any(|loser| loser.site == site && loser.law == law)
     }
 
     /// Cut laws the corpus never exercised. A gate is not unmeasured: its zero
@@ -214,7 +251,8 @@ impl LawPack {
     }
 
     fn body(&self) -> String {
-        self.laws
+        let mut out = self
+            .laws
             .iter()
             .map(|law| {
                 format!(
@@ -228,12 +266,19 @@ impl LawPack {
                 )
             })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        for loser in &self.losers {
+            out.push_str(&format!(
+                "\nLOSE\t{}\t{}\t{}",
+                loser.site, loser.law, loser.cause
+            ));
+        }
+        out
     }
 
     /// The deterministic text: a digest header and one row per law.
     pub fn render(&self) -> String {
-        format!("LAWPACK 3 {:016x}\n{}", self.digest(), self.body())
+        format!("LAWPACK 4 {:016x}\n{}", self.digest(), self.body())
     }
 
     /// Parse and verify a pack. A body that does not match its digest refuses.
@@ -244,7 +289,7 @@ impl LawPack {
         if parts.next() != Some("LAWPACK") {
             return Err("not a law pack".to_string());
         }
-        if parts.next() != Some("3") {
+        if parts.next() != Some("4") {
             return Err("unsupported law-pack version".to_string());
         }
         let digest = parts
@@ -252,11 +297,23 @@ impl LawPack {
             .and_then(|hex| u64::from_str_radix(hex, 16).ok())
             .ok_or("the header has no digest")?;
         let mut laws = Vec::new();
+        let mut losers = Vec::new();
         for line in lines {
             if line.trim().is_empty() {
                 continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
+            if fields[0] == "LOSE" {
+                if fields.len() != 4 {
+                    return Err(format!("malformed loser row: {line}"));
+                }
+                losers.push(Loser {
+                    site: fields[1].to_string(),
+                    law: fields[2].to_string(),
+                    cause: fields[3].to_string(),
+                });
+                continue;
+            }
             if fields.len() != 6 {
                 return Err(format!("malformed law row: {line}"));
             }
@@ -286,7 +343,8 @@ impl LawPack {
                 },
             });
         }
-        let pack = Self { laws };
+        let mut pack = Self { laws, losers };
+        pack.losers.sort();
         if pack.digest() != digest {
             return Err(format!(
                 "the pack body does not match its digest: {} != {digest:016x}",
@@ -427,6 +485,29 @@ mod tests {
             .expect("duplicate-body missing");
         assert_eq!(body.kind, "cut");
         assert_eq!(body.unit, "bodies");
+    }
+
+    #[test]
+    fn a_recorded_loser_is_skipped_and_an_unrecorded_one_is_not() {
+        let mut pack = LawPack::builtin();
+        assert!(!pack.is_loser("body:abc", "two_pass_counts"));
+        pack.record_loser("body:abc", "two_pass_counts", "no covering test");
+        assert!(pack.is_loser("body:abc", "two_pass_counts"));
+        // A different site or a different law is a different proposal.
+        assert!(!pack.is_loser("body:def", "two_pass_counts"));
+        assert!(!pack.is_loser("body:abc", "rescan_to_histogram"));
+        // The record is part of the digest and round-trips.
+        let text = pack.render();
+        let parsed = LawPack::parse(&text).expect("round trip");
+        assert_eq!(parsed, pack);
+        assert!(parsed.is_loser("body:abc", "two_pass_counts"));
+        let mut tampered = text.replace("no covering test", "fine");
+        tampered = tampered.replacen(
+            &format!("{:016x}", pack.digest()),
+            &format!("{:016x}", pack.digest().wrapping_add(1)),
+            1,
+        );
+        assert!(LawPack::parse(&tampered).is_err(), "a tampered loser refuses");
     }
 
     #[test]
