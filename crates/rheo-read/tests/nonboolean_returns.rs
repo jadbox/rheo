@@ -1,9 +1,10 @@
 //! Glam's 270 `nonboolean_return` disengagements, run through the checker.
 //!
 //! The gate for widening the contract fragment to conditional non-bool
-//! returns: a future law must satisfy rows in `gold/nonboolean-returns.tsv`
-//! at precision 1.00 with zero body-swap survivors. Until then every row is
-//! a named refusal with this denominator, not a silent skip.
+//! returns: a law must satisfy rows in `gold/nonboolean-returns.tsv` at
+//! precision 1.00 with zero body-swap survivors (each satisfied doc judged
+//! against the next function's body). The select-return law satisfies the
+//! 15 `step` rows; the other 255 stay refused with this denominator.
 
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ fn the_nonboolean_returns_stay_disengaged_until_a_gated_law() {
     let mut satisfied = 0usize;
     let mut refused = 0usize;
     let mut violated = 0usize;
+    let mut survivors = 0usize;
     for line in text.lines() {
         if line.starts_with('#') || line.starts_with("cite\t") || line.trim().is_empty() {
             continue;
@@ -58,11 +60,33 @@ fn the_nonboolean_returns_stay_disengaged_until_a_gated_law() {
             rheo_reason::contract::Verdict::Refused(_) => refused += 1,
             rheo_reason::contract::Verdict::Violated { .. } => violated += 1,
         }
+        // Body-swap mutant: the next located function in the same file.
+        if matches!(verdict, rheo_reason::contract::Verdict::Satisfied) {
+            let located_all = rheo_read::contracts::located_in(&path, &source);
+            let at = located_all.iter().position(|one| one.name == function);
+            if let Some(at) = at
+                && let Some(next) = located_all.get(at + 1)
+                && matches!(
+                    rheo_reason::contract::check_in_file(
+                        &located.doc,
+                        &source,
+                        &next.name,
+                        cite
+                    ),
+                    rheo_reason::contract::Verdict::Satisfied
+                )
+            {
+                survivors += 1;
+            }
+        }
     }
-    eprintln!("NONBOOLEAN rows={rows} satisfied={satisfied} refused={refused} violated={violated}");
+    eprintln!(
+        "NONBOOLEAN rows={rows} satisfied={satisfied} refused={refused} violated={violated} survivors={survivors}"
+    );
     assert!(rows >= 250, "the nonboolean gold has 270 rows, read {rows}");
+    assert_eq!(survivors, 0, "a satisfied doc must not survive a body swap");
     assert_eq!(
-        satisfied, 0,
-        "a widening law must update this gate with precision/mutant evidence first"
+        satisfied, 15,
+        "the select-return law satisfies the 15 step rows; update with evidence"
     );
 }

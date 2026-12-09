@@ -2670,7 +2670,194 @@ impl FileFacts {
 }
 
 /// Check a documented contract against the same-file call graph.
+/// A conditional value return stated in closed form: the doc's first
+/// sentence fences a value, a comparison condition, and an otherwise-value
+/// (`Returns a vector containing `0.0` if `rhs < self` and 1.0 otherwise.`),
+/// and the body is one `select` (or `Self::select`) whose condition is that
+/// comparison — spelled directly or through glam's `cmpXX` methods — and
+/// whose two arms are those values (`Self::ZERO` reads as `0.0`). Satisfied
+/// only on an exact match of condition and both values; every other outcome
+/// is `None`, so this law can never invent a finding. Measured on glam's
+/// 270-row nonboolean gold: the 15 `step` rows satisfy, the rest refuse.
+pub fn has_select_return(doc: &str) -> bool {
+    select_doc(doc).is_some()
+}
+
+struct SelectDoc {
+    condition: String,
+    then_value: String,
+    else_value: String,
+}
+
+fn select_doc(doc: &str) -> Option<SelectDoc> {
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics") || lower.contains("# safety") || states_return_predicate(doc) {
+        return None;
+    }
+    let joined: String = doc
+        .lines()
+        .map(|line| line.trim().trim_start_matches("///").trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let sentence = joined.split(". ").next()?.to_string();
+    if !sentence.to_lowercase().contains("returns") {
+        return None;
+    }
+    // Fenced spans with byte ranges in the sentence.
+    let mut spans: Vec<(usize, usize, String)> = Vec::new();
+    let bytes = sentence.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'`' {
+            match sentence[at + 1..].find('`') {
+                Some(end) => {
+                    spans.push((at, at + 1 + end + 1, sentence[at + 1..at + 1 + end].to_string()));
+                    at = at + 1 + end + 1;
+                }
+                None => break,
+            }
+        } else {
+            at += 1;
+        }
+    }
+    let is_comparison = |text: &str| {
+        ["<=", ">=", "==", "!=", "<", ">"]
+            .iter()
+            .any(|op| text.contains(op))
+    };
+    let cond_at = spans.iter().position(|(_, _, text)| is_comparison(text))?;
+    let (cond_start, cond_end, condition) = spans[cond_at].clone();
+    if cond_at == 0 {
+        return None;
+    }
+    let (then_start, then_end, then_value) = spans[cond_at - 1].clone();
+    let between = sentence[then_end..cond_start].trim();
+    if between != "if" {
+        return None;
+    }
+    let _ = then_start;
+    let after = sentence[cond_end..]
+        .split("otherwise")
+        .next()?
+        .trim()
+        .trim_start_matches("and")
+        .trim()
+        .trim_matches('`')
+        .trim()
+        .to_string();
+    if after.is_empty() || after.contains(' ') {
+        return None;
+    }
+    Some(SelectDoc {
+        condition: condition.split_whitespace().collect::<Vec<_>>().join(" "),
+        then_value,
+        else_value: after,
+    })
+}
+
+fn select_value(token: &str) -> String {
+    let token = token.trim().trim_matches('`').trim();
+    let token = token.strip_prefix("Self::").unwrap_or(token);
+    match token {
+        "ZERO" => "0.0".to_string(),
+        "ONE" => "1.0".to_string(),
+        "NEG_ONE" => "-1.0".to_string(),
+        _ => match token.strip_prefix("splat(").and_then(|rest| rest.strip_suffix(')')) {
+            Some(inner) => inner.trim().to_string(),
+            None => token.to_string(),
+        },
+    }
+}
+
+fn select_condition(token: &str) -> Option<String> {
+    let token = token.trim();
+    // `<recv>.<cmpXX>(<arg>)` reads as the comparison `<recv> <op> <arg>`.
+    if let Some(dot) = token.find('.') {
+        let rest = &token[dot + 1..];
+        if let Some(open) = rest.find('(') {
+            let method = &rest[..open];
+            let op = match method {
+                "cmplt" => Some("<"),
+                "cmpgt" => Some(">"),
+                "cmple" => Some("<="),
+                "cmpge" => Some(">="),
+                "cmpeq" => Some("=="),
+                "cmpne" => Some("!="),
+                _ => None,
+            };
+            if let Some(op) = op {
+                let arg = rest[open + 1..].trim_end_matches(')').trim();
+                let recv = token[..dot].trim();
+                let simple = |text: &str| {
+                    !text.is_empty()
+                        && text
+                            .chars()
+                            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+                };
+                if simple(recv) && simple(arg) {
+                    return Some(format!("{recv} {op} {arg}"));
+                }
+            }
+        }
+    }
+    if ["<=", ">=", "==", "!=", "<", ">"].iter().any(|op| token.contains(op)) {
+        return Some(token.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    None
+}
+
+fn select_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
+    let stated = select_doc(doc)?;
+    let (body_text, _) = body_return_predicate(source, name)?;
+    let open = body_text.find("select(")? + "select(".len() - 1;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (at, ch) in body_text[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let inner = &body_text[open + 1..close?];
+    let mut args: Vec<String> = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (at, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(inner[start..at].trim().to_string());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    args.push(inner[start..].trim().to_string());
+    if args.len() != 3 {
+        return None;
+    }
+    if select_condition(&args[0]).as_deref() == Some(stated.condition.as_str())
+        && select_value(&args[1]) == stated.then_value
+        && select_value(&args[2]) == stated.else_value
+    {
+        Some(Verdict::Satisfied)
+    } else {
+        None
+    }
+}
+
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    if let Some(verdict) = select_return(doc, source, name) {
+        return verdict;
+    }
     if let Some(verdict) = return_guard(doc, source, name, doc_span) {
         return verdict;
     }
@@ -3595,6 +3782,39 @@ impl WorkspaceFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_return_satisfies_only_on_an_exact_lexicon_match() {
+        let doc = "Returns a vector containing `0.0` if `rhs < self` and 1.0 otherwise.";
+        let step = "pub fn step(self, rhs: Self) -> Self {\n    Self::select(rhs.cmplt(self), Self::ZERO, Self::ONE)\n}\n";
+        assert!(
+            matches!(
+                check_in_file(doc, step, "step", "src.rs:1"),
+                Verdict::Satisfied
+            ),
+            "cmplt maps to <, ZERO to 0.0, ONE to 1.0"
+        );
+        // Swapped arms are a different law: no satisfaction, no finding.
+        let swapped = "pub fn step(self, rhs: Self) -> Self {\n    Self::select(rhs.cmplt(self), Self::ONE, Self::ZERO)\n}\n";
+        assert!(
+            !matches!(
+                check_in_file(doc, swapped, "step", "src.rs:1"),
+                Verdict::Satisfied
+            )
+        );
+        // A flipped comparison is a different condition.
+        let flipped = "pub fn step(self, rhs: Self) -> Self {\n    Self::select(rhs.cmpgt(self), Self::ZERO, Self::ONE)\n}\n";
+        assert!(
+            !matches!(
+                check_in_file(doc, flipped, "step", "src.rs:1"),
+                Verdict::Satisfied
+            )
+        );
+        assert!(has_select_return(doc));
+        assert!(
+            !has_select_return("Returns the normalized value, or None if the input is zero.")
+        );
+    }
 
     #[test]
     fn early_return_guards_read_as_negated_conjunction() {
