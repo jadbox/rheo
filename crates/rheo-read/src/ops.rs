@@ -1394,6 +1394,29 @@ fn fallback_cause(sentence: &str) -> CoverageCause {
 /// deliberate: a copular negative is a negative miss first, because the
 /// negation is what the reader failed to project.
 fn parse_miss_cause(sentence: &str) -> CoverageCause {
+    // A sentence that did not parse is not always a claim shape: a heading, a
+    // link fragment, a fenced token, or a very short fragment is a boundary or
+    // scaffolding, and counting it as `claim_no_shape` hid where the real
+    // shapes are. Measured on `docs/philosophy.md`: the no-shape class was led
+    // by `### Heading` lines and `](https://…)` fragments.
+    let trimmed = sentence.trim();
+    let words = trimmed.split_whitespace().count();
+    if trimmed.starts_with('#') || (trimmed.ends_with(':') && words <= 12) {
+        return CoverageCause::Heading;
+    }
+    if trimmed.contains("://")
+        || trimmed.contains("](")
+        || trimmed.contains("</")
+        || trimmed.contains("www.")
+    {
+        return CoverageCause::OtherBracketed;
+    }
+    if trimmed.contains('{') || trimmed.contains('}') || trimmed.contains('`') {
+        return CoverageCause::OtherCodeBraces;
+    }
+    if words < 5 {
+        return CoverageCause::OtherShortFragment;
+    }
     let tokens = crate::reader::tokenize(sentence);
     let has = |words: &[&str]| tokens.iter().any(|token| words.contains(&token.as_str()));
     if has(&["not", "never", "no", "none", "without", "cannot"])
@@ -1409,6 +1432,30 @@ fn parse_miss_cause(sentence: &str) -> CoverageCause {
         CoverageCause::ClaimParseMissAuxiliary
     } else {
         CoverageCause::ClaimParseMissNoShape
+    }
+}
+
+#[cfg(test)]
+mod cause_tests {
+    use super::*;
+
+    #[test]
+    fn a_heading_or_link_is_not_a_claim_shape() {
+        assert_eq!(
+            parse_miss_cause("### Form that organizes activity").label(),
+            "heading"
+        );
+        assert_eq!(
+            parse_miss_cause("His [account](https://example.org/x) develops this")
+                .label(),
+            "other_bracketed"
+        );
+        assert_eq!(parse_miss_cause("a b c").label(), "other_short_fragment");
+        assert_eq!(
+            parse_miss_cause("Process-oriented thinking reverses a familiar explanatory order")
+                .label(),
+            "claim_no_shape_miss"
+        );
     }
 }
 
