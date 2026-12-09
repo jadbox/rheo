@@ -3247,6 +3247,31 @@ fn atom_words(atom: &str) -> Option<String> {
             return Some(format!("`{receiver}` {phrase}"));
         }
     }
+    // A call on a receiver with one argument: `X.contains("y")` and friends.
+    for (method, phrase) in [
+        ("contains(", "contains"),
+        ("starts_with(", "starts with"),
+        ("ends_with(", "ends with"),
+    ] {
+        if let Some(at) = core.find(method) {
+            let receiver = core[..at].trim().trim_end_matches('.').trim();
+            let arg = core[at + method.len()..].trim_end_matches(')').trim();
+            let simple = |text: &str| {
+                !text.is_empty()
+                    && text.chars().all(|ch| {
+                        ch.is_alphanumeric() || ch == '_' || ch == '"' || ch == '\'' || ch == '.'
+                    })
+            };
+            if simple(receiver) && simple(arg) {
+                let phrase = if negated {
+                    format!("not ({phrase})")
+                } else {
+                    phrase.to_string()
+                };
+                return Some(format!("`{receiver}` {phrase} `{arg}`"));
+            }
+        }
+    }
     // A simple comparison `lhs op rhs`.
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() == 3 {
@@ -3297,6 +3322,21 @@ fn atom_canonical(text: &str) -> Option<String> {
             let atom = format!("{receiver}.{method}");
             let negate = positive ^ negated;
             return Some(if negate { format!("!({atom})") } else { atom });
+        }
+    }
+    // `X contains "y"` and friends.
+    for (phrase, method) in [
+        (" contains ", "contains"),
+        (" starts with ", "starts_with"),
+        (" ends with ", "ends_with"),
+    ] {
+        if let Some((receiver, arg)) = core.split_once(phrase) {
+            let receiver = receiver.trim().trim_matches('`').trim();
+            let arg = arg.trim().trim_matches('`').trim();
+            if !receiver.is_empty() && !arg.is_empty() {
+                let atom = format!("{receiver}.{method}({arg})");
+                return Some(if negated { format!("!({atom})") } else { atom });
+            }
         }
     }
     // `<lhs> is <op-words> <bound>`
