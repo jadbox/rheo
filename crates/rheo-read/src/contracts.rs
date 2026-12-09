@@ -246,6 +246,105 @@ pub fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
     out
 }
 
+
+/// The callee of a body that is one call and nothing else, optionally with a
+/// trailing field access (`self.inverse_checked::<false>().0`) — a thin
+/// delegator, whose contract is the callee's effect rather than its own body.
+/// A body with a statement, a branch, or a second call is not a pure
+/// delegation and returns `None`. The callee must be defined in the same file,
+/// so the citation stays local.
+fn sole_callee(text: &str, name: &str) -> Option<String> {
+    let at = definition_at(text, name)?;
+    let open = text[at..].find('{')? + at;
+    let close = rheo_reason::code_source::matching_brace(text, open)?;
+    let body = text[open + 1..close].trim();
+    let mut each = body.trim();
+    if let Some(rest) = each.strip_prefix("return ") {
+        each = rest.trim();
+    }
+    let each = each.trim_end_matches(';').trim();
+    // Peel a trailing tuple-field or named-field access.
+    let mut expression = each;
+    loop {
+        let trimmed = expression.trim_end();
+        let Some(dot) = trimmed.rfind('.') else {
+            break;
+        };
+        let tail = &trimmed[dot + 1..];
+        if tail.is_empty()
+            || !tail
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            || !(trimmed[..dot].ends_with(')')
+                || trimmed[..dot].ends_with('>')
+                || trimmed[..dot].ends_with(']'))
+        {
+            break;
+        }
+        expression = &trimmed[..dot];
+    }
+    let call = expression.trim_end();
+    if !call.ends_with(')') {
+        return None;
+    }
+    // No statement, branch, or second call before the argument list.
+    let open_call = matching_open(call)?;
+    let head = call[..open_call].trim();
+    if head.is_empty() || head.contains(char::is_whitespace) {
+        return None;
+    }
+    // `self.inverse_checked::<false>()` names the callee before the turbofish.
+    let head = head.split("::<").next().unwrap_or(head);
+    let callee = head
+        .rsplit("::")
+        .next()
+        .unwrap_or(head)
+        .rsplit('.')
+        .next()
+        .unwrap_or(head);
+    if callee.is_empty() || callee == name {
+        return None;
+    }
+    // The callee must be defined here; a cross-file target is a named gap.
+    definition_at(text, callee)?;
+    Some(callee.to_string())
+}
+
+/// The byte offset of `fn <name>` where the token boundary holds, so a generic
+/// definition (`fn inverse_checked<const …>`) is found and `foo_extra` is not.
+fn definition_at(text: &str, name: &str) -> Option<usize> {
+    let needle = format!("fn {name}");
+    text.match_indices(&needle).find_map(|(at, _)| {
+        let rest = &text[at + needle.len()..];
+        let next = rest.chars().next()?;
+        (next == '(' || next == '<' || next.is_whitespace()).then_some(at)
+    })
+}
+
+/// The `(` that opens the last call in an expression of one call.
+fn matching_open(call: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    for (at, ch) in call.char_indices().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The line of a definition in this file, for the callee's citation.
+fn definition_line(text: &str, name: &str) -> Option<usize> {
+    let at = definition_at(text, name)?;
+    Some(text[..at].matches('\n').count() + 1)
+}
+
 fn scan(path: &Path, report: &mut ContractReport) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
@@ -274,7 +373,35 @@ fn scan(path: &Path, report: &mut ContractReport) {
             });
             continue;
         }
-        let verdict = rheo_reason::contract::check_in_file(&doc, &text, name, &doc_span);
+        let mut verdict = rheo_reason::contract::check_in_file(&doc, &text, name, &doc_span);
+        // A thin delegator states nothing locally: `fn inverse(&self) -> Self
+        // { self.inverse_checked::<false>().0 }`. When the body is exactly one
+        // call, check the doc against that callee and cite the callee's line.
+        // The local verdict is kept unless the callee proves the same doc.
+        let mut body = body;
+        // A panic/safety proof that holds through a call cites the callee: the
+        // panic site is there, not in the delegator's line. The panics law
+        // already propagates through known callees; this makes the receipt say
+        // where the evidence is. One hop, as the law's boundary states.
+        let section = doc.to_lowercase();
+        if matches!(verdict, rheo_reason::contract::Verdict::Satisfied)
+            && (section.contains("# panics") || section.contains("# safety"))
+            && let Some(callee) = sole_callee(&text, name)
+            && let Some(line) = definition_line(&text, &callee)
+        {
+            body = format!("{}:{} (unfolded {callee})", path.display(), line);
+        }
+        if !matches!(verdict, rheo_reason::contract::Verdict::Satisfied)
+            && let Some(callee) = sole_callee(&text, name)
+            && matches!(
+                rheo_reason::contract::check_in_file(&doc, &text, &callee, &doc_span),
+                rheo_reason::contract::Verdict::Satisfied
+            )
+            && let Some(line) = definition_line(&text, &callee)
+        {
+            body = format!("{}:{} (unfolded {callee})", path.display(), line);
+            verdict = rheo_reason::contract::Verdict::Satisfied;
+        }
         let law = match &verdict {
             rheo_reason::contract::Verdict::Violated { law, .. } => (*law).to_string(),
             rheo_reason::contract::Verdict::Refused(reason) => {
@@ -350,6 +477,29 @@ mod tests {
         assert!(proofs[0].doc.contains("lib.rs:"), "{proofs:?}");
         assert!(proofs[0].body.contains("lib.rs:"), "{proofs:?}");
         assert_eq!(proofs[0].law, "guard");
+        assert!(findings(&dir).is_empty());
+    }
+
+    /// A thin delegator's contract is its callee's effect: `delegating` states
+    /// the panic its callee enforces, and the proof cites the callee's line.
+    /// The local body alone has no assert, so without unfolding this is a false
+    /// finding (measured on glam: 19 of 19 findings were this shape).
+    #[test]
+    fn a_thin_delegator_is_proven_by_its_callee() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-delegator",
+            &[(
+                "src/lib.rs",
+                "/// # Panics\n///\n/// Panics if \u{60}energy >= 1.8\u{60}.\npub fn delegating(energy: f64) -> bool {\n    cleave(energy)\n}\n\nfn cleave(energy: f64) -> bool {\n    assert!(energy < 1.8);\n    true\n}\n",
+            )],
+        );
+        let proofs = proofs(&dir);
+        assert_eq!(proofs.len(), 1, "{proofs:?}");
+        assert_eq!(proofs[0].name, "delegating");
+        assert!(
+            proofs[0].body.contains("unfolded cleave"),
+            "{proofs:?}"
+        );
         assert!(findings(&dir).is_empty());
     }
 

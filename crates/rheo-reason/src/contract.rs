@@ -668,6 +668,15 @@ pub fn has_judgeable_return_predicate(doc: &str) -> bool {
 /// fragment (`Ok(None)`); a code-shaped but unfenced one is the named
 /// refusal below.
 fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
+    // A `# Panics`/`# Safety` section is a *guard* obligation: its `if` is a
+    // condition on a panic site, not on the returned value. Reading it as a
+    // return predicate proves a delegator falsely (measured: a body of
+    // `cleave(energy)` returning bool "satisfied" a panic claim). The guard law
+    // judges those sections against the body's `assert!`.
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics") || lower.contains("# safety") {
+        return Ok(None);
+    }
     let Some((rest, at)) = return_cue_rest(doc) else {
         return Ok(None);
     };
