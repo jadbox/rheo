@@ -637,3 +637,92 @@ fn compounding_laws_against_the_labels() {
     );
     let _ = (mutant_negation, mutant_subject);
 }
+
+/// The bounded pack loop with a strict held-out split: the pack is authored
+/// from the symbols each term names, and only **pairs 31..60** are measured.
+/// Precision/recall are published before any wiring, with negation and
+/// subject-swap mutants.
+#[test]
+#[ignore = "corpus census: run with --ignored --nocapture"]
+fn heldout_pack_gate() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("crates");
+    let drift = report(&root);
+    let dict = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../training/lexicons/wordnet-3.1/dict");
+    let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let pack = rheo_reason::clause::TermPack::workspace();
+    let mut texts: BTreeMap<std::path::PathBuf, String> = BTreeMap::new();
+    let (mut index, mut tp, mut fp, mut fn_) = (0usize, 0usize, 0usize, 0usize);
+    let (mut mutant_total, mut mutant_dead) = (0usize, 0usize);
+    for doc in drift.candidate_docs() {
+        if index >= 60 {
+            break;
+        }
+        let Some((file, line)) = doc.cite.rsplit_once(':') else {
+            continue;
+        };
+        let resolved = root
+            .join(file.trim_start_matches("./crates/"))
+            .canonicalize()
+            .unwrap_or_else(|_| root.join(file.trim_start_matches("./crates/")));
+        let text = texts
+            .entry(resolved.clone())
+            .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default())
+            .clone();
+        let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+            .into_iter()
+            .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+        else {
+            continue;
+        };
+        let flat = located.doc.replace('\n', " ");
+        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
+            .iter()
+            .find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            })
+        else {
+            continue;
+        };
+        let offset = index;
+        index += 1;
+        if offset < 30 {
+            continue;
+        }
+        let roles = guard_refusal_text(&text, &located.name);
+        let lines: Vec<&str> = roles.lines().collect();
+        let clause = rheo_reason::clause::from_condition(&condition);
+        let grounded = rheo_reason::clause::grounded_by_any(&clause, &lines, &pack);
+        match (grounded, EQUIVALENT[offset]) {
+            (true, true) => tp += 1,
+            (true, false) => fp += 1,
+            (false, true) => fn_ += 1,
+            (false, false) => {}
+        }
+        if grounded {
+            mutant_total += 2;
+            let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
+            mutant_dead += (!rheo_reason::clause::grounded_by_any(&negated, &lines, &pack)) as usize;
+            let stripped: String = condition
+                .split_whitespace()
+                .map(|word| if word.len() >= 4 { "zzz" } else { word })
+                .collect::<Vec<_>>()
+                .join(" ");
+            mutant_dead += (!rheo_reason::clause::grounded_by_any(
+                &rheo_reason::clause::from_condition(&stripped),
+                &lines,
+                &pack,
+            )) as usize;
+        }
+    }
+    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
+    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    eprintln!(
+        "HELDOUT pairs={index} tp={tp} fp={fp} fn={fn_} precision={precision:.2} recall={recall:.2} mutants={mutant_dead}/{mutant_total}"
+    );
+    assert_eq!(index, 60, "the held-out split is pairs 31..60");
+}

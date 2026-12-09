@@ -442,6 +442,26 @@ impl TermPack {
                 ("rule", vec!["rule"]),
                 ("verdict", vec!["verdict"]),
                 ("claim", vec!["claim"]),
+                // Each entry is justified by the symbol it names, not by a
+                // labelled pair: `ground` is `canonical::ground`,
+                // `hash` is `canonical::fnv1a64`, `support` is the support
+                // profile, `witness` a proof witness, `budget` the LSP/phase
+                // budget. A term with no owning symbol stays out.
+                ("ground", vec!["ground"]),
+                ("hash", vec!["fnv", "hash"]),
+                ("support", vec!["support"]),
+                ("witness", vec!["witness"]),
+                ("span", vec!["span"]),
+                ("session", vec!["session"]),
+                ("cache", vec!["cache", "ledger"]),
+                ("token", vec!["token"]),
+                ("page", vec!["page"]),
+                ("segment", vec!["segment"]),
+                ("budget", vec!["budget"]),
+                ("profile", vec!["profile"]),
+                ("entries", vec!["entry"]),
+                ("document", vec!["source", "path"]),
+                ("stale", vec!["drift", "stale"]),
             ],
         }
     }
