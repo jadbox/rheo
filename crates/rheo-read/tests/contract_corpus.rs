@@ -26,7 +26,7 @@ fn the_contract_corpus_census() {
     for (cause, count) in &report.disengaged_causes {
         eprintln!("  disengaged {cause}={count}");
     }
-    for proof in report.proofs.iter().take(4) {
+    for proof in report.proofs.iter().take(400) {
         eprintln!("  proof {} [{}] {} vs {}", proof.name, proof.law, proof.doc, proof.body);
     }
     for finding in report.findings.iter().take(20) {

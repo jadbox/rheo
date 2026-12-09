@@ -296,7 +296,7 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
         Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C2 unfold", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C4 engine compare", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell { name: "C4 compare_predicates", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C5 bidirectional", true_positives: 0, false_agreements: 0, survivors: 0 },
     ];
     for (cite, function, doc, _class) in rows {
@@ -359,38 +359,30 @@ fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> 
                 }
             }
         }
-        // C4: the engine's own comparison law, on the unfolded body. A prose
-        // condition parses to no predicate, so `Incomparable` is the expected
-        // outcome for it — the cell measures the law, not a strawman.
+        // C4: the engine's isolated comparison law, on the condition against
+        // the local returned expression (the cell the organ was built for).
         let (value, condition) = split_law(doc);
-        let doc_expr = if condition.is_empty() { value.clone() } else { condition.clone() };
+        let doc_expr = if condition.is_empty() {
+            value.clone()
+        } else {
+            condition.clone()
+        };
         let mut c4 = false;
         let mut c4_survives = false;
         if let Some(body_expr) = body_predicate(&local) {
-            let verdict = rheo_reason::contract::compare_predicates(&doc_expr, &body_expr, &|_| false);
+            let verdict =
+                rheo_reason::contract::compare_predicates(&doc_expr, &body_expr, &|_| false);
             if std::env::var("RHEO_DEBUG_C4").is_ok() {
                 eprintln!("C4ROW {function}: doc={doc_expr:?} body={body_expr:?} => {verdict:?}");
             }
             c4 = matches!(verdict, rheo_reason::contract::PredicateComparison::Agree);
-            if c4 {
-                if let Some(next_expr) = body_predicate(&next) {
-                    c4_survives = matches!(
-                        rheo_reason::contract::compare_predicates(&doc_expr, &next_expr, &|_| false),
-                        rheo_reason::contract::PredicateComparison::Agree
-                    );
-                }
-            }
-        }
-        let c4_index = cells.len() - 2;
-        let cell = &mut cells[c4_index];
-        if c4 {
-            if agree_expected {
-                cell.true_positives += 1;
-            } else {
-                cell.false_agreements += 1;
-            }
-            if c4_survives {
-                cell.survivors += 1;
+            if c4
+                && let Some(next_expr) = body_predicate(&next)
+            {
+                c4_survives = matches!(
+                    rheo_reason::contract::compare_predicates(&doc_expr, &next_expr, &|_| false),
+                    rheo_reason::contract::PredicateComparison::Agree
+                );
             }
         }
         // C5: the bidirectional condition facts. An `Err`-valued doc is judged

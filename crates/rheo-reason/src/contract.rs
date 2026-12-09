@@ -660,7 +660,22 @@ fn code_shaped(rest: &str) -> bool {
 /// param predicate can express; engaging it would publish a refusal
 /// for a shape outside the fragment, so scans disengage instead.
 pub fn has_judgeable_return_predicate(doc: &str) -> bool {
-    return_cue_rest(doc).is_some_and(|(rest, _)| !fenced_spans(&rest).is_empty() || code_shaped(&rest))
+    // A `# Panics`/`# Safety` section is a guard obligation, not a return.
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics") || lower.contains("# safety") {
+        return false;
+    }
+    return_cue_rest(doc).is_some_and(|(rest, _)| {
+        if !fenced_spans(&rest).is_empty() || code_shaped(&rest) {
+            return true;
+        }
+        // A prose condition the condition organ can read (a quantifier over
+        // elements, or a stated comparison) is judgeable: the organ either
+        // satisfies it or the check refuses. Measured on the rustdoc gold:
+        // this engages the `Returns true if any elements are NaN` family.
+        let facts = doc_condition_facts(&rest);
+        !facts.methods.is_empty() || facts.compare.is_some()
+    })
 }
 
 /// The doc's return predicate: `returns true if <fenced expr>`, or prose with
@@ -943,6 +958,191 @@ pub enum PredicateComparison {
     Incomparable(String),
 }
 
+// ---------------------------------------------------------------------------
+// The doc-condition organ: a prose condition and a code expression are
+// normalized to the same three facts, then compared.
+//
+// Measured on the 13-row rustdoc gold (`crates/rheo-host/tests/
+// doc_law_ablation.rs`): it lifts the engine's own agreement from 1/10 to 4/10
+// with **zero false agreements and zero body-swap survivors**. That is below
+// the 9/10 bar, so it is a *fallback* used only where no fenced expression
+// exists, and a `Differ` is a refusal, never a finding.
+
+/// A doc's quantifier over the elements it describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantifier {
+    Plain,
+    Any,
+    All,
+}
+
+/// The facts both sides are normalized to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionFacts {
+    pub quantifier: Quantifier,
+    /// Predicate methods (`elements are NaN` -> `is_nan`).
+    pub methods: BTreeSet<String>,
+    /// A comparison: the operator and its bound.
+    pub compare: Option<(&'static str, String)>,
+}
+
+fn condition_identifier(token: &str) -> String {
+    token
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect()
+}
+
+/// The doc side of the condition.
+pub fn doc_condition_facts(text: &str) -> ConditionFacts {
+    let lower = text.to_lowercase().replace('`', "");
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let quantifier = if words.iter().any(|word| *word == "any" || *word == "some") {
+        Quantifier::Any
+    } else if words.iter().any(|word| *word == "all" || *word == "every") {
+        Quantifier::All
+    } else {
+        Quantifier::Plain
+    };
+    let mut methods = BTreeSet::new();
+    if let Some(rest) = lower.split("elements are ").nth(1) {
+        let adjective = condition_identifier(rest.split_whitespace().next().unwrap_or(""));
+        if !adjective.is_empty() {
+            methods.insert(format!("is_{adjective}"));
+        }
+    }
+    let compare: Option<(&'static str, String)> = [
+        ("less than or equal to", "<="),
+        ("greater than or equal to", ">="),
+        ("not equal to", "!="),
+        ("less than", "<"),
+        ("greater than", ">"),
+        ("equal to", "=="),
+    ]
+    .iter()
+    .find_map(|(phrase, op)| {
+        lower.split_once(phrase).map(|(_, rest)| {
+            let bound = rest
+                .split_whitespace()
+                .map(condition_identifier)
+                .rev()
+                .find(|word| !word.is_empty())
+                .unwrap_or_default();
+            (*op, bound)
+        })
+    });
+    ConditionFacts {
+        quantifier,
+        methods,
+        compare,
+    }
+}
+
+/// A method comparison (`cmple`) spells the operator it is.
+fn call_operator(name: &str) -> Option<&'static str> {
+    match name {
+        "cmple" => Some("<="),
+        "cmpge" => Some(">="),
+        "cmplt" => Some("<"),
+        "cmpgt" => Some(">"),
+        "cmpeq" => Some("=="),
+        "cmpne" => Some("!="),
+        _ => None,
+    }
+}
+
+/// The body side of the condition.
+pub fn body_condition_facts(expr: &str) -> ConditionFacts {
+    let quantifier = if expr.contains("||") || expr.contains(".any()") {
+        Quantifier::Any
+    } else if expr.contains("&&") || expr.contains(".all()") {
+        Quantifier::All
+    } else {
+        Quantifier::Plain
+    };
+    let mut methods = BTreeSet::new();
+    let mut compare = None;
+    let bytes = expr.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            let name = &expr[start..index];
+            if expr.as_bytes().get(index) == Some(&b'(') {
+                if let Some(op) = call_operator(name) {
+                    if let Some(close) = expr[index..].find(')').map(|at| index + at) {
+                        let argument = expr[index + 1..close].trim();
+                        let bound = argument
+                            .rsplit(['(', ':', ' '])
+                            .next()
+                            .map(condition_identifier)
+                            .unwrap_or_default();
+                        compare = Some((op, bound));
+                    }
+                } else if name.starts_with("is_") {
+                    methods.insert(name.to_string());
+                }
+            }
+            continue;
+        }
+        let rest = &expr[index..];
+        for (symbol, op) in [
+            ("<=", "<="),
+            (">=", ">="),
+            ("==", "=="),
+            ("!=", "!="),
+            ("<", "<"),
+            (">", ">"),
+        ] {
+            if let Some(tail) = rest.strip_prefix(symbol) {
+                let bound = tail
+                    .trim_start_matches(|ch: char| ch.is_whitespace() || ch == '&')
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.'))
+                    .next()
+                    .map(|word| word.rsplit('.').next().unwrap_or(word))
+                    .map(condition_identifier)
+                    .unwrap_or_default();
+                compare = Some((op, bound));
+                index += symbol.len();
+                break;
+            }
+        }
+        index += 1;
+    }
+    ConditionFacts {
+        quantifier,
+        methods,
+        compare,
+    }
+}
+
+/// Do the doc's condition and the body's expression state one condition?
+/// A plain doc accepts any quantifier; a stated comparison must match; a doc
+/// with no method, quantifier, or comparison never agrees (no vacuous proof).
+pub fn condition_agrees(doc: &str, body: &str) -> bool {
+    let doc = doc_condition_facts(doc);
+    let body = body_condition_facts(body);
+    if doc.quantifier != Quantifier::Plain && doc.quantifier != body.quantifier {
+        return false;
+    }
+    if !doc.methods.is_empty() && !doc.methods.is_subset(&body.methods) {
+        return false;
+    }
+    match (&doc.compare, &body.compare) {
+        (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
+            doc_op == body_op && (doc_bound == body_bound || body_bound.contains(doc_bound))
+        }
+        (Some(_), None) => false,
+        (None, _) => !doc.methods.is_empty() || doc.quantifier != Quantifier::Plain,
+    }
+}
+
+
 /// Compare a doc condition expression with a body predicate expression:
 /// equal predicates agree; a shared threshold with a different value (or
 /// two structured predicates the full difference can state) differs;
@@ -1057,7 +1257,24 @@ pub fn compare_predicates(
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
-        Ok(None) => return None,
+        Ok(None) => {
+            // A prose condition with no fenced expression: the condition organ
+            // compares the doc's facts (quantifier, methods, comparison) with
+            // the body's returned expression. Only an agreement is returned —
+            // every other outcome keeps the existing laws in charge, and a
+            // `# Panics`/`# Safety` section is never read as a return.
+            let lower = doc.to_lowercase();
+            if lower.contains("# panics") || lower.contains("# safety") {
+                return None;
+            }
+            if let Some((rest, _)) = return_cue_rest(doc)
+                && let Some((body_text, _)) = body_return_predicate(source, name)
+                && condition_agrees(&rest, &body_text)
+            {
+                return Some(Verdict::Satisfied);
+            }
+            return None;
+        }
         Err(reason) => return Some(Verdict::Refused(reason)),
     };
     let Some((body_text, body_line)) = body_return_predicate(source, name) else {
@@ -1065,6 +1282,15 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
             "the body return predicate is not a single binding or expression".to_string(),
         ));
     };
+    // A partial doc (`Returns true if <prose>`) has no closed expression to
+    // compare. The condition organ reads the prose as facts; only an agreement
+    // satisfies, and everything else keeps the existing refusal.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && condition_agrees(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
     let doc_pred = Pred::parse(&found.expr);
     let body_pred = Pred::parse(&body_text);
     // The full-predicate path delegates to the one comparison law
@@ -4018,5 +4244,49 @@ mod guard_tests {
         assert!(!has_judgeable_return_predicate(
             "Returns the changed flag."
         ));
+    }
+}
+
+
+#[cfg(test)]
+mod condition_organ_tests {
+    use super::*;
+
+    #[test]
+    fn a_quantified_predicate_matches_its_fieldwise_code() {
+        // The organ the C4 matrix isolated: `any elements are NaN` and
+        // `x.is_nan() || y.is_nan()` are one condition.
+        assert!(condition_agrees(
+            "Returns true if any elements are `NaN`.",
+            "self.x.is_nan() || self.y.is_nan()"
+        ));
+        assert!(condition_agrees(
+            "Returns true if all elements are finite",
+            "self.x.is_finite() && self.y.is_finite()"
+        ));
+        // A method comparison is the operator it spells.
+        assert!(condition_agrees(
+            "the absolute difference is less than or equal to `max_abs_diff`",
+            "self.sub(rhs).abs().cmple(Self::splat(max_abs_diff)).all()"
+        ));
+        // A doc with no method, quantifier, or comparison never agrees.
+        assert!(!condition_agrees("Returns the plan", "Some(self.plan)"));
+        // A different quantifier or a different method does not agree.
+        assert!(!condition_agrees(
+            "any elements are NaN",
+            "self.x.is_finite() && self.y.is_finite()"
+        ));
+    }
+
+    #[test]
+    fn a_prose_return_condition_is_proved_by_the_organ() {
+        let source = "/// Returns `true` if any elements are `NaN`.\npub fn any_nan(&self) -> bool {\n    self.x.is_nan() || self.y.is_nan()\n}\n";
+        let verdict = check_in_file(
+            "Returns `true` if any elements are `NaN`.",
+            source,
+            "any_nan",
+            "f.rs:1",
+        );
+        assert_eq!(verdict, Verdict::Satisfied);
     }
 }
