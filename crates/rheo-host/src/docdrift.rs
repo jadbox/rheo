@@ -253,12 +253,12 @@ impl OperationGraph {
             .filter(|op| op.contract.as_ref().is_some_and(|c| c.verdict == "proved"))
             .count()
     }
-    /// Judged in context: the doc's contract is proved **and** the two world
-    /// edges are cited — who calls it and what tests it. The guard/refusal
-    /// sides are the contract's own subject (the checker reads the body's
-    /// guard and decline to prove or violate it), so requiring a *separate*
-    /// refusal edge would mark an infallible function incomplete: measured, the
-    /// doc-cited functions of bytes and clifford have no decline path at all.
+    /// Judged in context: the doc's contract is **decided** — proved or
+    /// violated, a verdict with two spans — and the two world edges are cited:
+    /// who calls it and what tests it. A refusal is not a judgment (the doc
+    /// states no checkable contract), and requiring a separate refusal edge
+    /// would mark an infallible function incomplete: measured, the doc-cited
+    /// functions of bytes and clifford have no decline path at all.
     /// `complete()` stays the stricter four-edge census.
     pub fn judged_in_context(&self) -> usize {
         self.operations
@@ -266,7 +266,7 @@ impl OperationGraph {
             .filter(|op| {
                 op.contract
                     .as_ref()
-                    .is_some_and(|contract| contract.verdict == "proved")
+                    .is_some_and(|contract| contract.verdict != "refused")
                     && !op.callers.is_empty()
                     && !op.tests.is_empty()
             })
@@ -684,6 +684,9 @@ pub fn operation_graph(
     }
     let mut crate_indexes: BTreeMap<PathBuf, BTreeMap<String, (usize, Vec<PathBuf>)>> =
         BTreeMap::new();
+    // The crate's files, read once per crate: the graph is O(operations) over
+    // an in-memory tree, not O(operations x files) on disk.
+    let mut crate_files: BTreeMap<PathBuf, BTreeMap<PathBuf, String>> = BTreeMap::new();
     for node in nodes.values_mut() {
         node.doc_cites.sort();
         // Edges once per canonical operation, from the same cited scans
@@ -691,7 +694,10 @@ pub fn operation_graph(
         // the body slice for guards/refusals/callees).
         if !node.name.is_empty() {
             let file = PathBuf::from(&node.file);
-            let impact = removal_impact(&file, &node.name).unwrap_or_default();
+            let files = crate_files
+                .entry(crate_root_of(&file))
+                .or_insert_with(|| crate_texts(&crate_root_of(&file)));
+            let impact = removal_impact_with(files, &file, &node.name).unwrap_or_default();
             for cite in impact {
                 match cite.kind {
                     "call" => node.callers.push(cite),
@@ -2250,26 +2256,132 @@ fn impl_type(header: &str) -> String {
 /// Does the text before a call prove it targets this owner's function? A bare
 /// call, `Self::`/`self::`, or an owner-qualified path (`Multivector::`) does;
 /// another type's path or another receiver's method does not.
-fn target_is_receiver(before: &str, owner: &str) -> bool {
+fn target_is_receiver(before: &str, owner: &str, bindings: &BTreeMap<String, String>) -> bool {
     let before = before.trim_end();
     if let Some(qualifier) = before.strip_suffix("::") {
-        let segment: String = qualifier
-            .chars()
-            .rev()
-            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
+        let segment = path_segment(qualifier);
         return segment == "Self"
             || segment == "self"
             || (!owner.is_empty() && segment == owner);
     }
     if let Some(receiver) = before.strip_suffix('.') {
-        let receiver = receiver.trim_end();
-        return receiver.ends_with("self") || receiver.ends_with("Self");
+        let receiver = receiver.trim();
+        if receiver.ends_with("self") || receiver.ends_with("Self") {
+            return true;
+        }
+        // `v.foo()` is this function only when the file states `v`'s type and
+        // it is the owner. An inferred binding (`let v = other.into()`) stays
+        // unresolved: a guess is not a caller.
+        return receiver
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_')
+            && !owner.is_empty()
+            && bindings.get(receiver).is_some_and(|ty| ty == owner);
     }
     true
+}
+
+/// The last path segment, with a generic argument list removed:
+/// `Multivector::<f64, Euclidean3>` -> `Multivector`. A bare `Multivector`
+/// stays as is.
+fn path_segment(qualifier: &str) -> &str {
+    let mut text = qualifier.trim_end();
+    if text.ends_with('>') {
+        let mut depth = 0i32;
+        for (at, ch) in text.char_indices().rev() {
+            match ch {
+                '>' => depth += 1,
+                '<' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        text = text[..at].trim_end();
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // `Multivector::<f64>` -> `Multivector`: the generics leave the path
+    // separator behind.
+    let text = text.trim_end_matches("::").trim_end();
+    let start = text
+        .rfind(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .map(|at| at + 1)
+        .unwrap_or(0);
+    &text[start..]
+}
+
+/// Bindings whose type the file states: `let v: Owner = ...`,
+/// `let v = Owner::...`, `let v = Owner { .. }`, `let v = Owner(...)`.
+/// These are the receivers a method call can be proven on without type
+/// inference.
+fn binding_types(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("let ") else {
+            continue;
+        };
+        let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim_start();
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let after = rest[name.len()..].trim_start();
+        if let Some(declared) = after.strip_prefix(':') {
+            let ty = type_name(declared);
+            if !ty.is_empty() {
+                out.insert(name, ty);
+                continue;
+            }
+        }
+        let Some(eq) = after.find('=') else {
+            continue;
+        };
+        let expr = after[eq + 1..].trim_start();
+        let ty: String = expr
+            .chars()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        let tail = expr[ty.len()..].trim_start();
+        if !ty.is_empty()
+            && (tail.starts_with("::") || tail.starts_with('{') || tail.starts_with('('))
+        {
+            out.insert(name, ty);
+        }
+    }
+    out
+}
+
+/// The type named by a declaration tail: `&mut Multivector<T>` ->
+/// `Multivector`; a lifetime or reference is stripped.
+fn type_name(text: &str) -> String {
+    let mut chars = text.trim_start().chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch == '&' || ch.is_whitespace() {
+            chars.next();
+        } else if ch == '\'' {
+            // Skip a lifetime.
+            chars.next();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_alphanumeric() || ch == '_' {
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    let rest: String = chars.collect();
+    rest.chars()
+        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect()
 }
 
 /// Does a contract citation name this node's file? A cite is `path:line`
@@ -2308,13 +2420,48 @@ fn crate_root_of(file: &Path) -> PathBuf {
 /// cited. Name search is word-boundary exact (`recheck(` does not cite
 /// `check`); the definition line itself is not a citation.
 pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, String> {
-    let text = std::fs::read_to_string(file)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
-    if rheo_reason::code_source::function_slice(&text, name).is_none() {
+    let root = crate_root_of(file);
+    let texts = crate_texts(&root);
+    removal_impact_with(&texts, file, name)
+}
+
+/// The crate's Rust files, read once: a graph over N operations must not read
+/// the whole tree N times.
+fn crate_texts(root: &Path) -> BTreeMap<PathBuf, String> {
+    rheo_read::contracts::rust_files(root)
+        .into_iter()
+        .filter_map(|path| {
+            std::fs::read_to_string(&path)
+                .ok()
+                .map(|text| (path, text))
+        })
+        .collect()
+}
+
+/// The file's text from the crate map, exact or by path suffix (the graph's
+/// node path and the scan's path can differ by a root prefix).
+fn cached_text<'a>(texts: &'a BTreeMap<PathBuf, String>, file: &Path) -> Option<&'a String> {
+    texts.get(file).or_else(|| {
+        texts
+            .iter()
+            .find(|(path, _)| path.ends_with(file) || file.ends_with(path))
+            .map(|(_, text)| text)
+    })
+}
+
+/// `removal_impact` over a crate already in memory.
+pub fn removal_impact_with(
+    texts: &BTreeMap<PathBuf, String>,
+    file: &Path,
+    name: &str,
+) -> Result<Vec<ImpactCitation>, String> {
+    let text = cached_text(texts, file)
+        .ok_or_else(|| format!("{} is not a read file", file.display()))?;
+    if rheo_reason::code_source::function_slice(text, name).is_none() {
         return Err(format!("`{name}` is not a function in {}", file.display()));
     }
     let mut out: Vec<ImpactCitation> = Vec::new();
-    if let Ok(located) = locate_one_text(&text, file, name) {
+    if let Ok(located) = locate_one_text(text, file, name) {
         out.push(ImpactCitation {
             kind: "doc",
             cite: located.doc_cite,
@@ -2326,18 +2473,13 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
     // The owning type of the definition: a call qualified by another type
     // (`Blade::basis_vector`) or a method on another receiver (`mv.set`) is a
     // different operation, not a caller of this one.
-    let owner = impl_owner(&text, name);
-    let root = crate_root_of(file);
-    let mut files = rheo_read::contracts::rust_files(&root);
-    files.sort();
-    for path in files {
-        let Ok(body) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+    let owner = impl_owner(text, name);
+    for (path, body) in texts {
         let test_from = body
             .lines()
             .position(|line| line.trim_start().starts_with("#[cfg(test)]"));
         let in_tests_dir = path.components().any(|c| c.as_os_str() == "tests");
+        let bindings = binding_types(&body);
         for (index, line) in body.lines().enumerate() {
             if line.contains(&definition) {
                 continue;
@@ -2360,7 +2502,7 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
                         .chars()
                         .next_back()
                         .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                if before_ok && target_is_receiver(&line[..pos], &owner) {
+                if before_ok && target_is_receiver(&line[..pos], &owner, &bindings) {
                     hit = true;
                     break;
                 }
@@ -2426,6 +2568,32 @@ mod tests {
             body: "src/lib.rs:2".to_string(),
             law: "guard".to_string(),
         }
+    }
+
+    #[test]
+    fn a_stated_receiver_and_a_generic_path_are_callers() {
+        let dir = std::env::temp_dir().join(format!("rheo-recv-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"recv\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "pub struct Blade;\npub struct Multivector<T> { value: T }\n\nimpl<T> Multivector<T> {\n    pub fn scale(&self) {}\n}\n\nfn use_it() {\n    let v: Multivector<f64> = Multivector { value: 1.0 };\n    v.scale();\n    let b: Blade = Blade;\n    b.scale();\n    Multivector::<f64>::scale(&v);\n}\n",
+        )
+        .unwrap();
+        let impact = removal_impact(&lib, "scale").expect("a function");
+        let calls: Vec<_> = impact.iter().filter(|cite| cite.kind == "call").collect();
+        // `v.scale()` (v is stated Multivector) and `Multivector::<f64>::scale`
+        // are callers; `b.scale()` (Blade) is not.
+        assert_eq!(calls.len(), 2, "{impact:?}");
+        assert!(calls.iter().any(|call| call.detail.contains("v.scale()")));
+        assert!(calls.iter().any(|call| call.detail.contains("Multivector::<f64>::scale")));
+        assert!(calls.iter().all(|call| !call.detail.contains("b.scale()")));
     }
 
     #[test]
