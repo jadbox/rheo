@@ -82,6 +82,30 @@ impl LawPack {
         Ok(pack)
     }
 
+    /// The global pack: one law set whose reach is the sum of what each
+    /// per-corpus pack measured. A law absent from a pack keeps the reach it
+    /// has; a law present in both keeps the first evidence (the law is one, the
+    /// corpus differs). The result is the offline global law model.
+    pub fn merge(packs: &[LawPack]) -> Result<Self, String> {
+        let Some(first) = packs.first() else {
+            return Err("no packs to merge".to_string());
+        };
+        let mut merged = first.clone();
+        for pack in &packs[1..] {
+            if pack.laws.len() != merged.laws.len() {
+                return Err("the packs do not share one law set".to_string());
+            }
+            for law in &pack.laws {
+                let Some(target) = merged.laws.iter_mut().find(|entry| entry.name == law.name)
+                else {
+                    return Err(format!("{} is not in the first pack", law.name));
+                };
+                target.reach += law.reach;
+            }
+        }
+        Ok(merged)
+    }
+
     /// FNV-1a 64 over the rendered body: the digest a caller pins.
     pub fn digest(&self) -> u64 {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -213,6 +237,25 @@ mod tests {
         assert_ne!(built.digest(), base.digest(), "reach is part of the digest");
         assert_eq!(LawPack::parse(&built.render()).expect("round trip"), built);
         assert!(LawPack::with_reach(&[("no-such-law", 1)]).is_err());
+    }
+
+    #[test]
+    fn the_global_pack_sums_each_corpus_reach() {
+        let a = LawPack::with_reach(&[("panic-fragment", 4), ("callee-unfolding", 2)]).unwrap();
+        let b = LawPack::with_reach(&[("panic-fragment", 11)]).unwrap();
+        let merged = LawPack::merge(&[a.clone(), b.clone()]).expect("one law set");
+        let reach = |name: &str| {
+            merged
+                .laws
+                .iter()
+                .find(|law| law.name == name)
+                .map(|law| law.reach)
+                .unwrap()
+        };
+        assert_eq!(reach("panic-fragment"), 15);
+        assert_eq!(reach("callee-unfolding"), 2);
+        assert_eq!(LawPack::parse(&merged.render()).expect("round trip"), merged);
+        assert!(LawPack::merge(&[]).is_err());
     }
 
     #[test]
