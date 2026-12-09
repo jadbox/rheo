@@ -207,11 +207,37 @@ fn name_matches(value: &str, function: &str) -> bool {
     })
 }
 
+/// A doc value that names a returned literal rather than the function's own
+/// predicate: `Returns true if …`, `Returns None when …`. The name check does
+/// not apply; the body must produce the literal where one is named.
+fn literal_value(doc_value: &str) -> Option<&'static str> {
+    let words = words(doc_value);
+    for literal in ["true", "false", "none", "some", "err", "ok"] {
+        if words.iter().any(|word| word == literal) {
+            return Some(literal);
+        }
+    }
+    None
+}
+
 /// One cell: does the doc agree with this body under this vocabulary?
 fn agrees(doc: &str, body: &str, function: &str, vocab: &BTreeMap<String, String>) -> bool {
     let (value, condition) = split_law(doc);
-    if !name_matches(&value, function) {
-        return false;
+    match literal_value(&value) {
+        // `true`/`false` are the condition's own result; the other literals must
+        // appear in the body.
+        Some("true" | "false") => {}
+        Some(literal) => {
+            let lower = body.to_lowercase();
+            if !lower.contains(literal) {
+                return false;
+            }
+        }
+        None => {
+            if !name_matches(&value, function) {
+                return false;
+            }
+        }
     }
     if condition.is_empty() {
         return true;
@@ -234,7 +260,30 @@ struct Cell {
     survivors: usize,
 }
 
-fn run(rows: &[(String, String, String, String)]) -> Vec<Cell> {
+/// Resolve a gold cite: `crates/...` is workspace-relative; `registry/<crate>/<path>`
+/// is the pinned local registry (version in the crate name); anything else is a
+/// path as written.
+fn resolve(cite: &str) -> Option<std::path::PathBuf> {
+    let cited = cite.rsplit_once(':')?.0;
+    if let Some(rest) = cited.strip_prefix("registry/") {
+        let (crate_name, rel) = rest.split_once('/')?;
+        let home = std::env::var("HOME").ok()?;
+        let base = std::path::Path::new(&home).join(".cargo/registry/src");
+        for entry in std::fs::read_dir(base).ok()? {
+            let candidate = entry.ok()?.path().join(crate_name).join(rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        return None;
+    }
+    if cited.starts_with("crates/") {
+        return Some(std::path::PathBuf::from(format!("../../{cited}")));
+    }
+    Some(std::path::PathBuf::from(cited))
+}
+
+fn run(rows: &[(String, String, String, String)], expected: &[(&str, bool)]) -> Vec<Cell> {
     let mut cells = vec![
         Cell { name: "C0 local", true_positives: 0, false_agreements: 0, survivors: 0 },
         Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
@@ -242,12 +291,8 @@ fn run(rows: &[(String, String, String, String)]) -> Vec<Cell> {
         Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
     ];
     for (cite, function, doc, _class) in rows {
-        let cited = cite.rsplit_once(':').expect("cite").0;
-        // The gold cites are workspace-relative; the test's cwd is the crate.
-        let path = if cited.starts_with("crates/") {
-            format!("../../{cited}")
-        } else {
-            cited.to_string()
+        let Some(path) = resolve(cite) else {
+            continue;
         };
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -283,14 +328,14 @@ fn run(rows: &[(String, String, String, String)]) -> Vec<Cell> {
             (&unfolded, &plain),
             (&unfolded, &vocab),
         ];
-        let expected = EXPECTED
+        let agree_expected = expected
             .iter()
             .find(|(name, _)| name == function)
             .map(|(_, expected)| *expected)
             .unwrap_or(false);
         for (cell, (body, terms)) in cells.iter_mut().zip(bodies) {
             if agrees(doc, body, function, terms) {
-                if expected {
+                if agree_expected {
                     cell.true_positives += 1;
                 } else {
                     cell.false_agreements += 1;
@@ -304,15 +349,14 @@ fn run(rows: &[(String, String, String, String)]) -> Vec<Cell> {
     cells
 }
 
-fn gold() -> Vec<(String, String, String, String)> {
-    let text = include_str!("gold/doc-scoped-laws.tsv");
+fn gold_from(text: &str, classes: &[&str]) -> Vec<(String, String, String, String)> {
     let mut out = Vec::new();
     for line in text.lines() {
         if line.starts_with('#') || line.trim().is_empty() {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 4 || fields[0] == "cite" || !matches!(fields[1], "predicate" | "rule") {
+        if fields.len() != 4 || fields[0] == "cite" || !classes.contains(&fields[1]) {
             continue;
         }
         out.push((
@@ -325,14 +369,8 @@ fn gold() -> Vec<(String, String, String, String)> {
     out
 }
 
-#[test]
-fn the_understand_ablation_publishes_its_matrix() {
-    let rows = gold();
-    assert_eq!(rows.len(), 14, "the labelled gold is 14 predicate/rule rows");
-    let expected_true = EXPECTED.iter().filter(|(_, expected)| *expected).count();
-    assert_eq!(expected_true, 11, "eleven rows should agree");
-    let cells = run(&rows);
-    for cell in &cells {
+fn report(label: &str, cells: &[Cell], expected_true: usize) -> bool {
+    for cell in cells {
         let precision = if cell.true_positives + cell.false_agreements == 0 {
             0.0
         } else {
@@ -340,7 +378,7 @@ fn the_understand_ablation_publishes_its_matrix() {
                 / (cell.true_positives + cell.false_agreements) as f64
         };
         eprintln!(
-            "UNDERSTAND {}: tp={} fp={} precision={:.2} recall={:.2} mutant_survivors={}",
+            "UNDERSTAND-{label} {}: tp={} fp={} precision={:.2} recall={:.2} mutant_survivors={}",
             cell.name,
             cell.true_positives,
             cell.false_agreements,
@@ -353,17 +391,70 @@ fn the_understand_ablation_publishes_its_matrix() {
         .iter()
         .max_by_key(|cell| cell.true_positives)
         .expect("a cell");
-    // Pre-registered bar: >= 9 of 11 true positives, no false agreement, no
-    // mutant survivor. Below it the faculty is a named refusal, and this test
-    // pins the denominator so an improvement must re-open the decision.
-    let passes = best.true_positives >= 9 && best.false_agreements == 0 && best.survivors == 0;
-    assert!(
-        !passes,
-        "the ablation passed ({} true positives); re-open the Understand decision",
-        best.true_positives
-    );
+    let required = 9.min(expected_true);
+    let passes = best.true_positives >= required
+        && best.false_agreements == 0
+        && best.survivors == 0;
     eprintln!(
-        "UNDERSTAND decision: REFUSED — best cell {} at {}/11 true positives",
-        best.name, best.true_positives
+        "UNDERSTAND-{label} decision: {} — best cell {} at {}/{} true positives",
+        if passes { "PASS" } else { "REFUSED" },
+        best.name,
+        best.true_positives,
+        expected_true
+    );
+    passes
+}
+
+/// The scoped prose corpus: the refusal is pinned. An improvement fails this
+/// test until the decision is re-opened.
+#[test]
+fn the_scoped_prose_ablation_is_a_pinned_refusal() {
+    let rows = gold_from(
+        include_str!("gold/doc-scoped-laws.tsv"),
+        &["predicate", "rule"],
+    );
+    assert_eq!(rows.len(), 14, "the labelled gold is 14 predicate/rule rows");
+    let expected_true = EXPECTED.iter().filter(|(_, expected)| *expected).count();
+    assert_eq!(expected_true, 11);
+    let cells = run(&rows, EXPECTED);
+    let passes = report("SCOPED", &cells, expected_true);
+    assert!(!passes, "the scoped ablation passed; re-open the decision");
+}
+
+/// The rustdoc corpus: docs that state a returned value under a condition.
+/// `RUSTDOC_PASSES` is the recorded decision; the test fails if the measurement
+/// and the record disagree.
+const RUSTDOC_PASSES: bool = false;
+
+const EXPECTED_RUSTDOC: &[(&str, bool)] = &[
+    ("is_empty", true),
+    ("is_unique", false),
+    ("has_remaining", true),
+    ("try_copy_to_slice", true),
+    ("try_get_u8", true),
+    ("try_get_u32", false),
+    ("checked_add", true),
+    ("is_nan", true),
+    ("is_finite", true),
+    ("is_normalized", true),
+    ("try_normalize", true),
+    ("abs_diff_eq", true),
+    ("is_negative_bitmask", false),
+];
+
+#[test]
+fn the_rustdoc_ablation_records_its_decision() {
+    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return"]);
+    assert_eq!(rows.len(), 13, "the rustdoc gold is 13 rows");
+    let expected_true = EXPECTED_RUSTDOC
+        .iter()
+        .filter(|(_, expected)| *expected)
+        .count();
+    assert_eq!(expected_true, 10);
+    let cells = run(&rows, EXPECTED_RUSTDOC);
+    let passes = report("RUSTDOC", &cells, expected_true);
+    assert_eq!(
+        passes, RUSTDOC_PASSES,
+        "the rustdoc decision changed; record it in RUSTDOC_PASSES and tasks.md"
     );
 }

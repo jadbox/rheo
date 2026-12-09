@@ -1,0 +1,27 @@
+# A hand-labelled sample of rustdoc-style conditional returns.
+#
+# Sampling rule: the first function per file, in the six pinned crates, whose
+# doc block has a `Returns … if|when …` sentence; one distinct shape per
+# family (is_*, try_*, try_get_*, checked_add, abs_diff_eq). Not a random
+# sample of the whole population.
+#
+# Classes: `return` = a doc sentence that states a returned value under a
+# condition. The ablation's expected labels live in the test (EXPECTED_RUSTDOC).
+#
+# Cites are `registry/<crate>/<path>:<line>`; the harness resolves them through
+# `$HOME/.cargo/registry/src/*/<crate>/<path>` so the crate version is pinned
+# and the path stays machine-independent.
+cite	class	function	doc_first_sentence
+registry/bytes-1.12.1/src/bytes.rs:307	return	is_empty	Returns true if the `Bytes` has a length of 0.
+registry/bytes-1.12.1/src/bytes.rs:322	return	is_unique	Returns true if this is the only reference to the data and `Into<BytesMut>` would avoid cloning the underlying buffer.
+registry/bytes-1.12.1/src/buf/buf_impl.rs:257	return	has_remaining	Returns true if there are any more bytes to consume
+registry/bytes-1.12.1/src/buf/buf_impl.rs:1141	return	try_copy_to_slice	Returns `Err(TryGetError)` when there are not enough remaining bytes to fill `dst`.
+registry/bytes-1.12.1/src/buf/buf_impl.rs:1190	return	try_get_u8	Returns `Err(TryGetError)` when there are not enough remaining bytes to read a `u8`.
+registry/bytes-1.12.1/src/buf/buf_impl.rs:1434	return	try_get_u32	Returns `Err(TryGetError)` when there are not enough remaining bytes to read a `u32`.
+registry/time-0.3.55/src/instant.rs:69	return	checked_add	Returns `Some(t)` where `t` is the time `self + duration` if `t` can be represented as `Instant`, `None` otherwise.
+registry/glam-0.33.12/src/f32/vec2.rs:447	return	is_nan	Returns `true` if any elements are `NaN`.
+registry/glam-0.33.12/src/f32/vec2.rs:430	return	is_finite	Returns `true` if, and only if, all elements are finite.
+registry/glam-0.33.12/src/f32/vec2.rs:613	return	is_normalized	Returns whether `self` is length `1.0` or not.
+registry/glam-0.33.12/src/f32/vec2.rs:551	return	try_normalize	Returns `self` normalized to length 1.0 if possible, else returns `None`.
+registry/glam-0.33.12/src/f32/vec2.rs:923	return	abs_diff_eq	Returns true if the absolute difference of all elements between `self` and `rhs` is less than or equal to `max_abs_diff`.
+registry/glam-0.33.12/src/f32/vec2.rs:407	return	is_negative_bitmask	Returns a bitmask with the lowest 2 bits set to the sign bits from the elements of `self`.
