@@ -54,7 +54,7 @@ fn ratio_bps(part: usize, whole: usize) -> usize {
     if whole == 0 {
         0
     } else {
-        part * 10_000 / whole
+        part.saturating_mul(10_000) / whole
     }
 }
 
