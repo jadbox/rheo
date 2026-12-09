@@ -776,6 +776,22 @@ pub fn operation_graph(
         }
         *node.causes.entry(doc.cause).or_default() += 1;
     }
+    // The denominator is the operation basis, not the drift queue: every
+    // public function with a doc block is an operation, whether or not its
+    // comment drifts. A drift-candidate-only graph measures the drift reader,
+    // not the context.
+    for located in rheo_read::contracts::locate(root) {
+        let id = format!("{}::{}", located.path.display(), located.name);
+        let node = nodes.entry(id.clone()).or_insert_with(|| OperationNode {
+            id,
+            file: located.path.display().to_string(),
+            name: located.name.clone(),
+            ..Default::default()
+        });
+        if !node.doc_cites.contains(&located.doc_cite) {
+            node.doc_cites.push(located.doc_cite);
+        }
+    }
     let mut crate_indexes: BTreeMap<PathBuf, BTreeMap<String, (usize, Vec<PathBuf>)>> =
         BTreeMap::new();
     // The crate's files, read once per crate: the graph is O(operations) over

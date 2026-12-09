@@ -132,7 +132,9 @@ tested. The law has one true instance on real code and a named reason the rest
 are not judged. **2026-12-09:** the caller edge is now the compiler's reference
 index (`textDocument/references`), not a word scan: judged rises **1 → 3/45**
 on clifford and **0 → 6/23** on bytes, with the lexical scan kept as the
-labelled fallback and never mixed.
+labelled fallback and never mixed. The denominator is now the documented
+operation basis (clifford **269 fn**, bytes **65**), so the honest rates are
+**3/269 (1.12%)** and **7/65 (10.77%)**; the 45/23 were the drift queue.
 
 ## Sources
 
