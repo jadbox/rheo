@@ -415,6 +415,233 @@ fn scope_sentence(
     }
 }
 
+/// One guide sentence that makes a claim about a module: its paragraph
+/// marker (through the pack) or the crate it names, and the backticked
+/// surfaces it asserts, each resolved against that crate's sources.
+#[derive(Clone, Debug)]
+pub struct CapabilityClaim {
+    pub guide: String,
+    pub sentence: String,
+    pub crate_name: String,
+    pub surfaces: Vec<(String, bool)>,
+}
+
+impl CapabilityClaim {
+    /// Every surface the claim names resolves in the crate it is about.
+    pub fn supported(&self) -> bool {
+        !self.surfaces.is_empty() && self.surfaces.iter().all(|(_, found)| *found)
+    }
+}
+
+fn normalize_surface(raw: &str) -> String {
+    let raw = raw.trim().trim_matches('`');
+    let raw = raw
+        .rsplit("::")
+        .next()
+        .unwrap_or(raw)
+        .rsplit('/')
+        .next()
+        .unwrap_or(raw)
+        .trim_start_matches('-')
+        .trim_end_matches("()");
+    let raw = raw
+        .strip_suffix(".rs")
+        .or_else(|| raw.strip_suffix(".md"))
+        .or_else(|| raw.strip_suffix(".ts"))
+        .or_else(|| raw.strip_suffix(".py"))
+        .unwrap_or(raw);
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for ch in raw.chars() {
+        if ch.is_ascii_uppercase() {
+            if prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit()) {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(if ch == '-' { '_' } else { ch });
+        }
+        prev = Some(ch);
+    }
+    out
+}
+
+fn surface_found(span: &str, sources: &str) -> bool {
+    let span = span.trim();
+    if span.len() < 3 {
+        return false;
+    }
+    // A usage line or value binding (`--flag=<v>`, `rheo read <file>`):
+    // only its leading token is a surface name. Leading, never recursive.
+    let head: &str = span
+        .split(|ch: char| ch.is_whitespace() || ch == '=' || ch == '<')
+        .next()
+        .unwrap_or(span);
+    if head.starts_with("--") {
+        return head.len() >= 4 && sources.contains(head);
+    }
+    if head.starts_with("rheo") {
+        // A binary or a command line: its verb (or first flag) must be a
+        // literal; a bare binary name must be a literal or a crate.
+        let mut words = span.split_whitespace();
+        let binary = words.next().unwrap_or(head);
+        let verb = words.next().unwrap_or_default();
+        if verb.starts_with("--") {
+            return sources.contains(verb);
+        }
+        if binary.starts_with("rheo") && !verb.is_empty() {
+            return sources.contains(&format!("\"{verb}\""));
+        }
+        return sources.contains(&format!("\"{head}\""));
+    }
+    let normalized = normalize_surface(head);
+    if normalized.len() < 3 {
+        return false;
+    }
+    sources.contains(&format!("\"{normalized}\""))
+        || sources.contains(&format!("fn {normalized}("))
+        || sources.contains(&format!("{normalized}("))
+}
+
+/// The guide's module capability claims: sentences that name a crate,
+/// scoped to the binary its paragraph marker declares (or the crate it
+/// names), with every backticked surface resolved. Existence only.
+pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
+    let guides = guides_of(dir);
+    let sources = sources_of(dir);
+    let mut crates: BTreeMap<String, String> = BTreeMap::new();
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    for path in rheo_read::contracts::rust_files(&root) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let display = path.display().to_string();
+        let Some(at) = display.rfind("/crates/") else {
+            continue;
+        };
+        let name = display[at + "/crates/".len()..]
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        if !name.is_empty() {
+            crates.entry(name.to_string()).or_default().push_str(&text);
+        }
+    }
+    let mut out = Vec::new();
+    for guide in &guides {
+        let Ok(raw) = std::fs::read_to_string(guide) else {
+            continue;
+        };
+        let mut marker: Option<String> = None;
+        let mut paragraph = String::new();
+        let mut flush = |marker: &Option<String>, paragraph: &mut String| {
+            if paragraph.trim().is_empty() {
+                paragraph.clear();
+                return;
+            }
+            for sentence in rheo_reason::spec::spec_sentences(paragraph) {
+                let lower = sentence.to_ascii_lowercase();
+                let named = crates
+                    .keys()
+                    .find(|name| lower.contains(&format!("`{name}`")) || lower.contains(&format!("{name} ")));
+                let scoped = marker.as_deref().and_then(binary_for_marker);
+                let Some(crate_name) = named.cloned().or_else(|| scoped.map(str::to_string))
+                else {
+                    continue;
+                };
+                let Some(text) = crates.get(&crate_name) else {
+                    continue;
+                };
+                let surfaces: Vec<(String, bool)> = backticked(&sentence)
+                    .into_iter()
+                    // A surface is a flag, a command line, or a single
+                    // identifier token — never a phrase nor an env
+                    // assignment (`RHEO_PROFILE=1`).
+                    .filter(|span| {
+                        let bare = span.trim();
+                        bare.starts_with("--")
+                            || bare.starts_with("rheo")
+                            || (!bare.contains(char::is_whitespace) && !bare.contains('='))
+                    })
+                    .filter(|span| !span.contains("://"))
+                    // The crate's own name is identity, not a surface;
+                    // milestone/version ids and paths are not surfaces.
+                    // A crate name is a cross-reference, not a surface;
+                    // keywords and attribute fragments are not surfaces.
+                    .filter(|span| {
+                        let bare = span.trim_matches('`').trim();
+                        bare != crate_name
+                            && !crates.contains_key(bare)
+                            && !matches!(
+                                bare,
+                                "pub" | "fn" | "let" | "use" | "const" | "export" | "import"
+                            )
+                            && !bare.ends_with('_')
+                    })
+                    .filter(|span| !span.contains('/'))
+                    .filter(|span| {
+                        let bare = span.trim_matches('`').trim();
+                        let milestone = bare.len() <= 3
+                            && bare.chars().next().is_some_and(|ch| ch.is_ascii_uppercase())
+                            && bare.chars().any(|ch| ch.is_ascii_digit());
+                        let version = bare.starts_with('v')
+                            && bare.chars().nth(1).is_some_and(|ch| ch.is_ascii_digit());
+                        !milestone && !version
+                    })
+                    .map(|span| {
+                        let found = surface_found(&span, text);
+                        (span, found)
+                    })
+                    .collect();
+                if surfaces.is_empty() {
+                    continue;
+                }
+                let _ = &sources;
+                out.push(CapabilityClaim {
+                    guide: guide.display().to_string(),
+                    sentence: sentence.trim().chars().take(160).collect(),
+                    crate_name,
+                    surfaces,
+                });
+            }
+            paragraph.clear();
+        };
+        let mut in_fence = false;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence || trimmed.starts_with('|') {
+                continue;
+            }
+            if trimmed.starts_with('#') {
+                flush(&marker, &mut paragraph);
+                marker = None;
+                continue;
+            }
+            if trimmed.is_empty() {
+                flush(&marker, &mut paragraph);
+                continue;
+            }
+            if let Some(found) = marker_of(line) {
+                flush(&marker, &mut paragraph);
+                marker = Some(found);
+                continue;
+            }
+            paragraph.push_str(line);
+            paragraph.push(' ');
+        }
+        flush(&marker, &mut paragraph);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,6 +717,27 @@ mod tests {
             scoped.rows.is_empty(),
             "a URI must not attribute a flag: {scoped:?}"
         );
+    }
+
+    #[test]
+    fn a_capability_claim_supports_only_when_every_surface_resolves() {
+        let dir = std::env::temp_dir().join(format!("rheo-claims-{}", std::process::id()));
+        let src = dir.join("crates/rheo-read/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("README.md"),
+            "**Reader.** `rheo-read --region` finds a region title.\n\n\
+             **Reader.** `rheo-read --absent` does nothing.\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("lib.rs"), "pub fn region() { let _ = \"--region\"; }\n")
+            .unwrap();
+        let claims = capability_claims(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(claims.len(), 2, "{claims:?}");
+        assert!(claims[0].supported(), "{claims:?}");
+        assert_eq!(claims[0].crate_name, "rheo-read", "{claims:?}");
+        assert!(!claims[1].supported(), "{claims:?}");
     }
 
     #[test]

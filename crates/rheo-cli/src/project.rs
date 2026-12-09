@@ -341,6 +341,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
     // proof of matching behaviour, and a miss names which side may be stale.
     let cli_surface = rheo_host::surface::surface(dir);
     let scoped_surface = rheo_host::surface::scoped_surface(dir);
+    let capability_claims = rheo_host::surface::capability_claims(dir);
     json["denominators"] = serde_json::json!({
         "cli_surface": {
             "guides": cli_surface.guides,
@@ -351,6 +352,17 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "verbs_implemented": cli_surface.verbs_implemented,
             "verbs_missing": cli_surface.verbs_missing,
             "missing_bps": cli_surface.missing_bps(),
+            "capability_claims": {
+                "claims": capability_claims.len(),
+                "supported": capability_claims.iter().filter(|claim| claim.supported()).count(),
+                "partial": capability_claims.iter().filter(|claim| !claim.supported()).count(),
+                "rows": capability_claims.iter().filter(|claim| claim.supported()).map(|claim| serde_json::json!({
+                    "guide": claim.guide,
+                    "crate": claim.crate_name,
+                    "sentence": claim.sentence,
+                    "surfaces": claim.surfaces.iter().map(|(span, _)| span).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            },
             "scoped": {
                 "rows": scoped_surface.rows.len(),
                 "ok": scoped_surface.count("ok"),
@@ -483,6 +495,7 @@ fn report(dir: &Path) -> Result<(), String> {
         && drift.skipped == 0);
     let surface = rheo_host::surface::surface(dir);
     let scoped_surface = rheo_host::surface::scoped_surface(dir);
+    let capability_claims = rheo_host::surface::capability_claims(dir);
     let any_denominators = any_denominators || surface.total_documented() > 0;
     if any_denominators {
         println!("denominators:");
@@ -526,6 +539,29 @@ fn report(dir: &Path) -> Result<(), String> {
             }
             for verb in &surface.verbs_missing {
                 println!("    missing verb: {verb}");
+            }
+            let supported_capabilities: Vec<_> = capability_claims
+                .iter()
+                .filter(|claim| claim.supported())
+                .collect();
+            if !capability_claims.is_empty() {
+                println!(
+                    "  capability claims {} \u{b7} {} supported (every named surface resolves in its crate) \u{b7} {} partial",
+                    capability_claims.len(),
+                    supported_capabilities.len(),
+                    capability_claims.len() - supported_capabilities.len(),
+                );
+                for claim in supported_capabilities.iter().take(5) {
+                    let guide = std::path::Path::new(&claim.guide)
+                        .strip_prefix(dir)
+                        .unwrap_or(std::path::Path::new(&claim.guide));
+                    println!(
+                        "    supported: {} [{}] {}",
+                        claim.crate_name,
+                        guide.display(),
+                        claim.sentence.chars().take(70).collect::<String>()
+                    );
+                }
             }
             if !scoped_surface.rows.is_empty() {
                 println!(

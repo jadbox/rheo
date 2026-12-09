@@ -402,3 +402,42 @@ fn cli_surface_scope_census() {
     );
     assert!(!scoped.rows.is_empty(), "expected scoped flag rows");
 }
+
+/// P8.00 slice 5: module capability claims. Each guide sentence naming a
+/// crate is scoped (paragraph marker through the pack, or the named
+/// crate) and every backticked surface is resolved against that crate's
+/// sources. Hand-label every supported claim before any wiring.
+#[test]
+#[ignore = "corpus census: run with --ignored --nocapture"]
+fn capability_claim_census() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let claims = rheo_host::surface::capability_claims(&repo.join("crates"));
+    let supported: Vec<_> = claims.iter().filter(|claim| claim.supported()).collect();
+    for claim in claims.iter().filter(|claim| !claim.supported()).take(10) {
+        let missing: Vec<&str> = claim
+            .surfaces
+            .iter()
+            .filter(|(_, found)| !found)
+            .map(|(span, _)| span.as_str())
+            .collect();
+        eprintln!(
+            "MN5-PARTIAL crate={} missing={missing:?} sentence={:?}",
+            claim.crate_name, claim.sentence
+        );
+    }
+    for claim in &supported {
+        eprintln!(
+            "MN5-SUPPORTED crate={} surfaces={:?} sentence={:?}",
+            claim.crate_name,
+            claim.surfaces.iter().map(|(span, _)| span.as_str()).collect::<Vec<_>>(),
+            claim.sentence
+        );
+    }
+    eprintln!(
+        "MN5-TOTAL claims={} with_surfaces={} supported={}",
+        claims.len(),
+        claims.iter().filter(|claim| !claim.surfaces.is_empty()).count(),
+        supported.len()
+    );
+    assert!(!claims.is_empty(), "expected module capability claims");
+}
