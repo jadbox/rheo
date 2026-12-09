@@ -69,10 +69,21 @@ impl LawPack {
         Self { laws }
     }
 
+    /// The shipped laws with every reach zero: the base for an offline build.
+    /// A law the corpus does not measure must be `0` and counted, never a
+    /// builtin default inherited from another corpus.
+    pub fn blank() -> Self {
+        let mut pack = Self::builtin();
+        for law in &mut pack.laws {
+            law.reach = 0;
+        }
+        pack
+    }
+
     /// The offline build: the shipped laws with their reach set from a
     /// measurement of a named corpus. An unknown law name refuses.
     pub fn with_reach(reach: &[(&str, usize)]) -> Result<Self, String> {
-        let mut pack = Self::builtin();
+        let mut pack = Self::blank();
         for (name, value) in reach {
             let Some(law) = pack.laws.iter_mut().find(|law| law.name == *name) else {
                 return Err(format!("{name} is not a shipped law"));

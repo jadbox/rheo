@@ -218,6 +218,107 @@ pub(crate) fn maybe_report(args: &[String]) -> Result<Option<ExitCode>, String> 
     Ok(Some(ExitCode::SUCCESS))
 }
 
+/// `pack <dir> [<dir> ...]`: build one global law pack from named corpora
+/// through `LawPack::merge`, write `law-pack.txt` in the working directory, and
+/// print the per-law reach. Offline and read-only over the corpora (decision
+/// 0205); the pack itself is the only artifact written.
+pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(prompt) = crate::agent::prompt(args) else {
+        return Ok(None);
+    };
+    if first_verb(&prompt) != Some("pack") {
+        return Ok(None);
+    }
+    let rest = prompt.trim().trim_start_matches("pack").trim();
+    if rest.is_empty() {
+        return Err("usage: pack <dir> [<dir> ...]".to_string());
+    }
+    let dirs: Vec<PathBuf> = rest.split_whitespace().map(PathBuf::from).collect();
+    // One reach table across every named corpus: a code dir is measured by the
+    // contract checker, a prose dir by the span cut. A law no corpus exercises
+    // stays absent, so it is zero and counted as unmeasured.
+    let mut reach: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    let mut wordnet: Option<rheo_read::wordnet::WordNet> = None;
+    for dir in &dirs {
+        if !dir.is_dir() {
+            return Err(format!("{} is not a directory", dir.display()));
+        }
+        let code = dir.join("src").is_dir() || std::fs::read_dir(dir)
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    entry.path().extension().is_some_and(|ext| ext == "rs")
+                })
+            })
+            .unwrap_or(false);
+        if code {
+            let report = rheo_read::contracts::report(dir);
+            let unfolded = report
+                .proofs
+                .iter()
+                .filter(|proof| proof.body.contains("(unfolded"))
+                .count();
+            *reach.entry("panic-fragment").or_default() += report.proofs.len();
+            *reach.entry("callee-unfolding").or_default() += unfolded;
+            continue;
+        }
+        if wordnet.is_none() {
+            let Some((wordnet_dir, _)) = crate::ask::find_lexicons() else {
+                return Err("no WordNet found; set RHEO_LEXICONS".to_string());
+            };
+            wordnet = Some(
+                rheo_read::wordnet::WordNet::load_cached(
+                    &wordnet_dir,
+                    Some(&rheo_read::wordnet::shared_cache_dir()),
+                )
+                .map_err(|error| format!("load WordNet: {error}"))?,
+            );
+        }
+        let wordnet = wordnet.as_ref().expect("loaded");
+        for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())?.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|ext| ext != "md") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let report = rheo_read::ops::compact_prose(
+                &text,
+                wordnet,
+                None,
+                rheo_read::ops::CompactOptions {
+                    span_cut: true,
+                    ..Default::default()
+                },
+            );
+            let Ok(report) = report else {
+                continue;
+            };
+            if let Some(cut) = &report.span_cut {
+                for licence in &cut.licences {
+                    *reach.entry(licence.law).or_default() += licence.dropped;
+                }
+            }
+        }
+    }
+    let measured: Vec<(&str, usize)> = reach.into_iter().collect();
+    let pack = rheo_reason::law_pack::LawPack::with_reach(&measured)?;
+    let unmeasured = pack.laws.iter().filter(|law| law.reach == 0).count();
+    std::fs::write("law-pack.txt", pack.render())
+        .map_err(|error| format!("write law-pack.txt: {error}"))?;
+    println!(
+        "law pack: {} laws, digest {:016x}, corpora {}, unmeasured {unmeasured} -> law-pack.txt",
+        pack.laws.len(),
+        pack.digest(),
+        dirs.len()
+    );
+    for law in &pack.laws {
+        println!("  {} reach={}", law.name, law.reach);
+    }
+    Ok(Some(ExitCode::SUCCESS))
+}
+
 /// `condense <dir>` names two different operations: a prose condensation of a
 /// document and a code compaction of a tree. Refuse with both remedies rather
 /// than guess. A document target keeps the prose verb.
