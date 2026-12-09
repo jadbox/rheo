@@ -1,0 +1,25 @@
+# The code-shaped population: glam and bevy docs whose `Returns … if` sentence
+# carries a fenced token (a code-formed condition). This is the population the
+# condition organ claims; the other golds are prose-shaped. Labels are hand
+# ground truth under the local-agreement criterion.
+cite	class	function	doc_first_sentence
+registry/glam-0.33.12/src/f32/affine2.rs:284	return_T	is_finite	Returns `true` if, and only if, all elements are finite.
+registry/glam-0.33.12/src/f32/affine2.rs:294	return_T	is_nan	Returns `true` if any elements are `NaN`.
+registry/glam-0.33.12/src/f32/affine2.rs:301	return_T	abs_diff_eq	Returns true if the absolute difference of all elements between `self` and `rhs`
+registry/glam-0.33.12/src/f32/coresimd/mat2.rs:426	return_T	try_inverse	Returns the inverse of `self` or `None` if the matrix is not invertible, or if
+registry/glam-0.33.12/src/f32/coresimd/mat2.rs:439	return_F	inverse_or_zero	Returns the inverse of `self` or `Mat2::ZERO` if the matrix is not
+registry/glam-0.33.12/src/f32/coresimd/quat.rs:653	return_T	is_near_identity	Returns `true` if `self` represents a rotation near the identity.
+registry/glam-0.33.12/src/f32/coresimd/vec3a.rs:549	return_T	is_non_zero	Returns `true` if the vector is not the zero vector (also rejects NaN).
+registry/glam-0.33.12/src/f32/coresimd/vec3a.rs:631	return_T	try_normalize	Returns `self` normalized to length 1.0 if possible, else returns `None`.
+registry/glam-0.33.12/src/f32/coresimd/vec3a.rs:648	return_T	normalize_or	Returns `self` normalized to length 1.0 if possible, else returns a
+registry/glam-0.33.12/src/f32/coresimd/vec3a.rs:666	return_F	normalize_or_zero	Returns `self` normalized to length 1.0 if possible, else returns zero.
+registry/glam-0.33.12/src/f32/coresimd/vec3a.rs:801	return_T	step	Returns a vector containing `0.0` if `rhs < self` and 1.0 otherwise.
+registry/bevy_ecs-0.20.1/src/archetype.rs:662	return_T	get_storage_type	Returns `None` if the component is not part of the archetype.
+registry/bevy_ecs-0.20.1/src/archetype.rs:676	return_T	has_add_hook	Returns true if any of the components in this archetype have `on_add` hooks
+registry/bevy_ecs-0.20.1/src/archetype.rs:682	return_T	has_insert_hook	Returns true if any of the components in this archetype have `on_insert` hooks
+registry/bevy_ecs-0.20.1/src/archetype.rs:866	return_T	get_maybe_disjoint_mut	Returns `(&mut Archetype, None)` if the same [`ArchetypeId`] was provided twice.
+registry/bevy_ecs-0.20.1/src/bundle/info.rs:415	return_T	is_empty	Returns true if no [`Bundle`] registered in [`Storages`].
+registry/bevy_ecs-0.20.1/src/bundle/info.rs:426	return_T	get	Returns `None` if the bundle is not registered with the world.
+registry/bevy_ecs-0.20.1/src/bundle/info.rs:433	return_T	get_id	Returns `None` if the bundle does not exist in the world,
+registry/bevy_ecs-0.20.1/src/bundle/info.rs:443	return_T	get_contributed_bundle_id	Returns `None` if the bundle does not exist in the world,
+registry/bevy_ecs-0.20.1/src/component/info.rs:68	return_T	type_id	Returns `None` if the component does not correspond to a Rust type.

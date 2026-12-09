@@ -641,3 +641,27 @@ fn the_blind_corpus_records_its_decision() {
         "the blind corpus passed; the organ generalizes and the decision must be re-opened"
     );
 }
+
+
+/// The code-shaped population: docs whose condition carries a fenced token.
+/// This is the population the organ claims, and the test asks whether it holds
+/// there even though it fails on prose-shaped docs (0/14 blind).
+#[test]
+fn the_code_shaped_population_records_its_decision() {
+    let rows = gold_from(include_str!("gold/doc-code-shaped.tsv"), &["return_T", "return_F"]);
+    assert_eq!(rows.len(), 20, "the code-shaped gold is 20 rows");
+    let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
+    for (cite, _function, _doc, class) in &rows {
+        labels.insert(cite.clone(), class == "return_T");
+    }
+    let expected_true = labels.values().filter(|label| **label).count();
+    assert_eq!(expected_true, 18);
+    let cells = run(&rows, &|cite, _function| {
+        labels.get(cite).copied().unwrap_or(false)
+    });
+    let passes = report("CODE-SHAPED", &cells, expected_true);
+    assert!(
+        !passes,
+        "the code-shaped population passed; re-open the Understand decision"
+    );
+}
