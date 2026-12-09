@@ -320,7 +320,7 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
         dirs.len()
     );
     for law in &pack.laws {
-        println!("  {} reach={}", law.name, law.reach);
+        println!("  {} reach={} unit={}", law.name, law.reach, law.unit);
     }
     Ok(Some(ExitCode::SUCCESS))
 }
