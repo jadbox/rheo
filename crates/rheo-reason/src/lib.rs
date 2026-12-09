@@ -14,6 +14,7 @@
 
 pub mod abduction;
 pub mod adapter;
+pub mod algebra;
 pub mod aliases;
 pub mod anti_unify;
 pub mod arm_table;

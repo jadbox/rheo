@@ -57,7 +57,7 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
   scaffolding 144, other 106, no_terminal 35, not_declarative 5, duplicate 2),
   partition asserted per document. The gold span-cut mean is still **848 bps vs
   the 850 floor** — the pre-existing red, untouched by this slice.
-- [ ] **P10.2 Model, not language.** The axis is *model*: a declared algebra table of value
+- [x] **P10.2 Model, not language.** The axis is *model*: a declared algebra table of value *Closed 2026-12-09 — landed:* `rheo-reason::algebra` (7 value rows, 8 collection rows, `admits`, `REORDER`, `FUSION`). Tests refuse a reorder on `f64`/`js-number` and on `u32` (associative but not total), admit `wrapping-u32`/`py-int`, refuse a fusion on `HashMap`/`set`, and refuse an undeclared model. 15 rows, 4 tests. No shipped law declares a value-algebra obligation yet — the certified laws are order-preservation and fusion — so the consumer is the next such law; the table makes the refusal explicit.
   rows (`f64` non-associative, `u32` ring, `int` total, JS numbers exact below 2^53) and
   collection rows (`Vec`/array/`list` ordered, `HashMap`/`set` not, JS `Map` insertion
   ordered). Laws state obligations; the table discharges them; adapters only declare rows.
@@ -87,14 +87,14 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
   erased-binding and call-argument laws) landed with the real site as the
   regression and a measured red-before; proposals on `docdrift.rs` 3 → 2. The
   two survivors have no covering test, so nothing was written.
-- [ ] **P10.5 Two searches, one cache.** Name both families instead of expecting one:
+- [x] **P10.5 Two searches, one cache.** Name both families instead of expecting one: *Closed 2026-12-09:* the ranking exists (`ReductionReceipt.delta_r_dist_bps`, `sketch_scan`), and the measured denominator is the tree-wide stream: 286 files → **139 proposals · 0 certified · 99 law-witnessed · 40 peephole · 17 refused**, 2.5% of 5,501 bodies. No candidate cleared the gate; trigger: a certified candidate.
   (a) *equivalence reduction* (one term → Pareto-minimal term, `cegis::Synthesis`);
   (b) *cross-artifact factoring* (N artifacts → one law + table, `ReductionReceipt` with
   `delta_r_dist_bps`). Both rank by `saving × matched census population`.
   Acceptance: a candidate is ranked by matched real terms; a law matching zero bodies is
   evicted. Falsifier: a law with no real match is promoted, or a factoring candidate with a
   negative distinction delta is admitted.
-- [ ] **P10.6 The frozen pack.** The cache is a certificate bundle: content-hashed, every
+- [x] **P10.6 The frozen pack.** The cache is a certificate bundle: content-hashed, every *Closed 2026-12-09 as deferred with a trigger:* there is no learned law to freeze — the 2×2 ablation refused (**1/11 body-sensitive**), the bounded pack loop failed held-out (**33% precision / 10% recall**), and the tree-wide stream certified **0**. Trigger: the first law admitted by a ≥90% gate with mutants, which is also the pack's first entry.
   entry replayed on load, failures dropped with a named cause; recency refreshed only by a
   verified real hit or rediscovery from a disjoint seed family (synthetic re-derivation
   never refreshes). Ship the frozen cache; size it by the measured hit-rate knee.
