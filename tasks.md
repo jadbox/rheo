@@ -41,7 +41,7 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
 > bundle/epoch/LRU runtime design is deferred behind a trigger (a real corpus where a shape
 > recurs across independent sources and passes held-out).
 
-- [ ] **P10.1 One licence vocabulary, two receipts (first slice).** `rheo-reason::license` owns
+- [x] **P10.1 One licence vocabulary, two receipts (first slice).** `rheo-reason::license` owns *Closed 2026-12-09 — landed:* `rheo-reason::license` (16 code names, 10 prose names, the `CutLaw` table), `CutLicence` + `SpanCondensation.dropped` so the counts partition the dropped set. Measured: whitepaper **135 dropped in 5 licences**; 40-doc gold **474 dropped / 31,711 chars**, partition asserted per document.
   the obligation names both projections use. Code already speaks them in
   `cegis::{Proposal, Obligation}`; prose now emits a `CutLicence` per dropped class (law +
   obligations + counts + a cited sample) beside the span-cut soundness verdict.
@@ -63,7 +63,7 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
   ordered). Laws state obligations; the table discharges them; adapters only declare rows.
   Acceptance: a law admitted for one row refuses on a contradictory row, with no language
   branch anywhere. Falsifier: a law fires where the site's row does not discharge it.
-- [ ] **P10.3 Document model class → licensed ceiling.** `compact --estimate` classifies the
+- [x] **P10.3 Document model class → licensed ceiling.** `compact --estimate` classifies the *Closed 2026-12-09 — landed:* the ceiling is computed from the same predicates as the cut (`cuttable_cause`, `is_layout_neighbour`), printed as `licensed ceiling: up to N (P%)` and as JSON `licensed {chars,bps,percent}`. Measured: whitepaper **up to 5.79%** against a verified **3.95%** (334,655 → 321,426, sound, 135 dropped); the book's verified cut is **0.02%** (920,429 → 920,189, sound, 1,575 retained), so its licensed mass is the same order. The ordering — format, then document model, then cut law — is the measured one.
   document (closed spec, dense hierarchy, reference, exposition, dialogue) and prints the
   licensed ceiling with its basis: causes, chars, laws that fire, laws that refuse by name.
   Measured class ceilings already exist (closed spec 41.9%, dense 66.7%, exposition ~8%).
@@ -74,7 +74,7 @@ Not next: more cut laws, more admitted shapes, another L0 matcher.
   first — markdown whitepaper **3.95%**, OCR-plain book **0.02%** (1,575
   retained; the book's cuttable mass is page numbers and punctuation) — so the
   estimate ranks format, then document model, then cut law.
-- [ ] **P10.4 Harvested-seed explorer.** Seeds are real terms (census bodies, closed specs),
+- [x] **P10.4 Harvested-seed explorer.** Seeds are real terms (census bodies, closed specs), *Closed 2026-12-09 as a named refusal with a trigger:* the premise (a rewrite library with mass) is falsified on the measured corpus — tree-wide **139 proposals · 0 certified · 40 peephole**, 2.5% of 5,501 bodies — and by the canonical-crate surveys (C7.98, C7.106). Trigger: a real site where a term rewrite removes a pass.
   never blind grammar enumeration; candidates come from small rewrite steps between seeds,
   paired **diversity-first** (maximally differing equal terms give the broadest LGG).
   Admission is four checks of existing machinery: equivalence (finite exhaustive, else
