@@ -857,7 +857,35 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
             }
         }
         (None, None) => {
-            let found = scan_with_behavior(&corpus, &[], &behavior, |_| true)
+            // The object a request acts on (`reads a file`) decides the
+            // listing when the corpus can satisfy it: a verb match alone
+            // (`Netcat1 is a read-only TCP client`, whose caption says
+            // "end-of-file") is not file reading. A declaration fragment
+            // (a function with no body) is never the program.
+            let object = object_tokens(prompt).last().cloned();
+            let solid: Vec<Listing> = corpus
+                .iter()
+                .filter(|listing| !is_fragment(&listing.example))
+                .cloned()
+                .collect();
+            let pool: &[Listing] = if solid.is_empty() { &corpus } else { &solid };
+            let satisfying: Vec<Listing> = match &object {
+                Some(object) => pool
+                    .iter()
+                    .filter(|listing| {
+                        listing
+                            .example
+                            .code
+                            .iter()
+                            .any(|line| code_line_mentions(line, object))
+                    })
+                    .cloned()
+                    .collect(),
+                None => Vec::new(),
+            };
+            let candidates: &[Listing] = if satisfying.is_empty() { pool } else { &satisfying };
+            let found = scan_with_behavior(candidates, &[], &behavior, |_| true)
+                .or_else(|| scan(candidates, &[], |_| true, true))
                 .unwrap_or_else(|| corpus.first().expect("a non-empty corpus").example.clone());
             (found, None)
         }
@@ -1032,7 +1060,7 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
         if closed && code.len() >= 2 {
             let joined = code.join("\n");
             if !existing_code.contains(&joined) {
-                let section = nearest_heading(&lines, index).map(str::to_string);
+        let section = nearest_heading(&lines, index).map(str::to_string);
                 out.push(Listing {
                     example: CodeExample {
                         file: slug(section.as_deref().unwrap_or("page")),
@@ -1311,7 +1339,6 @@ fn resume_listing(
     furniture: &std::collections::BTreeSet<String>,
     open: bool,
 ) -> Option<usize> {
-    let section = section?;
     let mut skipped = 0usize;
     while at < lines.len() {
         let line = lines[at].1.trim();
@@ -1320,7 +1347,13 @@ fn resume_listing(
             at += 1;
             continue;
         }
-        if nearest_heading(lines, at).map(str::to_string).as_deref() != Some(section)
+        // A numbered section is a boundary only when the listing had one;
+        // the Go book's listings are named by their `gopl.io/…` label, and
+        // their continuation is decided by the opener alone.
+        let left_section = section.is_some_and(|section| {
+            nearest_heading(lines, at).map(str::to_string).as_deref() != Some(section)
+        });
+        if left_section
             || listing_label(line).is_some()
             || line.starts_with("Listing ")
             || line.starts_with("Figure ")
@@ -1410,7 +1443,17 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 let mut ahead = next + 1;
                 while ahead < lines.len() {
                     let text = lines[ahead].1.trim();
-                    if text.is_empty() || text.chars().all(|ch| ch.is_ascii_digit()) {
+                    // A page break carries its running head, its section
+                    // heading, and its folio between the two halves of a
+                    // listing; none of them ends the code.
+                    if text.is_empty()
+                        || furniture.contains(text)
+                        || section_heading(text)
+                        || text.starts_with("revision ")
+                        || text.starts_with("SECTION ")
+                        || text.starts_with('\u{a9}')
+                        || text.chars().all(|ch| ch.is_ascii_digit())
+                    {
                         ahead += 1;
                         continue;
                     }
@@ -1422,12 +1465,17 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 let continues = ahead < lines.len()
                     && {
                         let head = lines[ahead].1.trim_start();
-                        head.starts_with("func ") || head.starts_with("type ")
+                        head.starts_with("func ")
+                            || head.starts_with("type ")
+                            || head.starts_with("package ")
                     };
                 let open = code.last().is_some_and(|line| opens_block(line))
                     || (continues && code.last().is_some_and(|line| line.trim() == ")"));
+                // On the same page, only a top-level declaration after the
+                // blank continues the file (`package main` + `import ( … )`
+                // + `func main`); prose never does.
                 if ahead < lines.len()
-                    && lines[ahead].0 != page
+                    && (lines[ahead].0 != page || continues)
                     && let Some(resume) =
                         resume_listing(&lines, ahead, section.as_deref(), &furniture, open)
                 {
@@ -1575,7 +1623,38 @@ fn code_line_mentions(line: &str, token: &str) -> bool {
         || line.contains(":=")
         || line.trim_end().ends_with(';')
         || line.trim_end().ends_with('{');
-    code_shaped && contains_word(&line.to_ascii_lowercase().split(|ch: char| !ch.is_alphanumeric()).map(str::to_string).collect(), token)
+    code_shaped
+        && line
+            .to_ascii_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| {
+                word == token
+                    || word.strip_suffix('s') == Some(token)
+                    || word.strip_suffix("es") == Some(token)
+            })
+}
+
+/// A declaration fragment: a function header with no body (`func f(x) T`
+/// and nothing after it). A fragment is a citation, not a program.
+fn is_fragment(example: &CodeExample) -> bool {
+    let code = &example.code;
+    for (at, line) in code.iter().enumerate() {
+        let trimmed = line.trim();
+        let header = (trimmed.starts_with("func ") || trimmed.starts_with("fn "))
+            && trimmed.contains('(')
+            && !trimmed.contains('{');
+        if header {
+            let body = code
+                .iter()
+                .skip(at + 1)
+                .map(|line| line.trim())
+                .find(|line| !line.is_empty());
+            if !body.is_some_and(|line| line.starts_with('{') || line.contains('{')) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The object a request acts on: a content word right after an article
