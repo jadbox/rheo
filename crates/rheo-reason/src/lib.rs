@@ -21,6 +21,7 @@ pub mod block;
 pub mod candidates;
 pub mod canonical;
 pub mod cegis;
+pub mod clause;
 pub mod code_eval;
 pub mod code_phrase;
 pub mod code_source;

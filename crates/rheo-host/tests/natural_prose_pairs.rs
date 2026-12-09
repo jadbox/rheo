@@ -22,7 +22,7 @@ fn natural_prose_pairs() {
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let mut printed = 0usize;
     for doc in drift.candidate_docs() {
-        if printed >= 30 {
+        if printed >= 60 {
             break;
         }
         let Some((file, line)) = doc.cite.rsplit_once(':') else {
@@ -72,10 +72,17 @@ fn natural_prose_pairs() {
 /// Hand labels for the 30 pairs above (2026-12-08): `true` when the doc
 /// condition and the body predicate state the *same proposition*, allowing
 /// paraphrase; `false` when they are genuinely different propositions.
-const EQUIVALENT: [bool; 30] = [
-    false, false, true, false, false, false, false, false, false, true, false, false, true, true,
-    false, false, false, false, false, false, false, false, false, false, false, false, true, true,
-    false, true,
+const EQUIVALENT: [bool; 60] = [
+false, false, true, false, false, false,
+false, false, false, true, false, false,
+true, true, false, false, false, false,
+false, false, false, false, false, false,
+false, false, true, true, false, true,
+false, false, true, false, false, true,
+false, false, false, false, true, false,
+false, true, true, false, false, true,
+false, false, true, false, true, true,
+false, true, false, false, false, false,
 ];
 
 #[test]
@@ -229,6 +236,54 @@ fn guard_refusal_text(text: &str, name: &str) -> String {
         .join("\n")
 }
 
+/// The stance of a clause: denied when it names a negation, absence, or a
+/// failure; affirmed otherwise. `missing`, `absent`, `none`, `empty`, `not`,
+/// `never`, `without` are the closed cues.
+fn denied(text: &str) -> bool {
+    const DENY: [&str; 9] = [
+        "not", "never", "without", "missing", "absent", "none", "empty", "cannot", "no",
+    ];
+    text.to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|word| DENY.contains(&word))
+}
+
+/// The stance of a body role line: a negated guard, an absence test, or a
+/// `None`/`Err` return is denied; a plain test is affirmed.
+fn role_denied(line: &str) -> bool {
+    line.contains('!')
+        || line.contains("is_none")
+        || line.contains("is_empty")
+        || line.contains("return None")
+        || line.contains("return Err")
+        || line.contains("None =>")
+        || denied(line)
+}
+
+/// Polarity- and role-aware correspondence: a doc condition is grounded when
+/// a body guard/refusal line names one of its identifiers **with the same
+/// stance**. A condition and its denial share identifiers but differ in
+/// stance, so the negation mutant must die.
+fn stance_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
+    let doc_denied = denied(condition);
+    let words: Vec<String> = condition
+        .to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .filter(|word| word.len() >= 4)
+        .map(|word| wordnet.noun_lemma(word).to_string())
+        .collect();
+    roles.lines().any(|line| {
+        if role_denied(line) != doc_denied {
+            return false;
+        }
+        let mentioned = |word: &str| {
+            line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                .any(|token| token == word)
+        };
+        words.iter().any(|word| mentioned(word))
+    })
+}
+
 fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
     if roles.is_empty() {
         return false;
@@ -262,7 +317,7 @@ fn structural_reader_against_the_labels() {
     let (mut mutant_negation, mut mutant_subject) = (0usize, 0usize);
     let mut mutants_dead = 0usize;
     for doc in drift.candidate_docs() {
-        if index >= 30 {
+        if index >= 60 {
             break;
         }
         let Some((file, line)) = doc.cite.rsplit_once(':') else {
@@ -292,12 +347,11 @@ fn structural_reader_against_the_labels() {
         else {
             continue;
         };
-        let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(&text, &located.name)
-        else {
-            continue;
-        };
         let roles = guard_refusal_text(&text, &located.name);
-        let agrees = structural_grounded(&condition, &roles, &wordnet);
+        let doc = rheo_reason::clause::from_condition(&condition);
+        let agrees = roles.lines().any(|line| {
+            rheo_reason::clause::corresponds(&doc, &rheo_reason::clause::from_body_line(line))
+        });
         let truth = EQUIVALENT[index];
         match (agrees, truth) {
             (true, true) => tp += 1,
@@ -323,15 +377,21 @@ fn structural_reader_against_the_labels() {
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            mutants_dead += (!structural_grounded(&format!("not {condition}"), &roles, &wordnet)) as usize;
-            mutants_dead += (!structural_grounded(&stripped, &roles, &wordnet)) as usize;
+            let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
+            mutants_dead += (!roles.lines().any(|line| {
+                rheo_reason::clause::corresponds(&negated, &rheo_reason::clause::from_body_line(line))
+            })) as usize;
+            let swapped = rheo_reason::clause::from_condition(&stripped);
+            mutants_dead += (!roles.lines().any(|line| {
+                rheo_reason::clause::corresponds(&swapped, &rheo_reason::clause::from_body_line(line))
+            })) as usize;
         }
         index += 1;
     }
     let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
     let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
     eprintln!(
-        "STRUCT pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
+        "STANCE pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
         EQUIVALENT.iter().filter(|value| **value).count(),
         tp + fp,
         mutant_negation + mutant_subject
