@@ -140,26 +140,54 @@ fn clarify_presents_typed_prompts_and_the_clean_doc_is_a_mutant() {
     assert!(has_prompt, "clarify must present typed prompts:\n{text}");
 }
 
-/// Claim (inference specification): a guarded rule alone is hypothetical,
-/// so the consequent is NOT asserted. Measured 2026-12-08: the answer path
-/// reports `yes: the document asserts \`the pump is off\`` for a lone
-/// `When the tank is full, the pump is off.` (and for `If C, then S`), so
-/// this test is the named defect, ignored until the guard is honoured.
-/// Evidence in tasks.md (P8.00 behaviour findings).
+/// Claim (inference): a guarded rule is a rule, not an assertion. It
+/// answers only by modus ponens — the unguarded premise must be asserted —
+/// and the answer names the premise page. Mutant 1 (false antecedent):
+/// `The tank is empty.` must abstain. Mutant 2 (subject swap): a different
+/// consequent must abstain. Green after the guard fix 2026-12-08.
 #[test]
-#[ignore = "known defect: a guarded claim is answered as an assertion"]
-fn a_guarded_rule_alone_is_not_asserted() {
+fn a_guarded_rule_answers_only_by_modus_ponens() {
     let (dir, _src) = temp_crate("inference");
     let cache = temp_dir("cache-inference");
     let rule = dir.join("rule.md");
     std::fs::write(&rule, "When the tank is full, the pump is off.\n").unwrap();
-    let mut command = rheo();
-    command.arg("ask").arg(&rule).args(["-p", "is the pump off"]);
-    let (_, out) = run(command, &dir, &cache);
+    let premise = dir.join("premise.md");
+    std::fs::write(
+        &premise,
+        "When the tank is full, the pump is off.\n\nThe tank is full.\n",
+    )
+    .unwrap();
+    let false_premise = dir.join("false.md");
+    std::fs::write(
+        &false_premise,
+        "When the tank is full, the pump is off.\n\nThe tank is empty.\n",
+    )
+    .unwrap();
+    let ask = |doc: &Path, question: &str| {
+        let mut command = rheo();
+        command.arg("ask").arg(doc).args(["-p", question]);
+        run(command, &dir, &cache).1
+    };
+    let alone = ask(&rule, "is the pump off");
+    assert!(
+        !alone.contains("the document asserts `the pump is off`"),
+        "a guarded rule alone must not assert its consequent:\n{alone}"
+    );
+    let derived = ask(&premise, "is the pump off");
+    assert!(
+        derived.contains("yes: the document asserts") && derived.contains("premise:"),
+        "modus ponens affirms and names the premise:\n{derived}"
+    );
+    let absent = ask(&false_premise, "is the pump off");
+    assert!(
+        absent.to_ascii_lowercase().contains("unknown"),
+        "a false antecedent must abstain:\n{absent}"
+    );
+    let swapped = ask(&premise, "is the valve off");
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&cache).ok();
     assert!(
-        !out.contains("the document asserts `the pump is off`"),
-        "a guarded rule must not assert its consequent:\n{out}"
+        swapped.to_ascii_lowercase().contains("unknown"),
+        "a different consequent must abstain:\n{swapped}"
     );
 }

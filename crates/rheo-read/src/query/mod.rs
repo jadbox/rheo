@@ -2851,8 +2851,31 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     let mut asserted: Option<(usize, String, String, String)> = None;
     let mut denied: Option<(usize, String, String, String)> = None;
     let mut contrast: Option<(usize, String, String, String)> = None;
+    // A conditional is a rule, not an assertion: `When C, S` states S only
+    // under C, so it may answer only by modus ponens (an unguarded sentence
+    // asserts C). Without the premise it abstains.
+    let mut conditional: Option<(usize, String, String, String, String)> = None;
     'scan: for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
+            if let Some((condition, consequent)) = rheo_reason::spec::split_condition(&sentence) {
+                for (subject, predicate) in &splits {
+                    if !(term_adjacent(consequent, subject) && copula_after(consequent, subject)) {
+                        continue;
+                    }
+                    if copula_predicate(consequent, subject, predicate).is_some()
+                        && conditional.is_none()
+                    {
+                        conditional = Some((
+                            page.number,
+                            sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                            subject.clone(),
+                            predicate.clone(),
+                            condition.trim().to_string(),
+                        ));
+                    }
+                }
+                continue;
+            }
             for (subject, predicate) in &splits {
                 if !(term_adjacent(&sentence, subject) && copula_after(&sentence, subject)) {
                     continue;
@@ -2882,6 +2905,55 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                         predicate.clone(),
                     ));
                 }
+            }
+        }
+    }
+    // Modus ponens: the conditional answers only when an unguarded sentence
+    // asserts its condition; the answer then cites the rule, and the
+    // premise page is named.
+    let mut premise_page: Option<usize> = None;
+    if asserted.is_none()
+        && denied.is_none()
+        && let Some((page, sentence, subject, predicate, condition)) = &conditional
+    {
+        let flat = |text: &str| {
+            text.to_ascii_lowercase()
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch.is_whitespace() {
+                        ch
+                    } else {
+                        ' '
+                    }
+                })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        // The split keeps the subordinator in the condition ("When the
+        // tank is full"); the premise asserts the clause after it.
+        let clause = match rheo_reason::spec::subordinate_lead(condition) {
+            Some(_) => condition
+                .split_once(' ')
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or(condition.as_str()),
+            None => condition.as_str(),
+        };
+        let wanted = flat(clause);
+        for premise in crate::reader::pages(document) {
+            for candidate in crate::reader::sentences(&premise.text) {
+                if rheo_reason::spec::split_condition(&candidate).is_some() {
+                    continue;
+                }
+                if flat(&candidate) == wanted {
+                    asserted = Some((*page, sentence.clone(), subject.clone(), predicate.clone()));
+                    premise_page = Some(premise.number);
+                    break;
+                }
+            }
+            if asserted.is_some() {
+                break;
             }
         }
     }
@@ -2928,6 +3000,11 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
             (None, Some(_)) => format!("no: the document denies `{subject} is {predicate}`"),
             (None, None) => String::new(),
         });
+        if let Some(premise) = premise_page {
+            reply
+                .notes
+                .push(format!("premise: p{premise} asserts the rule's condition"));
+        }
         return Some(reply);
     }
     if let Some((page, sentence, subject, predicate)) = contrast {
