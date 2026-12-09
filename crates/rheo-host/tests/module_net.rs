@@ -373,186 +373,32 @@ fn cli_surface_net_census() {
     assert!(surface.verbs_missing.is_empty(), "{surface:?}");
 }
 
-/// P8.00 slice 4: flag/binary scoping — MEASURED AND REFUSED.
-/// The ledger above resolves a documented flag anywhere in the tree;
-/// this asks the sharper question — is the flag documented for the
-/// binary whose crate implements it? Attribution tries the nearest
-/// preceding binary token in the sentence, then the enclosing bold
-/// heading via a declared word table. Hand-labelled 2026-12-08: of the
-/// 6 non-ok rows every attribution is wrong — `--json` (Library
-/// heading) belongs to `rheo-cli`; `--no-library` and `--reader`
-/// (CLI heading) belong to `rheo-serve`; `--layout` belongs to
-/// `rheo-read`; `--rebuild` is genuine but the sentence's only binary
-/// token is `rheo-math`. Precision 0/6, so nothing is wired: the guide
-/// scopes flags by prose context ("the service routes…"), not by any
-/// mechanical key. A lawful scoping key would have to be declared (a
-/// per-binary surface pack), which is a different slice.
+/// P8.00 slice 4: flag/binary scoping, over the library law
+/// (`rheo_host::surface::scoped_surface`) with the declared per-binary
+/// pack. Hand-label every non-ok row before any wiring.
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
 fn cli_surface_scope_census() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let crates = repo.join("crates");
-    // crate -> sources
-    let mut texts: BTreeMap<String, String> = BTreeMap::new();
-    for path in rheo_read::contracts::rust_files(&crates) {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let name = crate_of(&path.display().to_string()).unwrap_or_default();
-        if !name.is_empty() {
-            texts.entry(name).or_default().push_str(&text);
-        }
-    }
-    let binary_crate = |binary: &str| -> Option<String> {
-        let crate_name = if binary == "rheo" {
-            "rheo-cli".to_string()
+    let scoped = rheo_host::surface::scoped_surface(&repo.join("crates"));
+    for row in &scoped.rows {
+        if row.status == "ok" {
+            eprintln!("MN4-OK {} -> {}", row.flag, row.binary);
         } else {
-            binary.to_string()
-        };
-        texts.contains_key(&crate_name).then_some(crate_name)
-    };
-    let mut guides = vec![repo.join("README.md"), repo.join("docs/whitepaper.md")];
-    guides.retain(|path| path.is_file());
-    let (mut pairs, mut ok, mut misplaced, mut missing) = (0usize, 0usize, 0usize, 0usize);
-    let mut misplaced_rows: Vec<String> = Vec::new();
-    let mut missing_rows: Vec<String> = Vec::new();
-    for guide in &guides {
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
-        // Paragraphs carry the guide's own scoping key: the bold or `#`
-        // heading above them.
-        let mut heading = String::new();
-        let mut paragraphs: Vec<(String, String)> = Vec::new();
-        let mut current = String::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('#')
-                || (trimmed.starts_with("**") && trimmed.ends_with("**"))
-            {
-                if !current.trim().is_empty() {
-                    paragraphs.push((heading.clone(), current.clone()));
-                    current.clear();
-                }
-                heading = trimmed
-                    .trim_matches(|ch: char| ch == '#' || ch == '*' || ch.is_whitespace())
-                    .trim_end_matches('.')
-                    .to_string();
-                continue;
-            }
-            if trimmed.starts_with('|') || trimmed.starts_with("```") {
-                continue;
-            }
-            if trimmed.is_empty() {
-                if !current.trim().is_empty() {
-                    paragraphs.push((heading.clone(), current.clone()));
-                    current.clear();
-                }
-                continue;
-            }
-            current.push_str(line);
-            current.push(' ');
+            eprintln!(
+                "MN4-{} {} documented for {}",
+                row.status.to_ascii_uppercase(),
+                row.flag,
+                row.binary
+            );
         }
-        if !current.trim().is_empty() {
-            paragraphs.push((heading.clone(), current.clone()));
-        }
-        for (heading, paragraph) in &paragraphs {
-        for sentence in rheo_reason::spec::spec_sentences(paragraph) {
-            // Binary tokens and flag tokens with their byte offsets.
-            let mut binaries: Vec<(usize, String)> = Vec::new();
-            let mut flags: Vec<(usize, String)> = Vec::new();
-            let mut at = 0usize;
-            for token in sentence.split_whitespace() {
-                let start = sentence[at..].find(token).map(|rel| at + rel).unwrap_or(at);
-                at = start + token.len();
-                let bare = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_');
-                // A URI scheme token (`rheo-library:///`) is a resource
-                // name, not a binary; it never attributes a flag.
-                if bare.starts_with("rheo")
-                    && bare
-                        .chars()
-                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
-                    && !token.contains("://")
-                {
-                    binaries.push((start, bare.to_string()));
-                }
-                if let Some(flag) = bare.strip_prefix("--") {
-                    let flag: String = flag
-                        .chars()
-                        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
-                        .collect();
-                    if flag.len() >= 3 {
-                        flags.push((start, format!("--{flag}")));
-                    }
-                }
-            }
-            for (flag_at, flag) in &flags {
-                // Attribution needs a binary before the flag in the same
-                // sentence; a lone binary anywhere is the fallback. A flag
-                // preceding every binary mention is unattributed, never
-                // guessed.
-                let before = binaries
-                    .iter()
-                    .filter(|(pos, _)| pos < flag_at)
-                    .max_by_key(|(pos, _)| *pos);
-                // No binary before the flag: the guide's own scoping key
-                // is the enclosing bold heading ("**Service.**").
-                let heading_binary = || -> Option<String> {
-                    let lower = heading.to_ascii_lowercase();
-                    let table = [
-                        ("service", "rheo-serve"),
-                        ("reader", "rheo-read"),
-                        ("cli", "rheo-cli"),
-                        ("engine", "rheo-reason"),
-                        ("library", "rheo-library"),
-                        ("host", "rheo-host"),
-                    ];
-                    table
-                        .iter()
-                        .find(|(word, _)| lower.contains(word))
-                        .map(|(_, binary)| binary.to_string())
-                };
-                let Some(binary) = before
-                    .map(|(_, binary)| binary.clone())
-                    .or_else(heading_binary)
-                else {
-                    continue;
-                };
-                let Some(crate_name) = binary_crate(&binary) else {
-                    continue;
-                };
-                let Some(text) = texts.get(&crate_name) else {
-                    continue;
-                };
-                pairs += 1;
-                let here = text.contains(flag.as_str());
-                let anywhere = texts.values().any(|body| body.contains(flag.as_str()));
-                if here {
-                    ok += 1;
-                } else if anywhere {
-                    misplaced += 1;
-                    if misplaced_rows.len() < 15 {
-                        misplaced_rows.push(format!("{flag} documented for {binary}, absent from {crate_name}"));
-                    }
-                } else {
-                    missing += 1;
-                    if missing_rows.len() < 15 {
-                        missing_rows.push(format!("{flag} documented for {binary}, absent everywhere"));
-                    }
-                }
-            }
-        }
-        }
-    }
-    for row in &misplaced_rows {
-        eprintln!("MN4-MISPLACED {row}");
-    }
-    for row in &missing_rows {
-        eprintln!("MN4-MISSING {row}");
     }
     eprintln!(
-        "MN4-TOTAL pairs={pairs} ok={ok} misplaced={misplaced} missing={missing} crates={}",
-        texts.len()
+        "MN4-TOTAL rows={} ok={} misplaced={} missing={}",
+        scoped.rows.len(),
+        scoped.count("ok"),
+        scoped.count("misplaced"),
+        scoped.count("missing"),
     );
-    assert!(pairs > 0, "expected scoped flag pairs");
+    assert!(!scoped.rows.is_empty(), "expected scoped flag rows");
 }

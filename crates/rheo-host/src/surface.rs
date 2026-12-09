@@ -192,6 +192,229 @@ pub fn surface(dir: &Path) -> CliSurface {
     surface
 }
 
+/// The declared per-binary surface pack: a guide's paragraph marker names
+/// the binary whose surface it describes. Data, not a guess — the guide
+/// says "**Service.**", never "`rheo-serve --flag`", so the marker is the
+/// only lawful scoping key. A term not in this table scopes nothing.
+pub const GUIDE_SURFACES: &[(&str, &str)] = &[
+    ("service", "rheo-serve"),
+    ("reader", "rheo-read"),
+    ("cli", "rheo-cli"),
+    ("engine", "rheo-reason"),
+    ("reason", "rheo-reason"),
+    ("host", "rheo-host"),
+    ("library", "rheo-library"),
+    ("math", "rheo-math"),
+    ("simplify", "rheo-simplify"),
+    ("build", "rheo-build"),
+    ("repair", "rheo-repair"),
+    ("probability", "rheo-probability"),
+    ("adapter", "rheo-rust"),
+    ("type", "rheo-ts"),
+    ("python", "rheo-py"),
+];
+
+/// One documented flag with the binary it was attributed to and the
+/// resolution against that binary's crate sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedFlag {
+    pub flag: String,
+    pub binary: String,
+    /// `"ok"` | `"misplaced"` (implemented elsewhere) | `"missing"`.
+    pub status: &'static str,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ScopedSurface {
+    pub rows: Vec<ScopedFlag>,
+}
+
+impl ScopedSurface {
+    pub fn count(&self, status: &str) -> usize {
+        self.rows.iter().filter(|row| row.status == status).count()
+    }
+    pub fn misses(&self) -> Vec<&ScopedFlag> {
+        self.rows
+            .iter()
+            .filter(|row| row.status != "ok")
+            .collect()
+    }
+}
+
+/// A short bold paragraph marker (`**Service.**`) is a section key; a
+/// long bold lead sentence is prose emphasis, not a marker.
+fn marker_of(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if !(trimmed.starts_with("**") && trimmed.ends_with("**")) {
+        return None;
+    }
+    let inner = trimmed.trim_matches('*').trim().trim_end_matches('.');
+    let words = inner.split_whitespace().count();
+    (!inner.is_empty() && words <= 3).then(|| inner.to_ascii_lowercase())
+}
+
+fn binary_for_marker(marker: &str) -> Option<&'static str> {
+    GUIDE_SURFACES
+        .iter()
+        .find(|(term, _)| marker.contains(term))
+        .map(|(_, binary)| *binary)
+}
+
+/// Scope every documented flag to a binary: inline binary before the flag,
+/// else the paragraph's short bold marker through the declared pack.
+/// Unattributed flags are skipped, never guessed.
+pub fn scoped_surface(dir: &Path) -> ScopedSurface {
+    let guides = guides_of(dir);
+    let sources = sources_of(dir);
+    let mut crates: BTreeMap<String, String> = BTreeMap::new();
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    for path in rheo_read::contracts::rust_files(&root) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let display = path.display().to_string();
+        let Some(at) = display.rfind("/crates/") else {
+            continue;
+        };
+        let name = display[at + "/crates/".len()..]
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        if !name.is_empty() {
+            crates.entry(name.to_string()).or_default().push_str(&text);
+        }
+    }
+    let mut out = ScopedSurface::default();
+    for guide in &guides {
+        let Ok(raw) = std::fs::read_to_string(guide) else {
+            continue;
+        };
+        let mut marker: Option<String> = None;
+        let mut paragraph = String::new();
+        let mut flush = |marker: &Option<String>, paragraph: &mut String, out: &mut ScopedSurface| {
+            if paragraph.trim().is_empty() {
+                paragraph.clear();
+                return;
+            }
+            for sentence in rheo_reason::spec::spec_sentences(paragraph) {
+                scope_sentence(&sentence, marker.as_deref(), &crates, &sources, out);
+            }
+            paragraph.clear();
+        };
+        let mut in_fence = false;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence || trimmed.starts_with('|') {
+                continue;
+            }
+            if trimmed.starts_with('#') {
+                flush(&marker, &mut paragraph, &mut out);
+                marker = None;
+                continue;
+            }
+            if trimmed.is_empty() {
+                flush(&marker, &mut paragraph, &mut out);
+                continue;
+            }
+            if let Some(found) = marker_of(line) {
+                flush(&marker, &mut paragraph, &mut out);
+                marker = Some(found);
+                // The marker line itself may carry prose after it; the
+                // marker term is not a claim of its own.
+                continue;
+            }
+            paragraph.push_str(line);
+            paragraph.push(' ');
+        }
+        flush(&marker, &mut paragraph, &mut out);
+    }
+    out
+}
+
+fn scope_sentence(
+    sentence: &str,
+    marker: Option<&str>,
+    crates: &BTreeMap<String, String>,
+    sources: &str,
+    out: &mut ScopedSurface,
+) {
+    let mut tokens: Vec<String> = Vec::new();
+    for token in sentence.split_whitespace() {
+        // A URI (`rheo-library:///`) is a resource name, never a binary.
+        if token.contains("://") {
+            tokens.push(String::new());
+            continue;
+        }
+        tokens.push(
+            token
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_')
+                .to_string(),
+        );
+    }
+    let binary_crate = |binary: &str| -> Option<String> {
+        let name = if binary == "rheo" {
+            "rheo-cli".to_string()
+        } else {
+            binary.to_string()
+        };
+        crates.contains_key(&name).then_some(name)
+    };
+    for (index, token) in tokens.iter().enumerate() {
+        let Some(flag) = token.strip_prefix("--") else {
+            continue;
+        };
+        let flag: String = flag
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+            .collect();
+        if flag.len() < 3 {
+            continue;
+        }
+        let flag = format!("--{flag}");
+        // Inline: the nearest binary token before the flag in the sentence.
+        let inline = tokens[..index]
+            .iter()
+            .rev()
+            .find(|token| {
+                token.starts_with("rheo")
+                    && token
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+                    && binary_crate(token).is_some()
+            })
+            .cloned();
+        // Declared scoping key: the paragraph marker through the pack.
+        let binary = inline.or_else(|| marker.and_then(binary_for_marker).map(str::to_string));
+        let Some(binary) = binary else { continue };
+        let Some(crate_name) = binary_crate(&binary) else {
+            continue;
+        };
+        let Some(text) = crates.get(&crate_name) else {
+            continue;
+        };
+        let status = if text.contains(flag.as_str()) {
+            "ok"
+        } else if sources.contains(flag.as_str()) {
+            "misplaced"
+        } else {
+            "missing"
+        };
+        out.rows.push(ScopedFlag {
+            flag,
+            binary,
+            status,
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +447,49 @@ mod tests {
         assert_eq!(surface.flags_implemented, 1, "{surface:?}");
         assert_eq!(surface.flags_missing, vec!["--absent".to_string()], "{surface:?}");
         assert!(surface.missing_bps() > 0);
+    }
+
+    #[test]
+    fn a_short_bold_marker_scopes_and_a_long_lead_does_not() {
+        let dir = std::env::temp_dir().join(format!("rheo-scope-{}", std::process::id()));
+        let src = dir.join("crates/rheo-serve/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("README.md"),
+            "**Service.** Runs `rheo-serve --real` and `rheo-serve --absent`.\n\n\
+             **A long bold lead sentence that is plainly prose, not a marker.**\n\
+             Mentions `rheo-serve --absent` again.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("main.rs"),
+            "fn main() { let _ = \"--real\"; }\n",
+        )
+        .unwrap();
+        let scoped = scoped_surface(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(scoped.count("ok"), 1, "{scoped:?}");
+        assert_eq!(scoped.count("missing"), 2, "{scoped:?}");
+        assert!(scoped.rows.iter().all(|row| row.binary == "rheo-serve"), "{scoped:?}");
+    }
+
+    #[test]
+    fn a_uri_is_never_a_binary_and_an_unscoped_flag_is_skipped() {
+        let dir = std::env::temp_dir().join(format!("rheo-scope-uri-{}", std::process::id()));
+        let src = dir.join("crates/rheo-library/src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            dir.join("README.md"),
+            "Resources are `rheo-library:///` URIs (enabled by default, `--no-library` disables).\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("lib.rs"), "pub fn library() {}\n").unwrap();
+        let scoped = scoped_surface(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(
+            scoped.rows.is_empty(),
+            "a URI must not attribute a flag: {scoped:?}"
+        );
     }
 
     #[test]
