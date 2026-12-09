@@ -2430,6 +2430,11 @@ mod tests {
     /// projection ("clause is not composable" / "no declared mechanism
     /// cue"): real doc sentences are descriptions, not one-subject
     /// mechanism specs. Gains 0.
+    /// Slice 4 (quad-checked composed contracts): Pred claims judged
+    /// against arg-substituted body predicate conjoined with caller
+    /// guard span — tried 0 because no candidate doc carries a Pred
+    /// claim (the predicate path already judges all of them); the
+    /// population is empty by construction. Gains 0.
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn unfolding_judge_trial_census() {
@@ -2827,6 +2832,192 @@ mod tests {
         }
         eprintln!(
             "SYNTH-TOTAL tried={synth_tried} refused={synth_refused} gains={synth_gains}"
+        );
+        // Slice 4 (quad-checked composed contracts): real doc Pred
+        // claims judged against the body predicate with caller args
+        // substituted AND the caller guard span conjoined, via the
+        // predicate comparator (the path that yields the baseline 14
+        // on answers). A gain is composed Agree where body-only is not.
+        let (mut quad_tried, mut quad_base, mut quad_gains) = (0usize, 0usize, 0usize);
+        let mut seen4: BTreeSet<String> = BTreeSet::new();
+        for doc in report.candidate_docs() {
+            if !seen4.insert(doc.cite.clone()) {
+                continue;
+            }
+            let Some((file_part, line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file_part.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(file_part.trim_start_matches("./crates/")));
+            let text = text_of(&mut texts, &resolved);
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+            else {
+                continue;
+            };
+            let flat = located.doc.replace('\n', " ");
+            let preds: Vec<(String, bool)> = doc_claims(&flat, &located.doc_cite, Some(&located.name))
+                .into_iter()
+                .filter_map(|claim| match claim {
+                    DocClaim::Pred { condition, value } => Some((condition, value)),
+                    DocClaim::Laws(_) => None,
+                })
+                .collect();
+            if preds.is_empty() {
+                continue;
+            }
+            let Some((body_pred, _)) =
+                rheo_reason::contract::returned_predicate(&text, &located.name)
+            else {
+                continue;
+            };
+            let Some(node) = graph.node_for_cite(&doc.cite) else {
+                continue;
+            };
+            let slice =
+                rheo_reason::code_source::function_slice(&text, &located.name).unwrap_or_default();
+            let params: Vec<String> = rheo_reason::adapter::declared_signature(slice)
+                .and_then(|signature| {
+                    signature
+                        .split('(')
+                        .nth(1)
+                        .and_then(|rest| rest.split(')').next())
+                        .map(|params| {
+                            params
+                                .split(',')
+                                .filter_map(|param| {
+                                    let head = param.trim().split(':').next()?.trim();
+                                    let head = head.trim_start_matches("mut ");
+                                    let head = head
+                                        .split_whitespace()
+                                        .next_back()
+                                        .unwrap_or(head)
+                                        .trim_matches(|ch: char| {
+                                            !ch.is_ascii_alphanumeric() && ch != '_'
+                                        });
+                                    (!head.is_empty()).then(|| head.to_string())
+                                })
+                                .collect()
+                        })
+                })
+                .unwrap_or_default();
+            quad_tried += 1;
+            for (condition, value) in &preds {
+                if !value {
+                    continue;
+                }
+                let base_agree = matches!(
+                    rheo_reason::contract::compare_predicates(condition, &body_pred, &is_verb),
+                    rheo_reason::contract::PredicateComparison::Agree
+                );
+                quad_base += base_agree as usize;
+                if base_agree {
+                    continue;
+                }
+                for caller in node.callers.iter().take(4) {
+                    let Some(open) = caller.detail.find(&format!("{}(", located.name)) else {
+                        continue;
+                    };
+                    let args_start = open + located.name.len() + 1;
+                    let mut depth = 1i32;
+                    let mut args_end = None;
+                    for (rel, ch) in caller.detail[args_start..].char_indices() {
+                        match ch {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    args_end = Some(args_start + rel);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let Some(args_end) = args_end else {
+                        continue;
+                    };
+                    let mut args: Vec<String> = Vec::new();
+                    {
+                        let inner = &caller.detail[args_start..args_end];
+                        let mut d = 0i32;
+                        let mut cur = String::new();
+                        for ch in inner.chars() {
+                            match ch {
+                                '(' | '[' | '{' => d += 1,
+                                ')' | ']' | '}' => d -= 1,
+                                ',' if d == 0 => {
+                                    args.push(cur.trim().to_string());
+                                    cur = String::new();
+                                    continue;
+                                }
+                                _ => {}
+                            }
+                            cur.push(ch);
+                        }
+                        if !cur.trim().is_empty() {
+                            args.push(cur.trim().to_string());
+                        }
+                    }
+                    let mut substituted = body_pred.clone();
+                    for (param, arg) in params.iter().zip(args.iter()) {
+                        if param.len() >= 2 {
+                            substituted = substituted.replace(
+                                param,
+                                &arg.trim().chars().take(48).collect::<String>(),
+                            );
+                        }
+                    }
+                    let guard_text = caller
+                        .cite
+                        .rsplit_once(':')
+                        .and_then(|(cfile, cline)| {
+                            let line_no: usize = cline.parse().ok()?;
+                            let cpath = PathBuf::from(cfile);
+                            let ctext = text_of(&mut texts, &cpath);
+                            let line_start = ctext
+                                .lines()
+                                .take(line_no - 1)
+                                .map(|l| l.len() + 1)
+                                .sum::<usize>();
+                            let at = line_start + ctext[line_start..].find(&located.name)?;
+                            rheo_rust::core_ast::guard_span(&ctext, at)
+                        })
+                        .unwrap_or_default();
+                    let composed_pred = if guard_text.is_empty() {
+                        substituted.clone()
+                    } else {
+                        format!("{guard_text} && {substituted}")
+                    };
+                    let comp_agree = matches!(
+                        rheo_reason::contract::compare_predicates(
+                            condition,
+                            &composed_pred,
+                            &is_verb
+                        ),
+                        rheo_reason::contract::PredicateComparison::Agree
+                    );
+                    if comp_agree {
+                        quad_gains += 1;
+                        eprintln!(
+                            "QUADGAIN {} fn={} cond={:?} caller={:?} guard={:?} subst={:?}",
+                            doc.cite,
+                            located.name,
+                            condition.chars().take(70).collect::<String>(),
+                            caller.detail.chars().take(100).collect::<String>(),
+                            guard_text.chars().take(100).collect::<String>(),
+                            substituted.chars().take(100).collect::<String>()
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "QUAD-TOTAL tried={quad_tried} base_agree={quad_base} gains={quad_gains}"
         );
         eprintln!(
             "UNFOLD-TOTAL candidates={total} with_doc_laws={with_laws} with_callers={with_callers} base_supported={base_supported} gains={gains}"
