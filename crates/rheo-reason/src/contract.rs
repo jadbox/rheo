@@ -659,6 +659,27 @@ fn code_shaped(rest: &str) -> bool {
 /// ("returns true when the complex changed") states internal state no
 /// param predicate can express; engaging it would publish a refusal
 /// for a shape outside the fragment, so scans disengage instead.
+/// The doc states a **prose** condition the condition organ reads: a return
+/// cue, no fenced expression, no `# Panics`/`# Safety` section, and at least
+/// one fact (a method, a comparison, or a presence). This is the class the
+/// organ satisfies; the contract scan uses it to tag the proof, so the pack
+/// can measure the organ separately from the panic/guard laws.
+pub fn is_prose_condition(doc: &str) -> bool {
+    let lower = doc.to_lowercase();
+    if lower.contains("# panics") || lower.contains("# safety") {
+        return false;
+    }
+    // The organ's path is exactly the one where the return-predicate law has no
+    // closed expression to compare: no cue at all, or a partial cue whose prose
+    // part the organ reads. A doc with a closed fenced predicate is the
+    // predicate law's, not the organ's.
+    match doc_return_predicate(doc) {
+        Ok(None) => true,
+        Ok(Some(found)) => found.partial,
+        Err(_) => false,
+    }
+}
+
 pub fn has_judgeable_return_predicate(doc: &str) -> bool {
     // A `# Panics`/`# Safety` section is a guard obligation, not a return.
     let lower = doc.to_lowercase();

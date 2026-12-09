@@ -413,11 +413,19 @@ fn scan(path: &Path, report: &mut ContractReport) {
                 continue;
             }
             rheo_reason::contract::Verdict::Satisfied => {
+                // A satisfied prose condition is the condition organ's proof,
+                // not the panic/guard law's: tag it so the law pack can measure
+                // the organ on its own.
+                let law = if rheo_reason::contract::is_prose_condition(&doc) {
+                    "condition"
+                } else {
+                    contract_law(&doc)
+                };
                 report.proofs.push(ContractProof {
                     name: name.to_string(),
                     doc: doc_span.clone(),
                     body: body.clone(),
-                    law: contract_law(&doc).to_string(),
+                    law: law.to_string(),
                 });
                 continue;
             }

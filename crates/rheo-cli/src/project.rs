@@ -258,7 +258,13 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 .iter()
                 .filter(|proof| proof.body.contains("(unfolded"))
                 .count();
-            *reach.entry("panic-fragment").or_default() += report.proofs.len();
+            let organ = report
+                .proofs
+                .iter()
+                .filter(|proof| proof.law == "condition")
+                .count();
+            *reach.entry("panic-fragment").or_default() += report.proofs.len() - organ;
+            *reach.entry("condition-organ").or_default() += organ;
             *reach.entry("callee-unfolding").or_default() += unfolded;
             continue;
         }
@@ -868,8 +874,14 @@ fn report(dir: &Path) -> Result<(), String> {
         .iter()
         .filter(|proof| proof.body.contains("(unfolded"))
         .count();
+    let organ = contract_report
+        .proofs
+        .iter()
+        .filter(|proof| proof.law == "condition")
+        .count();
     let pack = rheo_reason::law_pack::LawPack::with_reach(&[
-        ("panic-fragment", contract_report.proofs.len()),
+        ("panic-fragment", contract_report.proofs.len() - organ),
+        ("condition-organ", organ),
         ("callee-unfolding", unfolded),
     ])
     .unwrap_or_else(|_| rheo_reason::law_pack::LawPack::builtin());
