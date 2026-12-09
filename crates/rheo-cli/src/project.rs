@@ -274,7 +274,7 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                         .iter()
                         .map(|group| group.members.len().saturating_sub(1))
                         .sum();
-                *reach.entry("duplicate-operation").or_default() += duplicates;
+                *reach.entry("duplicate-body").or_default() += duplicates;
             }
             *reach.entry("panic-fragment").or_default() += report.proofs.len() - organ;
             *reach.entry("condition-organ").or_default() += organ;
@@ -459,7 +459,11 @@ fn report_json(dir: &Path) -> Result<(), String> {
     }
     // Operation-in-context graph (P8.3): candidate operations collapsed by
     // canonical identity, edges cited, attestations as rows on nodes.
-    let operation_graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
+    let mut operation_graph =
+        rheo_host::docdrift::operation_graph(&drift, dir, &retained_answers);
+    // The holomovement join: each operation's own doc/body contract lands on
+    // the same node as its callers, guards, refusals, and tests.
+    operation_graph.join_contracts(&contract_report);
     // The CLI-surface ledger (P8.00): documented commands/flags against
     // implemented literals. Existence only — a resolved surface is not a
     // proof of matching behaviour, and a miss names which side may be stale.
@@ -528,6 +532,9 @@ fn report_json(dir: &Path) -> Result<(), String> {
                 "with_refusals": operation_graph.with_refusals(),
                 "with_tests": operation_graph.with_tests(),
                 "complete_context": operation_graph.complete_context(),
+                "with_contract": operation_graph.with_contract(),
+                "proved_contract": operation_graph.proved_contract(),
+                "judged_in_context": operation_graph.judged_in_context(),
                 "complete_bps": operation_graph.complete_bps(),
                 "complete_bps_fn": operation_graph.complete_bps_fn(),
                 "motifs": operation_graph.motifs(),
@@ -637,7 +644,8 @@ fn report(dir: &Path) -> Result<(), String> {
             drift.skipped
         );
         let retained = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
-        let graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
+        let mut graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
+        graph.join_contracts(&contract_report);
         if !graph.operations.is_empty() {
             println!(
                 "  operation graph {} operations ({} fn, {} module) \u{b7} complete context {} ({:.2}% of fn) \u{b7} attested {} rows on {} operations",
@@ -648,6 +656,25 @@ fn report(dir: &Path) -> Result<(), String> {
                 graph.complete_bps_fn() as f64 / 100.0,
                 graph.attestation_rows(),
                 graph.attested_operations(),
+            );
+            println!(
+                "  edges cited: callers {} \u{b7} callees {} \u{b7} guards {} \u{b7} refusals {} \u{b7} tests {}",
+                graph.with_callers(),
+                graph.with_callees(),
+                graph.with_guards(),
+                graph.with_refusals(),
+                graph.with_tests(),
+            );
+            println!(
+                "  operation-in-context {} contract-engaged ({} proved) \u{b7} judged in context {} ({:.2}% of fn)",
+                graph.with_contract(),
+                graph.proved_contract(),
+                graph.judged_in_context(),
+                if graph.fn_operations() == 0 {
+                    0.0
+                } else {
+                    graph.judged_in_context() as f64 * 100.0 / graph.fn_operations() as f64
+                },
             );
         }
         if surface.total_documented() > 0 {

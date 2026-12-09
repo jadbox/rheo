@@ -117,6 +117,13 @@ The revision is wrong if a corpus makes *duplicate* fail while *equivalence*
 holds (then duplicate is not distinct), or if *certificate replay* can be
 satisfied by a tampered proof.
 
+**Law 7 (condition judged in context) — first join landed 2026-12-09.**
+`OperationGraph::join_contracts` puts the contract verdict on the same node as
+the callers/guards/refusals/tests: clifford **14 engaged, 4 proved**, our
+crates 0 engaged; judged-in-context is 0 because clifford cites **no refusal**
+(the reader knows only `return None`/`return Err`). The law is now a node with
+five edges, one of which is measurably empty on a real crate.
+
 ## Sources
 
 `AGENTS.md` (rules 11, 60, 137, 316, 336), `docs/whitepaper.md`, and this

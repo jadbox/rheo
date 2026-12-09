@@ -126,6 +126,20 @@ pub struct ClarificationAnswer {
 /// agreement plus resolution plus live mutants. A file-top module node
 /// (empty name) carries no edges by construction: it states purpose,
 /// not an operation, so complete-context denominators split it out.
+/// The doc/body contract this node's own pair states, when the checker
+/// engaged it. This is the join between the operation graph's context edges
+/// and the contract checker's two-span proof: the same node carries who calls
+/// it, what it guards and refuses, what tests it, and what its doc promises.
+/// A verdict is `proved`, `violated`, or `refused` (the doc states no
+/// checkable contract); a refusal is a named gap, never a proof.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperationContract {
+    pub verdict: &'static str,
+    pub doc: String,
+    pub body: String,
+    pub law: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct OperationNode {
     pub id: String,
@@ -146,6 +160,9 @@ pub struct OperationNode {
     pub tests: Vec<ImpactCitation>,
     /// Retained attestation rows attached to this operation.
     pub attestations: usize,
+    /// The doc/body contract joined onto this node, if the checker engaged
+    /// the pair. `None` is an operation with no checkable doc, not a failure.
+    pub contract: Option<OperationContract>,
 }
 
 impl OperationNode {
@@ -220,6 +237,109 @@ impl OperationGraph {
     }
     pub fn complete_context(&self) -> usize {
         self.operations.iter().filter(|op| op.complete()).count()
+    }
+    /// Operations whose doc/body contract the checker engaged (proved,
+    /// violated, or refused).
+    pub fn with_contract(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| op.contract.is_some())
+            .count()
+    }
+    /// Operations whose doc states a contract the body satisfies.
+    pub fn proved_contract(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| op.contract.as_ref().is_some_and(|c| c.verdict == "proved"))
+            .count()
+    }
+    /// Judged in context: every context edge cited **and** a proved contract
+    /// on the same node. The holomovement denominator: an operation whose
+    /// condition is judged in situ, not by surface resemblance.
+    pub fn judged_in_context(&self) -> usize {
+        self.operations
+            .iter()
+            .filter(|op| {
+                op.complete()
+                    && op
+                        .contract
+                        .as_ref()
+                        .is_some_and(|contract| contract.verdict == "proved")
+            })
+            .count()
+    }
+
+    /// Attach each engaged contract to its operation by name and file. The
+    /// contract report is a whole-tree scan, so the join is a lookup, not a
+    /// second check; an operation the checker never located keeps `None`.
+    pub fn join_contracts(&mut self, report: &rheo_read::contracts::ContractReport) -> usize {
+        // One contract row joins at most one node: a repeated name in another
+        // file is a different operation, and a used row is not re-attached.
+        let mut used_proofs = vec![false; report.proofs.len()];
+        let mut used_findings = vec![false; report.findings.len()];
+        let mut used_refusals = vec![false; report.refusals.len()];
+        let mut joined = 0;
+        for node in &mut self.operations {
+            if node.name.is_empty() || node.file.is_empty() {
+                continue;
+            }
+            let file = node.file.clone();
+            let same = |body: &str| same_source(body, &file);
+            let contract = report
+                .proofs
+                .iter()
+                .enumerate()
+                .find(|(index, proof)| {
+                    !used_proofs[*index] && proof.name == node.name && same(&proof.body)
+                })
+                .map(|(index, proof)| {
+                    used_proofs[index] = true;
+                    proof
+                })
+                .map(|proof| OperationContract {
+                    verdict: "proved",
+                    doc: proof.doc.clone(),
+                    body: proof.body.clone(),
+                    law: proof.law.clone(),
+                })
+                .or_else(|| {
+                    report
+                        .findings
+                        .iter()
+                        .enumerate()
+                        .find(|(index, finding)| !used_findings[*index] && same(&finding.body))
+                        .map(|(index, finding)| {
+                            used_findings[index] = true;
+                            OperationContract {
+                                verdict: "violated",
+                                doc: finding.doc.clone(),
+                                body: finding.body.clone(),
+                                law: finding.law.clone(),
+                            }
+                        })
+                })
+                .or_else(|| {
+                    report
+                        .refusals
+                        .iter()
+                        .enumerate()
+                        .find(|(index, refusal)| !used_refusals[*index] && same(&refusal.body))
+                        .map(|(index, refusal)| {
+                            used_refusals[index] = true;
+                            OperationContract {
+                                verdict: "refused",
+                                doc: refusal.doc.clone(),
+                                body: refusal.body.clone(),
+                                law: refusal.reason.clone(),
+                            }
+                        })
+                });
+            if contract.is_some() {
+                joined += 1;
+            }
+            node.contract = contract;
+        }
+        joined
     }
     /// Complete-context coverage over fn operations only — the honest
     /// denominator, since a module node can never complete.
@@ -2068,6 +2188,25 @@ pub struct ImpactCitation {
     pub detail: String,
 }
 
+/// Does a contract citation name this node's file? A cite is `path:line`
+/// (optionally ` (unfolded callee)`); the graph's file is a path. The paths
+/// are equal, or one is a suffix of the other when one side is root-relative.
+fn same_source(cite: &str, file: &str) -> bool {
+    if file.is_empty() {
+        // A node with no resolved file cannot claim a contract: an empty
+        // suffix matches every path, which would join one row to many nodes.
+        return false;
+    }
+    let path = cite.split(" (").next().unwrap_or(cite);
+    let path = match path.rfind(':') {
+        Some(at) if path[at + 1..].chars().all(|ch| ch.is_ascii_digit()) => &path[..at],
+        _ => path,
+    };
+    path == file
+        || path.ends_with(&format!("/{file}"))
+        || file.ends_with(&format!("/{path}"))
+}
+
 fn crate_root_of(file: &Path) -> PathBuf {
     let mut current = file.parent().map(|p| p.to_path_buf());
     for _ in 0..6 {
@@ -2163,6 +2302,120 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rheo_read::contracts::{ContractFinding, ContractProof, ContractRefusal};
+
+    fn citation(kind: &'static str, cite: &str) -> ImpactCitation {
+        ImpactCitation {
+            kind,
+            cite: cite.to_string(),
+            detail: String::new(),
+        }
+    }
+
+    fn one_node() -> OperationGraph {
+        OperationGraph {
+            operations: vec![OperationNode {
+                id: "src/lib.rs::first".to_string(),
+                file: "src/lib.rs".to_string(),
+                name: "first".to_string(),
+                ..Default::default()
+            }],
+        }
+    }
+
+    fn proof() -> ContractProof {
+        ContractProof {
+            name: "first".to_string(),
+            doc: "src/lib.rs:1".to_string(),
+            body: "src/lib.rs:2".to_string(),
+            law: "guard".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_contract_joins_onto_the_operation_with_its_context_edges() {
+        let mut graph = one_node();
+        let mut report = rheo_read::contracts::ContractReport::default();
+        report.proofs.push(proof());
+        assert_eq!(graph.join_contracts(&report), 1, "the proof joins by name and file");
+        assert_eq!(graph.proved_contract(), 1);
+        assert_eq!(graph.judged_in_context(), 0, "no context edges yet");
+
+        // Every context edge cited: the same node is judged in situ.
+        let node = &mut graph.operations[0];
+        node.callers.push(citation("call", "src/lib.rs:9"));
+        node.guards.push(citation("guard", "src/lib.rs:3"));
+        node.refusals.push(citation("refusal", "src/lib.rs:4"));
+        node.tests.push(citation("test", "src/lib.rs:12"));
+        assert_eq!(graph.judged_in_context(), 1);
+
+        // Remove the contract: the edges alone are not a judged operation.
+        graph.operations[0].contract = None;
+        assert_eq!(graph.judged_in_context(), 0, "context without the contract");
+    }
+
+    #[test]
+    fn a_violated_or_refused_contract_is_never_a_proof() {
+        let mut graph = one_node();
+        let mut report = rheo_read::contracts::ContractReport::default();
+        report.findings.push(ContractFinding {
+            doc: "src/lib.rs:1".to_string(),
+            body: "src/lib.rs:2".to_string(),
+            law: "guard".to_string(),
+            receipt: rheo_read::ops::IllogicalityReceipt {
+                kind: "contract".to_string(),
+                left: None,
+                right: None,
+                derivation: "doc/body".to_string(),
+                cut: None,
+                sound: false,
+            },
+        });
+        assert_eq!(graph.join_contracts(&report), 1);
+        assert_eq!(graph.operations[0].contract.as_ref().unwrap().verdict, "violated");
+        assert_eq!(graph.proved_contract(), 0);
+
+        let mut graph = one_node();
+        let mut report = rheo_read::contracts::ContractReport::default();
+        report.refusals.push(ContractRefusal {
+            doc: "src/lib.rs:1".to_string(),
+            body: "src/lib.rs:2".to_string(),
+            reason: "plain description".to_string(),
+        });
+        assert_eq!(graph.join_contracts(&report), 1);
+        assert_eq!(graph.operations[0].contract.as_ref().unwrap().verdict, "refused");
+        assert_eq!(graph.proved_contract(), 0, "a refusal is a named gap");
+    }
+
+    #[test]
+    fn one_contract_row_joins_once_and_an_unresolved_file_never_joins() {
+        // Two nodes, both named `first`, in the same file: the single proof
+        // attaches to exactly one of them, never both.
+        let mut graph = one_node();
+        let mut second = graph.operations[0].clone();
+        second.id = "src/lib.rs::first#2".to_string();
+        graph.operations.push(second);
+        let mut report = rheo_read::contracts::ContractReport::default();
+        report.proofs.push(proof());
+        assert_eq!(graph.join_contracts(&report), 1, "one row, one node");
+        assert_eq!(graph.with_contract(), 1);
+
+        // A node whose file did not resolve cannot claim a contract.
+        let mut graph = one_node();
+        graph.operations[0].file.clear();
+        assert_eq!(graph.join_contracts(&report), 0);
+    }
+
+    #[test]
+    fn a_contract_for_another_file_does_not_join() {
+        let mut graph = one_node();
+        let mut report = rheo_read::contracts::ContractReport::default();
+        let mut other = proof();
+        other.body = "src/other.rs:2".to_string();
+        report.proofs.push(other);
+        assert_eq!(graph.join_contracts(&report), 0);
+        assert!(graph.operations[0].contract.is_none());
+    }
 
     #[test]
     fn operation_graph_collapses_attestations_onto_one_operation() {
