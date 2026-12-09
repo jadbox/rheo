@@ -379,9 +379,16 @@ pub fn reply_with_plugins(
     // grammar, or an `Unknown` verdict naming the missing kind) falls back
     // to the document's own passages on the question's content words —
     // labelled passages, never an invented relation.
+    // A who-question asks for a person as the agent of an attested relation.
+    // When no relation is attested, passages about the question's other words
+    // are not an answer: the frame says `person`, and a sentence head that is
+    // a verb is not one. Refuse with the missing relation instead.
+    let who_relation = lower.starts_with("who ") || lower.starts_with("whom ");
     let reply = match reply_result {
         Ok(reply) => reply,
-        Err(reason) if reason.contains("no attested") && !yes_no_shape && !deictic_who => {
+        Err(reason)
+            if reason.contains("no attested") && !yes_no_shape && !deictic_who && !who_relation =>
+        {
             match document.and_then(|document| passage_fallback(question, document)) {
                 Some(fallback) => return Ok(fallback.at(answer_scope)),
                 None => return Err(reason),
@@ -391,6 +398,7 @@ pub fn reply_with_plugins(
     };
     if !yes_no_shape
         && !deictic_who
+        && !who_relation
         && !refers_to_the_document(&lower)
         && matches!(&reply.verdict, Verdict::Unknown(reason) if (reason.contains("no attested") && reason.contains("event")) || reason.contains("no entity named"))
         && let Some(document) = document
@@ -4393,7 +4401,10 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     let lower = question.to_lowercase();
     let mut words: Vec<String> = tokenize(&lower)
         .into_iter()
+        // A wh-word is the question's frame, not a topic: `who killed Alia?`
+        // must not rank passages about the word `who`.
         .filter(|word| word.len() >= 3 && !crate::reader::stopword(word))
+        .filter(|word| !clause::is_question_word(word))
         .collect();
     words.dedup();
     if words.is_empty() {
