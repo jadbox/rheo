@@ -85,6 +85,32 @@ pub fn guard_span(source: &str, at: usize) -> Option<String> {
     }
 }
 
+/// The condition that guards the statement containing `at`: the nearest
+/// enclosing `if`/`while` condition, or the nearest `match` scrutinee. A call
+/// inside the branch is guarded by the condition above it — that is the
+/// caller's condition, not the branch's text.
+pub fn enclosing_condition(source: &str, at: usize) -> Option<String> {
+    let tree = tree(source)?;
+    let mut node = tree.root_node().named_descendant_for_byte_range(at, at)?;
+    loop {
+        let parent = node.parent()?;
+        match parent.kind() {
+            "if_expression" | "while_expression" => {
+                if let Some(condition) = parent.child_by_field_name("condition") {
+                    return Some(text(source, condition).trim().to_string());
+                }
+            }
+            "match_expression" => {
+                if let Some(scrutinee) = parent.child_by_field_name("scrutinee") {
+                    return Some(text(source, scrutinee).trim().to_string());
+                }
+            }
+            _ => {}
+        }
+        node = parent;
+    }
+}
+
 /// The same body lowered to the one algebra.
 pub fn core_ir(source: &str, name: &str) -> Result<CoreIR, String> {
     body_from_ast(source, name).map(|body| body.lower())

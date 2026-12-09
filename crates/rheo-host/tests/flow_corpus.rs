@@ -61,7 +61,7 @@ fn relational_grounding_uses_the_caller_that_states_the_condition() {
                 let start: usize = ctext.lines().take(cline - 1).map(|l| l.len() + 1).sum();
                 if let Some(at) = ctext[start..].find(&node.name)
                     && let Some(guard) =
-                        rheo_rust::core_ast::guard_span(&ctext, start + at)
+                        rheo_rust::core_ast::enclosing_condition(&ctext, start + at)
                 {
                     // The guard is one expression; leak it into a &'static
                     // line set is avoidable: collect owned strings first.

@@ -35,6 +35,16 @@ const DENY_CUES: [&str; 10] = [
     "not", "never", "without", "missing", "absent", "none", "empty", "cannot", "no", "fails",
 ];
 
+/// A grammatical negation (`not`, `never`, `without`), distinct from a
+/// negative *state* (`missing`, `absent`): the schema needs the former, the
+/// stance the latter.
+fn negated_surface(text: &str) -> bool {
+    const CUES: [&str; 5] = ["not", "never", "without", "cannot", "no"];
+    text.to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|word| CUES.contains(&word))
+}
+
 fn denied(text: &str) -> bool {
     text.to_ascii_lowercase()
         .split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -262,14 +272,18 @@ pub enum Schema {
 pub fn schema_of(condition: &str) -> Option<Schema> {
     let lower = condition.to_ascii_lowercase();
     let has = |cue: &str| lower.contains(cue);
+    let negated = negated_surface(&lower);
     if has("has one") || has("has any") || has("has entries") || has("has a value") {
-        return Some(Schema::NonEmpty);
+        // `not has entries` states emptiness, not non-emptiness.
+        return Some(if negated { Schema::Absence } else { Schema::NonEmpty });
     }
-    if has("silent") || has("missing") || has("absent") || has("empty") || has("not found") {
-        return Some(Schema::Absence);
+    let absence_cue = has("silent") || has("missing") || has("absent") || has("empty") || has("not found");
+    if absence_cue {
+        // Negating an absence states a presence: `not missing` and
+        // `not silent` are the value being there.
+        return Some(if negated { Schema::Presence } else { Schema::Absence });
     }
-    // `is not present` is an absence, not a presence: the negation wins.
-    if has("not present") || has("not provided") || has("not supplied") {
+    if negated {
         return Some(Schema::Absence);
     }
     if has("provided") || has("present") || has("supplied") || has("given") || has("exists") {
@@ -382,10 +396,19 @@ pub fn grounded_by_any(
     pack: &TermPack,
 ) -> bool {
     let schema = schema_of(&format!("{} {}", doc.subject, doc.predicate));
-    if let Some(schema) = schema
-        && edge_lines.iter().any(|line| schema_grounded(schema, line))
-    {
-        return true;
+    if let Some(schema) = schema {
+        // A schema must be about the *same* binding: `the cache is present`
+        // is not grounded by `policy.is_some()` merely because both are
+        // presence tests.
+        let identifiers = condition_identifiers(doc);
+        if edge_lines.iter().any(|line| {
+            schema_grounded(schema, line)
+                && identifiers
+                    .iter()
+                    .any(|word| identifier_parts(line).contains(word))
+        }) {
+            return true;
+        }
     }
     if effect_grounded(doc, edge_lines) {
         return true;
@@ -522,10 +545,10 @@ mod tests {
         assert!(grounded_by_any(&present, &["if cache.is_some() {"], &TermPack::default()));
         let silent = from_condition("the ledger is silent");
         assert_eq!(schema_of("the ledger is silent"), Some(Schema::Absence));
-        assert!(grounded_by_any(&silent, &["return None;"], &TermPack::default()));
-        let has_one = from_condition("the title has one");
+        assert!(grounded_by_any(&silent, &["if ledger.is_none() {"], &TermPack::default()));
+        let has_one = from_condition("the titles has one");
         assert_eq!(schema_of("the title has one"), Some(Schema::NonEmpty));
-        assert!(grounded_by_any(&has_one, &["if !toc.is_empty() {"], &TermPack::default()));
+        assert!(grounded_by_any(&has_one, &["if !titles.is_empty() {"], &TermPack::default()));
         // Mutants: the negation flips the schema, and an effect is not a test.
         let negated = from_condition("the cache is not present");
         assert_eq!(schema_of("the cache is not present"), Some(Schema::Absence));

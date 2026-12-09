@@ -27,7 +27,7 @@ fn caller_guards(file: &Path, name: &str, callers: &[rheo_host::docdrift::Impact
         };
         let start: usize = ctext.lines().take(cline - 1).map(|l| l.len() + 1).sum();
         if let Some(at) = ctext[start..].find(name)
-            && let Some(guard) = rheo_rust::core_ast::guard_span(&ctext, start + at)
+            && let Some(guard) = rheo_rust::core_ast::enclosing_condition(&ctext, start + at)
         {
             let guard = guard.trim();
             if !guard.starts_with("let ") && !guard.contains(';') {
