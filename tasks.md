@@ -35,7 +35,7 @@ S0–S5, P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 
   Acceptance: licence counts partition every dropped sentence (sum == dropped), every law
   name resolves in the registry, and JSON publishes `licences`. Falsifier: a dropped span
   with no law, or a law name absent from the registry.
-  *Slice landed 2026-09 (2026-12-09):* `rheo-reason::license` declares 16 code
+  *Slice landed 2026-12-09:* `rheo-reason::license` declares 16 code
   guard/join/fusion/math obligation names and 10 prose names plus the `CutLaw`
   table; the span cut emits a `CutLicence` per (law, cause) with obligations,
   count, chars and a cited sample, and `SpanCondensation.dropped` forces the
