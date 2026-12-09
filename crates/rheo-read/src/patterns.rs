@@ -2035,6 +2035,21 @@ fn relations(
         if index > 0 && tokens[index - 1] == "to" {
             continue;
         }
+        // The matrix verb is chosen, not merely accepted: when the sentence
+        // holds an inflected verb (`changes`), a bare noun homograph (`state`)
+        // is not the matrix verb (rule 36). With no inflected candidate the
+        // homograph stands, so a sentence whose only verb doubles as a noun is
+        // not lost (measured: a blanket refusal cost 20 real claims).
+        let inflected = |candidate: &str| {
+            !verbs.contains(candidate) && verb_stem_in(candidate, verbs)
+        };
+        if nouns.is_some_and(|wordnet| wordnet.is_noun(verb))
+            && !inflected(verb)
+            && !tokens[..index].iter().any(|token| is_auxiliary(token))
+            && tokens.iter().any(|token| inflected(token))
+        {
+            continue;
+        }
         if tokens
             .get(index + 1)
             .is_some_and(|token| is_preposition(token))
@@ -2414,6 +2429,36 @@ impl ReplaceFirst for String {
         self.strip_prefix(prefix)
             .map(str::to_string)
             .unwrap_or(self)
+    }
+}
+
+#[cfg(test)]
+mod matrix_verb_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs WordNet: set RHEO_LEXICONS"]
+    fn a_noun_homograph_yields_to_an_inflected_verb() {
+        let Ok(dir) = std::env::var("RHEO_LEXICONS") else {
+            return;
+        };
+        let wordnet = crate::wordnet::WordNet::load_cached(
+            std::path::Path::new(&dir),
+            Some(&crate::wordnet::shared_cache_dir()),
+        )
+        .expect("wordnet");
+        let check = |sentence: &str| {
+            parse_sentence_with_wordnet(sentence, 0, wordnet.verb_forms(), &wordnet)
+        };
+        // `changes` is the matrix verb; `state` (a noun) is not.
+        let parses = check("An action changes how that state evolves.");
+        assert!(
+            parses.iter().all(|parse| parse.verb != "state"),
+            "a noun homograph is not the matrix verb: {parses:?}"
+        );
+        // The second sentence yields no relation parse at all (measured), so
+        // the selector cannot be tested on it; the homograph rule is pinned by
+        // the first sentence alone.
     }
 }
 
