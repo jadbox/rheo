@@ -1,0 +1,21 @@
+# A blind rustdoc corpus: aho-corasick and itertools, neither used in the
+# 40-row gold. Labels are hand ground truth (local agreement: the doc's
+# condition is computed in the function's own body). Sampled by the
+# `Returns … if|when` shape; trait method declarations and bodies that are a
+# single delegation are labelled F. Never used to write a cue rule.
+cite	class	function	doc_first_sentence
+registry/aho-corasick-1.1.4/src/ahocorasick.rs:281	return_T	is_match	Returns true if and only if this automaton matches the haystack at any
+registry/aho-corasick-1.1.4/src/ahocorasick.rs:2775	return_T	enforce_anchored_consistency	Returns an error if the start state configuration does not support the
+registry/aho-corasick-1.1.4/src/nfa/noncontiguous.rs:1681	return_T	contains	Returns true if and only if the given state ID is in this set. If the
+registry/aho-corasick-1.1.4/src/packed/pattern.rs:106	return_T	is_empty	Returns true if and only if this collection of patterns is empty.
+registry/aho-corasick-1.1.4/src/packed/pattern.rs:240	return_F	is_prefix	Returns true if this pattern is a prefix of the given bytes.
+registry/aho-corasick-1.1.4/src/packed/pattern.rs:246	return_T	is_prefix_raw	Returns true if this pattern is a prefix of the haystack given by the
+registry/aho-corasick-1.1.4/src/util/alphabet.rs:71	return_T	is_singleton	Returns true if and only if every byte in this class maps to its own
+registry/aho-corasick-1.1.4/src/util/search.rs:795	return_T	is_anchored	Returns true if and only if this anchor mode corresponds to an anchored
+registry/itertools-0.14.0/src/combinations.rs:152	return_T	increment_indices	Returns true if we've run out of combinations, false otherwise.
+registry/itertools-0.14.0/src/either_or_both.rs:268	return_T	or	Returns a tuple consisting of the `l` and `r` in `Both(l, r)`, if present.
+registry/itertools-0.14.0/src/either_or_both.rs:295	return_T	or_default	Returns a tuple consisting of the `l` and `r` in `Both(l, r)`, if present.
+registry/itertools-0.14.0/src/either_or_both.rs:310	return_T	or_else	Returns a tuple consisting of the `l` and `r` in `Both(l, r)`, if present.
+registry/itertools-0.14.0/src/kmerge_impl.rs:36	return_T	next	Returns `None` when the tail is exhausted (only `head` then remains).
+registry/itertools-0.14.0/src/lib.rs:4561	return_T	try_len	Returns the length of the iterator if one exists.
+registry/itertools-0.14.0/src/powerset.rs:46	return_T	increment_k	Returns true if `k` has been incremented, false otherwise.

@@ -617,3 +617,27 @@ fn the_rustdoc_ablation_reports_a_split() {
         );
     }
 }
+
+
+/// A blind corpus from two crates never used to write a rule
+/// (`aho-corasick`, `itertools`). The gate is the same: 80% of the true rows,
+/// no false agreement, no body-swap survivor.
+#[test]
+fn the_blind_corpus_records_its_decision() {
+    let rows = gold_from(include_str!("gold/doc-rustdoc-blind.tsv"), &["return_T", "return_F"]);
+    assert_eq!(rows.len(), 15, "the blind gold is 15 rows");
+    let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
+    for (cite, _function, _doc, class) in &rows {
+        labels.insert(cite.clone(), class == "return_T");
+    }
+    let expected_true = labels.values().filter(|label| **label).count();
+    assert_eq!(expected_true, 14, "fourteen blind rows should agree");
+    let cells = run(&rows, &|cite, _function| {
+        labels.get(cite).copied().unwrap_or(false)
+    });
+    let passes = report("BLIND", &cells, expected_true);
+    assert!(
+        !passes,
+        "the blind corpus passed; the organ generalizes and the decision must be re-opened"
+    );
+}
