@@ -3027,28 +3027,32 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     }
     // Multi-hop chain through the shared fixed-point: the depth-2 law above
     // is its special case, so a longer derivation is tried only when the
-    // direct chain refuses.
+    // direct chain refuses. The closure's proof carries every hop.
     if chain.is_none() && asserted.is_none() && denied.is_none() {
         let facts = crate::chain::facts_from_text(document);
+        let possessions = crate::chain::has_facts_from_text(document);
+        let negatives = crate::chain::negatives_from_text(document);
+        let rules = crate::chain::rules_from_text(document);
+        let closure = crate::chain::close(&facts, &possessions, &negatives, &rules);
         for (subject, predicate) in &splits {
-            if let Some(derived) = crate::chain::derive_is(&facts, subject, predicate) {
+            if let Some(fact) = closure.is(subject, predicate).filter(|fact| fact.proof.len() >= 2) {
                 let term = term_label(subject);
-                let rows = derived
-                    .steps
+                let rows = fact
+                    .proof
                     .iter()
-                    .map(|step| Row {
+                    .map(|(page, sentence)| Row {
                         label: term.clone(),
-                        page: step.page,
-                        sentence: step.sentence.clone(),
+                        page: *page,
+                        sentence: sentence.clone(),
                         proof: None,
                     })
                     .collect();
                 let mut reply = Reply::new(question, Verdict::Passages { term, rows });
                 reply.polar = true;
-                let cited = derived
-                    .steps
+                let cited = fact
+                    .proof
                     .iter()
-                    .map(|step| format!("`{}` (p{})", step.sentence, step.page))
+                    .map(|(page, sentence)| format!("`{sentence}` (p{page})"))
                     .collect::<Vec<_>>()
                     .join(" and ");
                 reply.notes.push(format!(
@@ -3094,46 +3098,33 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
         ));
         return Some(reply);
     }
-    // Modus tollens: the rule's consequent is denied, so its condition is
-    // denied too. Both the rule and the denial are cited.
+    // Modus tollens through the shared fixed-point: the closure derives
+    // `not C` from the rule and the denied consequent, with the proof
+    // cited. The condition-rule slot only supplies the rule's own text for
+    // the note; the derivation itself is `close`.
     if asserted.is_none()
         && denied.is_none()
         && let Some((page, sentence, consequent_text)) = &condition_rule
     {
-        let flat = |text: &str| {
-            text.to_ascii_lowercase()
-                .chars()
-                .map(|ch| {
-                    if ch.is_ascii_alphanumeric() || ch.is_whitespace() {
-                        ch
-                    } else {
-                        ' '
-                    }
-                })
-                .collect::<String>()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        let wanted = flat(consequent_text);
-        let denial = crate::reader::pages(document).into_iter().find_map(|premise| {
-            crate::reader::sentences(&premise.text)
-                .into_iter()
-                .filter(|candidate| rheo_reason::spec::split_condition(candidate).is_none())
-                .find_map(|candidate| {
-                    let text = flat(&candidate);
-                    let denies = text == format!("not {wanted}")
-                        || text == wanted.replace(" is ", " is not ")
-                        || text == wanted.replace(" is ", " never is ")
-                        || text == format!("{wanted} is false");
-                    denies.then(|| (premise.number, candidate.trim().to_string()))
-                })
-        });
-        if let Some((denial_page, denial)) = denial {
-            let (subject, predicate) = splits
-                .first()
-                .cloned()
-                .unwrap_or_else(|| (String::new(), String::new()));
+        let (subject, predicate) = splits
+            .first()
+            .cloned()
+            .unwrap_or_else(|| (String::new(), String::new()));
+        let definitions = crate::chain::facts_from_text(document);
+        let possessions = crate::chain::has_facts_from_text(document);
+        let negatives = crate::chain::negatives_from_text(document);
+        let rules = crate::chain::rules_from_text(document);
+        let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+        let derived = closure
+            .not_is(&subject, &predicate)
+            .filter(|fact| fact.proof.len() >= 2);
+        if let Some(fact) = derived {
+            let denial_page = fact.proof.get(1).map(|(page, _)| *page).unwrap_or(*page);
+            let denial = fact
+                .proof
+                .get(1)
+                .map(|(_, sentence)| sentence.clone())
+                .unwrap_or_default();
             let term = term_label(&subject);
             let mut reply = Reply::new(
                 question,
@@ -3289,16 +3280,17 @@ fn negative_chain(question: &str, document: Option<&str>) -> Option<Reply> {
     // The question's class split is the copula path's own (`copula_terms`).
     let words = copula_terms(&question.to_ascii_lowercase())?;
     let definitions = crate::chain::facts_from_text(document);
+    let possessions = crate::chain::has_facts_from_text(document);
     let negatives = crate::chain::negatives_from_text(document);
+    let rules = crate::chain::rules_from_text(document);
+    let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
     for at in (1..words.len()).rev() {
         let subject = words[..at].join(" ");
         let predicate = words[at..].join(" ");
         if subject.is_empty() || predicate.is_empty() {
             continue;
         }
-        let Some(found) =
-            crate::chain::negative_inheritance(&definitions, &negatives, &subject, &predicate)
-        else {
+        let Some(found) = closure.not_is(&subject, &predicate) else {
             continue;
         };
         let term = term_label(&subject);
@@ -3306,26 +3298,27 @@ fn negative_chain(question: &str, document: Option<&str>) -> Option<Reply> {
             question,
             Verdict::Passages {
                 term: term.clone(),
-                rows: vec![
-                    Row {
+                rows: found
+                    .proof
+                    .iter()
+                    .map(|(page, sentence)| Row {
                         label: term.clone(),
-                        page: found.class.page,
-                        sentence: found.class.sentence.clone(),
+                        page: *page,
+                        sentence: sentence.clone(),
                         proof: None,
-                    },
-                    Row {
-                        label: term,
-                        page: found.negative.page,
-                        sentence: found.negative.sentence.clone(),
-                        proof: None,
-                    },
-                ],
+                    })
+                    .collect(),
             },
         );
         reply.polar = true;
+        let cited = found
+            .proof
+            .iter()
+            .map(|(page, sentence)| format!("`{sentence}` (p{page})"))
+            .collect::<Vec<_>>()
+            .join(" and ");
         reply.notes.push(format!(
-            "no: the document entails that {subject} is not {predicate} by `{}` (p{}) and `{}` (p{})",
-            found.class.sentence, found.class.page, found.negative.sentence, found.negative.page
+            "no: the document entails that {subject} is not {predicate} by {cited}"
         ));
         return Some(reply);
     }
@@ -3351,44 +3344,15 @@ fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Opti
     }
     let definitions = crate::chain::facts_from_text(document);
     let possessions = crate::chain::has_facts_from_text(document);
+    let negatives = crate::chain::negatives_from_text(document);
+    let rules = crate::chain::rules_from_text(document);
+    let closure = crate::chain::close(&definitions, &possessions, &negatives, &rules);
+    let found = closure.has(subject, property)?;
     let term = term_label(subject);
-    // Direct inheritance first (the established citation shape); the
-    // fixed-point derivation then answers multi-step premises that the
-    // single-step law cannot reach, citing every step it used.
-    if let Some(found) = crate::chain::property_inheritance(&definitions, &possessions, subject, property) {
-        let mut reply = Reply::new(
-            question,
-            Verdict::Passages {
-                term: term.clone(),
-                rows: vec![
-                    Row {
-                        label: term.clone(),
-                        page: found.class.page,
-                        sentence: found.class.sentence.clone(),
-                        proof: None,
-                    },
-                    Row {
-                        label: term,
-                        page: found.has.page,
-                        sentence: found.has.sentence.clone(),
-                        proof: None,
-                    },
-                ],
-            },
-        );
-        reply.polar = true;
-        reply.notes.push(format!(
-            "yes: the document entails `{subject} has {property}` by `{}` (p{}) and `{}` (p{})",
-            found.class.sentence, found.class.page, found.has.sentence, found.has.page
-        ));
-        return Some(reply);
-    }
-    let derived = crate::chain::derive_has(&definitions, &possessions, subject, property)?;
-    let rows = derived
-        .steps
+    let rows = found
+        .proof
         .iter()
-        .zip(derived.pages.iter())
-        .map(|(sentence, page)| Row {
+        .map(|(page, sentence)| Row {
             label: term.clone(),
             page: *page,
             sentence: sentence.clone(),
@@ -3397,15 +3361,19 @@ fn possession_chain(question: &str, lower: &str, document: Option<&str>) -> Opti
         .collect();
     let mut reply = Reply::new(question, Verdict::Passages { term, rows });
     reply.polar = true;
-    let cited = derived
-        .steps
+    let cited = found
+        .proof
         .iter()
-        .zip(derived.pages.iter())
-        .map(|(sentence, page)| format!("`{sentence}` (p{page})"))
+        .map(|(page, sentence)| format!("`{sentence}` (p{page})"))
         .collect::<Vec<_>>()
         .join(" and ");
+    let suffix = if found.proof.len() > 2 {
+        " (multi-step derivation)"
+    } else {
+        ""
+    };
     reply.notes.push(format!(
-        "yes: the document entails `{subject} has {property}` by {cited} (multi-step derivation)"
+        "yes: the document entails `{subject} has {property}` by {cited}{suffix}"
     ));
     Some(reply)
 }
