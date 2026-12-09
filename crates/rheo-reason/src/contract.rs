@@ -984,6 +984,14 @@ pub struct ConditionFacts {
     pub methods: BTreeSet<String>,
     /// A comparison: the operator and its bound.
     pub compare: Option<(&'static str, String)>,
+    /// The value's presence: an absent value (`None`/`empty`/`nothing`).
+    pub presence: Option<Presence>,
+}
+
+/// An absent value, named by the doc or by the body's code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    Absent,
 }
 
 fn condition_identifier(token: &str) -> String {
@@ -997,9 +1005,18 @@ fn condition_identifier(token: &str) -> String {
 pub fn doc_condition_facts(text: &str) -> ConditionFacts {
     let lower = text.to_lowercase().replace('`', "");
     let words: Vec<&str> = lower.split_whitespace().collect();
-    let quantifier = if words.iter().any(|word| *word == "any" || *word == "some") {
+    // The quantifier is the element-quantified form (`any elements`, `all of
+    // the elements`), not the existential `any more bytes`.
+    let quantified = lower.contains("any elements")
+        || lower.contains("any of the elements")
+        || lower.contains("any of its elements")
+        || lower.contains("all elements")
+        || lower.contains("all of the elements")
+        || lower.contains("all the elements")
+        || lower.contains("every element");
+    let quantifier = if quantified && lower.contains("any") {
         Quantifier::Any
-    } else if words.iter().any(|word| *word == "all" || *word == "every") {
+    } else if quantified {
         Quantifier::All
     } else {
         Quantifier::Plain
@@ -1031,10 +1048,15 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             (*op, bound)
         })
     });
+    let presence = words
+        .iter()
+        .any(|word| *word == "none" || *word == "nothing" || *word == "empty")
+        .then_some(Presence::Absent);
     ConditionFacts {
         quantifier,
         methods,
         compare,
+        presence,
     }
 }
 
@@ -1062,6 +1084,7 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
     };
     let mut methods = BTreeSet::new();
     let mut compare = None;
+    let mut presence = None;
     let bytes = expr.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
@@ -1114,10 +1137,14 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
         }
         index += 1;
     }
+    if expr.contains("None") || expr.contains("is_none()") || expr.contains("is_empty()") {
+        presence = Some(Presence::Absent);
+    }
     ConditionFacts {
         quantifier,
         methods,
         compare,
+        presence,
     }
 }
 
@@ -1133,12 +1160,24 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     if !doc.methods.is_empty() && !doc.methods.is_subset(&body.methods) {
         return false;
     }
+    if let Some(presence) = doc.presence
+        && body.presence != Some(presence)
+    {
+        return false;
+    }
     match (&doc.compare, &body.compare) {
         (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
-            doc_op == body_op && (doc_bound == body_bound || body_bound.contains(doc_bound))
+            doc_op == body_op
+                && (doc_bound.is_empty()
+                    || doc_bound == body_bound
+                    || body_bound.contains(doc_bound))
         }
         (Some(_), None) => false,
-        (None, _) => !doc.methods.is_empty() || doc.quantifier != Quantifier::Plain,
+        (None, _) => {
+            !doc.methods.is_empty()
+                || doc.quantifier != Quantifier::Plain
+                || doc.presence.is_some()
+        }
     }
 }
 
