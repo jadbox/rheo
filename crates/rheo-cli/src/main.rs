@@ -439,7 +439,10 @@ fn routes_to_ask(args: &[String]) -> bool {
             }
         }
     }
-    has_question && !has_file && library::has_books()
+    // A question with no file is the ask route's, books or not: the reader
+    // can answer from the environment or refuse with a next step, whereas the
+    // bare-file mode can only say `missing input file`.
+    has_question && !has_file
 }
 
 fn print_sentence(

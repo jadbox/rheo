@@ -20,6 +20,12 @@ mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{Budget, CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name, uri_path};
+
+/// Whether a usable TypeScript server exists (a classic `tsserver.js`):
+/// TypeScript 7 ships none, so a caller must skip rather than fail.
+pub fn typescript_server_available(root: &Path) -> bool {
+    profile::tsserver_path(root).is_some()
+}
 pub use compact::{
     CodeCompactReport, CodeEdit, DeadCodeItem, DispatchBranch, DispatchFunctionReport, FunctionRef,
     ImplDiffKind, ImplGroup, PubReachabilityItem, ReachabilityStatus, SkeletonGroup, SuggestedFix,

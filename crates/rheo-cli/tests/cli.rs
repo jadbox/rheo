@@ -999,7 +999,7 @@ fn agent_sorts_ls_by_creation_date() {
 }
 
 #[test]
-fn agent_resolves_cargo_compile_to_build() {
+fn a_cargo_question_without_a_source_names_the_next_step() {
     let dir = root()
         .join("tmpagent")
         .join(format!("agent-cargo-{}", std::process::id()));
@@ -1016,9 +1016,15 @@ fn agent_resolves_cargo_compile_to_build() {
         .output()
         .expect("agent cargo");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert!(stdout.contains("cargo build"), "{stdout}");
-    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // An empty library and no named document leave nothing to answer from:
+    // the refusal names both remedies (it is no longer `missing input file`,
+    // which explained nothing). The agent route needs a source first.
+    assert_eq!(output.status.code(), Some(3), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("no source named") && stderr.contains("rheo ask <file|folder>"),
+        "{stderr}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2724,6 +2730,10 @@ fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
     };
     if !tsc.status.success() || !server.status.success() {
         eprintln!("skip: TypeScript tools not usable");
+        return;
+    }
+    if !plugin_lsp::typescript_server_available(std::path::Path::new(".")) {
+        eprintln!("skip: no usable tsserver.js (TypeScript 7 ships none)");
         return;
     }
     let started = std::time::Instant::now();
