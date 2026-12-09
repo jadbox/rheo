@@ -2425,6 +2425,11 @@ mod tests {
     /// Supported (slice 1) or doc-key membership (slice 2) where
     /// body-only is not. Measured: gains 0 on candidates=125,
     /// with_doc_laws=76, with_callers=45, base_supported=0.
+    /// Slice 3 (synthesis-readback): compose doc+caller+callee
+    /// sentences, synthesize, read laws back — tried 8, refused 8 at
+    /// projection ("clause is not composable" / "no declared mechanism
+    /// cue"): real doc sentences are descriptions, not one-subject
+    /// mechanism specs. Gains 0.
     #[test]
     #[ignore = "corpus census: run with --ignored --nocapture"]
     fn unfolding_judge_trial_census() {
@@ -2703,6 +2708,126 @@ mod tests {
                 );
             }
         }
+        // Slice 3 (synthesis-readback unfolding): compose doc +
+        // caller + callee explained sentences into one spec, synthesize
+        // a program, read its laws back, and judge doc laws against
+        // the read-back laws. Counted separately (synth_gains); the
+        // refusal causes are the measurement when synthesis refuses.
+        let (mut synth_tried, mut synth_refused, mut synth_gains) = (0usize, 0usize, 0usize);
+        let mut seen3: BTreeSet<String> = BTreeSet::new();
+        for doc in report.candidate_docs() {
+            if !seen3.insert(doc.cite.clone()) {
+                continue;
+            }
+            let Some((file_part, line)) = doc.cite.rsplit_once(':') else {
+                continue;
+            };
+            let resolved = root
+                .join(file_part.trim_start_matches("./crates/"))
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(file_part.trim_start_matches("./crates/")));
+            let text = text_of(&mut texts, &resolved);
+            let Some(located) = rheo_read::contracts::located_in(&resolved, &text)
+                .into_iter()
+                .find(|loc| loc.doc_cite.rsplit(':').next() == Some(line))
+            else {
+                continue;
+            };
+            let flat = located.doc.replace('\n', " ");
+            let mut doc_laws: Vec<CoreIR> = Vec::new();
+            let mut seen_keys: BTreeSet<String> = BTreeSet::new();
+            for claim in doc_claims(&flat, &located.doc_cite, Some(&located.name)) {
+                if let DocClaim::Laws(nodes) = claim {
+                    for node in nodes {
+                        if seen_keys.insert(node.key()) {
+                            doc_laws.push(node);
+                        }
+                    }
+                }
+            }
+            if doc_laws.is_empty() {
+                continue;
+            }
+            let Some(node) = graph.node_for_cite(&doc.cite) else {
+                continue;
+            };
+            let Some(caller) = node.callers.first() else {
+                continue;
+            };
+            let Some((cfile, cline)) = caller.cite.rsplit_once(':') else {
+                continue;
+            };
+            let Ok(line_no) = cline.parse::<usize>() else {
+                continue;
+            };
+            let cpath = PathBuf::from(cfile);
+            let ctext = text_of(&mut texts, &cpath);
+            let Some(caller_fn) = enclosing(&cpath, line_no, &ctext) else {
+                continue;
+            };
+            let caller_sentence =
+                rheo_reason::code_source::function_slice(&ctext, &caller_fn)
+                    .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
+            let callee_sentence =
+                rheo_reason::code_source::function_slice(&text, &located.name)
+                    .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
+            let (Some(caller_sentence), Some(callee_sentence)) =
+                (caller_sentence, callee_sentence)
+            else {
+                continue;
+            };
+            synth_tried += 1;
+            let joined = format!("{flat} {caller_sentence} {callee_sentence}");
+            let composed = rheo_reason::spec::project_composed_with_verbs(
+                "unfold",
+                &joined,
+                &is_verb,
+            );
+            let composed = match composed {
+                Ok(composed) => composed,
+                Err(error) => {
+                    synth_refused += 1;
+                    eprintln!(
+                        "SYNTHREFUSE {} fn={} reason={:?}",
+                        doc.cite,
+                        located.name,
+                        error.chars().take(90).collect::<String>()
+                    );
+                    continue;
+                }
+            };
+            let Ok(made) = rheo_rust::spec_rust::synth_composed(&composed) else {
+                synth_refused += 1;
+                continue;
+            };
+            let mut readback: Vec<CoreIR> = Vec::new();
+            for name in pub_fn_names(&made.source) {
+                readback.extend(body_laws(&made.source, &name).unwrap_or_default());
+            }
+            let body_only = body_laws(&text, &located.name).unwrap_or_default();
+            let base = matches!(
+                compare_laws(&doc_laws, &body_only, &is_verb),
+                ClaimComparison::Supported
+            );
+            let unfolded = matches!(
+                compare_laws(&doc_laws, &readback, &is_verb),
+                ClaimComparison::Supported
+            );
+            if unfolded && !base {
+                synth_gains += 1;
+                eprintln!(
+                    "SYNTHGAIN {} fn={} caller={} doc_laws={:?} readback={:?}",
+                    doc.cite,
+                    located.name,
+                    caller_fn,
+                    doc_laws.iter().map(|l| l.key()).collect::<Vec<_>>(),
+                    readback.iter().map(|l| l.key()).collect::<Vec<_>>()
+                );
+            }
+        }
+        eprintln!(
+            "SYNTH-TOTAL tried={synth_tried} refused={synth_refused} gains={synth_gains}"
+        );
         eprintln!(
             "UNFOLD-TOTAL candidates={total} with_doc_laws={with_laws} with_callers={with_callers} base_supported={base_supported} gains={gains}"
         );
