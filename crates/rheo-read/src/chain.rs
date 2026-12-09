@@ -27,44 +27,54 @@ pub struct Chain {
 /// The document's unguarded `X is Y` pairs as chain facts: the answer-path
 /// front-end. The compact projection supplies the same facts from its is-a
 /// graph atoms; the law below is the one both use.
-pub fn facts_from_text(document: &str) -> Vec<Definition> {
-    let flat = |text: &str| {
-        text.trim()
-            .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
-            .to_ascii_lowercase()
-    };
+/// The one derivation both front-ends share: sentences in, definitions
+/// out. The text front-end feeds the reader's sentences; the graph
+/// front-end feeds its admitted claims' sentences. Everything downstream
+/// (constructor guards, normal key, fixed-point) is already common.
+pub fn definitions_from_sentences(
+    sentences: impl IntoIterator<Item = (usize, String)>,
+) -> Vec<Definition> {
     let mut facts = Vec::new();
-    for page in crate::reader::pages(document) {
-        for sentence in crate::reader::sentences(&page.text) {
-            if rheo_reason::spec::split_condition(&sentence).is_some() {
-                continue;
-            }
-            let body = sentence
-                .trim()
-                .trim_start_matches(['>', '-', '*', ' '])
-                .trim_end_matches('.');
-            // A universal negative is a different fact (`No X are Y`),
-            // never a positive definition of `no X`.
-            let lowered = body.to_ascii_lowercase();
-            if lowered.starts_with("no ")
-                || lowered.starts_with("not ")
-                || lowered.starts_with("never ")
-            {
-                continue;
-            }
-            let Some((left, right)) = body
-                .split_once(" is ")
-                .or_else(|| body.split_once(" are "))
-            else {
-                continue;
-            };
-            let _ = &flat;
-            if let Some(definition) = Definition::new(left, right, page.number, &sentence) {
-                facts.push(definition);
-            }
+    for (page, sentence) in sentences {
+        if rheo_reason::spec::split_condition(&sentence).is_some() {
+            continue;
+        }
+        let body = sentence
+            .trim()
+            .trim_start_matches(['>', '-', '*', ' '])
+            .trim_end_matches('.');
+        // A universal negative is a different fact (`No X are Y`),
+        // never a positive definition of `no X`.
+        let lowered = body.to_ascii_lowercase();
+        if lowered.starts_with("no ")
+            || lowered.starts_with("not ")
+            || lowered.starts_with("never ")
+        {
+            continue;
+        }
+        let Some((left, right)) = body
+            .split_once(" is ")
+            .or_else(|| body.split_once(" are "))
+        else {
+            continue;
+        };
+        if let Some(definition) = Definition::new(left, right, page, &sentence) {
+            facts.push(definition);
         }
     }
     facts
+}
+
+pub fn facts_from_text(document: &str) -> Vec<Definition> {
+    let sentences = crate::reader::pages(document)
+        .into_iter()
+        .flat_map(|page| {
+            let number = page.number;
+            crate::reader::sentences(&page.text)
+                .into_iter()
+                .map(move |sentence| (number, sentence))
+        });
+    definitions_from_sentences(sentences)
 }
 
 /// The graph's admitted copula claims as chain facts: the compact
@@ -72,20 +82,15 @@ pub fn facts_from_text(document: &str) -> Vec<Definition> {
 /// subject and object are words becomes one fact, so the same `Chain` law
 /// below answers from the ledger exactly as it does from text.
 pub fn facts_from_graph(graph: &crate::graph::GraphReport) -> Vec<Definition> {
-    let mut facts = Vec::new();
-    for claim in &graph.claims {
-        if claim.status != "admitted" {
-            continue;
-        }
-        if claim.verb != "is" && claim.verb != "are" {
-            continue;
-        }
-        if let Some(definition) =
-            Definition::new(&claim.subject, &claim.object, claim.page, &claim.sentence)
-        {
-            facts.push(definition);
-        }
-    }
+    // The claims' own sentences through the same derivation; the graph's
+    // subject/object fields are its projection, not a second source.
+    let sentences = graph
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted" && (claim.verb == "is" || claim.verb == "are"))
+        .map(|claim| (claim.page, claim.sentence.clone()));
+    let mut facts = definitions_from_sentences(sentences);
+    facts.dedup_by(|a, b| a.subject == b.subject && a.object == b.object && a.page == b.page);
     facts
 }
 
@@ -277,42 +282,69 @@ pub struct Inheritance {
 }
 
 /// The document's unguarded `X has/have/had Y` statements.
-pub fn has_facts_from_text(document: &str) -> Vec<HasFact> {
+/// The one possession derivation both front-ends share, like definitions.
+pub fn possessions_from_sentences(
+    sentences: impl IntoIterator<Item = (usize, String)>,
+) -> Vec<HasFact> {
     let flat = |text: &str| {
         text.trim()
             .trim_matches(|ch: char| ch == '.' || ch == ',' || ch == ';' || ch == ':')
             .to_ascii_lowercase()
     };
     let mut facts = Vec::new();
-    for page in crate::reader::pages(document) {
-        for sentence in crate::reader::sentences(&page.text) {
-            if rheo_reason::spec::split_condition(&sentence).is_some() {
-                continue;
-            }
-            let body = sentence
-                .trim()
-                .trim_start_matches(['>', '-', '*', ' '])
-                .trim_end_matches('.');
-            let Some((left, right)) = body
-                .split_once(" has ")
-                .or_else(|| body.split_once(" have "))
-                .or_else(|| body.split_once(" had "))
-            else {
-                continue;
-            };
-            let (left, right) = (flat(left), flat(right));
-            if left.is_empty() || right.is_empty() || right.contains(" not ") {
-                continue;
-            }
-            facts.push(HasFact {
-                subject: left,
-                property: right,
-                page: page.number,
-                sentence: sentence.trim().to_string(),
-            });
+    for (page, sentence) in sentences {
+        if rheo_reason::spec::split_condition(&sentence).is_some() {
+            continue;
         }
+        let body = sentence
+            .trim()
+            .trim_start_matches(['>', '-', '*', ' '])
+            .trim_end_matches('.');
+        let Some((left, right)) = body
+            .split_once(" has ")
+            .or_else(|| body.split_once(" have "))
+            .or_else(|| body.split_once(" had "))
+        else {
+            continue;
+        };
+        let (left, right) = (flat(left), flat(right));
+        if left.is_empty() || right.is_empty() || right.contains(" not ") || right.starts_with("not ") {
+            continue;
+        }
+        facts.push(HasFact {
+            subject: left,
+            property: right,
+            page,
+            sentence: sentence.trim().to_string(),
+        });
     }
     facts
+}
+
+pub fn has_facts_from_text(document: &str) -> Vec<HasFact> {
+    let sentences = crate::reader::pages(document)
+        .into_iter()
+        .flat_map(|page| {
+            let number = page.number;
+            crate::reader::sentences(&page.text)
+                .into_iter()
+                .map(move |sentence| (number, sentence))
+        });
+    possessions_from_sentences(sentences)
+}
+
+/// Possessions from the graph ledger's admitted claims, through the same
+/// derivation as the text front-end.
+pub fn possessions_from_graph(graph: &crate::graph::GraphReport) -> Vec<HasFact> {
+    let sentences = graph
+        .claims
+        .iter()
+        .filter(|claim| {
+            claim.status == "admitted"
+                && matches!(claim.verb.as_str(), "has" | "have" | "had")
+        })
+        .map(|claim| (claim.page, claim.sentence.clone()));
+    possessions_from_sentences(sentences)
 }
 
 /// One stated universal negative (`No B are P`) with its provenance.
@@ -331,7 +363,7 @@ pub struct NegativeInheritance {
     pub negative: Negative,
 }
 
-/// The document's unguarded `No X are Y` / `No X is Y` statements.
+/// The document's unguarded universal negatives and copula denials.
 pub fn negatives_from_text(document: &str) -> Vec<Negative> {
     let flat = |text: &str| {
         text.trim()
@@ -382,29 +414,6 @@ pub fn negatives_from_text(document: &str) -> Vec<Negative> {
         }
     }
     facts
-}
-
-/// Entail `No subject are predicate`: `A is B` and `No B are P` give
-/// `No A are P`. A missing negative or class refuses.
-pub fn negative_inheritance(
-    definitions: &[Definition],
-    negatives: &[Negative],
-    subject: &str,
-    predicate: &str,
-) -> Option<NegativeInheritance> {
-    let subject_key = key(subject);
-    let predicate_key = key(predicate);
-    let definition = definitions
-        .iter()
-        .find(|definition| key(&definition.subject) == subject_key)?;
-    let class_key = key(&definition.object);
-    let negative = negatives.iter().find(|fact| {
-        key(&fact.subject) == class_key && key(&fact.object) == predicate_key
-    })?;
-    Some(NegativeInheritance {
-        class: definition.clone(),
-        negative: negative.clone(),
-    })
 }
 
 /// Entail `subject has property` through a stated class: `A is B` and
