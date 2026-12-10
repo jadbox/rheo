@@ -3508,6 +3508,16 @@ fn declared_return_type(source: &str, name: &str) -> Option<String> {
     Some(ret.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// Whether a return type carries a boolean value: `bool`, `Result<bool, E>`,
+/// or `Option<bool>`. A `Result<bool, E>` doc says "returns true when" about
+/// its `Ok` value and documents the error separately; measured on
+/// regex-automata, whose `util/look.rs` has seven such docs. A `Vec<bool>` is
+/// not boolean-bearing.
+fn boolean_bearing_return(ret: &str) -> bool {
+    let ret = ret.replace(' ', "");
+    ret == "bool" || ret.starts_with("Result<bool,") || ret.starts_with("Option<bool>")
+}
+
 /// A literal boolean return cue: `Returns `true`/`false` when/if/iff …`.
 fn boolean_call_cue(doc: &str) -> bool {
     let lower = doc.to_lowercase();
@@ -3529,7 +3539,7 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // body's. This is a two-citation finding, not a proof.
     if boolean_call_cue(doc)
         && let Some(ret) = declared_return_type(source, name)
-        && ret != "bool"
+        && !boolean_bearing_return(&ret)
     {
         let line = definition_offset(source, name)
             .map(|at| source[..at].matches('\n').count() + 1)
@@ -3806,7 +3816,13 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // The full-predicate path delegates to the one comparison law
     // (`compare_predicates`, shared with doc-drift); the partial path keeps
     // its stricter shared-threshold-only semantics.
-    let (difference, refused) = if found.partial && !code_quoted {
+    // A partial doc has no closed expression: two fenced atoms in prose
+    // (`Look::Start is satisfied at`) are joined into a code-shaped text, but
+    // the sentence is a definition, not a predicate. The full comparison is
+    // for a whole fenced expression only; a partial doc keeps the stricter
+    // shared-threshold law and otherwise refuses (measured on regex-automata:
+    // `is_start` was a false `guard` finding).
+    let (difference, refused) = if found.partial {
         match partial_difference(&doc_pred, &body_pred) {
             None => (
                 None,
@@ -8533,6 +8549,17 @@ mod tests {
         ));
     }
 
+    /// Two fenced atoms in prose are a definition, not a closed expression:
+    /// the guard law must refuse, never report a finding (measured on
+    /// regex-automata's `is_start`).
+    #[test]
+    fn a_partial_prose_doc_is_refused_not_a_guard_finding() {
+        let source = "pub fn is_start(&self, _haystack: &[u8], at: usize) -> bool {\n    at == 0\n}\n";
+        let doc = "Returns true when [`Look::Start`] is satisfied `at` the given position in `haystack`.";
+        let verdict = super::check_in_file_with_pack(doc, source, "is_start", "t", None);
+        assert!(matches!(verdict, super::Verdict::Refused(_)), "{verdict:?}");
+    }
+
     /// A boolean sentence on a non-boolean return is a two-citation finding:
     /// the doc claims a boolean, the signature returns a value. A bool
     /// function with the same sentence stays a proof.
@@ -8569,6 +8596,19 @@ mod tests {
                 "Returns `true` when `Ok(1)`.",
                 result_src,
                 "tag",
+                "t",
+                None
+            ),
+            super::Verdict::Violated { .. }
+        ));
+        // A `Result<bool, E>` carries a boolean in its Ok value; the sentence
+        // is a legitimate doc, not a return-type finding.
+        let bool_result = "pub fn ok_when(x: i32) -> Result<bool, ()> {\n    Ok(x > 0)\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(
+                "Returns `true` when `x > 0`.",
+                bool_result,
+                "ok_when",
                 "t",
                 None
             ),

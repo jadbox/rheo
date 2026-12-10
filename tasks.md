@@ -117,6 +117,22 @@ is 1` (the expected message is absent), **green-after** passed. Work copy:
 out-of-tree find -> cite -> repair -> oracle loop; it is a quality finding (an unchecked documented
 precondition), not a claim that upstream accepts it.
 
+**External audit, corrected (2026-12-10, after two precision fixes).** **28** crates.io sources,
+**167** satisfied doc/body checks, **6** two-citation pairs, **246** refusals. The strongest pair is
+a **real false doc in `regex-automata 0.4.19`**: `util/look.rs:899` says
+*"# Panics … This may panic when `at > haystack.len()`"* for
+`is_start(&self, _haystack: &[u8], at: usize) -> bool { at == 0 }`, which cannot panic. A work copy
+at `/mnt/storage/opencode/tmp/regex-automata-repair` removes the copied section from `is_start` and
+`is_end`; the checker re-run has **0 panics pairs** there (the original keeps 1). The remaining
+pairs are conventions: chrono 4 and regex-automata 1 (`# Errors` on `Option`), bytes 1 (`# Safety`
+on a safe fn). Named recall gap: `is_end` is not flagged because `.len()` counts as a call ("the
+panic may be in a callee"), though it is a pure std method. One precision fix came from this sweep:
+`Result<bool, E>`/`Option<bool>` are boolean-bearing returns (7 false `return-type` pairs in
+regex-automata's `util/look.rs`); the other: a partial doc (two fenced atoms in prose) is refused by
+the guard law, not reported (the `Look::Start` definition was a false `guard` pair). The earlier
+regex `matches` guard candidate is now a **refusal** under that rule; the repair (an explicit
+assert) remains a quality suggestion, not a live checker finding.
+
 **External audit across seven real crates (2026-12-10).** The same contract report run, untuned,
 over crates.io sources: `aho-corasick 1.1.5`, `bytes 1.12.1`, `chrono 0.4.45`,
 `indexmap 2.14.2`, `itertools 0.15.0`, `log 0.4.34`, `regex 1.13.2`.
