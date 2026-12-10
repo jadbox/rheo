@@ -153,6 +153,14 @@ labelled corpus). The next levers move rows out of `silent` (engagement) and `ec
   Falsifier: the oracle is folded, a suboptimal is called canonical, or a silent row is
   called judged. Design (Bohm, active information): the telos is the form that directs the
   body's energy; the body does not define its own form.
+  *Landed 2026-12-09:* `rheo_host::telos` (`differential_reference`, `role`, `status`,
+  `partition`, `classify`); the oracle law is test-only callers compared with a production
+  implementation, refused with two citations; `report` prints the seven-class partition and
+  `RHEO_PARTITION=1` lists every row; the four-kind gold (`tests/gold/discernment.tsv` +
+  `tests/discernment.rs`) is **4/4 at precision 1.00**; the whitepaper states the law. The
+  sample partition on `crates/rheo-effect` is **45 rows · 1 echo · 44 silent**. Pending: the
+  full-tree partition run and the write-path suppression (the optimizer's candidate scan
+  sits in the concurrent WIP).
 
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
 extractor and is the only slice that can choose a different operation**; **P11.5 is the
