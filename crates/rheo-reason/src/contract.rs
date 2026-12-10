@@ -762,6 +762,90 @@ fn digest_doc(rest: &str, body: &str) -> bool {
     normalize_atom(&canonical) == normalize_atom(body)
 }
 
+/// The rest of a `Returns the <…>` value line. The cue is capitalized: a
+/// lowercase `returns the sum of them` on a continuation line is an example
+/// inside a doc, not the function's own contract (measured: `prose.rs`'s
+/// sentence writers).
+fn value_return_rest(doc: &str) -> Option<String> {
+    for line in doc.lines() {
+        let text = line.trim().trim_start_matches("///").trim();
+        if let Some(rest) = text.strip_prefix("Returns the ") {
+            return Some(rest.trim_end_matches('.').trim().to_string());
+        }
+    }
+    None
+}
+
+/// "sum of `X`" (and count/product/minimum/maximum) as `(mechanism, X)`.
+fn value_phrase_shape(rest: &str) -> Option<(String, String)> {
+    let rest = rest.trim().trim_end_matches('.').trim();
+    for (phrase, name) in [
+        ("sum of ", "sum"),
+        ("count of ", "count"),
+        ("product of ", "product"),
+        ("minimum of ", "minimum"),
+        ("maximum of ", "maximum"),
+    ] {
+        if let Some(collection) = rest.strip_prefix(phrase) {
+            let collection = collection.trim().trim_matches('`').trim();
+            if !collection.is_empty()
+                && collection
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            {
+                return Some((name.to_string(), collection.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// The body's tail as the same value mechanism: `X.iter().sum()` etc.
+fn value_chain_shape(body: &str) -> Option<(String, String)> {
+    let body = body.trim().trim_end_matches(';').trim();
+    for (suffix, name) in [
+        (".iter().sum()", "sum"),
+        (".iter().count()", "count"),
+        (".iter().product()", "product"),
+        (".iter().min()", "minimum"),
+        (".iter().max()", "maximum"),
+    ] {
+        if let Some(collection) = body.strip_suffix(suffix) {
+            let collection = collection.trim();
+            if !collection.is_empty()
+                && collection
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            {
+                return Some((name.to_string(), collection.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// A value-mechanism doc ("returns the sum of `X`") states the body's
+/// `X.iter().sum()` chain. Both sides are parsed; a different mechanism or
+/// collection refuses. This is the first slice of the value term algebra: a
+/// returned fold has a worded value, not only a boolean condition.
+fn value_mechanism_doc(rest: &str, source: &str, name: &str) -> bool {
+    let Some((mechanism, collection)) = value_phrase_shape(rest) else {
+        return false;
+    };
+    let Some((body_text, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    let Some((body_mechanism, body_collection)) = value_chain_shape(&body_text) else {
+        return false;
+    };
+    mechanism == body_mechanism && collection == body_collection
+}
+
+/// A doc that states a declared value mechanism, for the engagement gate.
+pub fn has_value_return_cue(doc: &str) -> bool {
+    value_return_rest(doc).is_some_and(|rest| value_phrase_shape(&rest).is_some())
+}
+
 /// A last-segment doc ("the last dot-separated segment of `X` starts with
 /// `Y`") states the `X.rsplit(SEP)…starts_with(Y)` body. Both sides are
 /// parsed, so a different receiver, separator, or literal refuses.
@@ -911,6 +995,11 @@ pub fn has_judgeable_return_predicate(doc: &str) -> bool {
     let lower = doc.to_lowercase();
     if lower.contains("# panics") || lower.contains("# safety") {
         return false;
+    }
+    // A declared value mechanism is judgeable by the value law, even though it
+    // has no boolean cue.
+    if has_value_return_cue(doc) {
+        return true;
     }
     return_cue_rest(doc).is_some_and(|(rest, _)| {
         if !fenced_spans(&rest).is_empty() || code_shaped(&rest) {
@@ -3226,6 +3315,13 @@ fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool 
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
+    // A value-mechanism sentence ("Returns the sum of `X`") is the value term
+    // algebra's first slice; it is judged before the boolean cue path.
+    if let Some(rest) = value_return_rest(doc)
+        && value_mechanism_doc(&rest, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
         Ok(None) => {
@@ -8163,6 +8259,41 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A value-mechanism sentence: "Returns the sum of `X`" states the body's
+    /// `X.iter().sum()` chain. A different mechanism or collection refuses; a
+    /// non-mechanism value description is not this law's.
+    #[test]
+    fn a_value_mechanism_phrase_proves_the_returned_fold() {
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n";
+        let doc = "The total of the values.\nReturns the sum of `values`.";
+        assert!(super::has_value_return_cue(doc));
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "total", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "total"));
+        assert!(
+            !super::has_value_return_cue(
+                "A filter: `keeps the xs and\nreturns the sum of them`."
+            ),
+            "a lowercase example line is not the function's contract"
+        );
+        for wrong in [
+            "Returns the count of `values`.",
+            "Returns the sum of `items`.",
+            "Returns the merged source.",
+            "Returns the sum of `values` and `items`.",
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong, source, "total", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong}"
+            );
+        }
     }
 
     /// A variant-set membership: `X.iter().any(|b| matches!(b, P | Q))`

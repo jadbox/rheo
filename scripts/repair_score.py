@@ -90,6 +90,7 @@ FUNCTIONS = {
     "w39": "check",
     "w40": "is_async",
     "w41": "contradicts",
+    "w42": "total",
 }
 
 

@@ -23,6 +23,8 @@ impl Roll {
         self.space.notation()
     }
 
+    /// The sum of the faces.
+    /// Returns the sum of `self.faces`.
     pub fn total(&self) -> u32 {
         self.faces.iter().sum()
     }
@@ -226,6 +228,15 @@ mod tests {
                 2
             ],
         }
+    }
+
+    /// The seeded sample is degenerate (sum equals product), so it cannot kill
+    /// a wrong aggregate. A concrete non-degenerate sample names the sum.
+    #[test]
+    fn a_total_is_the_sum_not_the_product() {
+        let mut sample = roll(&space(), 42, true);
+        sample.faces = vec![2, 3, 4];
+        assert_eq!(sample.total(), 9);
     }
 
     #[test]

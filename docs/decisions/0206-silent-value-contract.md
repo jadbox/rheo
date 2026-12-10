@@ -160,6 +160,34 @@ whose worded form is the cue-list organ, not the conjunction writer, so its
 stale line still refuses.`
 
 
+### Value mechanism terms (landed, 2026-12-10)
+
+The first slice of the value term algebra: a doc states a **declared value
+mechanism** of a collection — "Returns the sum of `X`" (sum, count, product,
+minimum, maximum) — and the body's tail is the corresponding chain
+(`X.iter().sum()`, …). Both sides are parsed into a term `(mechanism,
+collection)` and compared; a different mechanism, a different collection, a
+compound object, or a non-mechanism phrase refuses. The cue is capitalized: a
+lowercase `returns the sum of them` on a continuation line is an example inside
+a doc, not the function's contract (measured on `prose.rs`'s sentence writers).
+
+Positive control: `pub fn total(values: &[i64]) -> i64 { values.iter().sum() }`
+proves "Returns the sum of `values`", non-echo.
+
+**First real conversion:** `rheo-probability::Roll::total` gains the line
+"Returns the sum of `self.faces`." and proves with two citations
+(`roll.rs:26` doc, `:28` body); it has callers (`roll.rs`, `plugin.rs`,
+`lib.rs`) and tests, so the row is judged. The contract report rises
+**120 -> 121 proofs**, refusals stay 10.
+
+The conversion exposed a **weak covering test**: the seeded sample happened to
+have `sum == product`, so a `sum -> product` mutant survived
+(`a_seed_reproduces_the_same_faces`, `not-red`). A concrete non-degenerate
+sample (`[2, 3, 4]`, total 9) was added (`a_total_is_the_sum_not_the_product`);
+corpus **w42** is now red, and the search refuses it (a `trap`). This is rule
+22 in action: a test that names a function is not a live oracle until it kills
+a break.
+
 ### Description → effect
 
 A doc states the job: `Parse a feasibility or preference prompt.`,

@@ -42,7 +42,7 @@ item. P11.3's *prevalence* claim is refused by design (no product with a redunda
 a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
 product; the trigger for reopening is a user-named product.
 
-**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `bb1704e8`; one row
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `d184bc2c`; one row
 per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
 
 ```
@@ -93,7 +93,7 @@ expression (`Returns the doubled count` / `count(x) * 2`, `Returns `(rewritten,
 count)`` / `(out, count)`, `Returns the lexicon` / `self`). The binding would be
 human-authored domain data, and no pack exists; the next lever is the value term
 algebra, not a glossary. The workspace declares **0 value bindings**, so the ledger is unchanged
-(`part-70`, clean: 62 · 20 · 43 · 0 · 12 · 1,176 · 1,313; the variant-set atom converted `contradicts` and the `?` slice moved no row). The Result-condition
+(`part-71`, clean: 62 · 20 · 43 · 0 · 12 · 1,176 · 1,313; the `?`-presence fix moved no row). The Result-condition
 reader is **landed for the guard-exit class**: `derived_contract` reads **87**
 Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
 proof gate admits **2**, a `?` body refuses (it needs an `is_ok()` law), and a
@@ -115,6 +115,42 @@ a sorted set, and a guard, a leading `_`, or a wrong variant refuses. The
 contract report rises **119 -> 120 proofs**, `plain_description` 1,180 -> 1,179;
 the corpus **w41** variant substitution is red (a `trap`). The other 92
 `body_dump` rows are dispatch/validation bodies, not lets-tails.
+
+## The priority ladder (2026-12-10)
+
+> **The one number to move:** admitted claims covered by a *checkable* contract,
+> with **false proofs = 0** — not the judged count. The ledger is the product;
+> the ladder widens what it can judge.
+
+1. **Value term algebra (ACTIVE, next).** A term for the returned value
+   (`count(x) * 2`, `(out, count)`, `self`, `values.iter().sum()`) with a
+   `returns <term>` clause and a proof rule. First slice: the declared value
+   mechanisms (sum/count/product/min/max) worded "returns the sum of `X`" and
+   proved against the body's chain, with a positive-control fixture and wrong
+   mechanism/collection refusals. First real conversion:
+   **Landed:** `Roll::total` (body `self.faces.iter().sum()`) gains
+   `Returns the sum of `self.faces`.` and proves with two citations (`roll.rs:26`
+   doc, `:28` body); callers `roll.rs`/`plugin.rs`/`lib.rs` and tests make the row
+   **judged**; report proofs 120 -> 121, refusals 10. The seeded test was not a
+   mutant killer (sum == product on its one sample), so a concrete `[2,3,4]`
+   test was added: corpus **w42** (sum -> product) is red, the search refuses
+   (trap). Falsifier for wider reach: a natural doc whose value phrase is a
+   declared mechanism and whose body is that chain, with 0 false proofs.
+   Measured today: 49 value-worded docs, **0** noun→symbol bindings, **0**
+   production packs; the pack-bound law is a bounded positive control.
+2. **Effect/description reader (NEXT).** A plain description's verb/object
+   against the body's composed effects. Control: guide composition 1/13; no
+   positive control yet, so it is refused until one exists.
+3. **Test-oracle healing at product scale (NEXT).** Finding + red test + edit +
+   covering scope, wired to `--fix`; no test → refusal (already law).
+4. **Product target for the 25–50% code core (BLOCKED on a user/product).**
+   `../dzog3d` is read-only; canonical crates are already minimal.
+5. **Prose compaction as the minimal basis (ONGOING).** Authored closed corpora
+   41.9%, natural prose 0%; the lossy render is labelled, the lossless witness
+   is the gate.
+
+**Stop:** call-rename atoms, judged-count chasing, ratio-chasing compaction,
+superintelligence claims from a benchmark.
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 

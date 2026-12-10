@@ -552,6 +552,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w42",
+        "crates/rheo-probability/src/roll.rs",
+        "self.faces.iter().sum()",
+        "self.faces.iter().product()",
+        "cargo test -q -p rheo-probability --lib a_total_is_the_sum_not_the_product",
+        "trap",
+    ),
+
 ]
 
 
