@@ -46,6 +46,7 @@ FUNCTIONS = {
     "w02": "collapse_whitespace",
     "g01": "contains",
     "g02": "is_determiner",
+    "g03": "is_auxiliary",
 }
 
 

@@ -190,6 +190,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --test determiner_witness",
         "trap",
     ),
+    (
+        "g03",
+        "crates/rheo-read/src/closure.rs",
+        "AUXILIARIES.contains(&token)",
+        "PRONOUNS.contains(&token)",
+        "cargo test -q -p rheo-read --test auxiliary_witness",
+        "trap",
+    ),
 
 ]
 

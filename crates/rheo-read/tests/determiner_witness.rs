@@ -13,7 +13,7 @@ fn is_determiner_matches_the_set() {
         ("your", true),
         ("", false),
         ("zzz", false),
-        ("by", false),
+        ("who", false),
         ("THE", false),
         ("thex", false),
     ] {
