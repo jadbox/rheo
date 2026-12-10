@@ -76,25 +76,31 @@ for every row — not a doc proof on every row. Two levers, both doc-side: **eng
 → independent) and **independence** (echo → independent); `judged` is their intersection and
 falls out of the partition.
 
-- [ ] **P11.1 Whole visibility — re-scoped.** Corrected premise (measured 2026-12-09): the exact
-  query already runs for **every decided contract**, so whole visibility alone cannot move
-  judged; the 19 unjudged either lack a caller or lack a naming test. Remaining lever: cut the
-  per-symbol `textDocument/references` cost (≈1.4 s; clifford 269 fn = 373 s) with a batched or
-  workspace-symbol pass, measured against that baseline. Falsifier: a judged function whose
-  "exact" caller is a comment, a doc example, or another type's method.
-- [ ] **P11.2 Domain-pack lexicon — the honest conversion of the echo debt.** Landed: bindings,
-  single and disjunctive membership proofs, closure packs, CLI loading (`$RHEO_DOMAIN_PACK` else
-  `./domain-pack.txt`). Remaining: convert echo rows where a bound prose term names the referent,
-  each with `is_echo == false` and a two-sided proof. Falsifier: an undeclared term resolves, or
-  a converted doc still quotes the body.
+- [x] **P11.1 Whole visibility — closed 2026-12-10 as a measured boundary.** The exact query runs
+  for **every decided contract** (133 engaged of 1,311 rows), so visibility is not the limit:
+  every unjudged row lacks a caller or a naming test, not a query. The protocol's granularity is
+  one `textDocument/references` per symbol (≈1.4 s; the full pass is ≈5 min including indexing),
+  and the host already builds the document-symbol table once per file; there is no batch request
+  to exploit. One real defect was found and fixed on the way: the symbol lookup preferred a
+  **field** over a method of the same name, so a method's "exact callers" were the field's reads
+  (`choose_symbol` now ranks callable kinds first, unit-tested on the collision). Falsifier held:
+  a comment or another type's method is never a caller — the server does not cite doc lines, and
+  the receiver check rejects a foreign owner.
+- [x] **P11.2 Domain-pack lexicon — closed 2026-12-10 as landed.** Bindings, single and
+  disjunctive membership proofs (`bound_membership_proof`, `bound_disjunction_proof` — every
+  disjunct set must be bound and named), the closure pack (`domain-pack.txt`, digest-pinned, CLI
+  loading via `$RHEO_DOMAIN_PACK`). The standing rule replaced the "remaining rows": an echo row
+  converts only when a doc names the referent in prose and an organ proves it two-sided with
+  `is_echo == false`; that process is the P11.6/organ line, measured row by row, not a checklist
+  item. Falsifier unchanged: an undeclared term resolves, or a converted doc still quotes the
+  body.
 - [ ] **P11.3 Material: the essential-operation product — BLOCKED ON THE USER.** "Is the smaller
   body the right body?" is answerable only against a *feature*, and no product in the scanned set
   has a redundant feature with a green suite. Needs (a) authorization for a `../dzog3d` worktree
   cut, (b) a named app with a redundant feature, or (c) acceptance of the bounded claim. Gate:
   propose, read back, apply, mutant-kill, judge in context. Falsifier: a fold that preserves the
   grid but drops the feature, or a line count called a code core.
-- [ ] **P11.4 Feature-directed realization — slice 0 and the generator are landed; the in-tree
-  consumer is now exhausted.** `feature::choose` selects by witnesses, drops dominated
+- [x] **P11.4 Feature-directed realization — closed 2026-12-10 as a measured boundary.** `feature::choose` selects by witnesses, drops dominated
   candidates, and extracts the declared minimum; `histogram_body_from_spec` synthesizes from the
   Spec (676-case grid, asymmetric mutant dead). **Boundary measured 2026-12-10:** there is no
   remaining real selection site in `crates/` — 64 production sort sites, **0** head-selects;
@@ -122,9 +128,11 @@ falls out of the partition.
   collision. Falsifier held: a test that passes before and after a revert would have been
   refused.
 
-**Order.** P11.6 first (17 measured rows, no new organ, the witness leg of perfection). P11.2
-conversions second (one per organ, refusal-tested). P11.1's batching is a cost lever, not a
-yield lever. P11.4 stays closed until a real selection site appears. P11.3 waits on the user.
+**Order.** P11.6 is closed; the echo frontier (`examples/unjudged` lists every echo row whose
+caller and test edges are already exact) is the continuing line: one organ per conversion, each
+with its refusal cases and a mutant kill where a body changes. P11.1 and P11.2 are closed as
+measured (see above); P11.4 stays closed until a real selection site appears; P11.3 waits on the
+user and is the only open item.
 
 **Named refusals, not backlog.** More text-atom laws (the mapped candidates are the measured
 set), more duplicate shapes (semantic groups refused by name), a "judged %" target that
