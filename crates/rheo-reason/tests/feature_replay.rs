@@ -200,16 +200,18 @@ fn candidate(a: &[usize], b: &[usize], classes: usize) -> (f64, usize) {{
 }}
 fn sets() -> Vec<Vec<usize>> {{
     let mut out: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut frontier = out.clone();
     for _ in 0..2 {{
         let mut next = Vec::new();
-        for value in &out {{
+        for value in &frontier {{
             for label in 0..=2usize {{
                 let mut longer = value.clone();
                 longer.push(label);
                 next.push(longer);
             }}
         }}
-        out.extend(next);
+        out.extend(next.iter().cloned());
+        frontier = next;
     }}
     out
 }}
@@ -293,7 +295,8 @@ fn the_histogram_is_generated_from_the_contract_for_a_body_the_line_law_refuses(
         .and_then(|count| count.parse().ok())
         .unwrap_or(0);
     assert!(green, "the generated histogram failed the grid: {output}");
-    assert!(cases >= 500, "the grid width is the denominator: {output}");
+    // 13 label sets (lengths 0..=2 over three labels) x 13 x classes 0..=3.
+    assert_eq!(cases, 676, "the grid width is the denominator: {output}");
 
     let selection = feature(
         "mean_iou",

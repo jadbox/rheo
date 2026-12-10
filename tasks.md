@@ -106,7 +106,7 @@ intersection, so it sits at 2/1,404 (0.14%).
   `optimize::histogram_block`, two recognizers). Replay: a `mean_iou` variant with
   one-line filter chains and `sum = sum + …` is refused by the source-line law
   (`rescan_to_histogram` 0) but explains to the same Spec; the generator emits the
-  histogram, the compiled grid (**507 cases**) agrees, `choose` selects it (1 pass vs 2),
+  histogram, the compiled grid (**676 cases**) agrees, `choose` selects it (1 pass vs 2),
   and an asymmetric `*slot += 2` mutant dies on the same grid so `choose` refuses it and
   keeps the reference. The two spellings of accumulation (`+=` vs `= t + v`) are one
   accumulation in the contract reader. **Remaining:** the fused-sum alternative is still
