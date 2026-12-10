@@ -1071,9 +1071,17 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             methods.insert(format!("is_{adjective}"));
         }
     }
+    // The natural phrasings of a comparison are the same relation: `more
+    // than 1` is `> 1`, `at least 2` is `>= 2`. A worded doc is a contract,
+    // not code, so the reader supplies the operator.
     let word_compare: Option<(&'static str, String)> = [
         ("less than or equal to", "<="),
         ("greater than or equal to", ">="),
+        ("no more than", "<="),
+        ("no less than", ">="),
+        ("more than", ">"),
+        ("at least", ">="),
+        ("at most", "<="),
         ("not equal to", "!="),
         ("less than", "<"),
         ("greater than", ">"),
@@ -4462,6 +4470,27 @@ impl WorkspaceFacts {
 
 #[cfg(test)]
 mod tests {
+    /// The natural phrasings are the same comparison: a worded doc proves
+    /// against the same body the operator spelling would.
+    #[test]
+    fn worded_comparisons_are_the_same_relation() {
+        let source = "pub fn above(n: i64) -> bool {\n    n > 2\n}\n";
+        for doc in [
+            "Returns `true` when `n` is greater than 2.",
+            "Returns `true` when `n` is more than 2.",
+        ] {
+            assert!(
+                matches!(super::check(doc, source, "above", "t"), super::Verdict::Satisfied),
+                "{doc}"
+            );
+        }
+        let source = "pub fn at_least(n: i64) -> bool {\n    n >= 2\n}\n";
+        assert!(matches!(
+            super::check("Returns `true` when `n` is at least 2.", source, "at_least", "t"),
+            super::Verdict::Satisfied
+        ));
+    }
+
     use super::*;
 
     #[test]
