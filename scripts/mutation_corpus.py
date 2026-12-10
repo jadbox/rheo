@@ -358,6 +358,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-host --test supported_witness",
         "repair",
     ),
+    (
+        "h04",
+        "crates/rheo-read/src/query/reply.rs",
+        "                | Verdict::Remark(_)",
+        "                | Verdict::Unknown(_)",
+        "cargo test -q -p rheo-read --lib headed_matches",
+        "trap",
+    ),
 
 ]
 

@@ -18,6 +18,7 @@ g03	crates/rheo-read/src/closure.rs	AUXILIARIES.contains(&token) -> PRONOUNS.con
 h01	crates/rheo-read/src/query/reply.rs	pub fn is_unknown(&self) -> bool {\n        matches!(self, Verdict::Unknown(_))\n    } -> pub fn is_unknown(&self) -> bool {\n        matches!(self, Verdict::Refused(_))\n    }	cargo test -q -p rheo-read --test verdict_unknown_witness	red	trap
 h02	crates/rheo-read/src/query/reply.rs	matches!(self, Verdict::Unknown(_) | Verdict::Refused(_)) -> matches!(self, Verdict::Unknown(_) | Verdict::Remark(_))	cargo test -q -p rheo-read --test verdict_failure_witness	red	trap
 h03	crates/rheo-read/src/query/clause.rs	crate::closure::is_function_word(token) -> crate::closure::is_pronoun(token)	cargo test -q -p rheo-read --test question_word_witness	red	trap
+h04	crates/rheo-read/src/query/reply.rs	                | Verdict::Remark(_) ->                 | Verdict::Unknown(_)	cargo test -q -p rheo-read --lib headed_matches	red	trap
 m01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word != "pub")	cargo test -q -p rheo-reason --test identical_pairs	red	repair
 m02	crates/rheo-reason/src/code_source.rs	*h == header && *b == body -> *h != header && *b == body	cargo test -q -p rheo-reason --test identical_pairs	red	repair
 m03	crates/rheo-reason/src/contract.rs	canon(&found.expr) == canon(&body) -> canon(&found.expr) != canon(&body)	cargo test -q -p rheo-reason --lib an_echoed_condition	red	repair

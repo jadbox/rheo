@@ -67,6 +67,7 @@ FUNCTIONS = {
     "z01": "complete",
     "z02": "short_name_excluded",
     "z03": "supported",
+    "h04": "headed",
 }
 
 
