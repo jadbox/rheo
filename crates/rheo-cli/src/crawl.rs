@@ -276,15 +276,30 @@ fn go_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
+        let operations: std::collections::BTreeMap<String, rheo_reason::adapter::Body> =
+            rheo_go::core_ast::bodies(&text).into_iter().collect();
         for line in text.lines() {
             let Some(name) = go_function_name(line) else {
                 continue;
             };
+            let (class, key, core) = if let Some(body) = operations.get(&name) {
+                (
+                    rheo_rust::census::Class::Operation(body.operation().unwrap_or("go operation")),
+                    Some(body.key()),
+                    Some(body.lower()),
+                )
+            } else {
+                (
+                    rheo_rust::census::Class::NonOperation("go body"),
+                    None,
+                    None,
+                )
+            };
             out.push(rheo_rust::census::BodyFact {
                 file: file.clone(),
                 name,
-                class: rheo_rust::census::Class::NonOperation("go body"),
-                key: None,
+                class,
+                key,
                 ret: None,
                 owner: None,
                 trait_impl: false,
@@ -292,7 +307,7 @@ fn go_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
                 cascade: None,
                 chars: 0,
                 kinds: Vec::new(),
-                core: None,
+                core,
                 site: None,
                 guards: Default::default(),
                 fusion: None,

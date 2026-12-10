@@ -1,0 +1,11 @@
+[package]
+name = "rheo-go"
+version = "0.1.0"
+edition = "2024"
+description = "The Go AST lens: a simple accumulator loop is the engine's Reduce."
+
+[dependencies]
+rheo-reason = { path = "../rheo-reason" }
+rheo-syntax = { path = "../rheo-syntax" }
+tree-sitter = "0.25"
+tree-sitter-go = "0.23"

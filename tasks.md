@@ -517,6 +517,14 @@ and the built-in `help` for cobra/pflag. On the fresh glow clone: **167 bodies, 
 TS 512 bodies / 26 ops / 5 duplicate groups; Go 167 bodies / 0 ops; the `daysBetween` cut is green; the
 remaining refusals are a Go operation reader and a proof-carrying >25% code cut.
 
+**The Go AST lens (`part-124`).** `rheo-go` reads the accumulator loop: `x := 0; for _, v := range xs { x += e };
+return x` is the engine's `Reduce`; a plain sum has no map; `n++` is a count; `*=` a product. The census parses
+each file once (`bodies`) and maps the body to the same `BodyFact`. On fresh `restic` (own `go test
+./internal/ui` green): **2092 accepted, 2 operations (0.09%)**; `DisplayWidth` is the first Go operation. The
+lens is exactly three statements (init, one range loop, return); a build map or a longer body is a named
+non-operation. Tests: rheo-go 4, ts_census 3 (TS bodies, Go bodies, Go operation). The >25% proof cut remains
+refused.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

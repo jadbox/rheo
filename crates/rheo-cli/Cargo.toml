@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 rheo-ts = { path = "../rheo-ts" }
+rheo-go = { path = "../rheo-go" }
 rheo-rust = { path = "../rheo-rust" }
 rheo-code = { path = "../rheo-code" }
 rheo-tool = { path = "../rheo-tool" }

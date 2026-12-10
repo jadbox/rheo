@@ -1325,6 +1325,49 @@ The two remaining refusals are the named next laws:
 2. **A proof-carrying >25% code cut**: the `--core` projection is a labelled
    lossy spec (68.9% on `db.ts`), not a cut ledger with per-cut proofs.
 
+## Twenty-ninth stage: the Go AST lens reads operations
+
+The Go census counted bodies but classified none. The new `rheo-go` adapter is
+the AST lens for the accumulator loop, the same shape as the TS/Python lenses:
+
+```go
+func DisplayWidth(s string) int {
+    width := 0
+    for _, r := range s {
+        width += displayRuneWidth(r)
+    }
+    return width
+}
+```
+
+is the engine's `Reduce` with a mapped transform `(r, displayRuneWidth(r))`.
+A plain `width += r` is a sum with no map; `n++` is a count; `*=` is a product.
+The census parses each file once (`rheo_go::core_ast::bodies`) and maps the
+accepted body to the same `BodyFact` as Rust and TS.
+
+On the fresh `restic` clone (the project's own `go test ./internal/ui` green):
+
+```
+bodies: 2092 accepted, 2 operations (0.09%), 2 distinct, 0 fusion sites
+```
+
+The first Go operation is `internal/ui/format.go:DisplayWidth`, covered by
+`internal/ui/format_test.go` (`go test ./internal/ui` ok). The lens is narrow:
+exactly three statements (init, one range loop, return); a body with more
+statements, a build map, or a non-accumulator loop is a named non-operation.
+
+The held-out ledger:
+
+| class | TS etymology | Go restic |
+|---|---|---|
+| coherent | 512 bodies, 26 ops | 2092 bodies, 2 ops |
+| gap | guide none, 0 entry points | 2090 non-operation bodies |
+| duplicate | 5 groups; `daysBetween` cut | none |
+| refused | the >25% proved cut | the >25% proved cut; the wide Go lens |
+
+The **proof-carrying >25% code cut** is still refused: `--core` is a labelled
+lossy spec, not a cut ledger with per-cut proofs. The next law is unchanged.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
