@@ -1,0 +1,84 @@
+# 0206 — The silent class is the boolean-return boundary; value and effect laws are refused until a positive control
+
+## Decision
+
+**The 1,176 silent ledger rows are not a missing reader. They are the contract
+fragment's boundary, measured.** The fragment judges a proposition about a
+*boolean* return. Most functions return a value, and most docs state a job, not
+a proposition. Two wider laws — a **value-contract** law and a
+**description→effect** law — are named and refused **now**, each with the
+falsifier that would admit it. No phrase table is added to buy coverage.
+
+## Context
+
+The contract report over `./crates` (`report_with_pack`, 2026-12-10) locates
+public docs and reports them as proved, refused, or disengaged with a cause:
+
+```
+proofs 119 · refusals 10 · findings 0 · disengaged 1,198
+  plain_description 1,179
+  nonboolean_return    13
+  prose_condition       6
+```
+
+The partition's 1,176 silent rows are the same mass: 1,066 contain **no return
+word at all** ("Parse a feasibility or preference prompt", "Append answers to
+the ledger … Returns the count"), 91 state a non-boolean return, 14 a
+return-guard shape, and 4 have no doc. A doc is engaged only when it contains a
+boolean return cue (`returns \`true\`|the value when/if`); a plain description
+is correctly disengaged, not refused.
+
+Every conversion to date (all-field, split-all, last-segment, digest, mixed
+disjunction) widened the **boolean** atom table. Each is a distinct mechanism
+with a writer/reader inverse. The silent mass offers no such atom: it offers
+values and jobs.
+
+## Candidate laws and their refusals
+
+### Value contract
+
+A doc states the returned value: `Returns the merged source.`,
+`Returns the count.`, `Returns \`(rewritten, count)\`.` The body is a term
+(`self.rewrite(...)`, `self.answers.len()`, `(out, count)`).
+
+Refused because the engine has no value identity to compare. `Spec`/`CoreIR`
+carry effects and a boolean predicate; `body_return_predicate` reads a boolean
+tail. The doc's noun ("the merged source") is prose, not a term; matching it to
+a body expression would be a string-similarity guess, the one thing the
+translator law forbids (rule 2, rule 13). A value equality also needs a term
+theory the fragment does not have (function-free v0.1, rule 6).
+
+**Falsifier:** a real doc whose value noun is a *declared* term (a domain-pack
+`Binding`, rule 281) and whose body returns exactly that term, with a covering
+test; and a near-miss (same noun, different body) that refuses. The pack already
+binds prose to symbols, so the binding may be the missing bridge — but it is a
+bridge the engine must read, not assume.
+
+### Description → effect
+
+A doc states the job: `Parse a feasibility or preference prompt.`,
+`Execute a routed simplify/condense or code-audit request.` The body's calls are
+the effect (`resource_quantities`, `task_quantities`, `whatif_answer`).
+
+Refused because mapping the doc's verb to the body is a per-word table until
+the shared clause grammar carries the verb as an operation class. The
+guide-composition control measures the ceiling: 1 law of 13 compositions on the
+whitepaper (rule 190), 0 claim laws / 1 finding on the real guide (rule 189). A
+code-doc version has **no positive control** at all, so it would be a guess.
+
+**Falsifier:** one code doc whose leading verb is an operation class the reader
+already names, and whose body's composed operations are exactly that class,
+proved with two citations; plus a near-miss (same verb, different operations)
+that refuses. Until then the drift reader (5 proven / 1 finding / 1,612
+skipped) is the measured frontier, not a law.
+
+## Consequences
+
+- The silent count is stable and honest. It is reported beside its causes, not
+  hidden in a score.
+- Per-row atoms continue only on the boolean-return frontier. A conversion that
+  merely renames a call (`is_code_request` → "is a code request") is not
+  admitted: it adds no distinction.
+- The next lever is a value or effect theory with a positive control, not
+  another phrase list. The author of such a law must land it with a refusal, a
+  mutant kill, and a measured partition delta, as every other atom did.
