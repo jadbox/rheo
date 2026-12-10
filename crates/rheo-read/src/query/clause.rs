@@ -943,7 +943,7 @@ pub fn unknown_entity(
 /// The word is a token of an admitted alias but not a match on its own:
 /// `Bohr` inside `Bohr Atomic Physics`. A suggestion is worth making; a
 /// foreign name is not.
-/// Returns `true` when `aliases(index).iter().any(|(_, alias)| alias.iter().any(|token| token.as_str() == stem))`.
+/// Returns `true` when `aliases(index)` contains `possessive_stem(word)`.
 pub fn alias_token(index: &IndexReport, word: &str) -> bool {
     let stem = possessive_stem(word);
     aliases(index)

@@ -300,6 +300,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Nested-any + let-else organs 2026-12-10:* nested `iter().any` membership
+  with let-RHS resolution converts `alias_token`; tuple let-else guard
+  synthesis (presence conjuncts + simultaneous tail substitution) converts
+  `same_group`. Measured: **judged 15 -> 16**, **independent 35 -> 37**,
+  contradicted 0, lib 707 green.
   *is_some_and organ + findings join 2026-12-10:* option-membership
   (`CALL.is_some_and(|v| SET.contains(v))`) and guarded-tail map-get
   conjunction (`if C { return false; } tail` = `!(C) && tail`, "`MAP` maps

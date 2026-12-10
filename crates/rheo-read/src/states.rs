@@ -144,7 +144,7 @@ impl States {
 
     /// Whether two adjectives are declared members of one exclusive group:
     /// they are alternatives and cannot both hold.
-    /// Returns `true` when `left == right`.
+    /// Returns `true` when `left` is not equal to `right`; `left` is present in `self.group`; `right` is present in `self.group`; `self.group.get(left)` is equal to `self.group.get(right)`.
     pub fn same_group(&self, left: &str, right: &str) -> bool {
         if left == right {
             return false;

@@ -993,10 +993,57 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         .trim();
     // Guarded tail: `if C { return false; } <tail>` with no other return
     // before the tail reads as `!(C) && tail` — the negated guard is a
-    // conjunct, never dropped. Only the joined single-line guard form
-    // qualifies, and any other return/loop/match before the tail refuses.
+    // conjunct, never dropped. A tuple let-else guard
+    // (`let (Some(a), Some(b)) = (E1, E2) else { return false; };`) adds
+    // each RHS presence as a conjunct and substitutes the bindings into
+    // the tail, so a rebound name is never read as the parameter it
+    // shadows. Only the joined single-line forms qualify, and any other
+    // return/loop/match before the tail refuses.
     if source[at..open].contains("-> bool") && !matches!(tail, "true" | "false") {
-        let mut guards: Vec<String> = Vec::new();
+        fn split_top_commas(text: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut depth = 0i32;
+            let mut start = 0usize;
+            for (at, ch) in text.char_indices() {
+                match ch {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    ',' if depth == 0 => {
+                        out.push(text[start..at].trim().to_string());
+                        start = at + 1;
+                    }
+                    _ => {}
+                }
+            }
+            out.push(text[start..].trim().to_string());
+            out
+        }
+        fn let_else_bindings(t: &str) -> Option<Vec<(String, String)>> {
+            let inner = t
+                .strip_prefix("let (")?
+                .strip_suffix(" else { return false; };")?;
+            let (pat, rhs) = inner.split_once(") = (")?;
+            let pats = split_top_commas(pat);
+            let rhss = split_top_commas(rhs.strip_suffix(')')?);
+            if pats.is_empty() || pats.len() != rhss.len() {
+                return None;
+            }
+            let mut out = Vec::new();
+            for (p, r) in pats.iter().zip(rhss.iter()) {
+                let name = p.trim().strip_prefix("Some(")?.strip_suffix(')')?.trim();
+                if name.is_empty()
+                    || !name
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                {
+                    return None;
+                }
+                out.push((name.to_string(), r.trim().to_string()));
+            }
+            Some(out)
+        }
+        let mut parts: Vec<String> = Vec::new();
+        let mut bindings: Vec<(String, String)> = Vec::new();
         let mut clean = true;
         for line in &lines[..tail_at] {
             let t = line.trim();
@@ -1007,7 +1054,20 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
                 .strip_prefix("if ")
                 .and_then(|head| head.strip_suffix(" { return false; }"))
             {
-                guards.push(cond.trim().to_string());
+                // `!(C)` for a positive guard; a guard already spelled
+                // `!C` negates to `C` itself (no double negation).
+                let cond = cond.trim();
+                parts.push(match cond.strip_prefix('!') {
+                    Some(rest) if !rest.starts_with('(') => rest.trim().to_string(),
+                    _ => format!("!({cond})"),
+                });
+                continue;
+            }
+            if let Some(found) = let_else_bindings(t) {
+                for (name, rhs) in &found {
+                    parts.push(format!("{rhs}.is_some()"));
+                    bindings.push((name.clone(), rhs.clone()));
+                }
                 continue;
             }
             if t.contains("return")
@@ -1019,20 +1079,29 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
                 break;
             }
         }
-        if clean && !guards.is_empty() {
-            // `!(C)` for a positive guard; a guard already spelled `!C`
-            // negates to `C` itself (no double negation in the synthesis).
-            let mut parts: Vec<String> = guards
-                .iter()
-                .map(|g| {
-                    let g = g.trim();
-                    match g.strip_prefix('!') {
-                        Some(rest) if !rest.starts_with('(') => rest.trim().to_string(),
-                        _ => format!("!({g})"),
-                    }
-                })
-                .collect();
-            parts.push(tail.to_string());
+        if clean && !parts.is_empty() {
+            // Simultaneous substitution: a rebound name in the tail is
+            // its RHS expression, never the shadowed parameter.
+            let mut substituted = String::new();
+            let mut current = String::new();
+            let mut flush = |current: &mut String, out: &mut String| {
+                if let Some((_, rhs)) = bindings.iter().find(|(name, _)| name == current) {
+                    out.push_str(rhs);
+                } else {
+                    out.push_str(current);
+                }
+                current.clear();
+            };
+            for ch in tail.chars() {
+                if ch.is_ascii_alphanumeric() || ch == '_' {
+                    current.push(ch);
+                } else {
+                    flush(&mut current, &mut substituted);
+                    substituted.push(ch);
+                }
+            }
+            flush(&mut current, &mut substituted);
+            parts.push(substituted);
             return Some((parts.join(" && "), body_line));
         }
     }
@@ -1641,6 +1710,89 @@ fn option_membership_doc(rest: &str, body: &str) -> bool {
         && collapse_space(&spans[1]) == collapse_space(&call)
 }
 
+/// `OUTER.iter().any(|(_, INNER)| INNER.iter().any(|t| t.as_str() == ARG))`
+/// as `(outer, arg)`, or `None`: the inner receiver must be the outer
+/// closure's second binder, and the inner body one equality of that
+/// binder (optionally `.as_str()`) against the argument.
+fn nested_any_shape(body: &str) -> Option<(String, String)> {
+    let (outer, rest) = body.trim().split_once(".iter().any(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let inner_binder = params
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .rsplit(',')
+        .next()?
+        .trim()
+        .trim_start_matches('&')
+        .trim();
+    if inner_binder.is_empty() || inner_binder == "_" {
+        return None;
+    }
+    let (receiver, rest2) = cond.trim().split_once(".iter().any(")?;
+    if receiver.trim() != inner_binder {
+        return None;
+    }
+    let closure2 = rest2.trim().strip_suffix(')')?;
+    let inner2 = closure2.strip_prefix('|')?;
+    let (params2, cond2) = inner2.split_once('|')?;
+    let binder2 = params2.trim().trim_start_matches('&').trim();
+    let (lhs, rhs) = cond2.split_once("==")?;
+    let side = |text: &str| -> String {
+        let text = text.trim().trim_start_matches('*').trim();
+        let text = text.strip_suffix(".as_str()").unwrap_or(text);
+        text.trim().trim_start_matches('&').trim().to_string()
+    };
+    let (left, right) = (side(lhs), side(rhs));
+    let arg = if left == binder2 {
+        right
+    } else if right == binder2 {
+        left
+    } else {
+        return None;
+    };
+    if arg.is_empty() || arg.contains("&&") || arg.contains("||") {
+        return None;
+    }
+    Some((outer.trim().to_string(), arg.to_string()))
+}
+
+/// The RHS of `let NAME = RHS;` inside `name`'s own body, or `None` when
+/// the binding is not exactly that simple form there.
+fn let_rhs_in(source: &str, name: &str, binding: &str) -> Option<String> {
+    let at = definition_offset(source, name)?;
+    let open = at + source[at..].find('{')?;
+    let body = &source[open..matching_brace_ignoring_comments(source, open)?];
+    let needle = format!("let {binding} = ");
+    let start = body.find(&needle)? + needle.len();
+    let rhs = body[start..].split(';').next()?.trim();
+    if rhs.is_empty() || rhs.contains('\n') {
+        return None;
+    }
+    Some(rhs.to_string())
+}
+
+/// The nested-any doc: "`OUTER` contains `ARG`" where ARG is the body's
+/// argument itself or the RHS of the let that binds it — the doc states
+/// the substituted form, the let is verified in the body.
+fn nested_any_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((outer, arg)) = nested_any_shape(body) else {
+        return false;
+    };
+    if !rest.contains("contains") {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || collapse_space(&spans[0]) != collapse_space(&outer) {
+        return false;
+    }
+    collapse_space(&spans[1]) == collapse_space(&arg)
+        || let_rhs_in(source, name, &arg)
+            .is_some_and(|rhs| collapse_space(&spans[1]) == collapse_space(&rhs))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -1697,6 +1849,15 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && option_membership_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A nested-any doc ("`OUTER` contains `ARG`") is the nested
+    // `iter().any` membership body, with a let-bound argument stated by
+    // its RHS. Exact span identity, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && nested_any_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -3640,6 +3801,24 @@ fn atom_canonical(text: &str) -> Option<String> {
             return Some(if negate { format!("!({atom})") } else { atom });
         }
     }
+    // `X is present in MAP` is the map-presence atom `MAP.get(X).is_some()`.
+    for (phrase, method) in [(" is present in ", "is_some()"), (" is absent in ", "is_none()")] {
+        if let Some((receiver, map)) = core.split_once(phrase) {
+            let receiver = receiver.trim().trim_matches('`').trim();
+            let map = map.trim().trim_matches('`').trim().trim_end_matches('.');
+            let simple = |text: &str| {
+                !text.is_empty()
+                    && text
+                        .chars()
+                        .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            };
+            if simple(receiver) && simple(map) {
+                let atom = format!("{map}.get({receiver}).{method}");
+                return Some(if negated { format!("!({atom})") } else { atom });
+            }
+            return None;
+        }
+    }
     // `X contains "y"` and friends.
     for (phrase, method) in [
         (" contains ", "contains"),
@@ -3688,12 +3867,17 @@ fn atom_canonical(text: &str) -> Option<String> {
             _ => return None,
         };
         let bound = words[words.len() - 1].trim_matches('`').trim_end_matches('.');
-        // A bound is a number or a plain (possibly dotted) identifier.
+        // A bound is a number, a plain (possibly dotted) identifier, or a
+        // call-shaped operand (`self.group.get(right)`).
         let bound_ok = bound.chars().any(|ch| ch.is_ascii_digit())
             || (!bound.is_empty()
-                && bound
-                    .chars()
-                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.'));
+                && bound.chars().all(|ch| {
+                    ch.is_alphanumeric()
+                        || ch == '_'
+                        || ch == '.'
+                        || ch == '('
+                        || ch == ')'
+                }));
         if !bound_ok {
             return None;
         }
@@ -3770,6 +3954,9 @@ fn map_get_equality(atom: &str) -> Option<String> {
 /// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
 fn normalize_atom(atom: &str) -> String {
     let atom = atom.trim();
+    // `MAP.get(&k)` and `MAP.get(k)` are one key identity.
+    let derefed = atom.replace(".get(&", ".get(");
+    let atom = derefed.as_str();
     // `COLL.iter().any(|v| v == &x)` is the membership spelling for a
     // collection whose element comparison the body spells out: one
     // distinction with `COLL.contains(x)`, so the conjunction compares
@@ -5464,6 +5651,61 @@ mod tests {
         let wrong_value = "Returns `true` when `left` is not equal to `right`; `self.complementary` maps `left` to `middle`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_value, source, "complementary", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A nested `any` over alias tokens is the membership "`OUTER` contains
+    /// `ARG`", with a let-bound argument stated by its RHS. A wrong outer,
+    /// a wrong argument expression, or a compound inner body refuses.
+    #[test]
+    fn a_nested_any_doc_proves_with_its_let_rhs_and_refuses_otherwise() {
+        let source = "pub fn alias_token(index: &IndexReport, word: &str) -> bool {\n    let stem = possessive_stem(word);\n    aliases(index).iter().any(|(_, alias)| alias.iter().any(|token| token.as_str() == stem))\n}\n";
+        let doc = "Returns `true` when `aliases(index)` contains `possessive_stem(word)`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "alias_token", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "alias_token"));
+        let wrong_outer = "Returns `true` when `entities(index)` contains `possessive_stem(word)`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_outer, source, "alias_token", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_arg = "Returns `true` when `aliases(index)` contains `other_stem(word)`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_arg, source, "alias_token", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // A compound inner body is not a membership.
+        let compound = "pub fn alias_token(index: &IndexReport, word: &str) -> bool {\n    let stem = possessive_stem(word);\n    aliases(index).iter().any(|(_, alias)| alias.iter().any(|token| token.as_str() == stem && token.len() > 1))\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, compound, "alias_token", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A let-else tuple guard reads as presence conjuncts plus the tail
+    /// with bindings substituted — the rebound names are the get values,
+    /// never the parameters they shadow. Dropping a presence conjunct, or
+    /// stating the tail equality on the parameters, refuses.
+    #[test]
+    fn a_let_else_guarded_equality_proves_only_with_its_bindings() {
+        let source = "pub fn same_group(&self, left: &str, right: &str) -> bool {\n    if left == right {\n        return false;\n    }\n    let (Some(left), Some(right)) = (self.group.get(&left), self.group.get(&right)) else {\n        return false;\n    };\n    left == right\n}\n";
+        let doc = "Returns `true` when `left` is not equal to `right`; `left` is present in `self.group`; `right` is present in `self.group`; `self.group.get(left)` is equal to `self.group.get(right)`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "same_group", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "same_group"));
+        let no_presence = "Returns `true` when `left` is not equal to `right`; `self.group.get(left)` is equal to `self.group.get(right)`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(no_presence, source, "same_group", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let param_equality = "Returns `true` when `left` is not equal to `right`; `left` is present in `self.group`; `right` is present in `self.group`; `left` is equal to `right`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(param_equality, source, "same_group", "t", None),
             super::Verdict::Satisfied
         ));
     }
