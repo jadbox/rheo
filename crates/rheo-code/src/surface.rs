@@ -171,6 +171,103 @@ pub fn go_flag_names(source: &str) -> BTreeSet<String> {
     names
 }
 
+/// An HTTP route organ: method, path, handler, and the receiver the handler
+/// belongs to. The handler is the effect; the route is the promise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoRoute {
+    pub method: String,
+    pub path: String,
+    pub handler: String,
+    pub receiver: Option<String>,
+    pub receiver_type: Option<String>,
+    pub cite: String,
+}
+
+/// A selector handler's receiver (`rs.List` -> `rs`) and the enclosing
+/// function's receiver type (`func (rs todosResource) Routes`).
+fn receiver_before(source: &str, at: usize) -> (Option<String>, Option<String>) {
+    let Some(head) = source[..at].rfind("\nfunc ") else {
+        return (None, None);
+    };
+    let line = &source[head + 1..];
+    let Some(rest) = line.strip_prefix("func (") else {
+        return (None, None);
+    };
+    let Some(close) = rest.find(')') else {
+        return (None, None);
+    };
+    let mut parts = rest[..close].split_whitespace();
+    let name = parts.next().map(str::to_string);
+    let ty = parts.next().map(str::to_string);
+    (name, ty)
+}
+
+/// Go HTTP routes: `r.Get("/path", handler)`, `http.HandleFunc("/path", h)`,
+/// and the chi/gin/mux spellings. A closure or a conversion is refused.
+pub fn go_routes(path: &str, source: &str) -> Vec<GoRoute> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(
+            r#"(?m)\.(Get|Post|Put|Delete|Patch|Options|Head|HandleFunc|Handle|GetFunc|PostFunc)\(\s*"([^"]+)"\s*,\s*([A-Za-z_][A-Za-z0-9_.]*)"#,
+        )
+        .expect("go route regex")
+    });
+    let mut out = Vec::new();
+    for captures in re.captures_iter(source) {
+        let verb = captures[1].to_string();
+        let mut pattern = captures[2].to_string();
+        let handler = captures[3].to_string();
+        if handler == "func" || handler.starts_with("http.") {
+            continue;
+        }
+        // A handler conversion (`http.HandlerFunc(fn)`) is not a direct call.
+        let after = captures.get(3).map(|m| m.end()).unwrap_or(0);
+        if source[after..].trim_start().starts_with('(') {
+            continue;
+        }
+        let method = match verb.as_str() {
+            "HandleFunc" | "Handle" => "ANY".to_string(),
+            other => other.to_ascii_uppercase(),
+        };
+        if let Some((candidate, rest)) = pattern.split_once(' ') {
+            if matches!(
+                candidate,
+                "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "HEAD"
+            ) {
+                pattern = rest.to_string();
+            }
+        }
+        let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+        let (receiver, receiver_type) = receiver_before(source, at);
+        out.push(GoRoute {
+            method,
+            path: pattern,
+            handler,
+            receiver,
+            receiver_type,
+            cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+        });
+    }
+    out
+}
+
+/// A route is witnessed when a test names its handler. The path alone is not
+/// enough: `"/"` occurs in many tests.
+pub fn unwitnessed_routes(routes: &[GoRoute], tests: &[String]) -> Vec<GoRoute> {
+    routes
+        .iter()
+        .filter(|route| {
+            !tests.iter().any(|test| {
+                mentions(
+                    test,
+                    route.handler.rsplit('.').next().unwrap_or(&route.handler),
+                )
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 /// A config key whose written default and runtime default disagree. The first
 /// run writes the document; later runs read it, so a mismatch flips behavior.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,6 +778,33 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
                 .iter()
                 .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old"))
         );
+    }
+
+    #[test]
+    fn a_route_without_a_witness_is_a_gap() {
+        let source = r#"
+func (rs todosResource) Routes() chi.Router {
+    r := chi.NewRouter()
+    r.Get("/", rs.List)
+    r.Post("/", rs.Create)
+    r.Route("/{id}", func(r chi.Router) {
+        r.Get("/", rs.Get)
+    })
+    return r
+}
+"#;
+        let routes = go_routes("todos.go", source);
+        assert_eq!(routes.len(), 3);
+        assert_eq!(routes[0].method, "GET");
+        assert_eq!(routes[0].path, "/");
+        assert_eq!(routes[0].handler, "rs.List");
+        assert_eq!(routes[0].receiver.as_deref(), Some("rs"));
+        assert_eq!(routes[0].receiver_type.as_deref(), Some("todosResource"));
+        assert_eq!(unwitnessed_routes(&routes, &[]).len(), 3);
+        let tests = vec![
+            "func TestList(t *testing.T) { var rs todosResource; rs.List(nil, nil) }".to_string(),
+        ];
+        assert_eq!(unwitnessed_routes(&routes, &tests).len(), 2);
     }
 
     #[test]

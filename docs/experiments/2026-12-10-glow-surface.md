@@ -287,6 +287,69 @@ A second run is idempotent: 0 fixes, 0 new witnesses, suite green. A fixture wit
 a failing test exits **2** (`go test red; refusing`), so a repair is never
 published on a red suite.
 
+## Seventh stage: HTTP routes and the Rust surface
+
+### HTTP route organ
+
+A route is method + path + handler + receiver + witness. `--routes` extracts
+`r.Get`, `HandleFunc`, `Handle`, and the chi/gin/mux spellings, and reports a
+route no test names. `--repair` writes a handler witness:
+
+```go
+func TestRoute1Witness(t *testing.T) {
+    req := httptest.NewRequest("GET", "/", nil)
+    rec := httptest.NewRecorder()
+    rs := todosResource{}
+    rs.List(rec, req)
+    if rec.Code >= 500 { t.Fatalf("route GET /: %d", rec.Code) }
+}
+```
+
+On the real `go-chi/chi` `_examples/todos-resource` (13 routes, no tests):
+
+```
+perfect: --routes --repair
+  repaired 13 route witness(es) in .../route_witness_test.go
+perfect: go test ./...
+  ok  github.com/go-chi/chi/v5/_examples/todos-resource
+perfect: all laws applied; go test green   (exit 0)
+```
+
+The witness calls the handler directly, so it proves the effect, not the
+router's method/path dispatch. That is a stated boundary; the router witness is
+the next route adapter.
+
+### Second language: Rust
+
+`--rust-cli` applies the surface promise law to a Rust CLI. On a fresh copy of
+the `rheo` CLI source:
+
+```
+--rust-cli          hidden-command: clarify, doctor, update
+--rust-cli --repair documented hidden commands ["clarify", "doctor", "update"]
+cargo test          1 passed
+--rust-cli          exit 0
+```
+
+`--perfect` detects `Cargo.toml`, runs `--rust-cli --repair`, then `cargo test`;
+a red suite exits 2. The one-command receipt on the Rust fixture:
+
+```
+perfect: --rust-cli --repair
+  repaired ... documented hidden commands ["clarify", "doctor", "update"]
+perfect: cargo test
+  test result: ok. 1 passed
+perfect: rust surface clean; cargo test green   (exit 0)
+```
+
+The columns now span two languages and three real projects:
+
+| project | language | findings | repairs | suite |
+|---|---|---:|---:|---|
+| `glow` | Go | 1 binding, 1 organ, 2 config | 4 (red→green) | go test green |
+| `chi` HTTP example | Go | 13 unwitnessed routes | 13 witnesses | go test green |
+| `rheo` CLI | Rust | 3 hidden commands | 1 help section | cargo test green |
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

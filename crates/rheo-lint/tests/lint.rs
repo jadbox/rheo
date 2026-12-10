@@ -143,3 +143,45 @@ fn perfect_refuses_a_red_suite() {
     assert!(combined.contains("go test red"), "{combined}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_route_without_a_witness_is_a_gap() {
+    let (code, out, _) = run(&["--routes", "tests/fixtures/routes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unwitnessed-route"), "{out}");
+    assert!(out.contains("/health"), "{out}");
+}
+
+#[test]
+fn route_repair_writes_a_handler_witness() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-route-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::copy("tests/fixtures/routes/main.go", dir.join("main.go")).expect("fixture");
+    let (code, _, err) = run(&["--routes", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let witness = std::fs::read_to_string(dir.join("route_witness_test.go")).expect("witness");
+    assert!(witness.contains("TestRoute1Witness"), "{witness}");
+    assert!(witness.contains("health(rec, req)"), "{witness}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_rust_cli_hidden_command_is_repaired_into_the_help() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-rust-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::copy("tests/fixtures/rust-cli/main.rs", dir.join("main.rs")).expect("fixture");
+    let (code, out, _) = run(&["--rust-cli", &dir.join("main.rs").display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("hidden-command: doctor"), "{out}");
+    let (code, _, err) = run(&[
+        "--rust-cli",
+        "--repair",
+        &dir.join("main.rs").display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, _) = run(&["--rust-cli", &dir.join("main.rs").display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

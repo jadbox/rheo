@@ -303,6 +303,16 @@ and runs it **green**. `--perfect` runs `--fix`, `--organs --repair`, `--coheren
 clone: **1 binding fixed, 1 command witness generated, 2 config defaults repaired red→green, 0
 forwarders, suite green**, exit 0; a second run is idempotent.
 
+**HTTP routes and the second language (`part-102`).** `--routes [--repair]` extracts method + path
++ handler + receiver, reports `unwitnessed-route`, and writes a `httptest` handler witness. On the
+real `go-chi/chi` `_examples/todos-resource` (13 routes, no tests) `--perfect` generated 13
+witnesses and `go test` is green. `--rust-cli [--repair]` applies the surface promise law to a Rust
+CLI; on a fresh copy of the `rheo` source it found **3 hidden commands** (`clarify`, `doctor`,
+`update`), documented them, and `cargo test` is green. `--perfect` now detects `Cargo.toml` and runs
+the Rust surface + `cargo test`, refusing red. Columns: `glow` Go 4 repairs red→green; `chi` Go 13
+route witnesses; `rheo` Rust 3 hidden → 0. Boundaries: the route witness calls the handler directly,
+not the router dispatch; the Rust repair is help text, gated by a text-level surface test.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

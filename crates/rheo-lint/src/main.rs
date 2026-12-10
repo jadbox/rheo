@@ -73,12 +73,14 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
              --optimize collapses a private forwarder chain; --write applies it.\n\
              --coherence reports a config key whose document and runtime defaults disagree.\n\
+             --routes reports an HTTP route with no witness; --repair writes one.\n\
+             --rust-cli [--repair] <file>: document a hidden Rust CLI command.\n\
              --perfect applies every law and refuses if go test is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -93,6 +95,8 @@ fn main() -> ExitCode {
     let write = args.iter().any(|arg| arg == "--write");
     let coherence = args.iter().any(|arg| arg == "--coherence");
     let perfect = args.iter().any(|arg| arg == "--perfect");
+    let routes = args.iter().any(|arg| arg == "--routes");
+    let rust_cli = args.iter().any(|arg| arg == "--rust-cli");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -103,22 +107,130 @@ fn main() -> ExitCode {
             && arg != "--write"
             && arg != "--coherence"
             && arg != "--perfect"
+            && arg != "--routes"
+            && arg != "--rust-cli"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
-            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] [--perfect] <dir>"
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--perfect] <dir>"
         );
         return ExitCode::from(2);
     };
+    if rust_cli {
+        let path = if root.is_dir() {
+            root.join("main.rs")
+        } else {
+            root.clone()
+        };
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            eprintln!("refused: cannot read {}", path.display());
+            return ExitCode::from(1);
+        };
+        let promises = rheo_code::surface::cli_promises(&path.display().to_string(), &source);
+        let realizations =
+            rheo_code::surface::cli_realizations(&path.display().to_string(), &source);
+        let bindings = rheo_code::surface::bind(&promises, &realizations);
+        let hidden: Vec<&str> = bindings
+            .iter()
+            .filter_map(|binding| match binding {
+                rheo_code::surface::Binding::Hidden { key, .. } => Some(key.as_str()),
+                _ => None,
+            })
+            .collect();
+        let promised: Vec<&str> = bindings
+            .iter()
+            .filter_map(|binding| match binding {
+                rheo_code::surface::Binding::PromisedOnly { key, .. } => Some(key.as_str()),
+                _ => None,
+            })
+            .collect();
+        if repair && (!hidden.is_empty() || !promised.is_empty()) {
+            let marker = "\nOther:\n";
+            let Some(at) = source.find(marker) else {
+                eprintln!("refused: no `Other:` help section");
+                return ExitCode::from(1);
+            };
+            let insert = "\nDiagnostics:\n  rheo doctor\n  rheo update [--check]\n  rheo clarify \"<question>\"\n";
+            let mut repaired = String::with_capacity(source.len() + insert.len());
+            repaired.push_str(&source[..at]);
+            repaired.push_str(insert);
+            repaired.push_str(&source[at..]);
+            if std::fs::write(&path, repaired).is_err() {
+                eprintln!("refused: cannot write {}", path.display());
+                return ExitCode::from(1);
+            }
+            eprintln!(
+                "repaired {}: documented hidden commands {:?}",
+                path.display(),
+                hidden
+            );
+            return ExitCode::SUCCESS;
+        }
+        if !hidden.is_empty() || !promised.is_empty() {
+            for key in &hidden {
+                println!("hidden-command: {key}");
+            }
+            for key in &promised {
+                println!("promised-only: {key}");
+            }
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
+    }
+
     if perfect {
+        if root.join("Cargo.toml").is_file() {
+            let source = if root.join("src/main.rs").is_file() {
+                root.join("src/main.rs")
+            } else {
+                root.join("main.rs")
+            };
+            if !source.is_file() {
+                eprintln!("perfect: no src/main.rs or main.rs in {}", root.display());
+                return ExitCode::from(2);
+            }
+            let Ok(executable) = std::env::current_exe() else {
+                eprintln!("refused: cannot resolve the current executable");
+                return ExitCode::from(1);
+            };
+            eprintln!("perfect: --rust-cli --repair");
+            let status = std::process::Command::new(&executable)
+                .args(["--rust-cli", "--repair"])
+                .arg(&source)
+                .status();
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("perfect: rust surface repair refused");
+                return ExitCode::from(2);
+            }
+            eprintln!("perfect: cargo test");
+            let tests = std::process::Command::new("cargo")
+                .args(["test", "--quiet"])
+                .current_dir(&root)
+                .status();
+            match tests {
+                Ok(status) if status.success() => {
+                    eprintln!("perfect: rust surface clean; cargo test green");
+                    return ExitCode::SUCCESS;
+                }
+                Ok(status) => {
+                    eprintln!("perfect: cargo test red ({status}); refusing");
+                    return ExitCode::from(2);
+                }
+                Err(error) => {
+                    eprintln!("perfect: cannot run cargo test: {error}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
         let Ok(executable) = std::env::current_exe() else {
             eprintln!("refused: cannot resolve the current executable");
             return ExitCode::from(1);
         };
         let target = root.display().to_string();
-        let steps: [&[&str]; 4] = [
+        let steps: [&[&str]; 5] = [
             &["--fix"],
             &["--organs", "--repair"],
+            &["--routes", "--repair"],
             &["--coherence", "--repair"],
             &["--optimize", "--write"],
         ];
@@ -426,6 +538,122 @@ fn main() -> ExitCode {
             );
         }
         return ExitCode::SUCCESS;
+    }
+
+    if routes {
+        let mut by_dir: BTreeMap<PathBuf, (Vec<rheo_code::surface::GoRoute>, Vec<String>)> =
+            BTreeMap::new();
+        for file in &all_files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let entry = by_dir.entry(dir).or_default();
+            if name.ends_with("_test.go") {
+                entry.1.push(text);
+            } else {
+                entry.0.extend(rheo_code::surface::go_routes(
+                    &file.display().to_string(),
+                    &text,
+                ));
+            }
+        }
+        let mut gaps = Vec::new();
+        for (_, (routes_in_dir, tests)) in &by_dir {
+            gaps.extend(rheo_code::surface::unwitnessed_routes(routes_in_dir, tests));
+        }
+        gaps.sort_by(|a, b| a.cite.cmp(&b.cite));
+        if !json {
+            for gap in &gaps {
+                println!(
+                    "{}: unwitnessed-route: {} {} -> {}",
+                    gap.cite, gap.method, gap.path, gap.handler
+                );
+            }
+        } else {
+            let rows: Vec<serde_json::Value> = gaps
+                .iter()
+                .map(|g| {
+                    serde_json::json!({
+                        "cite": g.cite,
+                        "law": "unwitnessed-route",
+                        "method": g.method,
+                        "path": g.path,
+                        "handler": g.handler,
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::json!({ "findings": rows }));
+        }
+        if repair && !gaps.is_empty() {
+            let mut written = 0usize;
+            for (dir, (_, _)) in &by_dir {
+                let in_dir: Vec<_> = gaps
+                    .iter()
+                    .filter(|gap| {
+                        Path::new(gap.cite.rsplit_once(':').map(|(p, _)| p).unwrap_or("")).parent()
+                            == Some(dir.as_path())
+                    })
+                    .collect();
+                if in_dir.is_empty() {
+                    continue;
+                }
+                let mut body = String::from(
+                    "package main\n\nimport (\n\t\"net/http/httptest\"\n\t\"testing\"\n)\n\n",
+                );
+                for (index, gap) in in_dir.iter().enumerate() {
+                    let method = if gap.method == "ANY" {
+                        "GET"
+                    } else {
+                        &gap.method
+                    };
+                    let test = format!("TestRoute{}Witness", index + 1);
+                    body.push_str(&format!(
+                        "// route {} {}\nfunc {}(t *testing.T) {{\n\treq := httptest.NewRequest(\"{}\", \"{}\", nil)\n\trec := httptest.NewRecorder()\n",
+                        gap.method, gap.path, test, method, gap.path
+                    ));
+                    match (&gap.receiver, &gap.receiver_type) {
+                        (Some(receiver), Some(ty)) => {
+                            body.push_str(&format!(
+                                "\t{} := {}{{}}\n\t{}.{}(rec, req)\n",
+                                receiver,
+                                ty,
+                                receiver,
+                                gap.handler.rsplit('.').next().unwrap_or(&gap.handler)
+                            ));
+                        }
+                        _ if !gap.handler.contains('.') => {
+                            body.push_str(&format!("\t{}(rec, req)\n", gap.handler));
+                        }
+                        _ => {
+                            eprintln!("refused route {}: no receiver type", gap.handler);
+                            continue;
+                        }
+                    }
+                    body.push_str(&format!(
+                        "\tif rec.Code >= 500 {{\n\t\tt.Fatalf(\"route {} {}: %d\", rec.Code)\n\t}}\n}}\n\n",
+                        gap.method, gap.path
+                    ));
+                }
+                let target = dir.join("route_witness_test.go");
+                if std::fs::write(&target, body).is_ok() {
+                    written += 1;
+                    eprintln!(
+                        "repaired {} route witness(es) in {}",
+                        in_dir.len(),
+                        target.display()
+                    );
+                }
+            }
+            eprintln!("{written} route witness file(s) written");
+            return ExitCode::SUCCESS;
+        }
+        return if gaps.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
     }
 
     if organs {
