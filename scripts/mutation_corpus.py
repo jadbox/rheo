@@ -350,6 +350,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --lib short_name_excluded_matches_the_union",
         "trap",
     ),
+    (
+        "z03",
+        "crates/rheo-host/src/surface.rs",
+        "pub fn supported(&self) -> bool {\n        !self.surfaces.is_empty() && self.surfaces.iter().all(|(_, found)| *found)\n    }",
+        "pub fn supported(&self) -> bool {\n        !self.surfaces.is_empty() || self.surfaces.iter().all(|(_, found)| *found)\n    }",
+        "cargo test -q -p rheo-host --test supported_witness",
+        "repair",
+    ),
 
 ]
 

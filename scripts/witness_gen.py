@@ -343,6 +343,11 @@ def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tu
         and body.count("&&") == len(conjuncts) - 1
     ):
         return "nonempty_conjunction", {"fields": conjuncts}
+    found = re.search(
+        r"!self\.(\w+)\.is_empty\(\) && self\.\1\.iter\(\)\.all\(.*\)", body, re.DOTALL
+    )
+    if found:
+        return "nonempty_and_all", {"field": found.group(1)}
     # Mixed disjunction: every disjunct resolves to a word set (inline const,
     # match literals, or a callee predicate resolved across the crate).
     cleaned = re.sub(r"const \w+: &\[&str\] = &\[.*?\];", "", body, flags=re.DOTALL)
@@ -809,6 +814,37 @@ def emit_mixed_disjunction(fn_name: str, call, disjunct_elements: list, all_sets
     )
 
 
+def emit_nonempty_and_all(fn_name: str, field: str, construct: str) -> str:
+    cases = [
+        ([], False),
+        ([("a", True)], True),
+        ([("a", False)], False),
+        ([("a", True), ("b", False)], False),
+        ([("a", True), ("b", True)], True),
+    ]
+    rows = []
+    for items, want in cases:
+        vec = "vec![" + ", ".join(
+            f'("{name}".to_string(), {str(found).lower()})' for name, found in items
+        ) + "]"
+        expr = construct.replace("__ITEMS__", vec)
+        rows.append(f"        ({expr}, {str(want).lower()}),")
+    return (
+        HEADER
+        + f"//! Generated non-empty-and-all witness for `{fn_name}`: true only\n"
+        + f"//! when `{field}` is non-empty and every entry holds.\n\n"
+        + "use rheo_host::surface::CapabilityClaim;\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_grid() {{\n"
+        + "    for (value, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!(value.{fn_name}(), want, "{{value:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -967,6 +1003,13 @@ TARGETS = [
         None,
         "crates/rheo-read/src/query/clause.rs",
     ),
+    (
+        "crates/rheo-host/src/surface.rs",
+        "supported",
+        None,
+        "crates/rheo-host/tests/supported_witness.rs",
+        "CapabilityClaim {\n            guide: String::new(),\n            sentence: String::new(),\n            crate_name: String::new(),\n            surfaces: __ITEMS__,\n        }",
+    ),
 ]
 
 
@@ -1028,6 +1071,8 @@ def main() -> None:
             )
         elif shape == "nonempty_conjunction":
             text = emit_nonempty_conjunction(fn_name, params["fields"])
+        elif shape == "nonempty_and_all":
+            text = emit_nonempty_and_all(fn_name, params["field"], construct)
         elif shape == "mixed_disjunction":
             text = emit_mixed_disjunction(
                 fn_name, call, params["disjunct_elements"], params["sets"], unit=False

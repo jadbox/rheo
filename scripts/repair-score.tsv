@@ -40,3 +40,4 @@ w02	refused	refused: NoCandidate { tried: 5 }	false
 y01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
 z01	repaired-exact	repaired: ||->&& after 4 run(s) of 4 candidates	true
 z02	refused	refused: NoCandidate { tried: 3 }	false
+z03	repaired-exact	repaired: ||->&& after 2 run(s) of 2 candidates	true

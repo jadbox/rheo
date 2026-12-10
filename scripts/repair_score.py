@@ -66,6 +66,7 @@ FUNCTIONS = {
     "y01": "is_ident_byte",
     "z01": "complete",
     "z02": "short_name_excluded",
+    "z03": "supported",
 }
 
 
