@@ -234,12 +234,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
   *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
-  oracle), corpus expanded to 25 red faults:* **14 repaired-exact, 11 refused (all string /
+  oracle), corpus expanded to 27 red faults:* **15 repaired-exact, 12 refused (all string /
   identifier faults — correct), 0 false-repair, 0 not-red.** Witness generation is
   shape-classified (`scripts/witness_gen.py` parses bodies): char class (w01 exact),
   whitespace collapse (w02 refused), interval membership (`DocScope::contains`, g01 exact),
   set membership with a rival-set negative parsed from source (`is_determiner` g02 refused,
-  `is_auxiliary` g03 refused). *Blind portion 2026-12-09:* the frozen classifier at
+  `is_auxiliary` g03 refused, `is_pronoun` b04 refused; enum-compare arms
+  (`Compare::holds`, b05 exact)). *Blind portion 2026-12-09:* the frozen classifier at
   `4bda6836` classified unseen `is_preposition`/`is_interrogative` (b01/b02 refused) and
   refused `is_terminal` by name; the eq_const shape was then developed and b03 scored exact. The three former false repairs (m09/m10/t01)
   closed under differential witnesses and rescored exact/refused; the last two `not-red`
@@ -250,7 +251,7 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
-  corpus rates over 25 red faults: **exact 14, refused 11, false-repair 0**. The discernment
+  corpus rates over 27 red faults: **exact 15, refused 12, false-repair 0**. The discernment
   corpus is **15 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
   (`suboptimal`), a `violated` guard (`contradicted`), all seven **live** clifford safety
   findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:
