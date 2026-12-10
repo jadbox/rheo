@@ -154,10 +154,13 @@ labelled corpus). The next levers move rows out of `silent` (engagement) and `ec
   called judged. Design (Bohm, active information): the telos is the form that directs the
   body's energy; the body does not define its own form.
   *Landed 2026-12-09:* `rheo_host::telos` (`differential_reference`, `role`, `status`,
-  `partition`, `classify`); the oracle law is test-only callers compared with a production
-  implementation, refused with two citations; `report` prints the seven-class partition and
+  `partition`, `classify`); the oracle law is a **private** function, called only from
+  tests, compared by an equality assertion with the **public** implementation, refused with
+  two citations (a public test-only function is API, not a reference — the 38 measured
+  false positives); `report` prints the seven-class partition and
   `RHEO_PARTITION=1` lists every row; the four-kind gold (`tests/gold/discernment.tsv` +
-  `tests/discernment.rs`) is **4/4 at precision 1.00**; the whitepaper states the law. The
+  `tests/discernment.rs`) is **5/5 at precision 1.00**, including the **real**
+  `mean_iou_reference` witness; the whitepaper states the law. The
   sample partition on `crates/rheo-effect` is **45 rows · 1 echo · 44 silent**. *Full tree
   2026-12-09:* **judged 2 · independent 13 · echo 104 · contradicted 0 · oracle-refused 0 ·
   refused 10 · silent 1,288 = 1,417 rows = 1,417 fn** (no silent omission), one citation
@@ -200,6 +203,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   (`458c175b` is excluded: its test names a function the parent lacks), and a test that is
   green before the fix is **`not-a-repair`** (`--base` = the fixed commit). Three outcomes:
   repaired, excluded, refused.
+  *Corpus sample 2026-12-09 (`--max 6` of 120 commits):* **1 repaired (`6b31b9fc`) · 5
+  excluded** — the rest add a new API, so their tests cannot compile on the parent. **The
+  bottleneck is the corpus, not the harness:** this history adds features with tests, not
+  fixes with tests. Freeze N with **mutation injection** (systematic, independent of the
+  engine) or a repo with real fix+test commits; dzog3d yields 5 candidates.
 - [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
   run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
   the test, never the engine's derived contract. Falsifier: a green test that was already
