@@ -266,6 +266,8 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
   feature-level essential-operation cut. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
+- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09).** Pinned Rust Reference sections through `rheo-read --compact --json`: expressions **70 admitted / 1 entailed / 69 roots / UDR 0.0 / checked**, invariance sound, one two-citation receipt (`c_81 -> c_82`, `sentence-conclusion`, :267); boolean **19 / 0 / UDR 0.0**, sound. The mechanism is exact at UDR = 0; coverage is small because a reference states definitions once. Corpus-scale compression stays the authored closed taxonomy (41.9%, UDR 0). Next: a closed spec with stated chains at scale (the Koragraph page yields 1 chain; a real API hierarchy is the target corpus).
+
 ## Next, in order (2026-12-09)
 
 Order is priority; each item is a gate, not a feature. **Priority 11 (above) is the top of
