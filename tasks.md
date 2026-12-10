@@ -453,6 +453,15 @@ unwitnessed; `--repair` writes `src/route_witness.test.mjs`; `node --test` is **
 the re-scan has no `/api/auth` gap. Native fixture `tests/fixtures/ts-db-service/app.mjs` pins and runs the
 witness. Boundary: static `/api` GET routes only; parameterized and mounted sub-routes are named, not faked.
 
+**Seeded witness; synthesized route (`part-117`).** `--ts-witness=<spec.json>` compiles a seed chain into a
+`node:test` witness: boot the project harness, POST the parent, capture the id, POST the child, request the
+parameterized route, assert the payload. It can also synthesize a missing route (`kind: count|list`) and register
+it. Second real service `selfdash` (Fastify + `node:sqlite`, 376 tests green): unseeded witness red (length 0);
+seeded `GET /api/pages/:pageId/tiles` green; the missing `/tile-count` is 404, the synthesized route flips it to
+200 `{count:1}`; **`npm test` 378/378**. The witness is in `test/api/`, so the project's own suite gates it.
+Fixture `tests/fixtures/ts-witness/` pins the capture, interpolation, assertions, route SQL, and idempotent
+registration. Boundary: closed `count|list` route shape; the seed is stated, not inferred.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

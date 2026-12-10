@@ -340,6 +340,59 @@ fn one_viper_key_bound_by_two_commands_is_repaired() {
 }
 
 #[test]
+fn a_seeded_witness_and_a_missing_route_are_synthesized() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-witness-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in [
+        "server.js",
+        "spec.json",
+        "src/routes/tiles.js",
+        "test/helpers/server.mjs",
+    ] {
+        let target = dir.join(name);
+        std::fs::create_dir_all(target.parent().unwrap()).expect("parent");
+        std::fs::copy(format!("tests/fixtures/ts-witness/{name}"), &target).expect("fixture");
+    }
+    let root = dir.display().to_string();
+    let (code, out, err) = run(&["--ts-witness=spec.json", &root]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("witnessed 2 case(s)"), "{out}");
+    let route = std::fs::read_to_string(dir.join("src/routes/tileCount.js")).expect("route");
+    assert!(
+        route.contains("COUNT(*) AS count FROM tiles WHERE page_id = ?"),
+        "{route}"
+    );
+    let server = std::fs::read_to_string(dir.join("server.js")).expect("server");
+    assert!(
+        server.contains("import tileCountRoutes from './src/routes/tileCount.js'"),
+        "{server}"
+    );
+    assert!(server.contains("app.register(tileCountRoutes)"), "{server}");
+    let witness =
+        std::fs::read_to_string(dir.join("test/api/route_witness.seed.test.mjs")).expect("witness");
+    assert!(witness.contains("const page = seed0.body.id"), "{witness}");
+    assert!(witness.contains("`/api/pages/${page}/tiles`"), "{witness}");
+    assert!(
+        witness.contains("assert.equal(res.body.length, 1)"),
+        "{witness}"
+    );
+    assert!(
+        witness.contains("assert.equal(res.body[0].type, \"link\")"),
+        "{witness}"
+    );
+    assert!(
+        witness.contains("assert.equal(res.body.count, 1)"),
+        "{witness}"
+    );
+    let (code, _, _) = run(&["--ts-witness=spec.json", &root]);
+    assert_eq!(code, 0);
+    let server = std::fs::read_to_string(dir.join("server.js")).expect("server");
+    assert_eq!(server.matches("tileCountRoutes").count(), 2, "{server}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_service_route_is_witnessed_with_a_real_in_memory_database() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-db-service-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

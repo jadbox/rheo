@@ -1,0 +1,32 @@
+{
+  "harness": "test/helpers/server.mjs",
+  "output": "test/api/route_witness.seed.test.mjs",
+  "route": {
+    "file": "src/routes/tileCount.js",
+    "register": "server.js",
+    "register_after": "app.register(routes)",
+    "method": "get",
+    "path": "/api/pages/:pageId/tile-count",
+    "kind": "count",
+    "table": "tiles",
+    "where": "page_id",
+    "param": "pageId",
+    "field": "count"
+  },
+  "cases": [
+    {
+      "name": "GET /api/pages/:pageId/tiles",
+      "request": "/api/pages/{page}/tiles",
+      "seed": [
+        {"method": "POST", "path": "/api/pages", "body": {"name": "rheo"}, "capture": "page"},
+        {"method": "POST", "path": "/api/pages/{page}/tiles", "body": {"type": "link", "url": "https://example.com"}}
+      ],
+      "expect": {"status": 200, "length": 1, "first": {"type": "link"}}
+    },
+    {
+      "name": "GET /api/pages/:pageId/tile-count",
+      "request": "/api/pages/{page}/tile-count",
+      "expect": {"status": 200, "body": {"count": 1}}
+    }
+  ]
+}

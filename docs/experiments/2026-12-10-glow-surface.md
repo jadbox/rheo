@@ -902,6 +902,74 @@ writes the in-memory witness, and the test **runs** `node --test` on it.
 Boundary: only static `/api` GET routes are witnessed; a parameterized route
 and a mounted sub-route are reported by name, not faked.
 
+## Twenty-second stage: the seeded witness and a synthesized route
+
+**A parameterized route is witnessed after seeding its real database.** The
+`--ts-witness=<spec.json>` compiler turns a small spec into a `node:test` file:
+it boots the project's own harness, creates the parent via its POST route,
+captures the id, creates the child, then requests the parameterized route and
+asserts the payload. It can also synthesize a missing route from the spec.
+
+The second real service is `selfdash` (Fastify + `node:sqlite`, `startServer`
+spawns the real app against a temp `DATA_DIR`). Baseline: **376 tests pass**.
+
+Red, without the seed (a fresh page has no tiles):
+
+```
+--ts-witness=spec-noseed.json
+node --test test/api/route_witness.noseed.test.mjs
+  fail 1   (length 0 !== 1)
+```
+
+Red, the missing route:
+
+```
+--ts-witness=spec-cases.json          # seeded cases, no route
+node --test test/api/route_witness.seed.test.mjs
+  ✔ GET /api/pages/:pageId/tiles
+  ✖ GET /api/pages/:pageId/tile-count   404 !== 200
+```
+
+The spec names the route and the seed chain:
+
+```json
+"route": { "file": "src/routes/tileCount.js", "register": "src/server.js",
+           "register_after": "app.register(tilesRoutes);",
+           "method": "get", "path": "/api/pages/:pageId/tile-count",
+           "kind": "count", "table": "tiles", "where": "page_id",
+           "param": "pageId", "field": "count" },
+"cases": [{ "request": "/api/pages/{page}/tiles",
+            "seed": [{"method":"POST","path":"/api/pages","body":{"name":"rheo"},"capture":"page"},
+                     {"method":"POST","path":"/api/pages/{page}/tiles","body":{"type":"link","url":"https://example.com"}}],
+            "expect": {"status":200,"length":1,"first":{"type":"link"}} }, ...]
+```
+
+The compiler writes the route plugin, registers it, and writes the witness:
+
+```js
+const seed0 = await s.request(`/api/pages`, { method: 'POST', body: {"name":"rheo"} })
+const page = seed0.body.id
+const seed1 = await s.request(`/api/pages/${page}/tiles`, { method: 'POST', body: {"type":"link","url":"https://example.com"} })
+const res = await s.request(`/api/pages/${page}/tile-count`)
+assert.equal(res.status, 200)
+assert.equal(res.body.count, 1)
+```
+
+Green:
+
+```
+✔ GET /api/pages/:pageId/tiles
+✔ GET /api/pages/:pageId/tile-count
+npm test   378 tests, 378 pass, 0 fail
+```
+
+The witness lives in `test/api/`, so the project's own `npm test` runs it. The
+route synthesis is idempotent (one import and one registration). A native
+fixture (`tests/fixtures/ts-witness/`) pins the compiler: the seeded capture,
+the `${page}` interpolation, the payload assertions, the route SQL, and the
+idempotent registration. Boundary: `kind` is `count` or `list` over one table;
+the seed is stated, not inferred; it is not general prose-to-code.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

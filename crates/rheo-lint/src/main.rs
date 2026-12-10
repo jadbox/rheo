@@ -92,10 +92,10 @@ fn render_core(term: &rheo_reason::core_ir::CoreIR) -> String {
 fn receiver_root(receiver: &str) -> &str {
     receiver
         .split(|ch: char| ch.is_whitespace() || "=,:{}".contains(ch))
-        .filter(|token| !token.is_empty())
-        .last()
+        .rev()
+        .find(|token| !token.is_empty())
         .unwrap_or("")
-        .trim_end_matches(|ch: char| ch == '.' || ch == ')' || ch == '(')
+        .trim_end_matches(['.', ')', '('])
 }
 
 /// A `Lookup` on a flag set, not on a standard-library table (`pprof`,
@@ -297,11 +297,208 @@ fn write_service_witness(
     ))
 }
 
+/// A relative module path from one directory to a file.
+fn relative_from(from: &Path, to: &Path) -> String {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = to.components().collect();
+    let mut common = 0;
+    while common < from.len() && common < to.len() && from[common] == to[common] {
+        common += 1;
+    }
+    let mut out = std::path::PathBuf::new();
+    for _ in common..from.len() {
+        out.push("..");
+    }
+    for component in &to[common..] {
+        out.push(component);
+    }
+    format!("./{}", out.display())
+}
+
+fn js_json(value: &serde_json::Value) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".to_string())
+}
+
+/// Replace `{name}` with `${name}` for each captured seed variable.
+fn js_interpolate(path: &str, captures: &[String]) -> String {
+    let mut out = path.to_string();
+    for capture in captures {
+        out = out.replace(&format!("{{{capture}}}"), &format!("${{{capture}}}"));
+    }
+    out
+}
+
+/// Synthesize a missing route plugin from a spec and register it.
+fn synth_route(root: &Path, route: &serde_json::Value) -> Result<String, String> {
+    let file = root.join(route["file"].as_str().ok_or("route.file is required")?);
+    let register = root.join(
+        route["register"]
+            .as_str()
+            .ok_or("route.register is required")?,
+    );
+    let module = file
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .ok_or("route.file has no stem")?
+        .to_string();
+    let method = route["method"].as_str().unwrap_or("get");
+    let path = route["path"].as_str().ok_or("route.path is required")?;
+    let kind = route["kind"].as_str().unwrap_or("count");
+    let param = route["param"].as_str().ok_or("route.param is required")?;
+    let table = route["table"].as_str().ok_or("route.table is required")?;
+    let where_col = route["where"].as_str().ok_or("route.where is required")?;
+    let field = route["field"].as_str().unwrap_or("n");
+
+    if !file.is_file() {
+        let body = match kind {
+            "count" => format!(
+                "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    const row = app.db.prepare('SELECT COUNT(*) AS {field} FROM {table} WHERE {where_col} = ?').get({param})\n    return {{ {field}: row.{field} }}\n  }})\n}}\n"
+            ),
+            "list" => format!(
+                "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    return app.db.prepare('SELECT * FROM {table} WHERE {where_col} = ?').all({param})\n  }})\n}}\n"
+            ),
+            other => return Err(format!("route.kind {other} is not synthesized")),
+        };
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(&file, body).map_err(|error| error.to_string())?;
+    }
+
+    let current = std::fs::read_to_string(&register).map_err(|error| error.to_string())?;
+    if !current.contains(&format!("{module}Routes")) {
+        let import_path = register
+            .parent()
+            .and_then(|parent| file.strip_prefix(parent).ok())
+            .map(|rel| format!("./{}", rel.display()))
+            .unwrap_or_else(|| {
+                format!(
+                    "./{}",
+                    file.file_name().unwrap_or_default().to_string_lossy()
+                )
+            });
+        let mut lines: Vec<String> = current.lines().map(str::to_string).collect();
+        let import_at = lines
+            .iter()
+            .rposition(|line| line.starts_with("import "))
+            .map(|at| at + 1)
+            .unwrap_or(0);
+        lines.insert(
+            import_at,
+            format!("import {module}Routes from '{import_path}';"),
+        );
+        let register_after = route["register_after"].as_str();
+        let register_at = lines
+            .iter()
+            .position(|line| register_after.is_some_and(|after| line.contains(after)))
+            .or_else(|| {
+                lines
+                    .iter()
+                    .rposition(|line| line.contains("app.register("))
+            })
+            .map(|at| at + 1)
+            .unwrap_or(lines.len());
+        lines.insert(register_at, format!("app.register({module}Routes);"));
+        std::fs::write(&register, lines.join("\n") + "\n").map_err(|error| error.to_string())?;
+    }
+    Ok(file.display().to_string())
+}
+
+/// Build a seeded, payload-asserting route witness from a JSON spec.
+fn build_ts_witness(root: &Path, spec_path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(spec_path).map_err(|error| error.to_string())?;
+    let spec: serde_json::Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let mut synthesized = String::new();
+    if let Some(route) = spec.get("route") {
+        synthesized = synth_route(root, route)?;
+    }
+    let harness = spec["harness"]
+        .as_str()
+        .unwrap_or("test/helpers/server.mjs");
+    let output = root.join(
+        spec["output"]
+            .as_str()
+            .unwrap_or("test/api/route_witness.seed.test.mjs"),
+    );
+    let cases = spec["cases"].as_array().ok_or("cases is required")?;
+    let harness_rel = relative_from(output.parent().unwrap_or(root), &root.join(harness));
+    let mut body = String::from(
+        "// Generated by rheo-lint from a witness spec.\n\
+         import { test } from 'node:test'\n\
+         import assert from 'node:assert/strict'\n",
+    );
+    body.push_str(&format!(
+        "import {{ startServer }} from '{harness_rel}'\n\n"
+    ));
+    for case in cases {
+        let name = case["name"].as_str().ok_or("case.name is required")?;
+        let request = case["request"].as_str().ok_or("case.request is required")?;
+        body.push_str(&format!(
+            "test('{name}', async (t) => {{\n  const s = await startServer(t)\n"
+        ));
+        let mut captures: Vec<String> = Vec::new();
+        if let Some(seeds) = case["seed"].as_array() {
+            for (index, seed) in seeds.iter().enumerate() {
+                let method = seed["method"].as_str().unwrap_or("POST");
+                let path = seed["path"].as_str().ok_or("seed.path is required")?;
+                let path = js_interpolate(path, &captures);
+                let json = seed
+                    .get("body")
+                    .map(js_json)
+                    .unwrap_or_else(|| "undefined".to_string());
+                body.push_str(&format!(
+                    "  const seed{index} = await s.request(`{path}`, {{ method: '{method}', body: {json} }})\n  assert.ok(seed{index}.status < 400, `seed {index}: ${{seed{index}.status}}`)\n"
+                ));
+                if let Some(capture) = seed["capture"].as_str() {
+                    let from = seed["from"].as_str().unwrap_or("id");
+                    body.push_str(&format!("  const {capture} = seed{index}.body.{from}\n"));
+                    captures.push(capture.to_string());
+                }
+            }
+        }
+        let request = js_interpolate(request, &captures);
+        body.push_str(&format!("  const res = await s.request(`{request}`)\n"));
+        let expect = &case["expect"];
+        if let Some(status) = expect.get("status").and_then(|value| value.as_u64()) {
+            body.push_str(&format!("  assert.equal(res.status, {status})\n"));
+        }
+        if let Some(length) = expect.get("length").and_then(|value| value.as_u64()) {
+            body.push_str(&format!("  assert.equal(res.body.length, {length})\n"));
+        }
+        if let Some(first) = expect.get("first").and_then(|value| value.as_object()) {
+            for (key, value) in first {
+                body.push_str(&format!(
+                    "  assert.equal(res.body[0].{key}, {})\n",
+                    js_json(value)
+                ));
+            }
+        }
+        if let Some(fields) = expect.get("body").and_then(|value| value.as_object()) {
+            for (key, value) in fields {
+                body.push_str(&format!(
+                    "  assert.equal(res.body.{key}, {})\n",
+                    js_json(value)
+                ));
+            }
+        }
+        body.push_str("})\n\n");
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(&output, body).map_err(|error| error.to_string())?;
+    let mut message = format!("witnessed {} case(s) in {}", cases.len(), output.display());
+    if !synthesized.is_empty() {
+        message.push_str(&format!("; synthesized {synthesized}"));
+    }
+    Ok(message)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -314,6 +511,7 @@ fn main() -> ExitCode {
              --infer-shape [--declare|--fix] <dir>: induce a Go call-site shape; [--shape=Lookup#0] pins it.\n\
              --ts-infer-shape <dir>: induce the TypeScript route/test shape.\n\
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
+             --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -341,6 +539,9 @@ fn main() -> ExitCode {
     let calls = args.iter().any(|arg| arg == "--calls");
     let ts_infer_shape = args.iter().any(|arg| arg == "--ts-infer-shape");
     let bindings = args.iter().any(|arg| arg == "--bindings");
+    let witness_spec = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-witness=").map(str::to_string));
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -362,6 +563,7 @@ fn main() -> ExitCode {
             && arg != "--ts-infer-shape"
             && arg != "--bindings"
             && !arg.starts_with("--shape=")
+            && !arg.starts_with("--ts-witness=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -1717,6 +1919,22 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(spec) = &witness_spec {
+        let spec_path = if Path::new(spec).is_absolute() {
+            PathBuf::from(spec)
+        } else {
+            root.join(spec)
+        };
+        match build_ts_witness(&root, &spec_path) {
+            Ok(message) => println!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }
