@@ -22,7 +22,7 @@ struct Prompt {
 }
 
 #[test]
-#[ignore = "known answer-selection regression: 45/46 (0.98); the canvas prompt ranks the p116 code block over the p196 prose answer. The gold is not fitted"]
+#[ignore = "known corpus page-marker/quote gap: 45/46; the gold's p196 `getContext` is read as p194 prose (`…canvas element’s context…`) and the API name is in a p116 code block. The definition code filters now keep the code row out; the page marker is the input, not a ranking failure. The gold is not fitted"]
 fn holdout_prompt_gold_answers_or_refuses() {
     let Some(wordnet_dir) = wordnet_dir() else {
         eprintln!("skip: WordNet not found");

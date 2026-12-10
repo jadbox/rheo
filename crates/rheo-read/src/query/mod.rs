@@ -1747,17 +1747,18 @@ fn about_term(
         return Ok(reply);
     }
     if let Some(document) = document {
-        let mut rows = passages_in_scope(document, term, scope);
+        let definition = asks_definition(question);
+        let mut rows = passages_in_scope(document, term, scope, definition);
         let mut matched = term.to_string();
         let mut windowed = false;
         if rows.is_empty() {
-            rows = passages_window_in_scope(document, term, scope);
+            rows = passages_window_in_scope(document, term, scope, definition);
             windowed = !rows.is_empty();
         }
         if rows.is_empty() {
             let lemma = wordnet.inflected_lemma(term);
             if lemma != term && !lemma.is_empty() {
-                rows = passages_in_scope(document, &lemma, scope);
+                rows = passages_in_scope(document, &lemma, scope, definition);
                 if !rows.is_empty() {
                     matched = lemma;
                 }
@@ -1786,7 +1787,7 @@ fn about_term(
     ))
 }
 
-fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
+fn passages_in_scope(document: &str, term: &str, scope: &Scope, definition: bool) -> Vec<Row> {
     let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
         return Vec::new();
@@ -1808,7 +1809,7 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
         }
         found
     });
-    rank_passages(term, found)
+    rank_passages(term, found, definition)
 }
 
 const PHRASE_WINDOW: usize = 12;
@@ -1816,7 +1817,12 @@ const PHRASE_WINDOW: usize = 12;
 /// A phrase the sentence carries in order but not contiguously: `branch of the
 /// universe` spans `branch of the evolution of the universe`. Every term token
 /// must appear in order within a 12-token window. The reply labels the match.
-fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
+fn passages_window_in_scope(
+    document: &str,
+    term: &str,
+    scope: &Scope,
+    definition: bool,
+) -> Vec<Row> {
     let terms: Vec<String> = fold_separators(&fold_apostrophes(term))
         .split_whitespace()
         .map(str::to_string)
@@ -1842,7 +1848,7 @@ fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Ro
         }
         found
     });
-    rank_passages(term, found)
+    rank_passages(term, found, definition)
 }
 
 fn passages_window(document: &str, term: &str) -> Vec<Row> {
@@ -1851,7 +1857,7 @@ fn passages_window(document: &str, term: &str) -> Vec<Row> {
         end: usize::MAX,
         label: "whole document".to_string(),
     };
-    passages_window_in_scope(document, term, &scope)
+    passages_window_in_scope(document, term, &scope, false)
 }
 
 fn window_match(sentence: &str, terms: &[String]) -> bool {
@@ -4671,7 +4677,7 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
         let tier = u8::from(subject_clause(lower, &needle));
         found.push((*page_number, sentence.clone(), words, tier));
     }
-    rank_passages(term, found)
+    rank_passages(term, found, true)
 }
 
 /// The prose of a passage: table rows and fenced code are not prose, so a
@@ -4850,15 +4856,26 @@ fn subject_clause(lower: &str, needle: &str) -> bool {
     VERBS.contains(&next)
 }
 
-fn rank_passages(label: &str, found: Vec<(usize, String, usize, u8)>) -> Vec<Row> {
+fn rank_passages(
+    label: &str,
+    found: Vec<(usize, String, usize, u8)>,
+    definition: bool,
+) -> Vec<Row> {
     // Two sentences per page, not one: a page may carry the defining bullet
     // and a longer usage sentence; keeping only the longest loses the
     // definition (audio p107). A sentence where the term is the subject of a
     // finite or relative clause outranks one where it is an object or a
     // modifier, so a short gold clause survives a long mention. Within a
     // tier the longer sentence wins, then the earlier page.
+    // A definition question asks for a statement about the term, not for a
+    // worked code example: a code-like sentence is data (rule 54) and is not
+    // an answer to `what is X?`. Measured: the canvas-context prompt ranked a
+    // `var canvas = … getContext('2d')` block over the prose that defines it.
     let mut best: BTreeMap<usize, Vec<(String, usize, u8)>> = BTreeMap::new();
     for (page, sentence, words, tier) in found {
+        if definition && crate::prose_filters::is_code_like(&sentence) {
+            continue;
+        }
         best.entry(page).or_default().push((sentence, words, tier));
     }
     let mut ranked: Vec<(usize, String, usize, u8)> = best
@@ -5272,6 +5289,7 @@ fn how_to(
                 hits.into_iter()
                     .map(|(page, text, words)| (page, text, words, 0))
                     .collect(),
+                false,
             );
             matched_term = quote.clone();
             break;
@@ -5287,6 +5305,7 @@ fn how_to(
                     hits.into_iter()
                         .map(|(page, text, words)| (page, text, words, 0))
                         .collect(),
+                    false,
                 );
                 matched_term = candidate.clone();
                 break;
@@ -5303,6 +5322,7 @@ fn how_to(
                     hits.into_iter()
                         .map(|(page, text, words)| (page, text, words, 0))
                         .collect(),
+                    false,
                 );
                 matched_term = candidate.clone();
                 break;
@@ -7335,6 +7355,11 @@ fn definition_candidate_pages(
 fn evidence_rows_from_known(view: &EntityView) -> Vec<Row> {
     view.mentions
         .iter()
+        // A definition answers with the prose that names the term; a code line
+        // is data (rule 54), not a definition's evidence. Measured: the
+        // canvas-context prompt cited a `var canvas = … getContext('2d')`
+        // block over the prose that defines it.
+        .filter(|(_, sentence)| !crate::prose_filters::is_code_like(sentence))
         .map(|(page, sentence)| Row {
             label: view.label.clone(),
             page: *page,
@@ -7356,6 +7381,9 @@ fn add_definition_candidate(
     let Some(candidate) = definition_candidate(&term, document, field) else {
         return verdict;
     };
+    if crate::prose_filters::is_code_like(&candidate.sentence) {
+        return verdict;
+    }
     match verdict {
         Verdict::Definition {
             term,
@@ -7518,9 +7546,9 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
     };
     let mut claims = requirement::fold_claims(graph, &definition)
         .into_iter()
-        .filter(|claim| keep(claim))
+        .filter(|claim| keep(claim) && !crate::prose_filters::is_code_like(&claim.sentence))
         .chain(requirement::fold_claims(graph, &dictionary))
-        .filter(|claim| keep(claim))
+        .filter(|claim| keep(claim) && !crate::prose_filters::is_code_like(&claim.sentence))
         .collect::<Vec<_>>();
     // Exact-subject definitions outrank head-containing ones, then page:
     // passage frequency alone put a property sentence over the definition.
@@ -7564,6 +7592,9 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         claims = requirement::fold_claims(graph, &definition)
             .into_iter()
             .filter(|claim| {
+                if crate::prose_filters::is_code_like(&claim.sentence) {
+                    return false;
+                }
                 let object = claim.object.trim().to_lowercase();
                 object
                     .strip_prefix("the ")
