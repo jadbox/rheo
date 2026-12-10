@@ -821,6 +821,18 @@ fn report(dir: &Path) -> Result<(), String> {
                     review.len()
                 );
             }
+            let candidates = rheo_host::docdrift::predicate_candidates(&graph);
+            if !candidates.is_empty() {
+                println!(
+                    "  predicate candidates {} · job label, condition-only exact uses, bool body (a Hypothesis)",
+                    candidates.len()
+                );
+                for (id, uses, condition) in candidates.iter().take(5) {
+                    println!(
+                        "    candidate {id} \u{b7} {uses} condition uses \u{b7} returns `true` when {condition}"
+                    );
+                }
+            }
             // The completeness law: every function row is classified. A gap is
             // printed, never hidden.
             if partition.total != graph.fn_operations() {

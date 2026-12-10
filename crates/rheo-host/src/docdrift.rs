@@ -3090,6 +3090,41 @@ pub fn usage_review(graph: &OperationGraph) -> Vec<(String, String)> {
     out
 }
 
+/// A job-label function whose exact callers are all conditions and whose body
+/// returns a predicate. The inferred intention is `returns true when <body>`;
+/// it is a **Hypothesis** with its citation set, never `judged`: the doc is
+/// silent, and a usage class is a witness, not an oracle.
+pub fn predicate_candidates(graph: &OperationGraph) -> Vec<(String, usize, String)> {
+    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut out = Vec::new();
+    for node in &graph.operations {
+        if node.contract.is_some() || node.name.is_empty() || node.callers.is_empty() {
+            continue;
+        }
+        if !node
+            .callers
+            .iter()
+            .all(|caller| usage_of(&caller.detail) == Usage::Condition)
+        {
+            continue;
+        }
+        let path = PathBuf::from(&node.file);
+        let source = texts
+            .entry(path.clone())
+            .or_insert_with(|| std::fs::read_to_string(&path).unwrap_or_default());
+        if let Some(contract) = rheo_reason::contract::derived_contract(source, &node.name)
+            && contract.kind == "predicate"
+        {
+            out.push((
+                node.id.clone(),
+                node.callers.len(),
+                contract.condition,
+            ));
+        }
+    }
+    out
+}
+
 /// The type of the nearest `impl` above a function definition. A free
 /// function has no owner (`""`).
 fn impl_owner(text: &str, name: &str) -> String {
@@ -4000,6 +4035,53 @@ mod tests {
         let review = usage_review(&graph);
         assert_eq!(review.len(), 1, "{review:?}");
         assert_eq!(review[0].1, "c.rs:30");
+    }
+
+    /// The first intention projection: a job-label function used only as a
+    /// condition with a bool body is a predicate candidate (a Hypothesis).
+    #[test]
+    fn a_predicate_candidate_needs_condition_uses_and_a_bool_body() {
+        let dir = std::env::temp_dir().join(format!("rheo-predicate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp");
+        let file = dir.join("lib.rs");
+        std::fs::write(
+            &file,
+            "/// Whether the value is ready.\npub fn is_ready(x: u32) -> bool {\n    x > 0\n}\n",
+        )
+        .unwrap();
+        let cite = |detail: &str, at: &str| ImpactCitation {
+            kind: "call",
+            cite: at.to_string(),
+            detail: detail.to_string(),
+        };
+        let graph = OperationGraph {
+            operations: vec![OperationNode {
+                id: "lib.rs::is_ready".to_string(),
+                file: file.display().to_string(),
+                name: "is_ready".to_string(),
+                callers: vec![
+                    cite("if is_ready(n) {", "a.rs:1"),
+                    cite("while is_ready(n) {", "b.rs:2"),
+                ],
+                ..Default::default()
+            }],
+        };
+        let candidates = predicate_candidates(&graph);
+        assert_eq!(candidates.len(), 1, "{candidates:?}");
+        assert!(candidates[0].2.contains("x > 0"), "{candidates:?}");
+        // A value use is not a predicate usage.
+        let value_graph = OperationGraph {
+            operations: vec![OperationNode {
+                id: "lib.rs::is_ready".to_string(),
+                file: file.display().to_string(),
+                name: "is_ready".to_string(),
+                callers: vec![cite("let ok = is_ready(n);", "a.rs:1")],
+                ..Default::default()
+            }],
+        };
+        assert!(predicate_candidates(&value_graph).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
