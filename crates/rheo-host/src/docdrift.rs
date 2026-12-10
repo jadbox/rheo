@@ -3049,6 +3049,47 @@ pub fn usage_of(line: &str) -> Usage {
     Usage::Other
 }
 
+/// The usage census over a graph's exact callers: how each call site consumes
+/// the returned value. This is the first witness of a function's intention,
+/// and the denominator is the exact caller count.
+pub fn usage_census(graph: &OperationGraph) -> BTreeMap<&'static str, usize> {
+    let mut counts = BTreeMap::new();
+    for node in &graph.operations {
+        for caller in &node.callers {
+            let key = match usage_of(&caller.detail) {
+                Usage::Condition => "condition",
+                Usage::Value => "value",
+                Usage::Discard => "discard",
+                Usage::Unwrap => "unwrap",
+                Usage::Other => "other",
+            };
+            *counts.entry(key).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// A bool-returning contract whose exact callers discard or unwrap the value.
+/// A review item, not a finding: a bool may be bound, and a discard may belong
+/// to a side-effecting call. Two citations: the operation and the call site.
+pub fn usage_review(graph: &OperationGraph) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for node in &graph.operations {
+        let Some(contract) = &node.contract else {
+            continue;
+        };
+        if contract.law != "condition" {
+            continue;
+        }
+        for caller in &node.callers {
+            if matches!(usage_of(&caller.detail), Usage::Discard | Usage::Unwrap) {
+                out.push((node.id.clone(), caller.cite.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// The type of the nearest `impl` above a function definition. A free
 /// function has no owner (`""`).
 fn impl_owner(text: &str, name: &str) -> String {
@@ -3924,6 +3965,41 @@ mod tests {
         assert_eq!(usage_of("is_state(kind);"), Usage::Discard);
         assert_eq!(usage_of("let x = is_state(kind).unwrap();"), Usage::Unwrap);
         assert_eq!(usage_of("is_state(kind)"), Usage::Other);
+    }
+
+    /// The usage census counts every exact caller by how it consumes the
+    /// value; a discarded bool contract is a two-citation review item.
+    #[test]
+    fn the_usage_census_and_review_read_exact_callers() {
+        let node = |detail: &str, cite: &str| ImpactCitation {
+            kind: "call",
+            cite: cite.to_string(),
+            detail: detail.to_string(),
+        };
+        let graph = OperationGraph {
+            operations: vec![OperationNode {
+                name: "is_state".to_string(),
+                contract: Some(OperationContract {
+                    verdict: "proved",
+                    doc: "doc:1".to_string(),
+                    body: "body:2".to_string(),
+                    law: "condition".to_string(),
+                }),
+                callers: vec![
+                    node("if catalog.is_state(kind) =>", "a.rs:10"),
+                    node("let ok = catalog.is_state(kind);", "b.rs:20"),
+                    node("catalog.is_state(kind);", "c.rs:30"),
+                ],
+                ..Default::default()
+            }],
+        };
+        let census = usage_census(&graph);
+        assert_eq!(census.get("condition"), Some(&1), "{census:?}");
+        assert_eq!(census.get("value"), Some(&1), "{census:?}");
+        assert_eq!(census.get("discard"), Some(&1), "{census:?}");
+        let review = usage_review(&graph);
+        assert_eq!(review.len(), 1, "{review:?}");
+        assert_eq!(review[0].1, "c.rs:30");
     }
 
     #[test]

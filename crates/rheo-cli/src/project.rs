@@ -802,6 +802,25 @@ fn report(dir: &Path) -> Result<(), String> {
                 .collect::<Vec<_>>()
                 .join(" · ");
             println!("  partition {counts} · {} rows", partition.total);
+            // The first intention witness: how exact call sites consume a
+            // returned value. The denominator is the exact caller count.
+            let usage = rheo_host::docdrift::usage_census(&graph);
+            let total_uses: usize = usage.values().sum();
+            println!(
+                "  intention usages {total_uses} · condition {} · value {} · discard {} · unwrap {} · other {}",
+                usage.get("condition").copied().unwrap_or(0),
+                usage.get("value").copied().unwrap_or(0),
+                usage.get("discard").copied().unwrap_or(0),
+                usage.get("unwrap").copied().unwrap_or(0),
+                usage.get("other").copied().unwrap_or(0),
+            );
+            let review = rheo_host::docdrift::usage_review(&graph);
+            if !review.is_empty() {
+                println!(
+                    "  intention review {} · a bool contract discarded at a call site",
+                    review.len()
+                );
+            }
             // The completeness law: every function row is classified. A gap is
             // printed, never hidden.
             if partition.total != graph.fn_operations() {

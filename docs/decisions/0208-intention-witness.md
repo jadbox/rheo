@@ -44,6 +44,30 @@ stemming, or a model.
    be stored); the conflict is a **review item** with both citations, promoted
    to a finding only when an authoritative witness agrees with one side.
 
+## The telos is per scope
+
+An intention is not one verdict for the tree. Each scope carries its own telos,
+its own witnesses, and its own oracle; healing at the wrong scope is how a
+"fix" breaks the whole.
+
+| scope | telos | witnesses | oracle |
+|---|---|---|---|
+| function | purpose / contract | exact usage, body kind, covering test, doc, name | the covering test |
+| file | module purpose and exports | file-top doc, public surface, guide anchor | the file's tests and the guide's claim |
+| program | architecture invariants | manifests, guide, crate graph | the invariant (no-link, CPU-only, membership, test-required) |
+
+A deviation is a two-citation finding at **its** scope. A repair is admitted
+only by that scope's oracle: a function's test cannot justify a program
+invariant change, and a program invariant cannot justify changing a function's
+behaviour. The function ledger (the partition) and the file/program findings
+(the architecture pack) are the same law at different scopes.
+
+The first projection lands with this note: the partition prints the **usage
+census** (condition/value/discard/unwrap over exact callers) and a
+**review** list of bool contracts discarded at a call site. A review item is
+not a finding; it is an intention that disagrees with one witness and needs the
+scope's oracle.
+
 ## Falsifiers
 
 - A usage class inferred from a name match instead of the exact reference is
