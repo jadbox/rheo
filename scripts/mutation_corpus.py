@@ -254,6 +254,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test class_idempotent_witness",
         "repair",
     ),
+    (
+        "d01",
+        "crates/rheo-reason/src/synthesis.rs",
+        "pub fn saves_checks(&self) -> bool {\n        self.optimized_checks < self.original_checks\n    }",
+        "pub fn saves_checks(&self) -> bool {\n        self.optimized_checks <= self.original_checks\n    }",
+        "cargo test -q -p rheo-reason --test saves_checks_witness",
+        "repair",
+    ),
 
 ]
 

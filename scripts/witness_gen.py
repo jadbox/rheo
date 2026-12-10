@@ -113,6 +113,13 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     arms = re.findall(r"Compare::(\w+) => (\w+) (<=|>=|<|>|==) (\w+)", body)
     if arms:
         return "enum_compare", {"arms": arms}
+    found = re.search(r"self\.(\w+) (<=|>=|<|>|==|!=) self\.(\w+)", body)
+    if found:
+        return "field_compare", {
+            "left": found.group(1),
+            "op": found.group(2),
+            "right": found.group(3),
+        }
     found = re.search(r"self == Self::(\w+)", body)
     if found:
         consts = re.findall(r"pub const (\w+): Self", source)
@@ -314,6 +321,34 @@ def emit_self_eq(fn_name: str, const_name: str, consts: list) -> str:
     )
 
 
+def emit_field_compare(fn_name: str, left: str, op: str, right: str, construct: str) -> str:
+    grid = [(0, 0), (1, 0), (0, 1), (2, 1), (1, 2), (5, 5)]
+    fn = OPS[op] if op in OPS else (lambda a, b: a == b)
+    rows = []
+    for lv, rv in grid:
+        want = fn(lv, rv)
+        rows.append(f"        ({lv}, {rv}, {str(want).lower()}),")
+    make = construct.replace("__LEFT__", "left").replace("__RIGHT__", "right")
+    return (
+        HEADER
+        + f"//! Generated field-compare witness for `{fn_name}`: `self.{left}`\n"
+        + f"//! {op} `self.{right}` at, above, and below equality.\n\n"
+        + "use rheo_reason::core_ir::CoreIR;\n"
+        + "use rheo_reason::synthesis::Certificate;\n"
+        + "use rheo_reason::table::Decision;\n"
+        + "use std::collections::BTreeMap;\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_grid() {{\n"
+        + f"    let make = |left: usize, right: usize| {make};\n"
+        + "    for (left, right, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!(make(left, right).{fn_name}(), want, "{{left}} {{right}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -389,11 +424,20 @@ TARGETS = [
         None,
         "crates/rheo-reason/tests/class_idempotent_witness.rs",
     ),
+    (
+        "crates/rheo-reason/src/synthesis.rs",
+        "saves_checks",
+        None,
+        "crates/rheo-reason/tests/saves_checks_witness.rs",
+        "Certificate {\n            conditions: vec![],\n            classes: vec![],\n            original_checks: __RIGHT__,\n            optimized_checks: __LEFT__,\n            max_checks: 0,\n            decision: Decision::Ordered {\n                order: vec![],\n                branches: BTreeMap::new(),\n                default: String::new(),\n            },\n            core: CoreIR::lit(\"x\"),\n        }",
+    ),
 ]
 
 
 def main() -> None:
-    for source_path, fn_name, call, out_path in TARGETS:
+    for target in TARGETS:
+        source_path, fn_name, call, out_path = target[:4]
+        construct = target[4] if len(target) > 4 else None
         source = Path(source_path).read_text()
         shape, params = classify(source, fn_name)
         if shape == "char":
@@ -408,6 +452,10 @@ def main() -> None:
             text = emit_enum_compare(fn_name, call, params["arms"])
         elif shape == "self_eq":
             text = emit_self_eq(fn_name, params["const"], params["consts"])
+        elif shape == "field_compare":
+            text = emit_field_compare(
+                fn_name, params["left"], params["op"], params["right"], construct
+            )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above

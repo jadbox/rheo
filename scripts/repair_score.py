@@ -54,6 +54,7 @@ FUNCTIONS = {
     "b05": "holds",
     "c01": "is_pure",
     "c02": "is_idempotent",
+    "d01": "saves_checks",
 }
 
 

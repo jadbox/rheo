@@ -6,6 +6,7 @@ b04	refused	refused: NoCandidate { tried: 1 }	false
 b05	repaired-exact	repaired: >=->> after 10 run(s) of 11 candidates	true
 c01	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
 c02	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
+d01	repaired-exact	repaired: <=->< after 1 run(s) of 2 candidates	true
 g01	repaired-exact	repaired: <-><= after 2 run(s) of 4 candidates	true
 g02	refused	refused: NoCandidate { tried: 1 }	false
 g03	refused	refused: NoCandidate { tried: 1 }	false
