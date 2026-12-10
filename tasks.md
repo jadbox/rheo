@@ -216,6 +216,18 @@ into **2 restatements + 5 caller-less**. The exact usage census stays **390**, a
 `72 / 7 / 37 / 0 / 11 / 1,871 / 1,998`. The next coverage step requires authored contracts or a
 product, not another test.
 
+**External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
+refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
+harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
+`-> bool\nwhere …` made the `where` clause the return type; `declared_return_type` now collapses
+whitespace before splitting, test `a_multiline_where_does_not_make_a_bool_return_a_finding`).
+Named gaps: `bevy_ecs::linked_cloning` is a duplicate name (accessor `-> bool` and builder `-> &mut
+Self`); the checker's last-definition wins checks the doc against the wrong body, so an ambiguous
+name must be refused or resolved by the locator's fn cite/owner. `rug::modulo` documents a panic
+that lives in the FFI/GMP callee; an external call is `Unknown`, not a finding. The true external
+class remains `regex-automata`'s two false `# Panics` (repaired). The 71 pairs are a review queue,
+not 71 bugs.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase

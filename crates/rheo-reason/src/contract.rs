@@ -3504,8 +3504,17 @@ fn declared_return_type(source: &str, name: &str) -> Option<String> {
         return Some("()".to_string());
     };
     let ret = after[arrow + 2..].trim();
-    let ret = ret.split(" where ").next().unwrap_or(ret).trim();
-    Some(ret.split_whitespace().collect::<Vec<_>>().join(" "))
+    // Collapse first: a multi-line `-> bool\nwhere …` puts a newline before
+    // `where`, so a pre-collapse split misses it and reads the clause as the
+    // return type (measured on nalgebra's `try_inverse_mut`).
+    let ret = ret.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(
+        ret.split(" where ")
+            .next()
+            .unwrap_or(&ret)
+            .trim()
+            .to_string(),
+    )
 }
 
 /// Whether a return type carries a boolean value: `bool`, `Result<bool, E>`,
@@ -8658,6 +8667,22 @@ mod tests {
         let doc = "Returns true when [`Look::Start`] is satisfied `at` the given position in `haystack`.";
         let verdict = super::check_in_file_with_pack(doc, source, "is_start", "t", None);
         assert!(matches!(verdict, super::Verdict::Refused(_)), "{verdict:?}");
+    }
+
+    /// A multi-line `where` clause is not part of the return type; a bool
+    /// function with a boolean sentence must not be a return-type finding.
+    #[test]
+    fn a_multiline_where_does_not_make_a_bool_return_a_finding() {
+        let source =
+            "pub fn ok(x: i32) -> bool\nwhere i32: Copy {\n    x > 0\n}\n";
+        let doc = "Returns `true` when `x > 0`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, source, "ok", "t", None),
+            super::Verdict::Violated {
+                law: "return-type",
+                ..
+            }
+        ));
     }
 
     /// A boolean sentence on a non-boolean return is a two-citation finding:
