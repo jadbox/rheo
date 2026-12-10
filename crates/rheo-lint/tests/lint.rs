@@ -55,3 +55,34 @@ fn a_test_fixture_is_not_a_production_finding() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("key `testvalue`"), "{out}");
 }
+
+#[test]
+fn a_non_hidden_command_without_a_witness_is_an_organ_gap() {
+    let (code, out, _) = run(&["--organs", "tests/fixtures/organs"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unwitnessed-command"), "{out}");
+    assert!(out.contains("configCmd"), "{out}");
+    assert!(!out.contains("rootCmd"), "{out}");
+    assert!(!out.contains("manCmd"), "{out}");
+}
+
+#[test]
+fn repair_writes_a_witness_from_the_file_effect() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-repair-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let source = std::fs::read_to_string("tests/fixtures/repair/main.go").expect("fixture");
+    std::fs::write(dir.join("main.go"), source).expect("fixture copy");
+    let (code, _, err) = run(&["--organs", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let witness = std::fs::read_to_string(dir.join("witness_configCmd_test.go")).expect("witness");
+    assert!(witness.contains("func TestConfigWitness"), "{witness}");
+    assert!(witness.contains("ensureConfigFile()"), "{witness}");
+    assert!(
+        witness.contains("string(data) != defaultConfig"),
+        "{witness}"
+    );
+    let (code, out, _) = run(&["--organs", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

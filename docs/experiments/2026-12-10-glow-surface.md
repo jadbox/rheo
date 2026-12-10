@@ -138,6 +138,54 @@ The next laws are `read-without-declaration` (a `Get*` key with no default,
 flag, or binding), a dead flag (a defined option no effect reads), and route
 bindings (`HandleFunc("/path", handler)` against the handler table).
 
+## Third stage: the organ schema and the generated witness
+
+On a fresh clone (`glow-autonomy`), `rheo-lint --organs` extracts every
+`cobra.Command` and its **local** effects, infers the package's organ law — a
+non-hidden command needs a witness — and exempts `man` (`Hidden: true`). It
+reports the one gap:
+
+```
+config_cmd.go:32: unwitnessed-command: configCmd ("config") has no test
+```
+
+`--repair` then reads the command's local effect (`ensureConfigFile`), finds the
+file-create shape (`os.Create(configFile)` + `WriteString(defaultConfig)`), reads
+the extension contract from the body (`.yml`/`.yaml`), and writes
+`witness_configCmd_test.go`:
+
+```go
+func TestConfigWitness(t *testing.T) {
+    old := configFile
+    configFile = filepath.Join(t.TempDir(), "witness.yml")
+    defer func() { configFile = old }()
+    if err := ensureConfigFile(); err != nil { t.Fatal(err) }
+    data, err := os.ReadFile(configFile)
+    if err != nil { t.Fatal(err) }
+    if string(data) != defaultConfig { t.Fatalf("witness: %q", string(data)) }
+}
+```
+
+Measured on the fresh clone:
+
+```
+rheo-lint --organs --repair   repaired configCmd: TestConfigWitness
+go test -run TestConfigWitness .   ok
+mutant f.WriteString("")           FAIL (witness: "")
+restore                            ok
+go test ./...                      ok
+rheo-lint --organs                 exit 0
+```
+
+This is the morphogenic step: the whole's form (every non-hidden command has a
+witness) is inferred from the organ table, and the missing part is synthesized
+from the effect's own terms, not a hand-written test. The organ is the command
+**and** its effect; the witness is the organ's immune system.
+
+Boundaries: the template covers one effect shape (file create); the package
+clause is hard-coded to `main` (the next adapter reads it); `--repair` writes but
+does not spawn `go test` (the covering-scope run is the next gate).
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

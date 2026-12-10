@@ -619,6 +619,7 @@ dependencies = [
 name = "rheo-lint"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "rheo-code",
  "serde_json",
 ]

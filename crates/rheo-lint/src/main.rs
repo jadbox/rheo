@@ -34,8 +34,10 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
+             unwitnessed-command (--organs): a non-hidden command with no test.\n\
+             --repair writes a witness test for the command's file effect.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
         return ExitCode::SUCCESS;
@@ -43,13 +45,23 @@ fn main() -> ExitCode {
     let json = args.iter().any(|arg| arg == "--json");
     let fix = args.iter().any(|arg| arg == "--fix");
     let tests = args.iter().any(|arg| arg == "--tests");
-    args.retain(|arg| arg != "--json" && arg != "--fix" && arg != "--tests");
+    let organs = args.iter().any(|arg| arg == "--organs");
+    let repair = args.iter().any(|arg| arg == "--repair");
+    args.retain(|arg| {
+        arg != "--json"
+            && arg != "--fix"
+            && arg != "--tests"
+            && arg != "--organs"
+            && arg != "--repair"
+    });
     let Some(root) = args.first().map(PathBuf::from) else {
-        eprintln!("usage: rheo-lint [--json] [--fix] <dir>");
+        eprintln!("usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] <dir>");
         return ExitCode::from(2);
     };
-    let mut files = Vec::new();
-    walk(&root, &mut files);
+    let mut all_files = Vec::new();
+    walk(&root, &mut all_files);
+    all_files.sort();
+    let mut files = all_files.clone();
     if !tests {
         // A test may bind a deliberately undefined flag to exercise the
         // library's error path. That is a fixture, not a production promise.
@@ -61,6 +73,134 @@ fn main() -> ExitCode {
         });
     }
     files.sort();
+
+    if organs {
+        let mut commands: BTreeMap<PathBuf, Vec<rheo_code::surface::GoCommand>> = BTreeMap::new();
+        let mut tests_by_dir: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        let mut local: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
+        let function =
+            regex::Regex::new(r"(?m)^func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+                .expect("go function regex");
+        for file in &all_files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.ends_with("_test.go") {
+                tests_by_dir.entry(dir).or_default().push(text);
+            } else {
+                for capture in function.captures_iter(&text) {
+                    local
+                        .entry(capture[1].to_string())
+                        .or_insert_with(|| (file.clone(), text.clone()));
+                }
+                commands
+                    .entry(dir)
+                    .or_default()
+                    .extend(rheo_code::surface::go_commands(
+                        &file.display().to_string(),
+                        &text,
+                    ));
+            }
+        }
+        // Only a local effect is a witness key; a standard-library call a test
+        // happens to name (`Sprintf`, `Println`) is not the organ's effect.
+        for organs_in_dir in commands.values_mut() {
+            for command in organs_in_dir.iter_mut() {
+                command.effects.retain(|effect| local.contains_key(effect));
+            }
+        }
+        let mut gaps = Vec::new();
+        let empty: Vec<String> = Vec::new();
+        for (dir, organs_in_dir) in &commands {
+            let witnesses = tests_by_dir.get(dir).unwrap_or(&empty);
+            gaps.extend(rheo_code::surface::unwitnessed_commands(
+                organs_in_dir,
+                witnesses,
+            ));
+        }
+        gaps.sort_by(|a, b| a.cite.cmp(&b.cite));
+        if repair && !gaps.is_empty() {
+            let create =
+                regex::Regex::new(r"os\.(?:Create|OpenFile)\(\s*([A-Za-z_][A-Za-z0-9_.]*)")
+                    .expect("file create regex");
+            let write = regex::Regex::new(r"WriteString\(\s*([A-Za-z_][A-Za-z0-9_.]*)")
+                .expect("write regex");
+            let mut written = 0usize;
+            for gap in &gaps {
+                let effect = gap.effects.iter().find_map(|effect| {
+                    local.get(effect).and_then(|(file, text)| {
+                        rheo_code::surface::go_function_body(text, effect)
+                            .map(|body| (effect.clone(), file.clone(), body))
+                    })
+                });
+                let Some((effect, file, body)) = effect else {
+                    eprintln!("refused {}: no local effect", gap.var);
+                    continue;
+                };
+                let (Some(path), Some(content)) = (create.captures(&body), write.captures(&body))
+                else {
+                    eprintln!("refused {}: no file-create effect", gap.var);
+                    continue;
+                };
+                let path = path[1].to_string();
+                let content = content[1].to_string();
+                // A config file's extension is part of its contract; the
+                // effect body states it. Use it in the witness path.
+                let name = if body.contains("\".yml\"") || body.contains("\".yaml\"") {
+                    "witness.yml"
+                } else {
+                    "witness"
+                };
+                let base = gap.var.trim_end_matches("Cmd");
+                let mut chars = base.chars();
+                let test = match chars.next() {
+                    Some(first) => format!("Test{}{}Witness", first.to_uppercase(), chars.as_str()),
+                    None => "TestWitness".to_string(),
+                };
+                let target = file
+                    .parent()
+                    .unwrap_or(Path::new("."))
+                    .join(format!("witness_{}_test.go", gap.var));
+                let source = format!(
+                    "package main\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n// Generated witness: the command's effect creates the file with its default content.\nfunc {test}(t *testing.T) {{\n\told := {path}\n\t{path} = filepath.Join(t.TempDir(), \"{name}\")\n\tdefer func() {{ {path} = old }}()\n\tif err := {effect}(); err != nil {{\n\t\tt.Fatal(err)\n\t}}\n\tdata, err := os.ReadFile({path})\n\tif err != nil {{\n\t\tt.Fatal(err)\n\t}}\n\tif string(data) != {content} {{\n\t\tt.Fatalf(\"witness: %q\", string(data))\n\t}}\n}}\n"
+                );
+                if std::fs::write(&target, source).is_ok() {
+                    written += 1;
+                    eprintln!("repaired {}: {test} in {}", gap.var, target.display());
+                }
+            }
+            eprintln!("{written} witness(es) written");
+            return ExitCode::SUCCESS;
+        }
+        if json {
+            let rows: Vec<serde_json::Value> = gaps
+                .iter()
+                .map(|g| {
+                    serde_json::json!({
+                        "cite": g.cite,
+                        "law": "unwitnessed-command",
+                        "command": g.var,
+                        "use": g.use_name,
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::json!({ "findings": rows }));
+        } else {
+            for gap in &gaps {
+                println!(
+                    "{}: unwitnessed-command: {} (\"{}\") has no test",
+                    gap.cite, gap.var, gap.use_name
+                );
+            }
+        }
+        return if gaps.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
 
     // Declarations are package-scoped: a flag defined in one file answers a
     // binding in another file of the same directory.

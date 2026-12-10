@@ -171,6 +171,133 @@ pub fn go_flag_names(source: &str) -> BTreeSet<String> {
     names
 }
 
+/// A Go command organ: a `cobra.Command` with a name, a visibility, and a
+/// citation. The command is a part of the program's surface; its witness is a
+/// test that exercises it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoCommand {
+    pub var: String,
+    pub use_name: String,
+    pub hidden: bool,
+    /// The calls in the command's body. A test that names the command or one
+    /// of its local effects witnesses the organ.
+    pub effects: Vec<String>,
+    pub cite: String,
+}
+
+/// Whether `needle` occurs as a whole identifier in `text`.
+fn mentions(text: &str, needle: &str) -> bool {
+    let mut from = 0;
+    while let Some(at) = text[from..].find(needle) {
+        let at = from + at;
+        let before = text[..at].chars().next_back();
+        let after = text[at + needle.len()..].chars().next();
+        let boundary = |ch: Option<char>| !ch.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if boundary(before) && boundary(after) {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
+}
+
+/// Go: `var <name> = &cobra.Command{ Use: "...", Hidden: ... }`.
+pub fn go_commands(path: &str, source: &str) -> Vec<GoCommand> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(found) = source[from..].find("= &cobra.Command{") {
+        let at = from + found;
+        // The declaration starts at `var ` on the same line.
+        let line_start = source[..at].rfind('\n').map(|n| n + 1).unwrap_or(0);
+        let head = &source[line_start..at];
+        let var = head
+            .trim_start()
+            .strip_prefix("var ")
+            .map(|rest| rest.trim().to_string())
+            .filter(|name| !name.is_empty());
+        let open = at + "= &cobra.Command".len();
+        let Some(close) = rheo_reason::code_source::matching_brace(source, open) else {
+            break;
+        };
+        let block = &source[open..=close];
+        let use_name = regex::Regex::new(r#"Use:\s*"([^"]+)""#)
+            .ok()
+            .and_then(|re| re.captures(block))
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
+        let hidden = block.contains("Hidden:                true")
+            || block.contains("Hidden:  true")
+            || block.contains("Hidden: true")
+            || regex::Regex::new(r"Hidden:\s*true")
+                .ok()
+                .is_some_and(|re| re.is_match(block));
+        if let Some(var) = var {
+            let mut effects = Vec::new();
+            if let Ok(call) = regex::Regex::new(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(") {
+                for captures in call.captures_iter(block) {
+                    let name = captures[1].to_string();
+                    if matches!(
+                        name.as_str(),
+                        "if" | "for"
+                            | "func"
+                            | "return"
+                            | "switch"
+                            | "select"
+                            | "go"
+                            | "defer"
+                            | "make"
+                            | "new"
+                            | "len"
+                            | "append"
+                            | "cap"
+                            | "copy"
+                            | "delete"
+                    ) {
+                        continue;
+                    }
+                    if !effects.contains(&name) {
+                        effects.push(name);
+                    }
+                }
+            }
+            out.push(GoCommand {
+                var,
+                use_name,
+                hidden,
+                effects,
+                cite: format!("{path}:{}", source[..line_start].matches('\n').count() + 1),
+            });
+        }
+        from = close + 1;
+    }
+    out
+}
+
+/// Go: the body of the local function `name`, braces excluded.
+pub fn go_function_body(source: &str, name: &str) -> Option<String> {
+    let needle = format!("func {name}(");
+    let at = source.find(&needle)?;
+    let open = source[at..].find('{')? + at;
+    let close = rheo_reason::code_source::matching_brace(source, open)?;
+    Some(source[open + 1..close].to_string())
+}
+
+/// Every non-hidden command must be named by a test in its package. A hidden
+/// command is a maintained refusal, not an organ that needs a witness.
+pub fn unwitnessed_commands(commands: &[GoCommand], tests: &[String]) -> Vec<GoCommand> {
+    commands
+        .iter()
+        .filter(|command| {
+            !command.hidden
+                && !tests.iter().any(|test| {
+                    mentions(test, &command.var)
+                        || command.effects.iter().any(|effect| mentions(test, effect))
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 /// The CLI's declared verbs: a usage line `rheo <verb> ...`. A quoted prompt,
 /// a `<placeholder>`, or a leading flag is the simple form, not a verb.
 pub fn cli_promises(path: &str, source: &str) -> Vec<Promise> {
@@ -347,6 +474,48 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
                 .iter()
                 .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old"))
         );
+    }
+
+    #[test]
+    fn a_command_without_a_witness_is_a_gap() {
+        let source = r#"
+var rootCmd = &cobra.Command{
+    Use: "app",
+}
+var configCmd = &cobra.Command{
+    Use: "config",
+}
+var manCmd = &cobra.Command{
+    Use: "man",
+    Hidden: true,
+}
+"#;
+        let commands = go_commands("main.go", source);
+        assert_eq!(commands.len(), 3);
+        assert!(commands.iter().any(|c| c.var == "configCmd" && !c.hidden));
+        assert!(commands.iter().any(|c| c.var == "manCmd" && c.hidden));
+        let tests = vec!["func TestRoot(t *testing.T) { rootCmd.ParseFlags(nil) }".to_string()];
+        let gaps = unwitnessed_commands(&commands, &tests);
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].var, "configCmd");
+        assert_eq!(gaps[0].cite, "main.go:5");
+    }
+
+    #[test]
+    fn a_command_effect_is_a_witness() {
+        let source = r#"
+var configCmd = &cobra.Command{
+    Use: "config",
+    RunE: func(*cobra.Command, []string) error {
+        return ensureConfigFile()
+    },
+}
+"#;
+        let commands = go_commands("main.go", source);
+        assert_eq!(commands.len(), 1);
+        assert!(commands[0].effects.iter().any(|e| e == "ensureConfigFile"));
+        let tests = vec!["func TestConfig(t *testing.T) { ensureConfigFile() }".to_string()];
+        assert!(unwitnessed_commands(&commands, &tests).is_empty());
     }
 
     #[test]

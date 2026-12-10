@@ -267,6 +267,17 @@ Real runs: `glow` original **1 finding** (`debug`) -> fixed **0**; Go module cac
 projection: fast, citation-first, autofixing, 0 false positives on the scanned corpora. Next laws:
 `read-without-declaration`, dead flag, route binding.
 
+**The organ schema and the generated witness (`part-98`).** `rheo-lint --organs` extracts
+every `cobra.Command` and its **local** effects, infers that every non-hidden command needs a
+witness (the hidden `man` is exempt), and finds `configCmd` on a fresh `glow` clone. `--repair`
+reads the command's effect (`ensureConfigFile`), the file-create shape (`os.Create(configFile)`,
+`WriteString(defaultConfig)`), and the `.yml` extension from the body, then writes
+`witness_configCmd_test.go`. The generated witness is green; a mutant (`WriteString("")`) fails it;
+restore green; the full `go test ./...` suite is green; the re-scan is 0. This is the morphogenic
+step — the whole's form synthesizes the missing organ part from the effect's own terms — not a
+linter rule. Boundaries: one effect template (file create), the package clause is `main`, and the
+covering-scope run is the next gate.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
