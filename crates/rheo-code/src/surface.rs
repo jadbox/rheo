@@ -93,6 +93,39 @@ pub struct KeyBinding {
     pub cite: String,
 }
 
+/// A `viper.BindPFlag` relation: a config key bound to one command's flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagBinding {
+    pub key: String,
+    pub flag: String,
+    pub command: String,
+    pub cite: String,
+}
+
+/// The viper key/flag bindings in one source, with the command that owns the
+/// flag. Two commands binding one key is a conflict: only the last binding
+/// wins, so the first command reads the other command's flag.
+pub fn viper_flag_bindings(path: &str, source: &str) -> Vec<FlagBinding> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(
+            r#"viper\.BindPFlag\(\s*"([^"]+)"\s*,\s*([A-Za-z_]\w*)\.Flags\(\)\.Lookup\(\s*"([^"]+)"\s*\)"#,
+        )
+        .expect("viper flag binding regex")
+    });
+    re.captures_iter(source)
+        .map(|captures| {
+            let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+            FlagBinding {
+                key: captures[1].to_string(),
+                command: captures[2].to_string(),
+                flag: captures[3].to_string(),
+                cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+            }
+        })
+        .collect()
+}
+
 /// A binding whose target is never declared: a wire that goes nowhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InertBinding {
@@ -266,13 +299,13 @@ pub fn go_routes(path: &str, source: &str) -> Vec<GoRoute> {
             "HandleFunc" | "Handle" => "ANY".to_string(),
             other => other.to_ascii_uppercase(),
         };
-        if let Some((candidate, rest)) = pattern.split_once(' ') {
-            if matches!(
+        if let Some((candidate, rest)) = pattern.split_once(' ')
+            && matches!(
                 candidate,
                 "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "HEAD"
-            ) {
-                pattern = rest.to_string();
-            }
+            )
+        {
+            pattern = rest.to_string();
         }
         let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
         let (receiver, receiver_type, router_method) = receiver_before(source, at);
@@ -371,7 +404,40 @@ fn matching_paren(source: &str, open: usize) -> Option<usize> {
 
 /// Go call sites with their literal and address shape. A receiver is the text
 /// between the line start and the call name (`rootCmd.Flags().`).
+/// File-level string constants and single-assignment variables. A flag name
+/// is often a named constant (`const flagName = "attach"`); resolving it to
+/// its literal is the same law as an inline literal, so the shape induction
+/// never sees the spelling. A name assigned more than once is ambiguous and
+/// is not resolved.
+fn go_string_consts(source: &str) -> BTreeMap<String, String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r#"(?m)^\s*(?:(?:const|var)\s+)?([A-Za-z_]\w*)\s*(?::=|=)\s*"([^"]*)"\s*$"#)
+            .expect("go const regex")
+    });
+    let mut found: BTreeMap<String, String> = BTreeMap::new();
+    let mut ambiguous: BTreeSet<String> = BTreeSet::new();
+    for captures in re.captures_iter(source) {
+        let name = captures[1].to_string();
+        let value = captures[2].to_string();
+        match found.get(&name) {
+            Some(previous) if previous != &value => {
+                ambiguous.insert(name);
+            }
+            None => {
+                found.insert(name, value);
+            }
+            _ => {}
+        }
+    }
+    for name in ambiguous {
+        found.remove(&name);
+    }
+    found
+}
+
 pub fn go_call_sites(path: &str, source: &str) -> Vec<CallSite> {
+    let consts = go_string_consts(source);
     let mut out = Vec::new();
     for (open, _) in source.match_indices('(') {
         let mut start = open;
@@ -459,7 +525,13 @@ pub fn go_call_sites(path: &str, source: &str) -> Vec<CallSite> {
         let literal = args
             .iter()
             .enumerate()
-            .find_map(|(index, arg)| first_string(arg).map(|value| (index, value)));
+            .find_map(|(index, arg)| match first_string(arg) {
+                Some(value) => Some((index, value)),
+                None => {
+                    let bare = arg.trim();
+                    consts.get(bare).map(|value| (index, value.clone()))
+                }
+            });
         let address = args.iter().any(|arg| arg.trim_start().starts_with('&'));
         let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
         let receiver = source[line_start..start].trim().to_string();
@@ -498,6 +570,16 @@ pub struct TsRoute {
     /// The literal paths a filesystem effect reads or writes.
     pub fs_paths: Vec<String>,
     pub cite: String,
+}
+
+fn fs_path_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:readFileSync|writeFileSync|readFile|writeFile|existsSync)\(\s*['"]([^'"]+)['"]"#,
+        )
+        .expect("fs path regex")
+    })
 }
 
 /// TypeScript routes in one source: `const app = new Hono()`, `app.get(...)`,
@@ -598,14 +680,10 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             None
         };
         let fs_paths = if refuse.as_deref() == Some("filesystem") {
-            Regex::new(r#"(?:readFileSync|writeFileSync|readFile|writeFile|existsSync)\(\s*['"]([^'"]+)['"]"#)
-                .ok()
-                .map(|re| {
-                    re.captures_iter(window)
-                        .map(|captures| captures[1].to_string())
-                        .collect()
-                })
-                .unwrap_or_default()
+            fs_path_re()
+                .captures_iter(window)
+                .map(|captures| captures[1].to_string())
+                .collect()
         } else {
             Vec::new()
         };
@@ -630,9 +708,9 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
         } else if window.contains("Not Implemented")
             || window.contains("not implemented")
             || window.contains("TODO")
-            || Regex::new(r"\b501\b")
-                .ok()
-                .is_some_and(|re| re.is_match(window))
+            || window
+                .split(|ch: char| !ch.is_ascii_digit())
+                .any(|token| token == "501")
         {
             "stub".to_string()
         } else if let Some(captures) = status_re.captures(window) {
@@ -1360,6 +1438,60 @@ func init() {
         assert_eq!(inert[0].key, "debug");
         assert_eq!(inert[0].target, "debug");
         assert_eq!(inert[0].cite, "main.go:5");
+    }
+
+    #[test]
+    fn a_viper_binding_names_the_commands_flag() {
+        let source = r#"viper.BindPFlag("token", analyzeOrgCmd.Flags().Lookup("token"))"#;
+        let bindings = viper_flag_bindings("cmd/analyzeRepo.go", source);
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].key, "token");
+        assert_eq!(bindings[0].command, "analyzeOrgCmd");
+        assert_eq!(bindings[0].flag, "token");
+    }
+
+    #[test]
+    fn a_const_flag_name_is_resolved_to_its_literal() {
+        let source = r#"
+package main
+
+const flagName = "attach"
+
+func AddFlag(f *Flag) {
+    f.Flags().StringArrayVar(&f.values, flagName, nil, "attach")
+    f.flag = f.Flags().Lookup(flagName)
+}
+"#;
+        let sites = go_call_sites("flags.go", source);
+        let lookup = sites
+            .iter()
+            .find(|site| site.name == "Lookup")
+            .expect("lookup");
+        assert_eq!(lookup.literal, Some((0, "attach".to_string())));
+        let define = sites
+            .iter()
+            .find(|site| site.name == "StringArrayVar")
+            .expect("definition");
+        assert_eq!(define.literal, Some((1, "attach".to_string())));
+    }
+
+    #[test]
+    fn a_reassigned_name_is_ambiguous_and_not_resolved() {
+        let source = r#"
+package main
+
+func f() {
+    name := "one"
+    name = "two"
+    _ = flags.Lookup(name)
+}
+"#;
+        let sites = go_call_sites("main.go", source);
+        let lookup = sites
+            .iter()
+            .find(|site| site.name == "Lookup")
+            .expect("lookup");
+        assert_eq!(lookup.literal, None);
     }
 
     #[test]

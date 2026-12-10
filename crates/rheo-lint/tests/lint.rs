@@ -307,6 +307,39 @@ fn the_extractor_shape_is_induced_from_a_new_idiom() {
 }
 
 #[test]
+fn one_viper_key_bound_by_two_commands_is_repaired() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-bindings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in ["org.go", "repo.go"] {
+        std::fs::copy(format!("tests/fixtures/bindings/{name}"), dir.join(name)).expect("fixture");
+    }
+    let (code, out, _) = run(&["--bindings", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("cross-command: "), "{out}");
+    assert!(
+        out.contains("conflict: viper key \"token\" is bound to"),
+        "{out}"
+    );
+    assert!(out.contains("repoCmd"), "{out}");
+    let (code, _, err) = run(&["--bindings", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let repo = std::fs::read_to_string(dir.join("repo.go")).expect("repo");
+    assert!(
+        repo.contains("BindPFlag(\"repo.token\", repoCmd.Flags().Lookup(\"token\"))"),
+        "{repo}"
+    );
+    assert!(repo.contains("BindEnv(\"repo.token\""), "{repo}");
+    assert!(repo.contains("GetString(\"repo.token\")"), "{repo}");
+    assert!(repo.contains("Lookup(\"token\")"), "{repo}");
+    let org = std::fs::read_to_string(dir.join("org.go")).expect("org");
+    assert!(org.contains("BindPFlag(\"token\""), "{org}");
+    let (code, out, _) = run(&["--bindings", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_ts_route_shape_is_induced_and_repaired() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-shape-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -773,6 +773,74 @@ repaired.
 real project with a filesystem/database route (the filesystem witness is
 demonstrated on the fixture; the Hono basic app has no file route).
 
+## Twentieth stage: variable flag names, one key one flag, and the poutine receipt
+
+**A flag name is its literal, even when the source spells a constant.** The
+call-site reader resolves a file-level `const flagName = "attach"` (and a
+single-assignment `var`) to its value; a name assigned twice is ambiguous and
+is not resolved. On `cli/cli` the pinned `Lookup#0` family now includes
+`StringArrayVar#1` from `attach`, with **13 healthy** references.
+
+**The receiver root is not the law; the flag package is.** A `pflag.Lookup`
+pairs with `flags.StringVarP` (a `*pflag.FlagSet` named `flags`), and one
+package-level `pflag.Lookup` makes every literal in the family a flag lookup.
+A `pprof.Lookup`, a `reflect.StructTag.Lookup`, and a `token.Lookup` are not
+flag lookups. `pprof`/`runtime`/`reflect`/... roots and `test.*` literals are
+excluded by name. Measured: `rclone`'s `stats` is now defined by
+`flags.DurationP("stats", ...)`; its two remaining outliers
+(`log-level`, `multi-thread-streams`) are registered by the configstruct data,
+not a call site — a named boundary. `glow` remains **10 healthy + `debug`**;
+`k6` 9/0, `helm` 4/0, `restic` 3/0, `docker-cli` 3/0, `cobra` 3/0.
+
+A corpus sweep of 25 real Go CLIs (`glow`, `gh`, `task`, `rclone`, `restic`,
+`k6`, `helm`, `cobra`, `docker-cli`, `fzf`, `gojq`, `hugo`, `gitleaks`,
+`gosec`, `sqlc`, `node_exporter`, `hub`, `lazygit`, `soft-serve`, `yq`, ...)
+found **no second genuine stale lookup**. The one real stale lookup remains
+glow's `debug`. The different-project defect is instead a **binding** defect.
+
+**`poutine`: one viper key, two commands.** `cmd/analyzeRepo.go:48` binds
+`"token"` to `analyzeOrgCmd.Flags().Lookup("token")`, not the repo command's
+own flag. When `GH_TOKEN` is set, viper's environment value beats the
+unchanged org flag, so `poutine analyze_repo --token X` silently uses the
+environment. `cmd/analyzeRepoStaleBranches.go:61` has the same shared key.
+
+```
+$ rheo-lint --bindings poutine
+cross-command: .../cmd/analyzeRepo.go:48 binds analyzeOrgCmd.Flags(), but its file's command is analyzeRepoCmd
+conflict: viper key "token" is bound to analyzeOrgCmd, analyzeRepoCmd, analyzeRepoStaleBranches
+  ...analyzeOrg.go:63 analyzeOrgCmd -> flag "token"
+  ...analyzeRepo.go:48 analyzeRepoCmd -> flag "token"
+  ...analyzeRepoStaleBranches.go:61 analyzeRepoStaleBranches -> flag "token"
+exit 1
+
+$ rheo-lint --bindings --repair poutine
+  repaired .../cmd/analyzeRepo.go:48 -> analyzeRepoCmd key "analyzeRepo.token"
+  repaired .../cmd/analyzeRepoStaleBranches.go:61 -> analyzeRepoStaleBranches key "analyzeRepoStaleBranches.token"
+
+$ rheo-lint --bindings poutine
+bindings: every binding names its own command and one key one flag
+exit 0
+```
+
+The repair retargets the receiver to the file's own command and qualifies the
+duplicate key with the command name. It changes the three calls that name the
+key (`BindPFlag`, `BindEnv`, `GetString`) and leaves the flag literal alone.
+
+The covering test is `cmd/token_binding_test.go` (set `GH_TOKEN`, parse
+`--token`, require the flag to win):
+
+```
+before:  analyze_repo token = ""            FAIL
+after:   ok                                  PASS
+mutant (receiver back to analyzeOrgCmd):
+         analyze_repo token = "env-secret"  FAIL
+restore: ok                                  PASS
+go test ./...                                all packages ok
+```
+
+This is a real project, a real behavioral defect, a synthesized repair, a
+mutant-killing covering test, and a green full suite.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

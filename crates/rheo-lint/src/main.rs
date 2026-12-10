@@ -87,6 +87,43 @@ fn render_core(term: &rheo_reason::core_ir::CoreIR) -> String {
     }
 }
 
+/// The last identifier of a receiver expression: `pflag`, `fs`,
+/// `c.Flags`, `localNonPersistentFlags`.
+fn receiver_root(receiver: &str) -> &str {
+    receiver
+        .split(|ch: char| ch.is_whitespace() || "=,:{}".contains(ch))
+        .filter(|token| !token.is_empty())
+        .last()
+        .unwrap_or("")
+        .trim_end_matches(|ch: char| ch == '.' || ch == ')' || ch == '(')
+}
+
+/// A `Lookup` on a flag set, not on a standard-library table (`pprof`,
+/// `runtime`, `reflect`, ...). A bare variable is a plausible flag set.
+fn is_flag_lookup(receiver: &str) -> bool {
+    let root = receiver_root(receiver);
+    if root.is_empty() {
+        return false;
+    }
+    if root.contains("Flags") || root.contains("FlagSet") || root == "pflag" || root == "flag" {
+        return true;
+    }
+    !root.contains('.')
+        && !matches!(
+            root,
+            "pprof"
+                | "runtime"
+                | "reflect"
+                | "debug"
+                | "sql"
+                | "net"
+                | "http"
+                | "mime"
+                | "json"
+                | "elf"
+        )
+}
+
 fn module_root(path: &Path) -> PathBuf {
     let mut dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     loop {
@@ -121,11 +158,61 @@ fn walk_ts(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The command variable a file declares: `var repoCmd = &cobra.Command{`.
+/// More than one is ambiguous (a file may declare a root and a subcommand).
+fn file_command(text: &str) -> Option<String> {
+    let mut found: Option<String> = None;
+    for line in text.lines() {
+        let line = line.trim_start();
+        let Some(rest) = line.strip_prefix("var ") else {
+            continue;
+        };
+        let Some((name, tail)) = rest.split_once(' ') else {
+            continue;
+        };
+        if tail.trim_start().starts_with("= &cobra.Command{") {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(name.to_string());
+        }
+    }
+    found
+}
+
+/// Point a key's binding at the file's own command instead of another one.
+fn rewrite_binding_receiver(text: &str, key: &str, old: &str, new: &str) -> String {
+    let needle = format!("viper.BindPFlag(\"{key}\", {old}.Flags().Lookup(");
+    let replacement = format!("viper.BindPFlag(\"{key}\", {new}.Flags().Lookup(");
+    text.replace(&needle, &replacement)
+}
+
+/// Rename a viper key in the calls that name it. A flag-name literal
+/// (`Lookup("token")`) is not a key and is left alone.
+fn rename_viper_key(text: &str, key: &str, new_key: &str) -> String {
+    let mut out = text.to_string();
+    for prefix in [
+        "BindPFlag(\"",
+        "BindEnv(\"",
+        "SetDefault(\"",
+        "GetString(\"",
+        "GetBool(\"",
+        "GetInt(\"",
+        "GetInt64(\"",
+        "GetDuration(\"",
+        "GetStringSlice(\"",
+        "Get(\"",
+    ] {
+        out = out.replace(&format!("{prefix}{key}\""), &format!("{prefix}{new_key}\""));
+    }
+    out
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -137,6 +224,7 @@ fn main() -> ExitCode {
              --infer-bindings [--fix|--declare] <dir>: generalize healthy bindings; remove or declare the outlier.\n\
              --infer-shape [--declare|--fix] <dir>: induce a Go call-site shape; [--shape=Lookup#0] pins it.\n\
              --ts-infer-shape <dir>: induce the TypeScript route/test shape.\n\
+             --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -163,6 +251,7 @@ fn main() -> ExitCode {
         .find_map(|arg| arg.strip_prefix("--shape=").map(str::to_string));
     let calls = args.iter().any(|arg| arg == "--calls");
     let ts_infer_shape = args.iter().any(|arg| arg == "--ts-infer-shape");
+    let bindings = args.iter().any(|arg| arg == "--bindings");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -182,6 +271,7 @@ fn main() -> ExitCode {
             && arg != "--declare"
             && arg != "--calls"
             && arg != "--ts-infer-shape"
+            && arg != "--bindings"
             && !arg.starts_with("--shape=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
@@ -471,6 +561,143 @@ fn main() -> ExitCode {
         };
     }
 
+    if bindings {
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut by_dir: BTreeMap<
+            PathBuf,
+            Vec<(PathBuf, String, Vec<rheo_code::surface::FlagBinding>)>,
+        > = BTreeMap::new();
+        for file in &files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.ends_with("_test.go") && !tests {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let found = rheo_code::surface::viper_flag_bindings(&file.display().to_string(), &text);
+            if found.is_empty() {
+                continue;
+            }
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            by_dir
+                .entry(dir)
+                .or_default()
+                .push((file.clone(), text, found));
+        }
+        let mut findings = 0usize;
+        let mut repaired = 0usize;
+        for entries in by_dir.values() {
+            let owners: Vec<Option<String>> = entries
+                .iter()
+                .map(|(_, text, _)| file_command(text))
+                .collect();
+            // A binding in a file must name that file's command.
+            for (index, (_, _, found)) in entries.iter().enumerate() {
+                let Some(owner) = &owners[index] else {
+                    continue;
+                };
+                for binding in found {
+                    if binding.command != *owner {
+                        findings += 1;
+                        println!(
+                            "cross-command: {} binds {}.Flags(), but its file's command is {owner}",
+                            binding.cite, binding.command
+                        );
+                    }
+                }
+            }
+            // One viper key must name one command's flag. A binding's command
+            // is its file's command (the retarget above), not the receiver it
+            // was written with.
+            let mut by_key: BTreeMap<String, Vec<(usize, rheo_code::surface::FlagBinding)>> =
+                BTreeMap::new();
+            for (index, (_, _, found)) in entries.iter().enumerate() {
+                for binding in found {
+                    by_key
+                        .entry(binding.key.clone())
+                        .or_default()
+                        .push((index, binding.clone()));
+                }
+            }
+            for (key, mut list) in by_key {
+                let commands: std::collections::BTreeSet<String> = list
+                    .iter()
+                    .map(|(index, binding)| {
+                        owners[*index]
+                            .clone()
+                            .unwrap_or_else(|| binding.command.clone())
+                    })
+                    .collect();
+                if commands.len() < 2 {
+                    continue;
+                }
+                findings += 1;
+                println!(
+                    "conflict: viper key \"{key}\" is bound to {}",
+                    commands.into_iter().collect::<Vec<_>>().join(", ")
+                );
+                list.sort_by(|left, right| left.1.cite.cmp(&right.1.cite));
+                for (index, binding) in &list {
+                    let owner = owners[*index].as_deref().unwrap_or(&binding.command);
+                    println!("  {} {owner} -> flag \"{}\"", binding.cite, binding.flag);
+                }
+                if !repair {
+                    continue;
+                }
+                let keep = list
+                    .iter()
+                    .enumerate()
+                    .position(|(at, (index, binding))| {
+                        owners[*index].as_deref() == Some(binding.command.as_str())
+                            || (at == 0 && owners[*index].is_none())
+                    })
+                    .unwrap_or(0);
+                let mut files_seen: std::collections::BTreeSet<usize> =
+                    std::collections::BTreeSet::new();
+                for (at, (index, binding)) in list.iter().enumerate() {
+                    if at == keep || !files_seen.insert(*index) {
+                        continue;
+                    }
+                    let (file, _, _) = &entries[*index];
+                    let Ok(current) = std::fs::read_to_string(file) else {
+                        continue;
+                    };
+                    let owner = owners[*index].clone();
+                    let mut edited = current.clone();
+                    if let Some(owner) = &owner {
+                        if binding.command != *owner {
+                            edited =
+                                rewrite_binding_receiver(&edited, &key, &binding.command, owner);
+                        }
+                    }
+                    let effective = owner.as_deref().unwrap_or(&binding.command);
+                    let command = effective.strip_suffix("Cmd").unwrap_or(effective);
+                    let new_key = format!("{command}.{key}");
+                    edited = rename_viper_key(&edited, &key, &new_key);
+                    if edited != current && std::fs::write(file, &edited).is_ok() {
+                        repaired += 1;
+                        println!(
+                            "  repaired {} -> {effective} key \"{new_key}\"",
+                            binding.cite
+                        );
+                    }
+                }
+            }
+        }
+        if repaired > 0 {
+            println!("repaired {repaired} binding(s); {findings} finding(s)");
+        } else if findings == 0 {
+            println!("bindings: every binding names its own command and one key one flag");
+        }
+        return if findings == 0 || repaired > 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+
     if infer_shape {
         let mut files = Vec::new();
         walk(&root, &mut files);
@@ -505,10 +732,19 @@ fn main() -> ExitCode {
             let mut references: BTreeMap<(String, usize), Vec<rheo_code::surface::CallSite>> =
                 BTreeMap::new();
             for site in &sites {
-                let Some((position, _)) = &site.literal else {
+                let Some((position, literal)) = &site.literal else {
                     continue;
                 };
                 if site.address {
+                    continue;
+                }
+                // A flag lookup lives on a flag set; `pprof.Lookup` is not one.
+                if site.name == "Lookup" && !is_flag_lookup(&site.receiver) {
+                    continue;
+                }
+                // Go's test binary registers `test.*`; it has no source
+                // definition and is not an application flag.
+                if literal.starts_with("test.") {
                     continue;
                 }
                 references
@@ -566,19 +802,27 @@ fn main() -> ExitCode {
                         .unwrap_or(false);
                     let reference_receiver = sites_ref
                         .first()
-                        .map(|reference| {
-                            reference
-                                .receiver
-                                .split_whitespace()
-                                .last()
-                                .unwrap_or("")
-                                .to_string()
-                        })
+                        .map(|reference| receiver_root(&reference.receiver).to_string())
                         .unwrap_or_default();
-                    let site_receiver = site.receiver.split_whitespace().last().unwrap_or("");
+                    let site_receiver = receiver_root(&site.receiver);
                     let same_receiver = site_receiver == reference_receiver;
+                    // `pflag.Lookup` and a `*pflag.FlagSet` receiver are the
+                    // same set even when the spelling differs.
+                    let flag_root =
+                        |root: &str| root == "pflag" || root == "flag" || root == "flags";
+                    // One package-level `pflag.Lookup` makes every literal in
+                    // the family a flag lookup, whatever the local set is
+                    // called.
+                    let flag_family = sites_ref
+                        .iter()
+                        .any(|reference| flag_root(receiver_root(&reference.receiver)));
+                    let compatible = same_receiver
+                        || flag_receiver
+                        || site.address
+                        || flag_family
+                        || flag_root(site_receiver);
                     let role = site.address || flag_receiver || default_after;
-                    if !role || !(same_receiver || flag_receiver || site.address) {
+                    if !role || !compatible {
                         continue;
                     }
                     defined.insert(literal.clone());

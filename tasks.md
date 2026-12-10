@@ -430,6 +430,20 @@ db). The stale-lookup search found none: `cli/cli` 19 `Lookup` sites, literal fa
 `lazydocker` no flag `Lookup`. Open: a real Go stale lookup and a real filesystem/database route
 (the fs law is fixture-proven).
 
+**Variable flag names; one key one flag; the poutine receipt (`part-115`).** The call-site reader
+resolves a file-level `const flagName = "attach"` (a twice-assigned name is ambiguous and is not
+resolved), so `cli/cli`'s `Lookup#0` family gains `StringArrayVar#1` (**13 healthy**). Receiver
+precision: a `pflag.Lookup` pairs with `flags.StringVarP`, one package-level `pflag.Lookup` makes the
+family a flag lookup, and `pprof`/`reflect.StructTag`/`token` lookups are excluded. `rclone`'s
+`stats` is now defined by `flags.DurationP`; its two remaining outliers are configstruct data flags
+(a named boundary). A 25-CLI sweep found **no second genuine stale lookup**; glow's `debug` remains
+the only one. The different-project defect is **poutine**: `cmd/analyzeRepo.go:48` binds viper key
+`token` to `analyzeOrgCmd`'s flag, so with `GH_TOKEN` set `analyze_repo --token` uses the environment.
+`--bindings` reports a cross-command binding and a key conflict; `--repair` retargets the receiver and
+qualifies the key (`analyzeRepo.token`, `analyzeRepoStaleBranches.token`). Covering test
+`cmd/token_binding_test.go`: red `== ""`, green, a receiver mutant fails `"env-secret"`, restore
+green; **full `go test ./...` green**. `rheo-lint` 21, `rheo-code` surface 13.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
