@@ -5056,6 +5056,15 @@ fn atom_words(atom: &str) -> Option<String> {
             None => (false, atom),
         },
     };
+    // `X.iter().all(|(_, found)| *found)`: every element of `X` is found.
+    if let Some((receiver, field)) = all_field_shape(core) {
+        let phrase = format!("every element of `{receiver}` is {field}");
+        return Some(if negated {
+            format!("it is not the case that {phrase}")
+        } else {
+            phrase
+        });
+    }
     // `X.split(',').all(|p| f(p.trim()))`: every comma-separated part of `X`
     // is a f-word.
     if let Some((receiver, sep, predicate)) = split_all_shape(core) {
@@ -5144,6 +5153,21 @@ fn atom_canonical(text: &str) -> Option<String> {
         Some(core) => (true, core.trim().to_string()),
         None => (false, text.to_string()),
     };
+    // "every element of `X` is found"
+    if let Some(rest) = core.strip_prefix("every element of `") {
+        let (receiver, after) = rest.split_once('`')?;
+        let field = after.trim().strip_prefix("is ")?.trim().trim_end_matches('.');
+        if receiver.trim().is_empty()
+            || field.is_empty()
+            || !field
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return None;
+        }
+        let atom = all_field_atom(receiver.trim(), field);
+        return Some(if negated { format!("!({atom})") } else { atom });
+    }
     // "every comma-separated part of `X` is a plain identifier"
     if let Some(rest) = core.strip_prefix("every ") {
         let (head, after) = rest.split_once(" part of `")?;
@@ -5345,6 +5369,37 @@ fn map_get_equality(atom: &str) -> Option<String> {
 }
 
 /// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
+/// `X.iter().all(|(_, NAME)| *NAME)` as `(receiver, NAME)`, or `None`: every
+/// element's named bool field holds. Tuple destructuring is the only accepted
+/// pattern; a call, a comparison, or a second operation refuses.
+fn all_field_shape(atom: &str) -> Option<(String, String)> {
+    let (receiver, rest) = atom.split_once(".iter().all(")?;
+    let rest = rest.trim().strip_suffix(')')?;
+    let inner = rest.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let params = params.trim();
+    let binder = params
+        .strip_prefix("(_,")
+        .and_then(|rest| rest.strip_suffix(')'))?
+        .trim();
+    if binder.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    if cond.trim() != format!("*{binder}") {
+        return None;
+    }
+    Some((receiver.trim().to_string(), binder.to_string()))
+}
+
+/// The all-field atom's canonical spelling, binder de-duplicated.
+fn all_field_atom(receiver: &str, field: &str) -> String {
+    format!("{receiver}.iter().all(|(_, {field})| *{field})")
+}
+
 /// `X.split(SEP).all(|p| FN(p.trim()))` as `(receiver, separator char, FN)`,
 /// or `None`: every part of a split must satisfy one named predicate. The
 /// binder may be any identifier; `.trim()` on the argument is the only
@@ -5424,6 +5479,10 @@ fn normalize_atom(atom: &str) -> String {
     // `MAP.get(&k)` and `MAP.get(k)` are one key identity.
     let derefed = atom.replace(".get(&", ".get(");
     let atom = derefed.as_str();
+    // Every element's named bool field holds: one identity, whatever binder.
+    if let Some((receiver, field)) = all_field_shape(atom) {
+        return all_field_atom(&receiver, &field);
+    }
     // Every part of a split satisfies one predicate: one identity, whatever
     // binder the body chose.
     if let Some((receiver, sep, predicate)) = split_all_shape(atom) {
@@ -7541,6 +7600,33 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// Every element's named field holds: `X.iter().all(|(_, found)| *found)`
+    /// proves "every element of `X` is found". A wrong field, an untrimmed
+    /// binder, or a compound body refuses.
+    #[test]
+    fn an_all_over_field_proves_every_element() {
+        let source = "pub fn supported(&self) -> bool {\n    !self.surfaces.is_empty()\n        && self.surfaces.iter().all(|(_, found)| *found)\n}\n";
+        let doc = "Returns `true` when `self.surfaces` is not empty; every element of `self.surfaces` is found.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "supported", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "supported"));
+        let wrong_field = "Returns `true` when `self.surfaces` is not empty; every element of `self.surfaces` is visible.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_field, source, "supported", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert_eq!(
+            super::atom_canonical("every element of `self.surfaces` is found"),
+            Some("self.surfaces.iter().all(|(_, found)| *found)".to_string())
+        );
+        assert_eq!(
+            super::atom_words("self.surfaces.iter().all(|(_, found)| *found)"),
+            Some("every element of `self.surfaces` is found".to_string())
+        );
     }
 
     #[test]

@@ -437,7 +437,7 @@ pub struct CapabilityClaim {
 
 impl CapabilityClaim {
     /// Every surface the claim names resolves in the crate it is about.
-    /// Returns `true` when `!self.surfaces.is_empty() && self.surfaces.iter().all(|(_, found)| *found)`.
+    /// Returns `true` when `self.surfaces` is not empty; every element of `self.surfaces` is found.
     pub fn supported(&self) -> bool {
         !self.surfaces.is_empty() && self.surfaces.iter().all(|(_, found)| *found)
     }

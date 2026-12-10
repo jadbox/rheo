@@ -507,6 +507,15 @@ MUTATIONS = [
         "repair",
     ),
 
+    (
+        "w37",
+        "crates/rheo-host/src/surface.rs",
+        "        !self.surfaces.is_empty() && self.surfaces.iter().all(|(_, found)| *found)",
+        "        !self.surfaces.is_empty() || self.surfaces.iter().all(|(_, found)| *found)",
+        "cargo test -q -p rheo-host --test supported_witness",
+        "repair",
+    ),
+
 ]
 
 
