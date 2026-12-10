@@ -103,6 +103,41 @@ the measured result: real projects are canonical, and the value of the run is
 **healing**, not compression. A 25–50% core still needs a target with genuine
 redundancy (authored, generated, or drifted), and the ledger must say so.
 
+## Second stage: the autonomous linter
+
+`crates/rheo-lint` is the first linter projection. It does not carry a
+per-project test: it discovers the binding shape
+(`BindPFlag("key", Flags().Lookup("target"))`), collects the **package's** flag
+declarations, and resolves every key against them.
+
+```
+rheo-lint [--json] [--fix] [--tests] <dir>
+```
+
+Measured on real corpora:
+
+| corpus | Go files | production findings | notes |
+|---|---:|---:|---|
+| `glow` original | 35 | **1** (`debug`) | the defect above |
+| `glow` fixed | 35 | 0 | one deletion |
+| Go module cache | 10,908 | 0 | 1 test fixture skipped |
+| `goreleaser` | 415 | 0 | |
+| `hugo` | 965 | 0 | |
+
+The first false positive was Viper's own test
+(`viper_test.go:1306` binds `testvalue` to `foobaz` to exercise the error path).
+A test binding is a fixture, not a production promise; `_test.go` is skipped
+unless `--tests` is set. That exclusion is now a pinned test.
+
+`--fix` removes the dead binding line and the second run is clean. The repair
+is a preview in the default linter mode; `--fix` applies it.
+
+The autonomy is the extraction, not a hand-written test: the engine reads the
+call shape, the declaration set, and the key/target relation from the source.
+The next laws are `read-without-declaration` (a `Get*` key with no default,
+flag, or binding), a dead flag (a defined option no effect reads), and route
+bindings (`HandleFunc("/path", handler)` against the handler table).
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

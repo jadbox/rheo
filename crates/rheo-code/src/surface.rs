@@ -14,7 +14,9 @@
 //! body is only `Err(...)` is a **refusal** (a deliberate tombstone), not a
 //! hidden command.
 
+use regex::Regex;
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 /// One interaction the surface declares: a promise to the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +81,94 @@ pub fn bind(promises: &[Promise], realizations: &[Realization]) -> Vec<Binding> 
         }
     }
     out
+}
+
+/// One declared binding: a key the interior wires to a target it looks up.
+/// The shape is language-neutral; the extractor is the adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyBinding {
+    pub key: String,
+    pub target: String,
+    pub cite: String,
+}
+
+/// A binding whose target is never declared: a wire that goes nowhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InertBinding {
+    pub key: String,
+    pub target: String,
+    pub cite: String,
+}
+
+/// Resolve bindings against the declarations in their package. A target that
+/// is not declared is inert; the key is read by nothing the surface defines.
+pub fn inert(bindings: &[KeyBinding], declared: &BTreeSet<String>) -> Vec<InertBinding> {
+    bindings
+        .iter()
+        .filter(|binding| !declared.contains(&binding.target))
+        .map(|binding| InertBinding {
+            key: binding.key.clone(),
+            target: binding.target.clone(),
+            cite: binding.cite.clone(),
+        })
+        .collect()
+}
+
+fn go_bind_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"BindPFlag\(\s*"([^"]+)"\s*,[^;]*?Lookup\(\s*"([^"]+)"\s*\)"#)
+            .expect("go binding regex")
+    })
+}
+
+fn go_var_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:Bool|String|Uint|Uint64|Int|Int64|Float64|Duration|StringSlice|IntSlice)VarP?\(\s*[^,]+,\s*"([^"]+)""#,
+        )
+        .expect("go flag var regex")
+    })
+}
+
+fn go_flag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:flag|Flags\(\))\.(?:Bool|String|Uint|Uint64|Int|Int64|Float64|Duration|StringSlice|IntSlice)P?\(\s*"([^"]+)""#,
+        )
+        .expect("go flag regex")
+    })
+}
+
+/// Go: `viper.BindPFlag("key", ...Lookup("target"))`. The key is the config
+/// key; the target is the flag name the lookup resolves.
+pub fn go_bindings(path: &str, source: &str) -> Vec<KeyBinding> {
+    go_bind_re()
+        .captures_iter(source)
+        .map(|captures| {
+            let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+            KeyBinding {
+                key: captures[1].to_string(),
+                target: captures[2].to_string(),
+                cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+            }
+        })
+        .collect()
+}
+
+/// Go: the flags a package declares (`BoolVarP(&x, "name", ...)`,
+/// `flag.String("name", ...)`, `Flags().String("name", ...)`).
+pub fn go_flag_names(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for captures in go_var_re().captures_iter(source) {
+        names.insert(captures[1].to_string());
+    }
+    for captures in go_flag_re().captures_iter(source) {
+        names.insert(captures[1].to_string());
+    }
+    names
 }
 
 /// The CLI's declared verbs: a usage line `rheo <verb> ...`. A quoted prompt,
@@ -156,12 +246,12 @@ pub fn cli_realizations(path: &str, source: &str) -> Vec<Realization> {
             arm.push_str(next);
             arm.push('\n');
         }
-        let kind = if arm.contains("return Err(") && !arm.contains("return Ok(") && !arm.contains("::")
-        {
-            "refusal"
-        } else {
-            "command"
-        };
+        let kind =
+            if arm.contains("return Err(") && !arm.contains("return Ok(") && !arm.contains("::") {
+                "refusal"
+            } else {
+                "command"
+            };
         if out.iter().any(|realization| realization.key == key) {
             continue;
         }
@@ -218,9 +308,21 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         let promises = cli_promises("main.rs", HELP);
         let realizations = cli_realizations("main.rs", DISPATCH);
         let bindings = bind(&promises, &realizations);
-        assert!(bindings.iter().any(|b| matches!(b, Binding::Coherent { key, .. } if key == "tool")));
-        assert!(bindings.iter().any(|b| matches!(b, Binding::Coherent { key, .. } if key == "receipt")));
-        assert!(!bindings.iter().any(|b| matches!(b, Binding::PromisedOnly { .. })));
+        assert!(
+            bindings
+                .iter()
+                .any(|b| matches!(b, Binding::Coherent { key, .. } if key == "tool"))
+        );
+        assert!(
+            bindings
+                .iter()
+                .any(|b| matches!(b, Binding::Coherent { key, .. } if key == "receipt"))
+        );
+        assert!(
+            !bindings
+                .iter()
+                .any(|b| matches!(b, Binding::PromisedOnly { .. }))
+        );
         let hidden: Vec<&str> = bindings
             .iter()
             .filter_map(|b| match b {
@@ -235,10 +337,36 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
     fn a_refusal_is_not_a_hidden_command() {
         let promises = cli_promises("main.rs", HELP);
         let realizations = cli_realizations("main.rs", DISPATCH);
-        assert!(realizations.iter().any(|r| r.key == "old" && r.kind == "refusal"));
-        assert!(!bind(&promises, &realizations)
-            .iter()
-            .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old")));
+        assert!(
+            realizations
+                .iter()
+                .any(|r| r.key == "old" && r.kind == "refusal")
+        );
+        assert!(
+            !bind(&promises, &realizations)
+                .iter()
+                .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old"))
+        );
+    }
+
+    #[test]
+    fn a_binding_to_an_undefined_flag_is_inert() {
+        let source = r#"
+func init() {
+    rootCmd.Flags().BoolVarP(&known, "known", "k", false, "")
+    _ = viper.BindPFlag("known", rootCmd.Flags().Lookup("known"))
+    _ = viper.BindPFlag("debug", rootCmd.Flags().Lookup("debug"))
+}
+"#;
+        let declared = go_flag_names(source);
+        assert!(declared.contains("known"));
+        let bindings = go_bindings("main.go", source);
+        assert_eq!(bindings.len(), 2);
+        let inert = inert(&bindings, &declared);
+        assert_eq!(inert.len(), 1);
+        assert_eq!(inert[0].key, "debug");
+        assert_eq!(inert[0].target, "debug");
+        assert_eq!(inert[0].cite, "main.go:5");
     }
 
     #[test]

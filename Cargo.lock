@@ -616,6 +616,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-lint"
+version = "0.1.0"
+dependencies = [
+ "rheo-code",
+ "serde_json",
+]
+
+[[package]]
 name = "rheo-math"
 version = "0.1.0"
 dependencies = [

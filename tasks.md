@@ -258,6 +258,15 @@ project (1 line, 0.02%). The new class is the **binding law**: a key must resolv
 target and be observed; a `Hidden: true` marker is adapter syntax, not a finding. Report:
 `docs/experiments/2026-12-10-glow-surface.md`.
 
+**The autonomous linter (`part-97`).** `crates/rheo-lint` discovers inert config bindings
+from the source shape (not a per-project test), resolves each key against the **package's** flag
+declarations, and reports `inert-binding` with a citation. `--json`, `--fix`, `--tests`; `_test.go`
+is a fixture and is skipped unless `--tests` is set (the first false positive was Viper's own test).
+Real runs: `glow` original **1 finding** (`debug`) -> fixed **0**; Go module cache **10,908 files,
+0 production findings**; `goreleaser` 415, `hugo` 965, both 0. This is the first "fancy linter"
+projection: fast, citation-first, autofixing, 0 false positives on the scanned corpora. Next laws:
+`read-without-declaration`, dead flag, route binding.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
