@@ -599,7 +599,7 @@ fn win_length(lower: &str) -> Option<usize> {
 
 /// Whether the request asks for a marks game. A named tic-tac-toe is the 3x3
 /// case; `places marks` plus a stated grid and win length is the general one.
-/// Returns `true` when `lower.contains("places marks") && board_grid(&lower).is_some() && win_length(&lower).is_some()`.
+/// Returns `true` when `request.to_lowercase()` contains `"tic tac toe"` or `"tictactoe"` or `"tic-tac-toe"` or `"noughts and crosses"`; `request.to_lowercase()` contains `"3x3"` or `"3 x 3"`. Also returns `true` when `request.to_lowercase()` contains `"places marks"`; `board_grid(&request.to_lowercase())` is present; `win_length(&request.to_lowercase())` is present.
 pub fn is_marks(request: &str) -> bool {
     let lower = request.to_lowercase();
     let named = lower.contains("tic tac toe")
@@ -1173,7 +1173,7 @@ mod geometry_tests {
 /// Whether the request asks for the neighbour count of a grid. This is a
 /// count-only program: the sentence states no birth/survival rule, so the
 /// family computes counts and does not invent a next generation.
-/// Returns `true` when `(lower.contains("neighbour") || lower.contains("neighbor")) && lower.contains("count") && rheo_reason::program_plan::grid(&lower).is_some()`.
+/// Returns `true` when `request.to_lowercase()` contains `"neighbour"` or `"neighbor"`; `request.to_lowercase()` contains `"count"`; `rheo_reason::program_plan::grid(&request.to_lowercase())` is present.
 pub fn is_neighbour_count(request: &str) -> bool {
     let lower = request.to_lowercase();
     (lower.contains("neighbour") || lower.contains("neighbor"))

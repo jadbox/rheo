@@ -670,7 +670,7 @@ fn single_body_value(body: &str) -> Option<&str> {
 }
 
 /// A prose summary names the success payload; `Option`/`Result` realizes it.
-/// Returns `true` when `wrapped && payload`.
+/// Returns `true` when `(doc == code) || wrapped && payload`.
 pub fn kinds_agree(doc: ReturnKind, code: ReturnKind) -> bool {
     if doc == code {
         return true;

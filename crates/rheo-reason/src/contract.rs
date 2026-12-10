@@ -1067,11 +1067,19 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             Some(out)
         }
         let mut parts: Vec<String> = Vec::new();
+        let mut true_guards: Vec<String> = Vec::new();
         let mut bindings: Vec<(String, String)> = Vec::new();
         let mut clean = true;
         for line in &lines[..tail_at] {
             let t = line.trim();
             if t.is_empty() || t.starts_with("//") {
+                continue;
+            }
+            if let Some(cond) = t
+                .strip_prefix("if ")
+                .and_then(|head| head.strip_suffix(" { return true; }"))
+            {
+                true_guards.push(cond.trim().to_string());
                 continue;
             }
             if let Some(cond) = t
@@ -1103,30 +1111,46 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
                 break;
             }
         }
-        if clean && !parts.is_empty() {
-            // Simultaneous substitution: a rebound name in the tail is
-            // its RHS expression, never the shadowed parameter.
-            let mut substituted = String::new();
-            let mut current = String::new();
-            let mut flush = |current: &mut String, out: &mut String| {
-                if let Some((_, rhs)) = bindings.iter().find(|(name, _)| name == current) {
-                    out.push_str(rhs);
-                } else {
-                    out.push_str(current);
+        if clean && (!parts.is_empty() || !true_guards.is_empty()) {
+            // Simultaneous substitution: a rebound name is its RHS
+            // expression, never the shadowed parameter — applied to the
+            // tail and to every true-guard condition alike.
+            let substitute = |text: &str| -> String {
+                let mut substituted = String::new();
+                let mut current = String::new();
+                for ch in text.chars() {
+                    if ch.is_ascii_alphanumeric() || ch == '_' {
+                        current.push(ch);
+                    } else {
+                        if let Some((_, rhs)) =
+                            bindings.iter().find(|(name, _)| name == &current)
+                        {
+                            substituted.push_str(rhs);
+                        } else {
+                            substituted.push_str(&current);
+                        }
+                        current.clear();
+                        substituted.push(ch);
+                    }
                 }
-                current.clear();
+                if let Some((_, rhs)) = bindings.iter().find(|(name, _)| name == &current) {
+                    substituted.push_str(rhs);
+                } else {
+                    substituted.push_str(&current);
+                }
+                substituted
             };
-            for ch in tail.chars() {
-                if ch.is_ascii_alphanumeric() || ch == '_' {
-                    current.push(ch);
-                } else {
-                    flush(&mut current, &mut substituted);
-                    substituted.push(ch);
-                }
+            parts.push(substitute(tail));
+            let rest = parts.join(" && ");
+            if true_guards.is_empty() {
+                return Some((rest, body_line));
             }
-            flush(&mut current, &mut substituted);
-            parts.push(substituted);
-            return Some((parts.join(" && "), body_line));
+            // `if C { return true; } REST` ≡ `C || REST`.
+            let true_parts: Vec<String> = true_guards
+                .iter()
+                .map(|guard| format!("({})", substitute(guard)))
+                .collect();
+            return Some((format!("{} || {rest}", true_parts.join(" || ")), body_line));
         }
     }
     if tail
@@ -2638,41 +2662,12 @@ fn expand_simple_lets(source: &str, name: &str, tail: &str) -> String {
 /// one-to-one (literal disjunction, cue list, or single membership).
 fn let_expanded_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
     let expanded = expand_simple_lets(source, name, body);
-    if expanded == body {
-        return false;
-    }
     let conjuncts = flatten_conjuncts(split_conjuncts(&expanded));
     if conjuncts.len() < 2 {
         return false;
     }
     let clauses: Vec<&str> = rest.split(';').collect();
-    if clauses.len() != conjuncts.len() {
-        return false;
-    }
-    let matches_conjunct = |clause: &str, conjunct: &str| {
-        let conjunct = strip_outer_parens(conjunct);
-        literal_disjunction_doc(clause, conjunct, source, name)
-            || mixed_literal_doc(clause, conjunct, source, name)
-            || cue_list_doc(clause, conjunct, source, name)
-            || membership_doc(clause, conjunct, source, name)
-            || negated_contains_doc(clause, conjunct, source, name)
-            || call_holds_doc(clause, conjunct)
-    };
-    let mut used = vec![false; clauses.len()];
-    for conjunct in &conjuncts {
-        let mut matched = false;
-        for (index, clause) in clauses.iter().enumerate() {
-            if !used[index] && matches_conjunct(clause, conjunct) {
-                used[index] = true;
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            return false;
-        }
-    }
-    true
+    clauses_match_conjuncts(&clauses, &conjuncts, source, name)
 }
 
 /// A negated literal test conjunct: `!RECV.contains(LIT)` proves
@@ -2809,6 +2804,114 @@ fn flatten_conjuncts(conjuncts: Vec<String>) -> Vec<String> {
     out
 }
 
+/// Remove redundant parens around a reference argument: `&(EXPR)` reads
+/// as `&EXPR` when EXPR has no top-level operator — the spelling a
+/// let-substitution produces inside a call argument.
+fn unnest_ref_parens(text: &str) -> String {
+    let mut out = text.to_string();
+    loop {
+        let Some(at) = out.find("&(") else {
+            return out;
+        };
+        let inner = &out[at + 2..];
+        let mut depth = 1i32;
+        let mut close = None;
+        for (off, ch) in inner.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(at + 2 + off);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { return out };
+        let inside = &out[at + 2..close];
+        if inside.contains(" && ") || inside.contains(" || ") {
+            return out;
+        }
+        out = format!("{}&{}{}", &out[..at], inside, &out[close + 1..]);
+    }
+}
+
+/// A presence conjunct (`CALL.is_some()`) proves "`CALL` is present":
+/// one span, receiver compared with ref-parens unnested.
+fn presence_call_doc(clause: &str, conjunct: &str) -> bool {
+    let conjunct = strip_outer_parens(conjunct.trim());
+    let Some(receiver) = conjunct.strip_suffix(".is_some()") else {
+        return false;
+    };
+    if !clause.contains("present") {
+        return false;
+    }
+    let spans = fenced_spans(clause);
+    spans.len() == 1
+        && collapse_space(&spans[0]) == collapse_space(&unnest_ref_parens(receiver.trim()))
+}
+
+/// One conjunct against one doc clause, by the targeted shapes.
+fn conjunct_clause_matches(clause: &str, conjunct: &str, source: &str, name: &str) -> bool {
+    let conjunct = strip_outer_parens(conjunct);
+    literal_disjunction_doc(clause, conjunct, source, name)
+        || mixed_literal_doc(clause, conjunct, source, name)
+        || cue_list_doc(clause, conjunct, source, name)
+        || membership_doc(clause, conjunct, source, name)
+        || negated_contains_doc(clause, conjunct, source, name)
+        || call_holds_doc(clause, conjunct)
+        || presence_call_doc(clause, conjunct)
+}
+
+/// Match doc clauses to body conjuncts one-to-one (order-free).
+fn clauses_match_conjuncts(
+    clauses: &[&str],
+    conjuncts: &[String],
+    source: &str,
+    name: &str,
+) -> bool {
+    if clauses.len() != conjuncts.len() {
+        return false;
+    }
+    let mut used = vec![false; clauses.len()];
+    for conjunct in conjuncts {
+        let mut matched = false;
+        for (index, clause) in clauses.iter().enumerate() {
+            if !used[index] && conjunct_clause_matches(clause, conjunct, source, name) {
+                used[index] = true;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
+    true
+}
+
+/// An OR-of-ANDs body (early-return-true guards plus a conjunctive tail,
+/// lets expanded): each alternative is a doc sentence — clauses joined
+/// by `;`, alternatives joined by ". Also returns `true` when ".
+fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let expanded = expand_simple_lets(source, name, body);
+    let alternatives = split_top_disjuncts(&expanded);
+    if alternatives.len() < 2 {
+        return false;
+    }
+    let segments: Vec<&str> = rest.split(". Also returns `true` when ").collect();
+    if segments.len() != alternatives.len() {
+        return false;
+    }
+    alternatives.iter().zip(segments.iter()).all(|(alt, segment)| {
+        let conjuncts = flatten_conjuncts(split_conjuncts(alt));
+        let clauses: Vec<&str> = segment.split(';').collect();
+        clauses_match_conjuncts(&clauses, &conjuncts, source, name)
+    })
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -2898,6 +3001,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && let_expanded_conjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // An OR-of-ANDs doc (alternatives as ". Also returns `true` when "
+    // sentences) is an early-return-true guard plus a conjunctive tail.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && or_conjunction_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -7068,6 +7179,43 @@ mod tests {
         let doc = "Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A presence call conjunct proves "`CALL` is present", with the
+    /// substituted reference argument unnested (`grid(&(lower))` reads as
+    /// `grid(&lower)`); a wrong receiver refuses.
+    #[test]
+    fn a_presence_call_conjunct_proves_with_unnested_reference() {
+        let source = "pub fn is_neighbour_count(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    (lower.contains(\"neighbour\") || lower.contains(\"neighbor\")) && lower.contains(\"count\") && rheo_reason::program_plan::grid(&lower).is_some()\n}\n";
+        let doc = "Returns `true` when `request.to_lowercase()` contains `\"neighbour\"` or `\"neighbor\"`; `request.to_lowercase()` contains `\"count\"`; `rheo_reason::program_plan::grid(&request.to_lowercase())` is present.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_neighbour_count", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong = "Returns `true` when `request.to_lowercase()` contains `\"neighbour\"` or `\"neighbor\"`; `request.to_lowercase()` contains `\"count\"`; `rheo_reason::program_plan::grid(&other)` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "is_neighbour_count", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// An early-return-true guard makes the body an OR of conjunctions:
+    /// each alternative is its own doc sentence. Omitting an alternative
+    /// refuses.
+    #[test]
+    fn an_or_of_ands_doc_proves_each_alternative() {
+        let source = "pub fn is_marks(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    let named = lower.contains(\"tic tac toe\") || lower.contains(\"tictactoe\");\n    if named && (lower.contains(\"3x3\") || lower.contains(\"3 x 3\")) {\n        return true;\n    }\n    lower.contains(\"places marks\") && board_grid(&lower).is_some()\n}\n";
+        let doc = "Returns `true` when `request.to_lowercase()` contains `\"tic tac toe\"` or `\"tictactoe\"`; `request.to_lowercase()` contains `\"3x3\"` or `\"3 x 3\"`. Also returns `true` when `request.to_lowercase()` contains `\"places marks\"`; `board_grid(&request.to_lowercase())` is present.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_marks", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_marks"));
+        let missing = "Returns `true` when `request.to_lowercase()` contains `\"places marks\"`; `board_grid(&request.to_lowercase())` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(missing, source, "is_marks", "t", None),
             super::Verdict::Satisfied
         ));
     }

@@ -189,7 +189,7 @@ pub fn from_body_line(line: &str) -> Clause {
 /// identifier, and a compatible role: a guard meets a guard, and a denial
 /// meets a guard or a refusal (a denied condition is what a function
 /// refuses).
-/// Returns `true` when `doc_tokens.iter().any(|token| body_tokens.iter().any(|body| body == token))`.
+/// Returns `true` when `((body.role == Role::Refusal && doc.stance == Stance::Denied) || (!(doc.stance != body.stance) && (role_ok && doc_tokens.iter().any(|token| body_tokens.iter().any(|body| body == token)))))`.
 pub fn corresponds(doc: &Clause, body: &Clause) -> bool {
     if doc.stance != body.stance {
         return false;

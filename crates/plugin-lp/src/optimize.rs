@@ -68,7 +68,7 @@ pub fn try_solve(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
 /// Conservative gate so ordinary document questions (`Who is possessed most?`,
 /// `What is the least common kind?`, `How many times did X happen?`) never
 /// enter the optimization compiler.
-/// Returns `true` when `count_numbers(&lower) >= 2`.
+/// Returns `true` when `(algebraic) || (is_capacity_question(&lower)) || has_digit && goal_cue && count_numbers(&lower) >= 2`.
 pub fn looks_like_optimization(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     let algebraic = (lower.starts_with("maximize ")

@@ -556,7 +556,7 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
 /// Whether the builder *claims* a sentence: it names a target **and** the
 /// grammar types it. A target-prefixed sentence the grammar cannot type is not
 /// a construct here; another adapter gets the sentence and its own refusal.
-/// Returns `true` when `recognizes(prompt) && parse_request(prompt).ok().flatten().is_some()`.
+/// Returns `true` when `recognizes(prompt)` holds; `parse_request(prompt).ok().flatten()` is present.
 pub fn claims(prompt: &str) -> bool {
     recognizes(prompt) && parse_request(prompt).ok().flatten().is_some()
 }

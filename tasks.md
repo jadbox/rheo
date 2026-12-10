@@ -300,6 +300,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Presence-call + OR-of-ANDs 2026-12-10:* `.is_some()` call conjuncts prove
+  "`CALL` is present" (ref-parens unnested); early-return-true synthesis
+  (`C || REST`) with ". Also returns" alternative sentences. Converts
+  `is_neighbour_count`, `claims`, `is_marks`, `corresponds`. Measured:
+  **judged 34 -> 36**, **independent 68 -> 72**, contradicted 0.
   *Flattened conjunct matchers 2026-12-10:* recursive conjunct flattening plus
   negated-contains, call-holds, and mixed-method literal matchers in the
   expanded-conjunction path. Converts `is_retry`, `is_task_list`,
