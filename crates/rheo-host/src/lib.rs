@@ -10,6 +10,7 @@ pub mod clarify;
 pub mod surface;
 pub mod cmd_help;
 pub mod docdrift;
+pub mod telos;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod documents;

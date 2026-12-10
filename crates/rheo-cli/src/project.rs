@@ -720,6 +720,52 @@ fn report(dir: &Path) -> Result<(), String> {
                     graph.judged_in_context() as f64 * 100.0 / graph.fn_operations() as f64
                 },
             );
+            // The partition is the honest metric: every function row has a
+            // status and a citation. `judged` is one class, not the target.
+            let partition = rheo_host::telos::partition(&graph);
+            let classes = [
+                "judged",
+                "independent",
+                "echo",
+                "contradicted",
+                "oracle-refused",
+                "refused",
+                "silent",
+            ];
+            let counts = classes
+                .iter()
+                .map(|label| {
+                    format!(
+                        "{label} {}",
+                        partition.counts.get(*label).copied().unwrap_or(0)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            println!("  partition {counts} · {} rows", partition.total);
+            if std::env::var_os("RHEO_PARTITION").is_some() {
+                for (status, row) in &partition.rows {
+                    println!("      {status} {row}");
+                }
+            }
+            // A differential reference is refused by name with both sides: the
+            // definition and the witness that compares it with production.
+            for node in &graph.operations {
+                let Some(receipt) = rheo_host::telos::differential_reference(node, &graph) else {
+                    continue;
+                };
+                println!(
+                    "  oracle-refused {}::{} · definition {} · witness {} · compared with {}",
+                    node.file,
+                    node.name,
+                    node.contract
+                        .as_ref()
+                        .map(|contract| contract.body.as_str())
+                        .unwrap_or(node.file.as_str()),
+                    receipt.witness,
+                    receipt.compared_with
+                );
+            }
             if std::env::var_os("RHEO_DEBUG_ECHO").is_some() {
                 for echo in graph.echoes(20) {
                     println!("      echo {echo}");

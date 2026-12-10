@@ -4918,6 +4918,27 @@ different valid proof with matching hashes is an alternate certificate. A
 reasoner answer without a certificate is not an answer; a reader answer carries
 a page or event proof instead.
 
+**Optimal perfection is role-relative.** A body does not define its own telos.
+The contract is stated by the witnesses (the tests), by the callers, and by the
+doc; the **role** is the function's place in that whole — `production`, `entry`,
+or `oracle` (a test-only function whose test compares it with a production
+implementation), with `planned_deletion` and `frozen` as operator facts. A
+function is *perfect for its telos* when its realization is minimal in the
+resource order among those that pass the witnesses **and the role permits it**.
+The verdict is four-way: `canonical` (already minimal), `suboptimal` (a cheaper
+realization passes the witnesses; name it), `oracle-refused` (the fold would
+delete the witness; cite the definition and the test), and `unfounded` (no telos
+is stated; `Unknown`, never "bad"). A refusal is a judgment, not a failure.
+
+The **partition** is the universal metric: every function row carries a status
+and a citation — `judged`, `independent`, `echo`, `contradicted`,
+`oracle-refused`, `refused`, `silent` — and `judged` is one class, not the
+target. A row is never silently omitted, and a silent row is a stated gap. The
+four-way discernment is gated on a labelled corpus at precision 1.00; the role
+law is mechanical: a test-only caller set whose calls name a production
+implementation is an oracle, so the fold is refused by name with both sides
+cited.
+
 **Reader answers.** A profile answer carries a provenance proof (page, quote)
 and a support obligation (role binding, polarity, attribution, modality).
 `ask --answer-cert FILE` writes an `answer 1` JSON certificate: question,
