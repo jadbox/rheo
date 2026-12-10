@@ -84,7 +84,7 @@ impl Certificate {
     }
 
     /// The optimized decision costs no more checks than the source order.
-    /// Returns `true` when `self.optimized_checks < self.original_checks`.
+    /// Returns `true` when `self.optimized_checks` is less than self.original_checks.
     pub fn saves_checks(&self) -> bool {
         self.optimized_checks < self.original_checks
     }

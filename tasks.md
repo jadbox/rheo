@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Dotted/pathed comparison bounds 2026-12-09:* `bound_segment` reduces a bound
+  to its last `.`/`::` segment on both sides (trailing period trimmed — the
+  reversed-bound test caught a vacuous empty-segment agreement). Converts
+  `saves_checks`, `is_pure`, `is_idempotent`, `is_fitted` echo -> condition.
+  Measured: **judged 9 -> 12** and **independent 27 -> 31** on the 1,311-row
+  deduped `crates/` partition (LSP run, exact callers 108); echo 96 -> 92.
   *Canonical node identity 2026-12-09:* `operation_graph` identities files by
   `canonical_file`, so a relative-spelled located row and an absolute candidate
   cite are one node. rheo-read partition: **201 rows (26 duplicates) -> 175 rows,

@@ -59,7 +59,7 @@ impl Class {
 
     /// Whether the call has no way to be observed: the only class that makes a
     /// discarded result removable.
-    /// Returns `true` when `self == Self::PURE`.
+    /// Returns `true` when `self` is equal to Self::PURE.
     pub fn is_pure(self) -> bool {
         self == Self::PURE
     }
@@ -67,7 +67,7 @@ impl Class {
     /// Repeating the body does not add an observation: exactly `idempotent`,
     /// with no observable or fallible part. `pure` is not idempotent here; the
     /// loop law accepts either, because the empty set also repeats safely.
-    /// Returns `true` when `self == Self::IDEMPOTENT`.
+    /// Returns `true` when `self` is equal to Self::IDEMPOTENT.
     pub fn is_idempotent(self) -> bool {
         self == Self::IDEMPOTENT
     }

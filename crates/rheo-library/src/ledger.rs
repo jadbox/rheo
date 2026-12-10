@@ -44,7 +44,7 @@ impl Default for EmbedderConfig {
 
 impl EmbedderConfig {
     /// True once the corpus average length has been fitted.
-    /// Returns `true` when `self.avgdl > 0.0`.
+    /// Returns `true` when `self.avgdl` is greater than 0.
     pub fn is_fitted(&self) -> bool {
         self.avgdl > 0.0
     }

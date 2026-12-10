@@ -1077,6 +1077,19 @@ fn condition_identifier(token: &str) -> String {
         .collect()
 }
 
+/// The bound segment of a comparison operand: a dotted or pathed operand
+/// (`self.original_checks`, `Self::PURE`) is judged by its last segment —
+/// the same reduction the body side applies — so the doc's worded bound
+/// and the body's bound are one identity.
+fn bound_segment(token: &str) -> String {
+    let token = token.trim_end_matches(['.', ',', ';', ':']);
+    let segment = token
+        .rsplit(['.', ':'])
+        .find(|segment| !segment.is_empty())
+        .unwrap_or(token);
+    condition_identifier(segment)
+}
+
 /// The doc side of the condition.
 pub fn doc_condition_facts(text: &str) -> ConditionFacts {
     let lower = text.to_lowercase().replace('`', "");
@@ -1136,8 +1149,7 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
         lower.split_once(phrase).map(|(_, rest)| {
             let bound = rest
                 .split_whitespace()
-                .map(condition_identifier)
-                .map(|word| word.trim_end_matches('.').to_string())
+                .map(bound_segment)
                 .rev()
                 .find(|word| !word.is_empty())
                 .unwrap_or_default();
@@ -1157,7 +1169,7 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
                     let bound = rest
                         .split_whitespace()
                         .next()
-                        .map(condition_identifier)
+                        .map(bound_segment)
                         .unwrap_or_default();
                     (*op, bound)
                 })
@@ -1315,10 +1327,9 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
             if let Some(tail) = rest.strip_prefix(symbol) {
                 let bound = tail
                     .trim_start_matches(|ch: char| ch.is_whitespace() || ch == '&')
-                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.'))
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == ':'))
                     .next()
-                    .map(|word| word.rsplit('.').next().unwrap_or(word))
-                    .map(condition_identifier)
+                    .map(bound_segment)
                     .unwrap_or_default();
                 compare = Some((op, bound));
                 index += symbol.len();
@@ -1381,10 +1392,12 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     }
     match (&doc.compare, &body.compare) {
         (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
+            // The doc side is lowercased by its reader, so bound identity
+            // is case-insensitive (`pure` names `PURE`).
             doc_op == body_op
                 && (doc_bound.is_empty()
-                    || doc_bound == body_bound
-                    || body_bound.contains(doc_bound))
+                    || doc_bound.eq_ignore_ascii_case(body_bound)
+                    || body_bound.to_lowercase().contains(doc_bound))
         }
         (Some(_), None) => false,
         (None, _) => {
@@ -5103,6 +5116,36 @@ mod tests {
         let source = "pub fn at_least(n: i64) -> bool {\n    n >= 2\n}\n";
         assert!(matches!(
             super::check("Returns `true` when `n` is at least 2.", source, "at_least", "t"),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A dotted or pathed bound is its last segment on both sides: the
+    /// doc's `self.original_checks` and the body's bound are one identity,
+    /// and `Self::PURE` names the doc's `pure`. A reversed bound refuses.
+    #[test]
+    fn worded_comparisons_with_dotted_and_pathed_bounds_prove() {
+        let source = "pub fn saves(&self) -> bool {\n    self.optimized_checks < self.original_checks\n}\n";
+        let doc = "Returns `true` when `self.optimized_checks` is less than self.original_checks.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "saves", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "saves"));
+        let reversed = "Returns `true` when `self.optimized_checks` is less than self.optimized_checks.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(reversed, source, "saves", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let source = "pub fn is_pure(&self) -> bool {\n    self == Self::PURE\n}\n";
+        let doc = "Returns `true` when `self` is equal to Self::PURE.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_pure", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let other = "Returns `true` when `self` is equal to Self::IMPURE.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(other, source, "is_pure", "t", None),
             super::Verdict::Satisfied
         ));
     }
