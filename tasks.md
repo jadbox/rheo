@@ -52,12 +52,16 @@ independent    10   proved non-echo, missing a caller or a test
 echo           36   proved by restating the body
 contradicted    0   two-citation findings (8 doc defects + 20 false boolean sentences repaired)
 refused        11   a contract the engine will not read
-silent      1,191   no checkable contract
+silent      1,192   no checkable contract
              ─────
-total       1,316
+total       1,317
 ```
 
-The move from `part-77` is **20 rows, all false proofs removed**: independent -> silent 11,
+`part-80` adds one row (`derived_value_sentence`, the value writer, **silent**) and confirms
+`census::distinct_keys` judged; `rheo-effect::is_state` stays **independent** even with its new
+test, so the missing side is the caller edge (the `catalog.is_state` method guard in
+`rheo-build:1186`) — a named measurement gap, not a contract gap. The move from `part-77` is
+**20 rows, all false proofs removed**: independent -> silent 11,
 echo -> silent 7, refused -> silent 1, judged -> silent 1; `part-79` then moved one honest row
 (`census::distinct_keys`, independent -> judged, with a test that kills `len()+1`). Commit `02a82f62`'s derived-contract
 pass had written `Returns `true` when `Vec::new()`` (and `Document::default()`,
@@ -83,6 +87,16 @@ uncommitted `rheo-cli` WIP proposes `let total = 0; total += a; total`, an uncom
 Scoped `rheo-reason` 746, `rheo-read` 248, `rheo-host` 139, `rheo-rust` 151 green; the contract
 and value laws are not implicated by any failure. The nested `lookup_apply --lib` mutant failure
 is the expected seeded mutant the outer test passes, not a failed target.
+
+**LSP session staleness fixed (2026-12-10).** `plan_create`'s duplicate guard queried
+`document_symbols` through `ensure_open`, which opened a file once and never re-synced it; after
+`apply` writes a file directly, the server's `didOpen` buffer is stale and a second "add a
+function square" was not refused. `Session` now carries a **sent-text digest**; `sync_document`
+records it and `ensure_open` re-reads and re-syncs only when the text changed, so a read-only
+query still sends nothing per request. Oracle: `RHEO_LIVE_TESTS=1 cargo test -p plugin-lsp
+--test live live_rust_analyzer_suite` — red in gate-81 ("duplicate must refuse"), **green in
+12.34 s**; `plugin-lsp` 53 + 4 + 5 + 1 + 2 + 1 green, clippy 0. The tsserver test stays a named
+environmental failure (TypeScript 7 ships no `tsserver.js`).
 
 **Document receipt (2026-12-10, `rheo-read --compact --text docs/whitepaper.md`):** the derived
 cut loop runs on a real document and **refuses it**. 2,158 sentences; `sentence-conclusion`

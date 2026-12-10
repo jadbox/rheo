@@ -200,6 +200,10 @@ pub struct Session {
     opened: BTreeSet<PathBuf>,
     /// Last document version sent for a file, so a rewrite is a `didChange`.
     versions: BTreeMap<PathBuf, u32>,
+    /// Digest of the last text sent per file: a file rewritten behind the
+    /// server's back (the mutation applier writes directly) is re-synced
+    /// before the next query, and an unchanged file sends nothing.
+    sent: BTreeMap<PathBuf, u64>,
 }
 
 /// The wall-clock budget for each external phase: the index wait and one
@@ -346,6 +350,7 @@ impl Session {
             profile,
             opened: BTreeSet::new(),
             versions: BTreeMap::new(),
+            sent: BTreeMap::new(),
         };
         session.initialize(&root)?;
         session.notify("initialized", Value::Object(BTreeMap::new()));
@@ -544,6 +549,14 @@ impl Session {
         }
     }
 
+    /// A text digest for the session's last-sent check.
+    fn text_digest(text: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        hasher.finish()
+    }
+
     /// Ensure the server has the file's content. rust-analyzer reads from disk;
     /// tsserver returns nothing until `didOpen`. A file already open is
     /// updated with `didChange`, so a cached session sees a rewritten source.
@@ -552,11 +565,17 @@ impl Session {
     /// for a thousand nodes in one file would ship that file a thousand times.
     fn ensure_open(&mut self, path: &Path) -> Result<(), String> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        if self.opened.contains(&canonical) {
-            Ok(())
-        } else {
-            self.open_document(path)
+        let text = std::fs::read_to_string(&canonical)
+            .map_err(|error| format!("{}: {error}", canonical.display()))?;
+        // A file written behind the server's back (the mutation applier) leaves
+        // the `didOpen` buffer stale; re-sync only when the text actually
+        // changed, so a read-only query still sends nothing per request.
+        if self.opened.contains(&canonical)
+            && self.sent.get(&canonical) == Some(&Self::text_digest(&text))
+        {
+            return Ok(());
         }
+        self.sync_document(&canonical, &text)
     }
 
     pub fn open_document(&mut self, path: &Path) -> Result<(), String> {
@@ -614,6 +633,7 @@ impl Session {
                 ]),
             );
         }
+        self.sent.insert(canonical, Self::text_digest(text));
         Ok(())
     }
 
