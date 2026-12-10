@@ -2363,10 +2363,8 @@ pub struct GeneratedPy {
     pub body: String,
 }
 
-/// The declared parameter list of the function a printed name resolves to:
-/// the source's own spelling, between the balanced parentheses.
 /// Whether the function's own header spells `async`.
-/// Returns `true` when `function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))`.
+/// Returns `true` when `function_range(source, name)` is present and `source` at its start begins with `async `.
 pub fn is_async(source: &str, name: &str) -> bool {
     function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))
 }
@@ -2410,6 +2408,8 @@ fn without_comments(text: &str) -> String {
     out
 }
 
+/// The declared parameter list of the function a printed name resolves to:
+/// the source's own spelling, between the balanced parentheses.
 pub fn function_params(source: &str, name: &str) -> Option<String> {
     let (start, _) = function_range(source, name)?;
     let rest = &source[start..];
@@ -4168,6 +4168,15 @@ fn doc_literal_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_async_header_is_read() {
+        let source = "async def work():\n    return 1\n";
+        assert!(is_async(source, "work"));
+        let plain = "def work():\n    return 1\n";
+        assert!(!is_async(plain, "work"));
+        assert!(!is_async(plain, "missing"));
+    }
 
     #[test]
     fn a_pytest_name_is_an_entry_point() {

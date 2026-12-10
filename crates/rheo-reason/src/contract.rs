@@ -599,6 +599,24 @@ fn outside_fences(text: &str) -> String {
 /// expression is exactly a presence clause: `is present`/`exists` names
 /// `.is_some()`, `is absent`/`is missing` names `.is_none()`. Any other prose
 /// leaves the condition organ in charge, so this law never guesses.
+/// A range-prefix doc ("`CALL` is present and `SRC` at its start begins
+/// with `LIT`") states the `CALL.is_some_and(|(start, _)| SRC[start..]
+/// .starts_with(LIT))` body. Both sides are parsed, so a different call,
+/// source, or literal refuses.
+fn range_prefix_doc(rest: &str, body: &str) -> bool {
+    if range_prefix_shape(body).is_none() {
+        return false;
+    }
+    let rest = match rest.find(". ") {
+        Some(at) => &rest[..at],
+        None => rest.trim_end_matches('.').trim_end(),
+    };
+    let Some(canonical) = atom_canonical(rest) else {
+        return false;
+    };
+    normalize_atom(&canonical) == normalize_atom(body)
+}
+
 /// A digest doc ("`X` is the FNV-1a hash of `Y`") states the
 /// `X == fnv1a64(Y)` body. Both sides are parsed, so a different digest,
 /// field, or argument refuses.
@@ -3174,6 +3192,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     {
         return Some(Verdict::Satisfied);
     }
+    // A range-prefix doc ("`CALL` is present and `SRC` at its start begins
+    // with `LIT`") is the `CALL.is_some_and(|(start, _)| ...)` body.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && range_prefix_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
     // A digest doc ("`X` is the FNV-1a hash of `Y`") is the
     // `X == fnv1a64(Y)` body.
     if found.partial
@@ -5191,6 +5217,16 @@ fn atom_words(atom: &str) -> Option<String> {
             phrase
         });
     }
+    // `CALL.is_some_and(|(start, _)| SRC[start..].starts_with("LIT"))`.
+    if let Some((call, src, literal)) = range_prefix_shape(core) {
+        let phrase =
+            format!("`{call}` is present and `{src}` at its start begins with `{literal}`");
+        return Some(if negated {
+            format!("it is not the case that {phrase}")
+        } else {
+            phrase
+        });
+    }
     // A simple comparison `lhs op rhs`.
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() == 3 {
@@ -5232,6 +5268,18 @@ fn atom_canonical(text: &str) -> Option<String> {
         let (arg, tail) = after.split_once('`')?;
         if tail.trim().is_empty() && !lhs.is_empty() && !arg.is_empty() {
             let atom = digest_atom(lhs, arg);
+            return Some(if negated { format!("!({atom})") } else { atom });
+        }
+        return None;
+    }
+    // "`X` is present and `SRC` at its start begins with `LIT`"
+    if let Some(rest) = core.strip_prefix('`')
+        && let Some((call, after)) = rest.split_once("` is present and `")
+    {
+        let (src, after) = after.split_once("` at its start begins with `")?;
+        let (literal, tail) = after.split_once('`')?;
+        if tail.trim().is_empty() && !call.is_empty() && !src.is_empty() && !literal.is_empty() {
+            let atom = range_prefix_atom(call, src, literal);
             return Some(if negated { format!("!({atom})") } else { atom });
         }
         return None;
@@ -5605,6 +5653,34 @@ fn digest_atom(lhs: &str, arg: &str) -> String {
     format!("{lhs} == fnv1a64({arg})")
 }
 
+/// `CALL.is_some_and(|(start, _)| SRC[start..].starts_with("LIT"))` as
+/// `(call, src, literal)`: the call is present and at its start the source
+/// begins with the literal. Only the `start` binder and a plain source name
+/// are admitted; any other closure shape refuses.
+fn range_prefix_shape(atom: &str) -> Option<(String, String, String)> {
+    let (call, rest) = atom.split_once(".is_some_and(|(start, _)| ")?;
+    let call = call.trim();
+    let src_end = rest.find("[start..].starts_with(")?;
+    let src = rest[..src_end].trim();
+    if call.is_empty()
+        || src.is_empty()
+        || !src.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let tail = &rest[src_end + "[start..].starts_with(".len()..];
+    let inner = tail.trim().strip_prefix('"')?;
+    let (literal, after) = inner.split_once('"')?;
+    if literal.is_empty() || !after.trim().chars().all(|ch| ch == ')') {
+        return None;
+    }
+    Some((call.to_string(), src.to_string(), literal.to_string()))
+}
+
+fn range_prefix_atom(call: &str, src: &str, literal: &str) -> String {
+    format!("{call}.is_some_and(|(start, _)| {src}[start..].starts_with(\"{literal}\"))")
+}
+
 /// `X.split(SEP).all(|p| FN(p.trim()))` as `(receiver, separator char, FN)`,
 /// or `None`: every part of a split must satisfy one named predicate. The
 /// binder may be any identifier; `.trim()` on the argument is the only
@@ -5695,6 +5771,10 @@ fn normalize_atom(atom: &str) -> String {
     // The digest identity, whatever the spacing.
     if let Some((lhs, arg)) = digest_shape(atom) {
         return digest_atom(&lhs, &arg);
+    }
+    // The range-prefix identity, whatever the spacing.
+    if let Some((call, src, literal)) = range_prefix_shape(atom) {
+        return range_prefix_atom(&call, &src, &literal);
     }
     // Every part of a split satisfies one predicate: one identity, whatever
     // binder the body chose.
@@ -7813,6 +7893,47 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A range prefix: `CALL.is_some_and(|(start, _)| SRC[start..]
+    /// .starts_with("LIT"))` proves "`CALL` is present and `SRC` at its start
+    /// begins with `LIT`". A different call, source, or literal refuses.
+    #[test]
+    fn a_range_prefix_reads_the_header_keyword() {
+        let source = "pub fn is_async(source: &str, name: &str) -> bool {\n    function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with(\"async \"))\n}\n";
+        let doc = "Returns `true` when `function_range(source, name)` is present and `source` at its start begins with `async `.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_async", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_async"));
+        let atom = "function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with(\"async \"))";
+        assert_eq!(
+            super::atom_words(atom),
+            Some(
+                "`function_range(source, name)` is present and `source` at its start begins with `async `"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            super::atom_canonical(
+                "`function_range(source, name)` is present and `source` at its start begins with `async `"
+            ),
+            Some(atom.to_string())
+        );
+        for wrong in [
+            "Returns `true` when `function_range(source, name)` is present and `source` at its start begins with `def `.",
+            "Returns `true` when `function_range(source, name)` is present and `other` at its start begins with `async `.",
+            "Returns `true` when `function_range(text, name)` is present and `source` at its start begins with `async `.",
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong, source, "is_async", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong}"
+            );
+        }
     }
 
     /// A digest identity: `self.hash == fnv1a64(self.body.as_bytes())` proves

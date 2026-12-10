@@ -534,6 +534,15 @@ MUTATIONS = [
         "repair",
     ),
 
+    (
+        "w40",
+        "crates/rheo-py/src/lib.rs",
+        'source[start..].starts_with("async ")',
+        'source[start..].starts_with("def ")',
+        "cargo test -q -p rheo-py --lib an_async_header_is_read",
+        "trap",
+    ),
+
 ]
 
 

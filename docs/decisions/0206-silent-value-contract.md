@@ -72,6 +72,31 @@ proved with two citations; plus a near-miss (same verb, different operations)
 that refuses. Until then the drift reader (5 proven / 1 finding / 1,612
 skipped) is the measured frontier, not a law.
 
+## The empty-pair search (2026-12-10)
+
+The value-contract falsifier was searched for in this workspace, not assumed
+absent. Every `Binding` literal (prose -> symbol) was enumerated:
+
+```
+identifier   -> is_ident / is_identifier
+pronoun      -> PRONOUNS / DETERMINERS
+auxiliary    -> AUXILIARIES
+interrogative-> INTERROGATIVES
+determiner   -> DETERMINERS
+preposition  -> PREPOSITIONS
+wash my car  -> wash_car
+```
+
+All of them bind a **class** term to a boolean membership predicate (or, for
+`wash my car`, an action symbol). None binds a value noun. No production pack
+compiles a binding at all: every `bindings:` site is a test fixture
+(`domain_pack.rs`, `contract.rs`, `contracts.rs`, `pack_symbols.rs`,
+`inquiry.rs`). The pair the law needs — a doc whose *returned value* is a
+declared binding and a body that returns that symbol — is therefore **empty**.
+
+The refusal stands. The falsifier is reachable only with a user/product corpus
+that declares a value binding, and the law lands then, with its near-miss.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
