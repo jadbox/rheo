@@ -66,6 +66,34 @@ independent 20 · echo 43 · contradicted 0 · refused 12 · silent 1,177 ·
 1,313 rows. The law is proven on a fixture; its prevalence is refused until a
 real corpus declares a value binding with a covering test.
 
+### Result condition (refused, with its shape denominator)
+
+A `Result` body states its Ok condition as the negation of its guard exits. The
+176 `result_reader_missing` docs (loop- and match-free, after the C7 loop
+heal) split by body shape:
+
+```
+no_ok_tail           122
+question_tail_ok      23   (?-propagation, then Ok(..))
+question_and_guard    14
+guard_err_tail_ok      8   (if C { return Err(..) } .. Ok(..))
+tail_ok_only           5   (Ok(expr), no condition)
+guard_err_no_ok        4
+```
+
+Refused for now. The clean guard-exit class is **8 of 176 (4.5%)**; the 37 `?`
+rows need a second law (`expr.is_ok()`, not `is_some()`); 122 state no Ok tail.
+The 8 would require widening the shared `body_return_predicate` Option branch
+(the one carrying the measured `return None`/`Some(..)` semantics) and the
+writer's single-atom sentence path, putting the 61 judged / 43 echo rows at risk
+for 8 rows of reach.
+
+**Falsifier:** a two-guard Result fixture (`if a { return Err(..) }
+if b { return Err(..) } Ok(v)`) whose derived sentence wordifies and proves
+(`Returns `Ok` when it is not the case that `a`; it is not the case that `b`.`),
+with a `?` body and a one-guard body refusing. Until then the partition above is
+the refusal, not a missing measurement.
+
 ### Description → effect
 
 A doc states the job: `Parse a feasibility or preference prompt.`,

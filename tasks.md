@@ -88,7 +88,11 @@ mis-read as a condition, one of them unprovable). The **pack-bound value law**
 when the pack declares `<prose> -> <symbol>` and the body's tail is exactly the
 bound call; a compound noun, a suffix, a tuple, a wrong symbol, or no pack
 refuses. The workspace declares **0 value bindings**, so the ledger is unchanged
-(`part-66`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313).
+(`part-67`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313). The Result-condition
+reader is a bounded refusal with its shape denominator (176 rows: `no_ok_tail`
+122, `question_tail_ok` 23, `question_and_guard` 14, `guard_err_tail_ok` 8,
+`tail_ok_only` 5, `guard_err_no_ok` 4), recorded in decision 0206 with the
+falsifier: a two-guard Result fixture whose derived sentence proves.
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 
