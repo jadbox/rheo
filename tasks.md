@@ -89,10 +89,13 @@ when the pack declares `<prose> -> <symbol>` and the body's tail is exactly the
 bound call; a compound noun, a suffix, a tuple, a wrong symbol, or no pack
 refuses. The workspace declares **0 value bindings**, so the ledger is unchanged
 (`part-67`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313). The Result-condition
-reader is a bounded refusal with its shape denominator (176 rows: `no_ok_tail`
-122, `question_tail_ok` 23, `question_and_guard` 14, `guard_err_tail_ok` 8,
-`tail_ok_only` 5, `guard_err_no_ok` 4), recorded in decision 0206 with the
-falsifier: a two-guard Result fixture whose derived sentence proves.
+reader is **landed for the guard-exit class**: `derived_contract` reads **87**
+Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
+proof gate admits **2**, a `?` body refuses (it needs an `is_ok()` law), and a
+one-guard body is an echo (no write). The two-guard fixture wordifies, is
+non-echo, and proves; the contract report is unchanged (proofs 119, refusals 10),
+so the ledger stays 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313. Decision 0206 records
+the landing and the remaining `?` slice.
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 

@@ -671,13 +671,16 @@ fn collapse_space(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-const RETURN_TRUE_CUES: [&str; 10] = [
+const RETURN_TRUE_CUES: [&str; 12] = [
     "returns `true` iff",
     "returns `true` if",
     "returns `true` when",
     "returns true iff",
     "returns true if",
     "returns true when",
+    // A Result's success condition, the writer's own form.
+    "returns `ok` when",
+    "returns ok when",
     // The derived-contract writer states a presence condition this way for an
     // Option return. The sentences are the engine's own, so the reader must
     // read its writer's vocabulary; the comparator is the same
@@ -887,12 +890,24 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let line = line.trim();
         !line.is_empty() && !line.starts_with("//")
     })?;
-    // Option early-return form (P8 widening): an `Option` body whose
-    // guards all `return None` and whose tail constructs `Some(…)`
-    // reads as the conjunction of the negated guard conditions — the
-    // presence condition. Only pre-loop guards qualify (loop bodies
-    // keep their semantics), mirroring the bool form below.
-    if source[at..open].contains("-> Option<") {
+    // Option/Result early-return form: a body whose guards all
+    // `return None`/`return Err(…)` and whose tail constructs
+    // `Some(…)`/`Ok(…)` reads as the conjunction of the negated guard
+    // conditions — the presence condition. Only pre-loop guards qualify
+    // (loop bodies keep their semantics), mirroring the bool form below.
+    // A `?` in a Result body propagates an Err and would need an
+    // `is_ok()` condition, which this reader does not state; the form
+    // refuses rather than spell `is_some()` for a Result.
+    let option = source[at..open].contains("-> Option<");
+    let result = source[at..open].contains("-> Result<");
+    if result
+        && lines[.._tail_at]
+            .iter()
+            .any(|line| line.trim().ends_with('?') || line.trim().ends_with("?;"))
+    {
+        return None;
+    }
+    if option || result {
         let mut guards: Vec<String> = Vec::new();
         // `let x = EXPR?;` before the loop is a presence conjunct of its
         // own: the `?` refuses exactly when EXPR is `None`.
@@ -901,7 +916,9 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let mut saw_some = false;
         for (index, line) in lines[.._tail_at].iter().enumerate() {
             let trimmed = line.trim();
-            if trimmed == "return None;" {
+            if trimmed == "return None;"
+                || (result && trimmed.starts_with("return Err("))
+            {
                 saw_none = true;
             }
             if trimmed.starts_with("let ")
@@ -917,7 +934,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             // A `Some(...)` construction anywhere before the tail counts:
             // a loop may assign `best = Some(region)` rather than return
             // the tail directly.
-            if trimmed.contains("Some(") {
+            if trimmed.contains("Some(") || (result && trimmed.contains("Ok(")) {
                 saw_some = true;
             }
             if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
@@ -950,7 +967,10 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         // guard, not in a pre-tail block.
         let tail_is_some = lines
             .get(_tail_at)
-            .map(|line| line.trim().starts_with("Some("))
+            .map(|line| {
+                let line = line.trim();
+                line.starts_with("Some(") || (result && line.starts_with("Ok("))
+            })
             .unwrap_or(false);
         let question_pre_loop: Vec<String> = question_parts
             .into_iter()
@@ -5015,9 +5035,6 @@ pub fn derived_contract_cause(
         // negated-guard form (`!(g1) && !(g2)`); anything else is the tail
         // value wearing a condition's name. `Result` has no guard reader yet,
         // so a `Result` body always refuses rather than publishing `Ok(expr)`.
-        if kind == "result" {
-            return Err("result_reader_missing");
-        }
         // A dispatch is not a condition: a `match` tail selects among arms.
         if condition.trim_start().starts_with("match ") || condition.contains("=>") {
             return Err("match_body");
@@ -7967,6 +7984,35 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A Result guard-exit states its Ok condition: two method guards give a
+    /// worded, non-echo sentence the checker proves. A `?` body refuses (the
+    /// condition would be `is_ok()`, not `is_some()`), and a one-guard body
+    /// wordifies to the body's own expression, so the writer refuses it as an
+    /// echo.
+    #[test]
+    fn a_result_guard_exit_states_its_ok_condition() {
+        let source = "pub fn parse(values: &[i32], name: &str) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    if name.is_empty() {\n        return Err(\"no name\".to_string());\n    }\n    Ok(values.len())\n}\n";
+        let contract = super::derived_contract(source, "parse").expect("a Result condition");
+        assert_eq!(contract.kind, "result");
+        let sentence = super::derived_sentence(&contract);
+        assert!(sentence.contains("Returns `Ok` when"), "{sentence}");
+        assert!(super::has_judgeable_return_predicate(&sentence));
+        assert!(!super::is_echo(&sentence, source, "parse"));
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(&sentence, source, "parse", "t", None),
+                super::Verdict::Satisfied
+            ),
+            "{sentence}"
+        );
+        let question = "pub fn parse(values: &[i32]) -> Result<usize, String> {\n    let first = values.first().ok_or(\"empty\".to_string())?;\n    Ok(*first as usize)\n}\n";
+        assert!(super::derived_contract(question, "parse").is_none());
+        let one = "pub fn parse(values: &[i32]) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    Ok(values.len())\n}\n";
+        let contract = super::derived_contract(one, "parse").expect("one guard");
+        let sentence = super::derived_sentence(&contract);
+        assert!(super::is_echo(&sentence, one, "parse"), "{sentence}");
     }
 
     /// A range prefix: `CALL.is_some_and(|(start, _)| SRC[start..]

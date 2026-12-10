@@ -66,7 +66,7 @@ independent 20 · echo 43 · contradicted 0 · refused 12 · silent 1,177 ·
 1,313 rows. The law is proven on a fixture; its prevalence is refused until a
 real corpus declares a value binding with a covering test.
 
-### Result condition (refused, with its shape denominator)
+### Result condition (landed for the guard-exit class, 2026-12-10)
 
 A `Result` body states its Ok condition as the negation of its guard exits. The
 176 `result_reader_missing` docs (loop- and match-free, after the C7 loop
@@ -81,18 +81,27 @@ tail_ok_only           5   (Ok(expr), no condition)
 guard_err_no_ok        4
 ```
 
-Refused for now. The clean guard-exit class is **8 of 176 (4.5%)**; the 37 `?`
-rows need a second law (`expr.is_ok()`, not `is_some()`); 122 state no Ok tail.
-The 8 would require widening the shared `body_return_predicate` Option branch
-(the one carrying the measured `return None`/`Some(..)` semantics) and the
-writer's single-atom sentence path, putting the 61 judged / 43 echo rows at risk
-for 8 rows of reach.
+**Landed.** `body_return_predicate` reads a `Result` body whose guards exit
+`return Err(..)` and whose tail is `Ok(..)`, as the conjunction of the negated
+guards — the same law as `Option`, with the `Ok`/`Err` markers. A `?` body
+refuses (it would need an `is_ok()` condition, not `is_some()`), and the cue
+list gains `returns `Ok` when` so the doc and the body speak one form.
 
-**Falsifier:** a two-guard Result fixture (`if a { return Err(..) }
-if b { return Err(..) } Ok(v)`) whose derived sentence wordifies and proves
-(`Returns `Ok` when it is not the case that `a`; it is not the case that `b`.`),
-with a `?` body and a one-guard body refusing. Until then the partition above is
-the refusal, not a missing measurement.
+Falsifier, met:
+
+```
+two method guards + Ok(..)   derived sentence wordifies, non-echo, Satisfied
+? body                       no contract (the propagation is a second law)
+one guard                    the sentence is the body's own expression -> echo, no write
+```
+
+Reach on `./crates`: `derived_contract` now reads **87** Result conditions
+(was 0; 81 still `result_no_readable_guard`), and the writer's proof gate admits
+**2** of them; the rest are single-atom echoes. The contract report is unchanged
+(proofs 119, refusals 10, no Result doc exists in the tree), so the ledger stays
+61 · 20 · 43 · 0 · 12 · 1,177 · 1,313.
+
+The `?` class (37 by the first partition) remains the next Result slice.
 
 ### Description → effect
 

@@ -3672,6 +3672,31 @@ mod tests {
     }
 
     #[test]
+    fn a_result_guard_exit_writes_and_proves() {
+        let dir = std::env::temp_dir().join(format!("rheo-docresult-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp");
+        let file = dir.join("lib.rs");
+        std::fs::write(
+            &file,
+            "/// Parses the request.\npub fn parse(values: &[i32], name: &str) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    if name.is_empty() {\n        return Err(\"no name\".to_string());\n    }\n    Ok(values.len())\n}\n",
+        )
+        .unwrap();
+        let diff = derived_doc_preview(&file).expect("a derived Result contract");
+        assert!(diff.contains("+/// Returns `Ok` when"), "{diff}");
+        // One guard wordifies to the body's own expression: an echo, no write.
+        std::fs::write(
+            &file,
+            "/// Parses the request.\npub fn parse(values: &[i32]) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    Ok(values.len())\n}\n",
+        )
+        .unwrap();
+        assert!(
+            derived_doc_preview(&file).is_err(),
+            "a one-guard Result contract is the body's own expression"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_loop_body_has_no_derived_contract() {
         let dir = std::env::temp_dir().join(format!("rheo-docloop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp");
