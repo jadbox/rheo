@@ -282,6 +282,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   worded docs for the four closure predicates. Measured on `crates/rheo-read`:
   independent **4 -> 8**, silent 174 -> 170 (before/after in log). Discernment holds
   22/22; fault corpus unchanged at 0 false repairs.
+  *Guide-paragraph wiring 2026-12-09:* `report_with_pack_and_guide` — a guide sentence
+  naming the function with a bound term stands as its doc **only if it proves** (checked
+  before adoption, cited `guide:<line>`); CLI passes joined guide texts at both report
+  sites. Fixture-proven (plain doc + guide + pack); measured on `crates/rheo-read` it adds
+  **zero** proofs beyond the pack docs (independent stays 8, refused back to 1) — the
+  current guides state no further provable claims for silent rows. Discernment 22/22,
+  fault corpus unchanged at 0 false repairs.
   *Guide-misfit receipts 2026-12-09:* `telos::retired_dependency_misfits` — guide requirement
   lines vs code retirement lines, two citations, precision-gated (seeded positive + three
   negatives in unit tests). Live: dzog3d **1 misfit** (README.md:170 colmap vs

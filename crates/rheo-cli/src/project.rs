@@ -437,6 +437,16 @@ pub(crate) fn cross_json(
 /// The domain pack the contract scan consults: `$RHEO_DOMAIN_PACK`, else
 /// `./domain-pack.txt` when present. An empty env value disables it. A
 /// malformed pack is a named refusal, never a silent fallback.
+/// The guide texts (`README` + whitepaper) under `dir`, joined — the
+/// intent-side docs a pack-bound claim can be proved from.
+fn guide_text(dir: &Path) -> String {
+    guide(dir)
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn domain_pack() -> Result<Option<rheo_reason::domain_pack::DomainPack>, String> {
     fn load(path: &str) -> Result<Option<rheo_reason::domain_pack::DomainPack>, String> {
         let text = std::fs::read_to_string(path)
@@ -462,7 +472,9 @@ fn domain_pack() -> Result<Option<rheo_reason::domain_pack::DomainPack>, String>
 fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
-    let contract_report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
+    let guide_joined = guide_text(dir);
+    let contract_report =
+        rheo_read::contracts::report_with_pack_and_guide(dir, pack.as_ref(), Some(&guide_joined));
     let arch = crate::arch::findings(dir);
     let tests = crate::arch::test_findings(dir);
     let hypotheses = crate::arch::hypotheses(dir);
@@ -628,7 +640,9 @@ fn report(dir: &Path) -> Result<(), String> {
     // P6.3 denominators: one line per surface, up top, so calibration is
     // seen before detail. Computed once here; the sections below reuse.
     let pack = domain_pack()?;
-    let contract_report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
+    let guide_joined = guide_text(dir);
+    let contract_report =
+        rheo_read::contracts::report_with_pack_and_guide(dir, pack.as_ref(), Some(&guide_joined));
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
     for finding in &contract_report.findings {
         let doc_guard = finding

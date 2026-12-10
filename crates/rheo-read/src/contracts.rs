@@ -69,9 +69,20 @@ pub fn report_with_pack(
     dir: &Path,
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
 ) -> ContractReport {
+    report_with_pack_and_guide(dir, pack, None)
+}
+
+/// `report_with_pack` plus guide text: a sentence in the guide that names
+/// the function and a bound term can stand as the doc when the function's
+/// own doc disengages. The citation stays honest — `guide:<line>`.
+pub fn report_with_pack_and_guide(
+    dir: &Path,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    guide: Option<&str>,
+) -> ContractReport {
     let mut report = ContractReport::default();
     for file in rust_files(dir) {
-        scan_with_pack(&file, &mut report, pack);
+        scan_with_pack(&file, &mut report, pack, guide);
     }
     report
         .findings
@@ -97,6 +108,34 @@ pub fn findings(dir: &Path) -> Vec<ContractFinding> {
 /// meets it.
 pub fn proofs(dir: &Path) -> Vec<ContractProof> {
     report(dir).proofs
+}
+
+/// The first guide sentence naming `name` as a word and carrying a bound
+/// prose term, with its 1-based line. Guide sentences are split on `.` —
+/// enough for the return-shaped sentences the checker engages.
+fn guide_sentence_for(
+    guide: &str,
+    name: &str,
+    pack: &rheo_reason::domain_pack::DomainPack,
+) -> Option<(String, usize)> {
+    let mut offset = 0;
+    for part in guide.split('.') {
+        let start = offset;
+        offset += part.len() + 1;
+        let sentence = part.trim();
+        if sentence.is_empty() {
+            continue;
+        }
+        let named = sentence
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-'))
+            .filter(|word| !word.is_empty())
+            .any(|word| word == name);
+        if named && pack_engages(sentence, Some(pack)) {
+            let line = guide[..start].matches('\n').count() + 1;
+            return Some((sentence.to_string(), line));
+        }
+    }
+    None
 }
 
 /// Why a doc disengages, or `None` when it engages: a judgeable boolean
@@ -374,13 +413,14 @@ fn definition_line(text: &str, name: &str) -> Option<usize> {
 }
 
 fn scan(path: &Path, report: &mut ContractReport) {
-    scan_with_pack(path, report, None);
+    scan_with_pack(path, report, None, None);
 }
 
 fn scan_with_pack(
     path: &Path,
     report: &mut ContractReport,
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    guide: Option<&str>,
 ) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
@@ -401,7 +441,43 @@ fn scan_with_pack(
         // a refusal: engaging shapes the checker cannot judge would
         // publish "no section" refusals for docs that state no section
         // obligation at all.
-        if let Some(cause) = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack)) {
+        // Guide fallback: a disengaged doc does not end the inquiry when the
+        // guide names this function with a bound term. The guide sentence
+        // becomes the checked doc, cited as `guide:<line>`.
+        let disengaged = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack));
+        let disengaged = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack));
+        // A doc with no return cue cannot prove through the pack either; the
+        // guide sentence is the intent-side doc for those rows.
+        let needs_guide =
+            disengaged.is_some() || !doc.to_lowercase().contains("return");
+        let (doc, doc_span) = if needs_guide {
+            match (pack, guide) {
+                (Some(pack), Some(guide)) => match guide_sentence_for(guide, name, pack) {
+                    // Only a guide sentence that actually proves stands as the
+                    // doc; anything weaker leaves the row silent, not refused.
+                    Some((sentence, line))
+                        if matches!(
+                            rheo_reason::contract::check_in_file_with_pack(
+                                &sentence,
+                                &text,
+                                name,
+                                &format!("guide:{line}"),
+                                Some(pack),
+                            ),
+                            rheo_reason::contract::Verdict::Satisfied
+                        ) =>
+                    {
+                        (sentence, format!("guide:{line}"))
+                    }
+                    _ => (doc, doc_span),
+                },
+                _ => (doc, doc_span),
+            }
+        } else {
+            (doc, doc_span)
+        };
+        if disengaged.is_some() && !doc_span.starts_with("guide:") {
+            let cause = disengaged.expect("still disengaged without a guide sentence");
             *report.disengaged_causes.entry(cause).or_default() += 1;
             report.disengaged.push(ContractDisengagement {
                 doc: doc_span.clone(),
@@ -518,6 +594,52 @@ mod tests {
         let with = report_with_pack(&dir, Some(&pack));
         assert_eq!(with.proofs.len(), 1, "{:?}", with.proofs);
         assert_eq!(with.proofs[0].law, "condition", "{:?}", with.proofs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A guide sentence can stand as the doc when the function's own doc
+    /// disengages — but only with both a pack and the guide text.
+    #[test]
+    fn a_guide_sentence_proves_what_a_plain_doc_cannot() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-guide",
+            &[(
+                "src/lib.rs",
+                "static AUXILIARIES: &[&str] = &[\"am\", \"is\"];\n\n/// Whether the token is auxiliary-ish.\npub fn is_auxiliary(token: &str) -> bool {\n    AUXILIARIES.contains(&token)\n}\n",
+            )],
+        );
+        let bindings = [rheo_reason::domain_pack::Binding {
+            prose: "auxiliary".to_string(),
+            symbol: "AUXILIARIES".to_string(),
+            span: "pack:1".to_string(),
+        }];
+        let pack = rheo_reason::domain_pack::DomainPack::compile_parts(
+            "test",
+            &rheo_reason::domain_pack::PackParts {
+                bindings: &bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the pack compiles");
+        let guide = "`is_auxiliary` returns true when the token is an auxiliary.";
+        assert!(
+            report_with_pack(&dir, Some(&pack)).proofs.is_empty(),
+            "the plain doc alone disengages"
+        );
+        assert!(
+            report_with_pack_and_guide(&dir, None, Some(guide))
+                .proofs
+                .is_empty(),
+            "the guide sentence alone, without the pack, proves nothing"
+        );
+        let with = report_with_pack_and_guide(&dir, Some(&pack), Some(guide));
+        assert_eq!(with.proofs.len(), 1, "{:?}", with.proofs);
+        assert_eq!(with.proofs[0].law, "condition", "{:?}", with.proofs);
+        assert!(
+            with.proofs[0].doc.starts_with("guide:"),
+            "{:?}",
+            with.proofs[0].doc
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
