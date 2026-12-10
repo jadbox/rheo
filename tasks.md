@@ -533,6 +533,15 @@ writing; the `daysBetween` trio (121+103+103 chars) cuts to one helper, **proof 
 is not claimed (327 chars of definitions replaced by one helper and three imports); the duplicate interior is
 cut >25% with a proof. Tests: rheo-lint 27 (red-suite gate, proof/interior receipt).
 
+**The dead-file law and the file-level refusal (`part-126`).** `rheo-lint --ts-cut-dead=PATH [--write]
+[--suite=CMD]` builds the import census over src/test/web, refuses on any importer, and gates removal on the
+suite. The selfdash `src/shared/containerUpdates.js` candidate (dead in a src-only scan) is refused by the full
+census: `test/unit/shared.containerUpdates.test.mjs:10`, `web/components/TileCard.jsx:7`, `web/store.js:3`.
+The Go/Rust candidates are live (a method set with an intra-file `isFile`, `_windows/_linux` build tags,
+`#[path]` modules present in the compiler dep-info). No genuinely dead file exists in the held-out corpus, so
+the file-level >25% proof-carrying cut is refused; the next law needs a compiler/LSP reference oracle and a
+target with real dead code.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

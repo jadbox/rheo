@@ -385,6 +385,41 @@ fn a_byte_identical_ts_definition_is_cut_to_one_module() {
 }
 
 #[test]
+fn a_dead_file_is_cut_with_an_import_census_and_a_suite_gate() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-dead-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("src/main.ts"),
+        "import { used } from './used';\nexport const x = used();\n",
+    )
+    .expect("main");
+    std::fs::write(dir.join("src/used.ts"), "export const used = () => 1;\n").expect("used");
+    std::fs::write(dir.join("src/dead.ts"), "export const dead = () => 2;\n").expect("dead");
+    let (code, _, err) = run(&[
+        "--ts-cut-dead=src/used.ts",
+        "--write",
+        "--suite=true",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("still imported by"), "{err}");
+    let (code, out, err) = run(&[
+        "--ts-cut-dead=src/dead.ts",
+        "--write",
+        "--suite=true",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("imports: 0 across"), "{out}");
+    assert!(out.contains("100.0% of the file"), "{out}");
+    assert!(out.contains("suite after: true green"), "{out}");
+    assert!(!dir.join("src/dead.ts").is_file());
+    assert!(dir.join("src/used.ts").is_file());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_red_suite_refuses_the_duplicate_cut() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-suite-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

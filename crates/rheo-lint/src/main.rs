@@ -918,11 +918,144 @@ fn cut_ts_duplicate(
     Ok(receipt)
 }
 
+fn walk_text(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if path.is_dir() {
+            if matches!(
+                name,
+                "node_modules" | ".git" | "dist" | "build" | "target" | "coverage" | "vendor"
+            ) {
+                continue;
+            }
+            walk_text(&path, out);
+        } else if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "json")
+        ) {
+            out.push(path);
+        }
+    }
+}
+
+fn import_specifiers(text: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r#"(?:from\s*|require\(\s*|import\(\s*|import\s+)['"]([^'"]+)['"]"#)
+            .expect("import regex")
+    });
+    re.captures_iter(text)
+        .map(|captures| captures[1].to_string())
+        .collect()
+}
+
+fn resolves_to(spec: &str, importer: &Path, candidate: &Path) -> bool {
+    if !(spec.starts_with("./") || spec.starts_with("../")) {
+        return false;
+    }
+    let base = importer.parent().unwrap_or(Path::new(".")).join(spec);
+    let mut paths = vec![base.clone()];
+    for ext in ["js", "ts", "tsx", "jsx", "mjs", "cjs"] {
+        paths.push(base.with_extension(ext));
+        paths.push(base.join(format!("index.{ext}")));
+    }
+    for path in paths {
+        if let (Ok(a), Ok(b)) = (
+            std::fs::canonicalize(&path),
+            std::fs::canonicalize(candidate),
+        ) && a == b
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Cut a dead file: the import census must be empty, the file must not be an
+/// entry, and the suite (when given) is green before and after. The receipt
+/// names the census, the size, and the 100% file cut.
+fn cut_dead_file(
+    root: &Path,
+    relative: &str,
+    write: bool,
+    suite: Option<&str>,
+) -> Result<String, String> {
+    let candidate = std::fs::canonicalize(root.join(relative))
+        .map_err(|error| format!("{relative}: {error}"))?;
+    let stem = candidate
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("");
+    if matches!(stem, "main" | "index" | "app" | "server" | "cli") {
+        return Err(format!("`{stem}` is an entry point, not a dead file"));
+    }
+    let original = std::fs::read(&candidate).map_err(|error| error.to_string())?;
+    let mut files = Vec::new();
+    walk_text(root, &mut files);
+    let mut importers = Vec::new();
+    for file in &files {
+        if std::fs::canonicalize(file).ok().as_deref() == Some(candidate.as_path()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for spec in import_specifiers(&text) {
+            if resolves_to(&spec, file, &candidate) {
+                let at = text.find(&spec).unwrap_or(0);
+                let line = text[..at].matches('\n').count() + 1;
+                importers.push(format!("{}:{}", file.display(), line));
+            }
+        }
+    }
+    if !importers.is_empty() {
+        importers.sort();
+        return Err(format!("still imported by {}", importers.join(", ")));
+    }
+    let lines = String::from_utf8_lossy(&original).lines().count();
+    let mut receipt = format!(
+        "dead file: {} ({lines} lines, {} bytes)\nimports: 0 across {} files\ncut: 100.0% of the file\n",
+        candidate.display(),
+        original.len(),
+        files.len()
+    );
+    if !write {
+        receipt.push_str(&format!("would remove {}\n", candidate.display()));
+        if let Some(suite) = suite {
+            receipt.push_str(&format!("suite: {suite} (not run; preview)\n"));
+        }
+        return Ok(receipt);
+    }
+    if let Some(suite) = suite {
+        run_suite(root, suite)?;
+        receipt.push_str(&format!("suite before: {suite} green\n"));
+    }
+    std::fs::remove_file(&candidate).map_err(|error| error.to_string())?;
+    if let Some(suite) = suite
+        && let Err(error) = run_suite(root, suite)
+    {
+        let _ = std::fs::write(&candidate, &original);
+        return Err(format!("{error}; the file was restored"));
+    }
+    if let Some(suite) = suite {
+        receipt.push_str(&format!("suite after: {suite} green\n"));
+    }
+    receipt.push_str(&format!("removed {}\n", candidate.display()));
+    Ok(receipt)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -938,6 +1071,7 @@ fn main() -> ExitCode {
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
              --ts-cut-duplicate=NAME [--write] [--suite=CMD] <dir>: cut a quoted duplicate; the suite gates it.\n\
+             --ts-cut-dead=PATH [--write] [--suite=CMD] <dir>: cut an unimported file; the suite gates it.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -973,6 +1107,9 @@ fn main() -> ExitCode {
     let cut_suite = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--suite=").map(str::to_string));
+    let cut_dead = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-cut-dead=").map(str::to_string));
     let bindings = args.iter().any(|arg| arg == "--bindings");
     let witness_spec = args
         .iter()
@@ -1002,6 +1139,7 @@ fn main() -> ExitCode {
             && !arg.starts_with("--ts-prose=")
             && !arg.starts_with("--ts-cut-duplicate=")
             && !arg.starts_with("--suite=")
+            && !arg.starts_with("--ts-cut-dead=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -2357,6 +2495,17 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(relative) = &cut_dead {
+        match cut_dead_file(&root, relative, write, cut_suite.as_deref()) {
+            Ok(message) => print!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }

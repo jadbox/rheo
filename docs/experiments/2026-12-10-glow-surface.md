@@ -1423,6 +1423,37 @@ The next law is a **file-level** >25% code cut: a redundant body proved by a
 reference/entailment relation, not another duplicate. No held-out project
 provided one.
 
+## Thirty-first stage: the dead-file law, and the file-level cut that refuses
+
+The file-level >25% cut needs a body proved dead. The new linter mode
+`--ts-cut-dead=PATH [--write] [--suite=CMD]` builds the import census over
+every source/test/web file, refuses if any file imports the target, and gates
+the removal on the suite:
+
+```
+$ rheo-lint --ts-cut-dead=src/shared/containerUpdates.js .
+refused: still imported by ./test/unit/shared.containerUpdates.test.mjs:10,
+  ./web/components/TileCard.jsx:7, ./web/store.js:3
+```
+
+The candidate looked dead in a `src`-only scan; the full census (tests and the
+web build) proves it live. The law is a proof, not a heuristic: a live import
+refuses with its citation.
+
+The held-out corpus has **no genuinely dead file**:
+
+- `restic/internal/backend/cache/file.go` looked like one unused function; it
+  is the `Cache` method set plus `isFile` used inside the file — live.
+- `restic/.../file_windows.go` and `preallocate_linux.go` are build-tag files —
+  live on their targets.
+- The Rust text "orphans" (`cockpit`, `anarlog`) are `#[path]`-declared and
+  appear in the compiler's dep-info — live.
+
+The file-level >25% cut is **not earned**: a dead file must exist and be proved
+dead, and a maintained held-out project does not carry one. The next law needs
+a **compiler/LSP reference oracle** (the dep-info or rust-analyzer references)
+and a real target with dead code; a text census is not a proof.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
