@@ -24,7 +24,7 @@ pub fn is_auxiliary(token: &str) -> bool {
 /// A personal or demonstrative pronoun that can head a subject. A pronoun is a
 /// subject (`It is raining`), but not a definiendum: a definition needs a term,
 /// so the copula reader admits a pronoun for a state/property/value only.
-/// Returns `true` when `PRONOUNS.contains(&token)`.
+/// Returns `true` when `PRONOUNS` contains the token.
 pub fn is_pronoun(token: &str) -> bool {
     PRONOUNS.contains(&token)
 }

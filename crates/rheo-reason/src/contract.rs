@@ -595,6 +595,30 @@ fn outside_fences(text: &str) -> String {
     out
 }
 
+/// The worded presence of a call's result, when the prose outside the fenced
+/// expression is exactly a presence clause: `is present`/`exists` names
+/// `.is_some()`, `is absent`/`is missing` names `.is_none()`. Any other prose
+/// leaves the condition organ in charge, so this law never guesses.
+fn presence_cue(outside: &str) -> Option<bool> {
+    let text = outside.to_lowercase();
+    let clause = text.split('.').next().unwrap_or(&text);
+    let clause = collapse_space(clause);
+    let clause = clause
+        .strip_prefix("when ")
+        .or_else(|| clause.strip_prefix("if "))
+        .unwrap_or(&clause)
+        .trim();
+    match clause {
+        "is present" | "is some" | "exists" | "is found" | "is available" => Some(true),
+        "is absent" | "is none" | "does not exist" | "is missing" => Some(false),
+        _ => None,
+    }
+}
+
+fn collapse_space(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 const RETURN_TRUE_CUES: [&str; 10] = [
     "returns `true` iff",
     "returns `true` if",
@@ -1029,6 +1053,9 @@ pub struct ConditionFacts {
     pub compare: Option<(&'static str, String)>,
     /// The value's presence: an absent value (`None`/`empty`/`nothing`).
     pub presence: Option<Presence>,
+    /// A set membership: `(set, member)` from `SET.contains(x)` or
+    /// "`SET` contains the x". The one atom a table predicate states.
+    pub membership: Option<(String, String)>,
 }
 
 /// An absent value, named by the doc or by the body's code.
@@ -1047,6 +1074,16 @@ fn condition_identifier(token: &str) -> String {
 /// The doc side of the condition.
 pub fn doc_condition_facts(text: &str) -> ConditionFacts {
     let lower = text.to_lowercase().replace('`', "");
+    // "PRONOUNS contains the token" is a set membership, one atom.
+    let membership = lower.split_once(" contains ").and_then(|(set, member)| {
+        let set = set.trim();
+        let member = member
+            .trim()
+            .trim_end_matches('.')
+            .trim_start_matches("the ")
+            .trim();
+        (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
+    });
     let words: Vec<&str> = lower.split_whitespace().collect();
     // The quantifier is the element-quantified form (`any elements`, `all of
     // the elements`), not the existential `any more bytes`.
@@ -1129,6 +1166,7 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
         methods,
         compare,
         presence,
+        membership,
     }
 }
 
@@ -1147,6 +1185,22 @@ fn call_operator(name: &str) -> Option<&'static str> {
 
 /// The body side of the condition.
 pub fn body_condition_facts(expr: &str) -> ConditionFacts {
+    // `SET.contains(&x)` is a set membership, one atom.
+    let membership = expr.split_once(".contains(").and_then(|(set, rest)| {
+        let set = set
+            .trim()
+            .rsplit(|ch: char| ch == ' ' || ch == '(' || ch == '!')
+            .next()
+            .unwrap_or(set)
+            .trim();
+        let member = rest
+            .trim_end_matches(')')
+            .trim()
+            .trim_start_matches('&')
+            .trim_start_matches("mut ")
+            .trim();
+        (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
+    });
     let quantifier = if expr.contains("||") || expr.contains(".any()") {
         Quantifier::Any
     } else if expr.contains("&&") || expr.contains(".all()") {
@@ -1223,6 +1277,7 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
         methods,
         compare,
         presence,
+        membership,
     }
 }
 
@@ -1243,6 +1298,14 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     {
         return false;
     }
+    // A set membership is judged as the pair (set, member): the doc's noun and
+    // the body's borrowed name are one identity.
+    if let Some((doc_set, doc_member)) = &doc.membership {
+        return body.membership.as_ref().is_some_and(|(set, member)| {
+            set.eq_ignore_ascii_case(doc_set)
+                && member.trim_start_matches('&') == doc_member.trim_start_matches('&')
+        });
+    }
     match (&doc.compare, &body.compare) {
         (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
             doc_op == body_op
@@ -1260,6 +1323,43 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
 }
 
 
+/// One spelling for a set-membership atom: `SET.contains(&x)`,
+/// `SET.contains(x)`, and "`SET` contains the x" all become
+/// `SET.contains(x)`. A member argument that is not a simple name (a call, an
+/// expression) is unchanged, so the organ never guesses.
+fn table_atom(expr: &str) -> String {
+    let expr = expr.trim().trim_matches('`').trim();
+    let (set, arg) = if let Some(at) = expr.find(".contains(") {
+        (
+            expr[..at].trim(),
+            expr[at + ".contains(".len()..].trim_end_matches(')').trim(),
+        )
+    } else if let Some((set, arg)) = expr.split_once(" contains ") {
+        (set.trim(), arg.trim())
+    } else {
+        return expr.to_string();
+    };
+    let set = set.trim_matches('`').trim();
+    let arg = arg
+        .trim_matches('`')
+        .trim_start_matches('&')
+        .trim_start_matches("mut ")
+        .trim_start_matches("the ")
+        .trim();
+    let simple = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            && !set.is_empty()
+    };
+    if simple(set) && simple(arg) {
+        format!("{set}.contains({arg})")
+    } else {
+        expr.to_string()
+    }
+}
+
 /// Compare a doc condition expression with a body predicate expression:
 /// equal predicates agree; a shared threshold with a different value (or
 /// two structured predicates the full difference can state) differs;
@@ -1272,6 +1372,12 @@ pub fn compare_predicates(
     body_expr: &str,
     is_verb: &dyn Fn(&str) -> bool,
 ) -> PredicateComparison {
+    // A set membership is one atom in two spellings: the body writes
+    // `PRONOUNS.contains(&token)`, the doc writes "`PRONOUNS` contains the
+    // token". Canonicalize both before the predicate parse; anything else is
+    // unchanged.
+    let doc_expr = &table_atom(doc_expr);
+    let body_expr = &table_atom(body_expr);
     let doc = Pred::parse(doc_expr);
     let body = Pred::parse(body_expr);
     if doc == body {
@@ -1430,6 +1536,22 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         && condition_agrees(&rest, &body_text)
     {
         return Some(Verdict::Satisfied);
+    }
+    // A presence doc (`… when `f(x)` is present`) states the body's
+    // `.is_some()`; `is absent`/`is missing` states `.is_none()`. The receiver
+    // is the atom and the worded suffix is the relation, so the proof has two
+    // sides — the same shape as `f(x) is greater than 2` for `f(x) > 2`.
+    if found.partial
+        && !code_quoted
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && let Some(present) = presence_cue(&outside_fences(&rest))
+    {
+        let suffix = if present { ".is_some()" } else { ".is_none()" };
+        if let Some(receiver) = body_text.trim().strip_suffix(suffix)
+            && collapse_space(receiver) == collapse_space(&found.expr)
+        {
+            return Some(Verdict::Satisfied);
+        }
     }
     let doc_pred = Pred::parse(&found.expr);
     let body_pred = Pred::parse(&body_text);
@@ -4470,6 +4592,52 @@ impl WorkspaceFacts {
 
 #[cfg(test)]
 mod tests {
+    /// A set membership is one atom in two spellings: the doc names the set,
+    /// the body borrows the member, and the proof stays independent (not an
+    /// echo).
+    #[test]
+    fn a_set_membership_is_one_atom_in_words() {
+        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
+        let doc = "Returns `true` when `PRONOUNS` contains the token.";
+        assert!(
+            matches!(super::check(doc, source, "is_pronoun", "t"), super::Verdict::Satisfied),
+            "{:?}",
+            super::check(doc, source, "is_pronoun", "t")
+        );
+        assert!(!super::is_echo(doc, source, "is_pronoun"));
+        // The code-spelled doc is still the echo it was.
+        let quoted = "Returns `true` when `PRONOUNS.contains(&token)`.";
+        assert!(super::is_echo(quoted, source, "is_pronoun"));
+    }
+
+    /// A `Result`/`Option` presence is the same worded atom as the body's
+    /// `.is_some()`; the polar opposite is refused (never a finding, because
+    /// the doc spells the relation differently, not the bound).
+    #[test]
+    fn a_present_result_is_a_worded_some_and_the_opposite_refuses() {
+        let source = "pub fn is_consistency_question(question: &str) -> bool {\n    consistency_question(&question.to_lowercase()).is_some()\n}\n";
+        let doc =
+            "Returns `true` when `consistency_question(&question.to_lowercase())` is present.";
+        assert!(
+            matches!(
+                super::check(doc, source, "is_consistency_question", "t"),
+                super::Verdict::Satisfied
+            ),
+            "{:?}",
+            super::check(doc, source, "is_consistency_question", "t")
+        );
+        assert!(!super::is_echo(doc, source, "is_consistency_question"));
+        let wrong =
+            "Returns `true` when `consistency_question(&question.to_lowercase())` is absent.";
+        assert!(
+            !matches!(
+                super::check(wrong, source, "is_consistency_question", "t"),
+                super::Verdict::Satisfied
+            ),
+            "{wrong}"
+        );
+    }
+
     /// The natural phrasings are the same comparison: a worded doc proves
     /// against the same body the operator spelling would.
     #[test]

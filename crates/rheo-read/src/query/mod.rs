@@ -1439,7 +1439,7 @@ pub enum ReaderShape {
 
 /// Whether the question is a document-level consistency question. The CLI uses
 /// this to answer in-process instead of spawning the discovery reader.
-/// Returns `true` when `consistency_question(&question.to_lowercase()).is_some()`.
+/// Returns `true` when `consistency_question(&question.to_lowercase())` is present.
 pub fn is_consistency_question(question: &str) -> bool {
     consistency_question(&question.to_lowercase()).is_some()
 }
@@ -1451,7 +1451,7 @@ pub fn is_consistency_question(question: &str) -> bool {
 /// `reader_shape` alone misses the `what is the difference…` register
 /// (definition wins there), so routers that must not fold a whole scope
 /// over a term question ask this directly.
-/// Returns `true` when `comparison_terms(&question.to_lowercase()).is_some()`.
+/// Returns `true` when `comparison_terms(&question.to_lowercase())` is present.
 pub fn is_term_comparison(question: &str) -> bool {
     comparison_terms(&question.to_lowercase()).is_some()
 }
