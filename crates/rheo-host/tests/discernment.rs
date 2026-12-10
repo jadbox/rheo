@@ -106,6 +106,6 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         }
     }
     let precision = right as f64 / rows.len() as f64;
-    assert_eq!(rows.len(), 19, "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions");
+    assert_eq!(rows.len(), 20, "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions");
     assert_eq!(precision, 1.0, "{wrong:?}");
 }
