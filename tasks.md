@@ -233,10 +233,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   scored on authored fixtures, or a claim without the traps. The t01 trap is expected to expose
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
-  *Partial score 2026-12-09 (`scripts/repair_score.py`, exactness oracle):* m01/m06/m08
-  **repaired-exact**; **t01 false-repair** as predicted — green on the whole binary, wrong
-  against the original; the exactness check catches it, but deployment needs a differential
-  `pub(crate)` witness. Eight rows scoring. *Private scan recount:* precise detector —
+  *Partial score 2026-12-09 (`scripts/repair_score.py`, exactness oracle), 8/12 rows:*
+  **5 repaired-exact** (m01/m02/m05/m06/m08), **2 refused** (m04 presence string, m07 marker
+  string — both outside the grammar, correctly refused), **t01 false-repair** as predicted —
+  green on the whole binary, wrong against the original; the exactness check catches it, but
+  deployment needs a differential `pub(crate)` witness. Remaining rows (m03/m09/m10/m11)
+  scoring. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
 
 ## Next, in order (2026-12-09)
