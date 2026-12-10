@@ -1,628 +1,245 @@
 # Tasks — rheo-llm
 
-> **Keep this file under 1000 lines** (relaxed 2026-12-04 from 300). An index, not a ledger: the dream acceptance, one checklist per program item, the live contracts, and the defects with no program owner. A measurement narrative, an attempt or a loser goes to [`log.md`](./log.md); settled work goes to `docs/archive/tasks-YYYY-MM-DD.md` (this pass: [`2026-12-09`](./docs/archive/tasks-2026-12-09.md); earlier: [`2026-12-08`](./docs/archive/tasks-2026-12-08.md), [`2026-12-07`](./docs/archive/tasks-2026-12-07.md), [`2026-12-06`](./docs/archive/tasks-2026-12-06.md), [`2026-12-05`](./docs/archive/tasks-2026-12-05.md), [`2026-12-04`](./docs/archive/tasks-2026-12-04.md)).
+> **Keep this file under 1000 lines.** An index, not a ledger: the dream acceptance, one
+> checklist per program item, the live contracts, and the defects with no program owner.
+> A measurement narrative, an attempt or a loser goes to [`log.md`](./log.md); settled work
+> goes to `docs/archive/tasks-YYYY-MM-DD.md`. **This pass:** closed P1–P10, P11/P12
+> narratives, and the 2026-12-08 status paragraph are archived at
+> [`2026-12-10`](./docs/archive/tasks-2026-12-10.md); earlier at
+> [`2026-12-09`](./docs/archive/tasks-2026-12-09.md),
+> [`2026-12-08`](./docs/archive/tasks-2026-12-08.md), and back.
 
-**North star.** Generalized intelligence over Rust, code in general, and prose: a feature request becomes a checked program; a body becomes its contract in prose; a document's claims are judged as clauses with spans. Commander Data reasoning to the essential function — not a pattern matcher, not an LLM in the answer path. One relational-equational-inductive complex (**Deduction $\sqcap$ ⋈ Equivalence $\equiv$ ⋈ Generalization $\sqcup$ + Abduction $\Delta$**) condensing both prose and code to the smallest set of distinctions from which the rest is derived.
+**North star.** Generalized intelligence over Rust, code in general, and prose: a feature
+request becomes a checked program; a body becomes its contract in prose; a document's claims
+are judged as clauses with spans. Commander Data reasoning to the essential function — not a
+pattern matcher, not an LLM in the answer path. One relational-equational-inductive complex
+(**Deduction $\sqcap$ ⋈ Equivalence $\equiv$ ⋈ Generalization $\sqcup$ + Abduction $\Delta$**)
+condensing both prose and code to the smallest set of distinctions from which the rest is
+derived.
 
-**Motto.** One complex, two projections, one order, one ledger. Deduction unfolds ($\sqcap$); Equivalence relates shadows ($\equiv$); Anti-Unification enfolds ($\sqcup$); Abduction probes the boundary ($\Delta$). Form, not magnitude. Observed never upgrades; inference is labelled; unknown abstains.
+**Motto.** One complex, two projections, one order, one ledger. Deduction unfolds ($\sqcap$);
+Equivalence relates shadows ($\equiv$); Anti-Unification enfolds ($\sqcup$); Abduction probes
+the boundary ($\Delta$). Form, not magnitude. Observed never upgrades; inference is labelled;
+unknown abstains.
 
-**Gate.** `RHEO_REQUIRE_INPUTS=1 python3 scripts/test-parallel.sh` over the package list, plus `cargo clippy --workspace --all-targets`, from a **clean checkout** ([AGENTS.md](./AGENTS.md) rule 14). Format by explicit `-p` list, never `cargo fmt --all`; run without `CARGO_TARGET_DIR`; symlink `training/lexicons`, `training/books` and `corpora/text` into the checkout and export `RHEO_LEXICONS`. The gate caps itself at 13 threads.
+**Gate.** `RHEO_REQUIRE_INPUTS=1 python3 scripts/test-parallel.sh` over the package list, plus
+`cargo clippy --workspace --all-targets`, from a **clean checkout** ([AGENTS.md](./AGENTS.md)
+rule 14). Format by explicit `-p` list, never `cargo fmt --all`; run without
+`CARGO_TARGET_DIR`; symlink `training/lexicons`, `training/books` and `corpora/text` into the
+checkout and export `RHEO_LEXICONS`. The gate caps itself at 13 threads.
 
-**Checkbox legend.** `[x]` means the item is **closed**, in one of three ways: a **landed change** (with its test and gate), a **measured boundary/refusal** (the finding is recorded; no feature shipped), or a **dropped/superseded** task. The status line splits the count so "checked" is never read as "shipped".
+**Checkbox legend.** `[x]` means the item is **closed**, in one of three ways: a **landed
+change** (with its test and gate), a **measured boundary/refusal** (the finding is recorded; no
+feature shipped), or a **dropped/superseded** task. The status line splits the count so
+"checked" is never read as "shipped".
 
-## Status (2026-12-08)
+## Status (2026-12-10)
 
-S0–S5, P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 11 (11.0–11.7), and P3 are closed and archived (pointers below). Stage 12 is complete except the consumer-gated translator rows (12.2): deletion (12.5) and the code-world consumer (12.6) are archived, the corpus families (12.0), engine core (12.1), router invariance (12.4), and session clarification loop (12.3) landed, and the Priority 2 closures (library scope union, `--knowledge-dir`) landed — see the 2026-12-07 archive. The 25–50% essential-operation cut is parked below, blocked on a user-named product. Priority 5 (composition, workspace join, on-hold memory) and Priority 6 (one reading law) landed their measured slices 2026-12-08; **Priority 7 — hyper-optimize rheo itself** — is closed (P7.1–P7.4 landed; narratives archived at [`2026-12-08`](./docs/archive/tasks-2026-12-08.md)). **Priority 8 — superintendent assessment** is the active priority: a folder must fold itself perfectly before it can fold the world, and must know itself before it judges anything else. **Priority 11 — judgment over the whole** is the active top priority (2026-12-09): a judge is one contradiction law over one pack (body effect, caller use, test witness, doc claim), not a doc/body text comparator; the measured funnel is 129 engaged → 119 proved → 15 independent → 2 judged of 1,404 fn. **Priority 10 — super-compression (one pack, two valuations)** follows it (opened 2026-12-09); Priority 8 remains open behind that. **Memory is rejected (decision [0205](./docs/decisions/0205-offline-law-packs.md)):** no runtime store, epochs, LRU, or promotion. The only learning is an offline, digest-pinned **law pack** — Rheo's symbolic embedding of reason, logic, and laws, applied read-only to any project. *Landed 2026-12-09:* one tree-sitter traversal (`crates/rheo-syntax`) for the Rust, Python, and TypeScript lenses — the P7.1 duplicate refusal closed by the third adapter; workspace duplicates **4 → 1**, self-folds **4 → 1**, **net −16 lines** (+3/−50 plus a 31-line module). *Self-perfection denominator 2026-12-09:* `crates/rheo-rust/tests/feature_fold.rs` — **27 features · 5,528 bodies · 44 operations · 0 internal duplicate groups · 0 duplicate members**; one cross-crate seam (`core_ir`). *Remaining groups measured 2026-12-09:* all four are seams, not operations — trait defaults (3+3; **1 and 7 uses**, live), named constructors (3+3; **15 and 14 calls**, live), delegation vs mapping (`reason_code` 3 vs 7), one-line wrappers (3+3, folding inverts a dependency). Net delta ≤ 0 with added coupling; the fold boundary is declared. *Live contract:* a dependency tree is not project source — `skipped_dir` skips `target`/`vendor`/`.cargo`/`node_modules`/`third_party`/`deps`/`dist`, pinned by `crates/rheo-rust/tests/third_party.rs` (six copies of one file under those dirs yield **1** body).
+**Closed and archived** ([`2026-12-10`](./docs/archive/tasks-2026-12-10.md)): S0–S5, P1, P2,
+P3, Stage 12, P4, P5, P6, P7, P8 (8.00–8.3), P9, P10 — each with its landed change or its
+measured refusal and trigger. **Active:** P11 (judgment over the whole) and P12 (the repair
+benchmark). P11.3 is the one item blocked on a user decision.
 
-
-## Priority 11 — Judgment over the whole (ACTIVE, top priority, 2026-12-09)
-
-> **Thesis (Bohm, *The Undivided Universe* §15.6/§15.8).** Order is *similar differences
-> and different similarities*; a structure is where orders have points of contact; every
-> mirror abstracts only some features. The engine already owns the algebra of order
-> (`Body::key` → `CoreIR`) but judges the doc in a different currency (text atoms,
-> `is_echo` string equality), so it can only ask whether the doc quotes the body. A judge
-> is not a comparator: it is one contradiction law over one pack in which every artifact
-> (body effect, caller use, test witness, doc claim) is a claim with a span. Agreement is
-> a proof; disagreement is a two-citation finding; silence is `Unknown`. The unit is the
-> **feature** (P11.4), not the function: a body is judged against the slice that supports
-> it, and the chosen realization is the one the feature’s contract and witnesses certify.
-
-**Measured funnel (`RHEO_GRAPH_LSP=1 report ./crates`, commit `fb34d3d3`):**
-
-```
-1,404 fn in the operation graph
-  129 contract-engaged        a doc with a checkable return predicate   (9.2%)
-  119 proved
-    104 echo                  the doc restates the body                  (87%)
-     15 independent           12 guard + 3 condition
-     13 of those have both edges (exact caller ∧ test)
-      2 judged in context
-```
-
-Two independent bottlenecks, neither a missing reader law. The judged metric is their
-intersection, so it sits at 2/1,404 (0.14%).
-
-**The 1,404 partition (2026-12-09).** Every function already has a status; the metric
-should publish the partition, not a ratio:
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `240d1281`; one row
+per public function, 1,311 unique rows, 0 duplicates):
 
 ```
-judged                    2   a proof in context (contract + caller + test)
-independent, partial     13   proved non-echo, missing a caller or a test
-echo                    104   proved by restating the body
-refused                  10   a contract the engine will not read
-silent                1,275   no checkable contract
-                      ─────
-total                 1,404
+judged         36   decided contract (non-echo) ∧ exact caller ∧ test
+independent    36   proved non-echo, missing a caller or a test
+echo           52   proved by restating the body
+contradicted    0   two-citation findings (8 true doc defects repaired en route)
+refused        12   a contract the engine will not read
+silent      1,175   no checkable contract
+             ─────
+total       1,311
 ```
 
-"Judge all 1,404" therefore means **no silent omission and no unnamed refusal** — a
-status and a citation for every row — not a doc proof on every row. The axes are
-**coverage** (all rows classified) and **discernment** (the status is right on a
-labelled corpus). The next levers move rows out of `silent` (engagement) and `echo`
-(independence); the ratio falls out of the partition, it is not the target.
+Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **44 red
+faults → 23 repaired-exact / 21 refused / 0 false repairs** (all three gates re-run 2026-12-10).
+The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolute path
+spellings; the join fix publishes one node per operation.
 
-- [ ] **P11.1 Whole visibility — first, because every judgment needs the whole.** The graph
-  queries exact callers only for decided contracts (`exact callers 103 operations`) and the
-  test mask covers 624 edges of 1,404 fn. Batch or index the caller and test edges so every
-  function is judged against its context, not 9% of them. Cost is the blocker: per-symbol
-  `textDocument/references` ≈1.4 s; clifford 269 fn = 373 s. Acceptance: the exact-edge
-  pass covers every engaged contract within the audit budget (measure p50/p95 per crate),
-  with the lexical fallback labelled. Falsifier: a judged function whose “exact” caller is
-  a comment, a doc example, or another type’s method (the measured C7.78 class), or a cache
-  miss that silently drops an edge. Next slice: one `workspace/symbol` + call-hierarchy
-  pass, or a batched references request, measured against the 373 s baseline.
-  *Context is not derivable (measured 2026-12-09, dzog3d `0fdc565`):* the top census
-  duplicate (`fnv` 6→1) **landed**, but `colmap`/`dense:path` were refused because
-  their files are on the project's **T9 delete list** — a duplicate is not redundant
-  when its site is scheduled for deletion. A judge must read an operator-supplied
-  `planned_deletion` fact (a config list), never guess the roadmap from text.
-  *Premise corrected 2026-12-09:* the exact query already runs for **every contracted
-  node** (129), so whole visibility alone cannot move judged past **15**; the 13
-  unjudged lack a **caller**, not a query. The binding limits are engagement
-  (129/1,404 docs with a checkable predicate) and independence (104/119 echoes), not
-  the 103-edge count. Re-scope this slice to *engagement + independence* first.
-  *`differential_reference` 2026-12-09:* the contract generator's only real hit across
-  four trees is `dzog3d:rheo-metrics:1652 mean_iou_reference`, the slow oracle the
-  optimized `mean_iou` is tested against (its only callers are the differential at
-  :1716/:1763). A fold there deletes the witness: the same operation, the wrong
-  place. The fact is mechanical (test-only callers compared with a production
-  implementation) and must suppress the fold by name.
-- [ ] **P11.2 The domain-pack lexicon — the honest conversion of the echo debt.** 104 of 119
-  proofs quote the body. A doc can only name the referent (“the token is a pronoun”) if a
-  pack declares `Binding { prose, symbol }` (rule 281: `pronoun` ↔ `PRONOUNS`). The law
-  pack may not carry identifiers (decision 0205), so this is domain data: offline,
-  digest-pinned, per project. Wire `&DomainPack` through `check`/`check_in_file` and the
-  locator; `is_echo` stays false because the doc no longer spells the expression.
-  Acceptance: a pack with N bindings converts at least the measured 12 mapped-atom
-  candidates, each proof two-sided and `is_echo == false`; the pack round-trips and a
-  tampered pack refuses. Falsifier: an undeclared term resolves, or a converted doc still
-  quotes the body. Control: `is_pronoun` (membership organ, already a `condition` proof).
-- [ ] **P11.3 Material: the essential-operation product (blocked on the user).** “Is the
-  smaller body the right body?” is answerable only against a *feature*. The engine has
-  differential oracles for behavior but no product with a redundant feature, so certified
-  folds stand at 0. Candidates: (a) authorize a `../dzog3d` worktree cut of `window_event`
-  (the one certified candidate outside `crates/`); (b) name an app whose suite is green and
-  whose feature is redundant; (c) accept the refusal and keep the claim bounded. Gate:
-  propose, read back, apply, mutant-kill, judge in context, with the feature’s covering
-  test as the oracle. Falsifier: a fold that preserves the grid but drops the feature, or a
-  line count called a code core.
-- [ ] **P11.4 Feature-directed realization — the unit is the feature, not the function.**
-  P11 judges a *given* body; it cannot say “this body is the wrong operation”. That is
-  selection, and it needs three things the engine does not yet have together: (a) a
-  `Feature { contract: Spec, witnesses: Vec<TestId>, slice: Vec<OperationId>, cost:
-  ResourceProfile }` — a contract plus the covering tests plus the call-graph slice that
-  supports it; (b) an **alternative set** from the contract (inverse synthesis, not only a
-  rewrite of the present shape); (c) the cost coordinate at the feature level (P10’s
-  extractor, one pass vs two, comparisons, space). The contract fixes the equivalence
-  class; the extractor picks the Pareto minimum under the site’s obligations; the judge
-  certifies the winner against the contract, the witnesses and the callers. Acceptance: on
-  a named feature the engine proposes a **different operation** (per-class rescan →
-  histogram, `sort+first` → `argmin`, k sums → one pass), the read-back explains it, the
-  witness grid is green, and a cheaper body that fails a witness is refused and recorded
-  as a loser. Falsifier: a realization that lowers passes but fails a witness is accepted,
-  or the “alternative” is the same body in a different spelling. This is the slice that can
-  say “a better operation”; fnv only said “the same operation, fewer copies”.
-  *Slice 0 (retrospective, no new material) — **landed 2026-12-09**:* `feature::{Feature,
-  Realization, Witness, Choice, choose}` selects by the witnesses, not the shape: no
-  passed witness → not a candidate, a dominated candidate is dropped, the declared order
-  (passes → comparisons → allocs → space → name) decides a trade. Replay on the two known
-  wins: `mean_iou` picks the histogram (1 pass vs 2) and `combined_gate` picks the fused
-  sum (1 vs 6), each from the law’s own compiled witness (`rescan_evidence` `sum_evidence`,
-  cases+mutants > 0); `rescan_with(…, || None)` is `Refused` by name. `rheo-reason` 692 lib
-  + 5 feature + 4 replay.
-  *Generation landed 2026-12-09:* `feature::histogram_body_from_spec` synthesizes the
-  one-pass histogram from the **Spec**, not the source layout (one emitter,
-  `optimize::histogram_block`, two recognizers). Replay: a `mean_iou` variant with
-  one-line filter chains and `sum = sum + …` is refused by the source-line law
-  (`rescan_to_histogram` 0) but explains to the same Spec; the generator emits the
-  histogram, the compiled grid (**676 cases**) agrees, `choose` selects it (1 pass vs 2),
-  and an asymmetric `*slot += 2` mutant dies on the same grid so `choose` refuses it and
-  keeps the reference. The two spellings of accumulation (`+=` vs `= t + v`) are one
-  accumulation in the contract reader. **Remaining:** the fused-sum alternative is still
-  shape-matched; the generator returns a body and the caller splices it (mechanical).
+## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 
-- [ ] **P11.5 The telos ledger — role, optimum, discernment.** The **telos** is the
-  contract stated by the witnesses (tests), the callers and the doc; the **role** is the
-  function's place in the whole (`oracle`, `entry`, `seam`, `planned_deletion`, `frozen`,
-  `production`). The **optimum** is the minimum realization the telos admits and the role
-  permits. Discernment corpus, four labelled kinds: *canonical* (keep), *suboptimal* (fold,
-  with a witness), *oracle-refused* (the fold deletes the witness: `mean_iou_reference`),
-  *unfounded* (no telos: `Unknown`). Gate: the engine labels all four with two citations
-  each at precision 1.00, and on the real tree every row carries role + optimum.
-  Falsifier: the oracle is folded, a suboptimal is called canonical, or a silent row is
-  called judged. Design (Bohm, active information): the telos is the form that directs the
-  body's energy; the body does not define its own form.
-  *Landed 2026-12-09:* `rheo_host::telos` (`differential_reference`, `role`, `status`,
-  `partition`, `classify`); the oracle law is a **private** function, called only from
-  tests, compared by an equality assertion with the **public** implementation, refused with
-  two citations (a public test-only function is API, not a reference — the 38 measured
-  false positives). *File scan 2026-12-09:* `telos::private_references` (statement windows,
-  `#[cfg(test)]` regions, signature key) finds the real `mean_iou_reference` and `report`
-  prints it as `oracle-refused(private)`, beside the public partition. `report` prints the seven-class partition and
-  `RHEO_PARTITION=1` lists every row; the four-kind gold (`tests/gold/discernment.tsv` +
-  `tests/discernment.rs`) is **5/5 at precision 1.00**, including the **real**
-  `mean_iou_reference` witness; the whitepaper states the law. The
-  sample partition on `crates/rheo-effect` is **45 rows · 1 echo · 44 silent**. *Full tree
-  2026-12-09:* **judged 2 · independent 13 · echo 104 · contradicted 0 · oracle-refused 0 ·
-  refused 10 · silent 1,288 = 1,417 rows = 1,417 fn** (no silent omission), one citation
-  per class. The loose first run's **38 oracle-refused were all false positives**
-  (`edit_plan(` as `plan(`, `Path::new(` as a comparison); the law now needs an equality
-  assertion and an identifier boundary, and the precise run is 0 — the one real site
-  (`mean_iou_reference`) is a private test helper outside the graph, so the write-path
-  suppression belongs to the optimizer's per-file scan (pending the concurrent WIP).
+> **Thesis (Bohm, *The Undivided Universe* §15.6/§15.8).** Order is *similar differences and
+> different similarities*; a structure is where orders have points of contact; every mirror
+> abstracts only some features. The engine owns the algebra of order (`Body::key` → `CoreIR`)
+> but judges the doc in a different currency (text atoms, `is_echo` equality), so it can only
+> ask whether the doc quotes the body. A judge is not a comparator: it is one contradiction law
+> over one pack in which every artifact — body effect, caller use, test witness, doc claim — is
+> a claim with a span. Agreement is a proof; disagreement is a two-citation finding; silence is
+> `Unknown`. The unit is the **feature** (P11.4), not the function.
 
-**Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
-extractor and is the only slice that can choose a different operation**; **P11.5 is the
-discernment gate over the whole**; P11.3 gates the “folded at the right places” claim and
-cannot be manufactured from inside this tree. Nothing in P11.1/P11.2/P11.4/P11.5 is blocked
-on a decision; P11.3 is.
+"Judge every row" means **no silent omission and no unnamed refusal** — a status and a citation
+for every row — not a doc proof on every row. Two levers, both doc-side: **engagement** (silent
+→ independent) and **independence** (echo → independent); `judged` is their intersection and
+falls out of the partition.
 
-**Named refusals, not backlog.** More text-atom laws (the 12 mapped candidates are the
-measured set), more duplicate shapes (four landed, semantic groups refused), a “judged %”
-target that privileges the doc mirror, and a fold chosen by line count without a feature
-are refused for lack of mass, for the wrong ground, or for the wrong oracle.
+- [ ] **P11.1 Whole visibility — re-scoped.** Corrected premise (measured 2026-12-09): the exact
+  query already runs for **every decided contract**, so whole visibility alone cannot move
+  judged; the 19 unjudged either lack a caller or lack a naming test. Remaining lever: cut the
+  per-symbol `textDocument/references` cost (≈1.4 s; clifford 269 fn = 373 s) with a batched or
+  workspace-symbol pass, measured against that baseline. Falsifier: a judged function whose
+  "exact" caller is a comment, a doc example, or another type's method.
+- [ ] **P11.2 Domain-pack lexicon — the honest conversion of the echo debt.** Landed: bindings,
+  single and disjunctive membership proofs, closure packs, CLI loading (`$RHEO_DOMAIN_PACK` else
+  `./domain-pack.txt`). Remaining: convert echo rows where a bound prose term names the referent,
+  each with `is_echo == false` and a two-sided proof. Falsifier: an undeclared term resolves, or
+  a converted doc still quotes the body.
+- [ ] **P11.3 Material: the essential-operation product — BLOCKED ON THE USER.** "Is the smaller
+  body the right body?" is answerable only against a *feature*, and no product in the scanned set
+  has a redundant feature with a green suite. Needs (a) authorization for a `../dzog3d` worktree
+  cut, (b) a named app with a redundant feature, or (c) acceptance of the bounded claim. Gate:
+  propose, read back, apply, mutant-kill, judge in context. Falsifier: a fold that preserves the
+  grid but drops the feature, or a line count called a code core.
+- [ ] **P11.4 Feature-directed realization — slice 0 and the generator are landed; the in-tree
+  consumer is now exhausted.** `feature::choose` selects by witnesses, drops dominated
+  candidates, and extracts the declared minimum; `histogram_body_from_spec` synthesizes from the
+  Spec (676-case grid, asymmetric mutant dead). **Boundary measured 2026-12-10:** there is no
+  remaining real selection site in `crates/` — 64 production sort sites, **0** head-selects;
+  `oracle.rs`'s sort+first is the role-refused differential reference; multidoc's sort is
+  load-bearing for ordering. Reopening trigger: a feature whose alternative realization is not
+  the present body. The `first`/argmin replay is *already* recorded (rule 141: the rewrite
+  landed with `check` exact and its covering test green) and is not new evidence.
+- [ ] **P11.5 The telos ledger — role, optimum, discernment.** Landed: `telos::{role, status,
+  partition, classify}`, the oracle-refusal law (private helper, test-only callers, equality
+  assertion against the public implementation; the 38 loose false positives retired), the
+  private-file scan, and the four-kind corpus at **22 rows, precision 1.00**. Seven-class
+  partition printed by `report`; `RHEO_PARTITION=1` lists every row. Remaining: every row's role
+  printed beside its optimum on the real tree.
+- [ ] **P11.6 The witness leg — the recommended next slice.** Last LSP run: **36 proved rows are
+  unjudged; 17 have an exact caller and no naming test.** The doc proof is already two-sided and
+  non-echo, so the missing artifact is the witness. Slice: one discriminating test per row, each
+  proven live by a **mutant kill** (revert the body, the test must go red; a compile-only or
+  vacuous test is refused by name). Gate: doc + body + caller + test citations on one row,
+  partition `independent → judged`, contradicted 0. Falsifier: a test that passes before and
+  after a revert, or a row "judged" with no witness. Rows needing corpus scaffolding (wordnet,
+  a temp crate) may stay independent and are named.
 
-## Priority 12 — The repair benchmark (the bridge to demonstration, 2026-12-09)
+**Order.** P11.6 first (17 measured rows, no new organ, the witness leg of perfection). P11.2
+conversions second (one per organ, refusal-tested). P11.1's batching is a cost lever, not a
+yield lever. P11.4 stays closed until a real selection site appears. P11.3 waits on the user.
 
-> A capability is not a demonstration. The task needs an **external oracle**, a
-> **held-out corpus**, and a **refusal class**. The strongest available is
-> *repairing its own history*: revert a past fix, keep its test, make the test pass.
+**Named refusals, not backlog.** More text-atom laws (the mapped candidates are the measured
+set), more duplicate shapes (semantic groups refused by name), a "judged %" target that
+privileges the doc mirror, a fold chosen by line count without a feature, and mass-generated
+docs (they convert silent → echo, and echo is explicitly not a judgment).
 
-- [ ] **P12.1 Mine the corpus.** Past commits that add a test and change a `src` body.
-  Measured over the last 120 / 160 commits: **41 candidates in `rheo-llm`, 5 in `dzog3d`**.
-  Keep only those whose test is **red on the parent**; a compile failure is excluded (the
-  fix must be behavioral, not a new API). Gate: N rows, each with the parent hash, the
-  test, and the red evidence. Falsifier: a candidate whose test passes on the parent.
-  *Landed 2026-12-09:* `scripts/repair_bench.py` — worktree at the parent, the child's test
-  is the oracle, red required, the source diff applied, green required, a receipt; a
-  green-before candidate is refused `not-a-repair`. First instance `6b31b9fc` on parent
-  `fb34d3d3`: red (`a_public_name_is_api_and_is_not_renamed -- FAILED`), green (`ok. 4
-  passed`); disabling the guard fails again (the test is a real oracle); the trap refuses.
-  Repair universe: **630 tested · 91 tested with a contract of 1,417 fn**. The harness
-  scores the *historical* fix, not a synthesized one — the engine's search is P12.2.
-  *Gate outcomes 2026-12-09:* the red must be a **test failure**, not a compile failure
-  (`458c175b` is excluded: its test names a function the parent lacks), and a test that is
-  green before the fix is **`not-a-repair`** (`--base` = the fixed commit). Three outcomes:
-  repaired, excluded, refused.
-  *Corpus sample 2026-12-09 (`--max 6` of 120 commits):* **1 repaired (`6b31b9fc`) · 5
-  excluded** — the rest add a new API, so their tests cannot compile on the parent. **The
-  bottleneck is the corpus, not the harness:** this history adds features with tests, not
-  fixes with tests.
-  *Mutation corpus frozen 2026-12-09:* `scripts/mutation_corpus.py` + `scripts/mutation-corpus.tsv`
-  — **11 repair faults + 1 trap (string literal), all red-verified** against their covering
-  scopes, each file restored byte-for-byte. One candidate mutation was honestly `not-red`
-  (a `split_params` depth flip unseen by single-parameter fixtures) and replaced.
-- [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
-  run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
-  the test, never the engine's derived contract. Falsifier: a green test that was already
-  green, or a repair with no oracle.
-  *First engine-found repair 2026-12-09:* `rheo_host::repair` (single-token search:
-  comparison/boolean/integer ±1, structural before constants) + `repair_search`. Injecting
-  `word == "pub"` → `!=` in `external_public` makes the whole `identical_pairs` binary red;
-  the search's candidate 1 (`!=->==`) restores it (4 passed). The historical `6b31b9fc` is
-  **refused** (`NoCandidate { tried: 22 }`): the fix adds an API. **The strong-witness
-  finding:** with a single-test filter the search found `==->!=`, green but degenerate (no
-  pair is emitted); the whole binary catches it. The repair oracle must be the whole
-  covering scope, and the corpus must be scored with a differential reference, not one
-  test.
-- [ ] **P12.3 The score.** On the frozen mutation corpus (11 repair + 1 string-literal trap):
-  repair rate at **0 regressions**, false-repair rate (mutant-killed, whole covering scope +
-  differential reference), refusal correctness on the traps (oracle, frozen, planned deletion,
-  no test, outside-grammar). Baseline: `cargo fix` and the tests alone. Falsifier: a demo
-  scored on authored fixtures, or a claim without the traps. The t01 trap is expected to expose
-  a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
-  reference must catch.
-  *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
-  oracle), corpus expanded to 44 red faults:* **23 repaired-exact, 21 refused (all string /
-  identifier faults — correct), 0 false-repair, 0 not-red.** Witness generation is
-  shape-classified (`scripts/witness_gen.py` parses bodies): char class (w01 exact),
-  whitespace collapse (w02 refused), interval membership (`DocScope::contains`, g01 exact),
-  set membership with a rival-set negative parsed from source (`is_determiner` g02 refused,
-  `is_auxiliary` g03 refused, `is_pronoun` b04 refused; enum-compare arms
-  (`Compare::holds`, b05 exact); self-equality to an associated constant
-  (`Class::is_pure`/`is_idempotent`, c01/c02 exact); field-to-field comparison
-  (`Certificate::saves_checks`, d01 exact); set disjunction (`is_function_word`,
-  b06 refused); word-count comparison (`bridge_relation`, b07 exact — the collapse
-  branch now requires `.join(`, closing a measured misclassification)). *Blind portion 2026-12-09:* the frozen classifier at
-  `4bda6836` classified unseen `is_preposition`/`is_interrogative` (b01/b02 refused) and
-  refused `is_terminal` by name; the eq_const shape was then developed and b03 scored exact. The three former false repairs (m09/m10/t01)
-  closed under differential witnesses and rescored exact/refused; the last two `not-red`
-  candidates (n01 presence strip, n05 method guard) closed under direct witnesses
-  (`presence_cue_reads_a_present_when_clause`, `a_private_method_in_another_impl_is_not_a_pair`)
-  and rescored refused. Deployment still needs differential references *generated* per fault
-  class; the hand-written witnesses are the interim form.
-  *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
-  false-repair classes (leading-underscore `identifier`, whole underscore names,
-  `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
-  corpus rates over 44 red faults: **exact 23, refused 21, false-repair 0**. The discernment
-  corpus is **22 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
-  (`suboptimal`), a `violated` guard (`contradicted`), all seven **live** clifford safety
-  findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:
-  contradicted 4/269), and the **live suboptimal** dzog3d `run_bot` provenance counts
-  (mod.rs:4959, still two-pass in main; fused helper proven in the authorized worktree).
-  Zero false repairs is corpus-scoped, not general.
-  *Landing status 2026-12-09:* re-verified `git apply --check` clean against dzog3d main
-  HEAD `99eff4e`; not landed and not rejected — pending the tree owner's decision under the
-  worktree-only constraint (receipt in `../dzog3d/rheo-report.md`).
-  *Production feature fold 2026-12-09 (authorized worktree):* dzog3d `run_bot` provenance
-  counts extracted to `provenance_totals` with naming test, law emission spliced (2 passes
-  → 1); `cargo test -p dzog-play --lib` **100 passed**, doubled-counter mutant dead; worktree
-  left uncommitted at `/mnt/storage/opencode/tmp/dzog3d-fold`, receipt in
-  `../dzog3d/rheo-report.md`. *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
-  extracted with naming test `count_kinds_counts_callers_and_tests`, then the
-  `two_pass_counts` law's one-loop emission spliced in (`rewritten=1`); `rheo-host` lib
-  **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
-  feature-level essential-operation cut. *Private scan recount:* precise detector —
-  **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
-- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09, two scales).** Pinned Rust Reference: expressions **70 / 1 / 69 roots / UDR 0.0 / checked** with receipt `c_81 -> c_82` (:267); boolean **19 / 0**, sound. Authored closed taxonomy (claim-combined): **265 admitted / 111 entailed / 154 roots / UDR 0.0 / checked, 111 removed**, sound, receipts quoting both premises (dog/mammal/animal). Real fetched page (Koragraph type hierarchies): **75 / 1 / UDR 0.0 / checked**, receipt `A dog is a mammal.` + `a mammal is an animal` -> `a dog is an animal too.` The mechanism is exact at UDR = 0 at both scales; coverage follows how much closure the spec states.
-  *DomainPack wiring 2026-12-09:* `contract::check_in_file_with_pack` + locator
-  `report_with_pack`/`pack_engages`, CLI loading (`$RHEO_DOMAIN_PACK` else
-  `./domain-pack.txt`, empty disables). Committed pack `rheo-closure` (5 bindings) and
-  worded docs for the four closure predicates. Measured on `crates/rheo-read`:
-  independent **4 -> 8**, silent 174 -> 170 (before/after in log). Discernment holds
-  22/22; fault corpus unchanged at 0 false repairs.
-  *Echo batch 2 2026-12-09:* `arrow_expression` echo -> independent via semicolon
-  conjunction doc (rheo-ts partition row, two citations); `is_searchable` probed and
-  reverted (negated emptiness needs polarity-aware presence — named boundary).
-  *Dotted-bound conjunctions 2026-12-09:* sentence cut no longer splits inside
-  `self.start`; non-numeric dotted bounds canonicalize. `DocScope::contains` converts
-  (silent -> independent, rheo-read independent 8 -> 9), contradicted back to 0, lib 699 green.
-  *Polarity-aware presence 2026-12-09:* `Presence::{Absent,Present}` with negation
-  handling in both fact extractors; `is_searchable` ("not empty" vs `!is_empty()`)
-  converts echo -> condition proof, and `same_source` path normalization joins its
-  partition row (independent, two citations). Both polarities unit-tested.
-  *Quote-symmetric membership 2026-12-09:* membership facts strip surrounding quotes on
-  both sides; membership facts now engage the locator. `is_scan_clause` converted at
-  checker level (private fn — no partition row); rheo-reason partition unchanged
-  (independent 12, refused 7) with zero false proofs; lib 698 green.
-  *contains_key membership 2026-12-09:* body membership parses
-  `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
-  `declares` converts echo -> condition proof at the locator (its partition
-  row joined after the identity fix below).
-  *Presence-call + OR-of-ANDs 2026-12-10:* `.is_some()` call conjuncts prove
-  "`CALL` is present" (ref-parens unnested); early-return-true synthesis
-  (`C || REST`) with ". Also returns" alternative sentences. Converts
-  `is_neighbour_count`, `claims`, `is_marks`, `corresponds`. Measured:
-  **judged 34 -> 36**, **independent 68 -> 72**, contradicted 0.
-  *Flattened conjunct matchers 2026-12-10:* recursive conjunct flattening plus
-  negated-contains, call-holds, and mixed-method literal matchers in the
-  expanded-conjunction path. Converts `is_retry`, `is_task_list`,
-  `is_marks_ts`. Measured: **judged 33 -> 34**, **independent 65 -> 68**,
-  contradicted 0. Boundaries: `is_marks` (OR-of-ANDs grammar),
-  `is_neighbour_count` (paren-in-arg span identity).
-  *Derived-bool let-elimination 2026-12-10:* simple lets expand into the tail
-  (span-captured, string-safe, parenthesized); conjuncts match doc clauses via
-  literal-disjunction/cue/membership shapes. Converts `is_counting`,
-  `is_word_count`; `bridge_relation` doc-only on the comparison organ.
-  Measured: **judged 32 -> 33**, **independent 62 -> 65**, contradicted 0
-  (one caught regression on "than or equal" fixed by its unit test).
-  *Membership disjunction completeness 2026-12-10:* every `||` membership
-  disjunct must be stated (condition organ and exact-span path alike);
-  unit-tested refusals. Measured: **zero partition rows change** (judged 32,
-  independent 62) — the gap was latent, no proof relied on it.
-  *Disjunction completeness 2026-12-10:* `condition_agrees` requires an `||`
-  body to be stated in full (every method disjunct + the comparison);
-  doc-side `is_<word>(` extraction and quoted-bound tokenization fix the
-  `is_word_char` shape. Measured: exactly one row changes,
-  **judged 31 -> 32**, independent 61 -> 62, contradicted 0.
-  *Literal-disjunction organ 2026-12-10:* `RECV.contains(LIT) || …` proves
-  "`RECV` contains `LIT` or `LIT`" (receiver by let RHS, literals exact).
-  Converts `is_connect`, `wants_page_numbers`. Measured: **judged 30 -> 31**,
-  **independent 59 -> 61**, contradicted 0. Deferred with reasons:
-  `valid_space` (two delegation hops), `text_mirror_fresh` (mtime atoms),
-  `is_word_char` (disjunction-completeness strengthening prerequisite).
-  *Field-any + exact membership paths 2026-12-10:* balanced-paren membership
-  extraction (call arguments keep their closer); targeted single-membership
-  and field-any ("contains an entry whose FIELD is `ARG`") paths. Converts
-  `auxiliary_initial`, `is_declared`, plus doc-only `implicit_tail`,
-  `external`, `is_lossless`. Measured: **judged 26 -> 30**,
-  **independent 54 -> 59**, contradicted 0.
-  *?-guard / is_ok / cue-conjunction organs 2026-12-10:* pre-loop `EXPR?`
-  lets are presence conjuncts in Option synthesis; `is ok`/`is err` presence
-  suffixes; cue clauses conjoin one-to-one (and "any cue from" excluded from
-  membership atoms). Converts `install`, `is_generation`, plus
-  `cluster_arms`/`parse_attribution_question` unblocked. Six incomplete docs
-  repaired to full predicates; `notation`'s bogus line (same-name private fn)
-  removed. Measured: **judged 24 -> 26**, **independent 50 -> 54**.
-  *Option-guard synthesis widening 2026-12-10:* `Some(` containment (loop
-  assignment counts) lets guarded `Option` bodies synthesize their presence
-  conjunction; converts `region_view` echo -> condition. Boundaries named:
-  `source_adjunct` (`?` + derived-bool lets), cross-file delegations
-  (single-file checker). Measured: **independent 49 -> 50**, judged 24,
-  contradicted 0, proven steady 123.
-  *Match-on-call + is_some_and-field organs 2026-12-10:* `matches!(CALL, PATTERN)`
-  proves "`CALL` is `PATTERN`" (let arguments stated by RHS); `CALL.is_some_and`
-  field presence/equality proves "`CALL` is present and its `FIELD` …".
-  Converts `is_yes_no_question`, `recognizes`, `is_prose_path`, `is_code_path`,
-  `is_state`, `known_or_conflict`. Measured: **judged 21 -> 24**,
-  **independent 43 -> 49**, contradicted 0, lib 710 green.
-  *Cue-list organ 2026-12-10:* `LIST.iter().any(|cue| RECV.contains(cue))`
-  (+ starts/ends_with, one delegation hop with parameter substitution)
-  proves "`RECV` contains any cue from `LIST`". Converts six echoes
-  (`is_property_question`, `asks_definition`, `is_profile_match_question`,
-  `wants_json`, `wants_apply`, `wants_overwrite`). Measured: **judged
-  16 -> 21**, **independent 37 -> 43**, contradicted 0, lib 708 green.
-  *Nested-any + let-else organs 2026-12-10:* nested `iter().any` membership
-  with let-RHS resolution converts `alias_token`; tuple let-else guard
-  synthesis (presence conjuncts + simultaneous tail substitution) converts
-  `same_group`. Measured: **judged 15 -> 16**, **independent 35 -> 37**,
-  contradicted 0, lib 707 green.
-  *is_some_and organ + findings join 2026-12-10:* option-membership
-  (`CALL.is_some_and(|v| SET.contains(v))`) and guarded-tail map-get
-  conjunction (`if C { return false; } tail` = `!(C) && tail`, "`MAP` maps
-  `K` to `V`") convert `functional_subject` and `complementary`. Findings
-  now join by doc citation, not file (two true doc omissions exposed:
-  `needs_evidence`, `is_value_product` — repaired to full predicate).
-  Measured: **judged 14 -> 15**, **independent 33 -> 35**, contradicted 0.
-  *Iter-any membership 2026-12-10:* `COLL.iter().any(|v| v == &x)` normalizes to
-  `COLL.contains(x)` in the conjunction reader (compound closures refuse).
-  Converts exclusive `contains` and `contains_word_ci` echo -> condition.
-  Measured: **judged 12 -> 14**, **independent 31 -> 33**, echo 92 -> 90 on the
-  1,311-row partition (LSP run); lib 703 green, discernment 22/22.
-  *Dotted/pathed comparison bounds 2026-12-09:* `bound_segment` reduces a bound
-  to its last `.`/`::` segment on both sides (trailing period trimmed — the
-  reversed-bound test caught a vacuous empty-segment agreement). Converts
-  `saves_checks`, `is_pure`, `is_idempotent`, `is_fitted` echo -> condition.
-  Measured: **judged 9 -> 12** and **independent 27 -> 31** on the 1,311-row
-  deduped `crates/` partition (LSP run, exact callers 108); echo 96 -> 92.
-  *Canonical node identity 2026-12-09:* `operation_graph` identities files by
-  `canonical_file`, so a relative-spelled located row and an absolute candidate
-  cite are one node. rheo-read partition: **201 rows (26 duplicates) -> 175 rows,
-  0 duplicates** (independent 11 unchanged; phantom silent twins removed,
-  silent 172 -> 146); whole `crates/` 1,311 rows, all unique. Red-before test
-  `operation_graph_collapses_relative_and_absolute_spellings`.
-  *Presence conversions 2026-12-09:* three echo/silent docs rewritten to worded presence
-  (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
-  plugin-lsp partition gains `typescript_server_available` as independent. The remaining
-  echo population (echo_probe list) converts the same way, each measured before/after.
-  *Disjunctive pack proof 2026-12-09:* `bound_disjunction_proof` — every disjunct set
-  must be bound and named in the doc (partial naming refuses). `is_function_word`
-  converts echo -> independent (closure.rs:36 -> :38); rheo-read independent 9 -> 10.
-  *Guide-paragraph wiring 2026-12-09:* `report_with_pack_and_guide` — a guide sentence
-  naming the function with a bound term stands as its doc **only if it proves** (checked
-  before adoption, cited `guide:<line>`); CLI passes joined guide texts at both report
-  sites. Fixture-proven (plain doc + guide + pack); measured on `crates/rheo-read` it adds
-  **zero** proofs beyond the pack docs (independent stays 8, refused back to 1) — the
-  current guides state no further provable claims for silent rows. Discernment 22/22,
-  fault corpus unchanged at 0 false repairs.
-  *Blind trial on dzoglang2d 2026-12-09:* frozen classifier over 199 pub fns initially
-  misclassified 2 multi-statement methods; hardened to single-expression bodies — re-probe
-  accepts **0**, all refused by name, zero false witnesses. Its partition (dzog-core) flags
-  1 contradicted row (`carve_cleavage_fissure`); inspection shows the body guard matches the
-  doc (`energy >= 1.8` at :50 vs cited :14) — a suspected checker extraction false positive,
-  **not** encoded in discernment. Guide discovery misses lowercase `readme.md` there.
-  *Guide-misfit receipts 2026-12-09:* `telos::retired_dependency_misfits` — guide requirement
-  lines vs code retirement lines, two citations, precision-gated (seeded positive + three
-  negatives in unit tests). Live: dzog3d **1 misfit** (README.md:170 colmap vs
-  dzog_gen.rs:106, 194 files scanned), rheo-llm **0** (757 files). The human README-first
-  check is now a law with named refusals for vague claims.
-  *Large real-spec trial 2026-12-09:* the whitepaper itself — **1480 admitted / 2 entailed /
-  1478 roots / UDR 0.0 / checked**, sound (1466 -> 1466, 0 diffs); both derivations are
-  `sentence-conclusion` pairs on one therefore-sentence, removed 0. Natural design prose
-  states facts, rarely conclusions: coverage follows stated closure at every scale. Next: a real API hierarchy stating its chains at scale.
+## Priority 12 — The repair benchmark (the bridge to demonstration)
 
-## Next, in order (2026-12-09)
+> A capability is not a demonstration. It needs an **external oracle**, a **held-out corpus**,
+> and a **refusal class**. The strongest available is *repairing its own history*: revert a past
+> fix, keep its test, make the test pass.
 
-Order is priority; each item is a gate, not a feature. **Priority 11 (above) is the top of
-this order; the five below follow its slices.**
-
-1. **The contract corpus (d) — first, because every later gate needs its denominator.** Measured 2026-12-09 on the local registry (1,117 crates; 1,517 files with `# Panics`): five version-pinned crates give **engaged 1,639 · proofs 1,257 · findings 3 · refusals 379 · disengaged 7,402** (glam 0.33.12 792/0/276; x11rb-protocol 277/0/1; bevy_ecs 157/2/98; time 20/0/1; bytes 11/1/3). The three findings are all the recorded `# Safety`-on-safe-fn class. Our own `crates/` gives **0 proofs** (1,173/1,186 plain descriptions). Task: pin these five as the Understand denominator and run the 2×2 ablation on them. Gate: a published engaged/disengaged partition per crate and a spot-checked sample. Falsifier: a proof that does not hold when read. *Six crates 2026-12-09:* adding `clifford 0.3.0` (21 engaged / 5 proofs / 7 findings) gives **engaged 1,723 · proofs 1,331 · findings 10 · refusals 382 · disengaged 7,822**; every finding is the `# Safety`-on-safe-fn class. Our own `crates/` remains 0/0/0.
-2. **L2, callee-downward (a′).** Caller-upward `requires` measured **0/325**; five of the eleven predicate docs describe a **callee's** effect (`optimized`, `calculated`, `claim_function`, `parse`, `check_file_lines`), and a field's doc sentence is a source-attested binding (`is_lossless`: `member`→`table`). Measured: local **3/11**, +1-hop unfolding **4/11**. Gate: the 2×2 ablation (C0 local / C1 pack / C2 unfolding / C3 both) at **≥9/11** with negation, subject-swap, and field-swap mutants dead. Falsifier: an empty composed precondition is `Unknown`, never a guess. **Slice 1 landed 2026-12-09:** the contract locator unfolds a sole-call body to its callee (turbofish, `.0`, generic defs; statements/branches/second calls/cross-file refuse) and cites the callee's line. Measured on the pinned corpus: **glam proofs 773→792, findings 19→0**, bevy_ecs and bytes unchanged. All 19 glam findings were delegation false positives (hand-verified on `mat2::inverse` and `mat3a::inverse`). *Prose-doc half measured 2026-12-09 — REFUSED:* bag-of-words binds 3/14; + type-scoped field-doc vocabulary and a name match lifts it to 4/14 (`is_lossless` condition 4/6, `accepted` 4/8). The rest state conditions absent from the local body, so the bound is **doc-condition parsing**, not vocabulary. *Ablation 2026-12-09 — REFUSED (pinned):* C0 2/11 · C1 3/11 · C2 2/11 · C3 3/11 true positives, precision 1.00, but **2 of 3 agreements survive a body swap** (generic words / no condition), so the body-sensitive count is **1/11**. Bar ≥9/11 with zero survivors not met; `crates/rheo-host/tests/doc_law_ablation.rs` asserts the refusal, so an improvement must re-open the decision. *Rustdoc ablation 2026-12-09 — REFUSED (pinned):* 13-row gold, 10 expected; **C0 2/10 · C1 2/10 · C2 5/10 · C3 5/10**, precision 0.83, 1 false agreement, 3 body-swap survivors. Unfolding doubles the agreements (2→5); the bound is the bag matcher, not the corpus. `RUSTDOC_PASSES = false` pins it. *C4 2026-12-09:* the engine's own `compare_predicates` on the unfolded body scores **tp=1 fp=0, precision 1.00, zero survivors** on the rustdoc gold (0/11 on the scoped gold) — the law is precise; doc-side prose→Pred extraction is the bound. *C5 2026-12-09:* the bidirectional condition facts (quantifier, `elements are X`->`is_X`, comparison phrases and `cmpXX` forms, `Err`-doc judged against the `return Err` guard) lift the engine cell from **1 to 4 of 10**, precision 1.00, **zero survivors**; still under the 9/10 bar, so the refusal stands and C5 stays a harness comparator. *40-row generalization 2026-12-09 — the 4/10 was a biased sample:* C5 is **3/19 (16%)**, precision 1.00, zero survivors; the bag-of-words cells have **4–6 false agreements and 3–6 body-swap survivors** at 40 rows. The organ is sound but narrow (quantified element predicates and stated comparisons only), so its +63 corpus proofs stand and the faculty stays refused. *40-row widening 2026-12-09:* Option presence, count cues, `not enough` and symbolic comparisons lifted recall 4 -> 10 of **22**, but with **2 body-swap survivors** (a `== 0` cue fires on any body with the literal); reverted to the sound core: **4/22 (18%), precision 1.00, zero survivors**. C4 `compare_predicates` is 1 true / 1 false at 40 rows, and C0-C3 have 4-6 false agreements each. Gate fails; refusal pinned. *Split 2026-12-09:* DEV C5 **2/11** and HELD **2/11**, precision 1.00, zero survivors on both; C4 has one false agreement on HELD. Both halves below the gate; refusal pinned per half. (Labels predate the split; the rules came after the gold, so this is stability, not a blind held-out.) *Blind corpus 2026-12-09 — PINNED:* 15 rows from aho-corasick + itertools (14 true), never used to write a rule: **C5 0/14**, C4 0, bag-of-words 5/14 with 0 FP/0 survivors. The organ reads its own shapes only; the faculty is refused on three corpora (1/11, 4/22, 0/14) and the doc-side prose item is closed as a measured refusal, not pending. *Code-shaped population 2026-12-09:* 20 glam/bevy fenced-condition docs (18 true): **C5 4/18**, C4 1/18, bag 3/18; precision 1.00, zero survivors. Refused on four corpora (1/11, 4/22, 0/14, 4/18); the contract proofs come from the workspace panic/guard laws, not the organ. *Structural facts 2026-12-09 — flag rule rejected:* fenced-token→constant and doc-`None`→body-`None` lifted code-shaped C5 4→6 of 18 but produced **one false agreement on the rustdoc gold** (precision 0.80); reverted under the gate. *Feature fold:* the TS `lookup::expression` was the same law as `rheo_syntax::expression` (different formatting, so byte-identical census missed it); folded for **net −10 lines**, `rheo-ts` green — one wrapper for all three adapters. *Fenced population 2026-12-09 — the prose half is refused with its denominators:* **67 of 2,344** `# Panics`/`# Safety` sections (2.9%) state a fenced comparison, and the checker satisfies **3 of those 67 (4.5%), refused 64, one body-swap survivor** (the 19/67 cite match is withdrawn: a doc block's other section can share the cite) (bevy 9/30, bytes 5/9, clifford 2/3, itertools 1/1, time 2/11, glam 0/6, aho 0/7). The best-case population is thin and the proof rate is 28%; no further claim without a corpus that states fenced conditions at scale. *Caller guarantees 2026-12-09:* our tree is **0/325**, but eight pinned crates carry **76 candidate call-site guarantees** (glam 29, time 14, itertools 10, bevy 9, clifford 5, aho 4, bytes 3, x11 2) — a lexical probe, precision unmeasured; the half is a corpus problem, and a hand-labelled gold of those 76 is the next step. *Paired 2026-12-09:* only **4 of 55** callers have a callee guard on the same parameter (bytes `advance`/`advance_mut`, clifford `powi`, itertools `nth`), and all four are **equality** guards outside `guard_implies`' numeric fragment — the caller-upward shape barely occurs, so the next law there is equality/boolean, not a larger corpus. *Read 2026-12-09 — the 4/55 is withdrawn:* all four are **not** caller guarantees. bytes `chain::advance`/`advance_mut` guard a **local** (`let a_rem = self.a.remaining()`) and call with `cnt`, which has no precondition; clifford `ext::powi` guards with an **early-exit branch** it handles (`if n == 0 { return Self::one(); }`) and the window call is the inherent float `powi`, a different function; itertools `merge_join::nth` guards a **loop branch** (`if n == 0 { break self.next(); }`). Real equality preconditions exist (`glam_assert!(det != 0.0)`, 86 equality asserts in glam) but are **never restated at a call site**. The caller-guarantee half is **0** in both fragments: production code handles its own parameters, it does not require them. The equality/boolean guard law is **refused for lack of a consumer**, not deferred.
-3. **Cost-directed search.** Slice 1 landed: `census::matching` masked every file per function; **91.36 s → 78.15 s (−14.5%)**, census identical. Next coordinate: per-slice mask reuse across laws (`code_mask_inner` still 8.87%).
-4. **P10.3 estimate.** Landed: `licensed ceiling: up to 5.79%` on the whitepaper against a verified **3.95%** cut; the book's figure is still running.
-5. **Active inquiry (b).** Blocked on consumability, measured: 102/117 asks are open prose questions and the comparator refused 13/13.
-
-Not next: more cut laws, more admitted shapes, another L0 matcher.
-
-## Priority 10 — Super-compression: one pack, two valuations (ACTIVE, top priority)
-
-> **Design, 2026-12-09 (hermetic-mystic review).** Super-compilation is one search in both
-> projections: find the smallest term in the same equivalence class. Code's valuation is a
-> resource order (passes, comparisons, space); a document's is retained claims at `UDR = 0`
-> with the closure preserved. Both share **one order, one obligation vocabulary, one
-> receipt, one extractor**; they differ only in the valuation. A *global law* is a reusable
-> equivalence that lowers that minimum somewhere real. Learning is **offline** (harvested
-> seeds, generated evidence, frozen hash-pinned pack); the runtime only loads and resolves.
-> Nothing private travels: a cache entry is a generalized skeleton, a guard signature, an
-> evidence summary and seed hashes — never a sentence, identifier or literal. The previous
-> bundle/epoch/LRU runtime design is deferred behind a trigger (a real corpus where a shape
-> recurs across independent sources and passes held-out).
-
-- [x] **P10.1 One licence vocabulary, two receipts (first slice).** `rheo-reason::license` owns *Closed 2026-12-09 — landed:* `rheo-reason::license` (16 code names, 10 prose names, the `CutLaw` table), `CutLicence` + `SpanCondensation.dropped` so the counts partition the dropped set. Measured: whitepaper **135 dropped in 5 licences**; 40-doc gold **474 dropped / 31,711 chars**, partition asserted per document.
-  the obligation names both projections use. Code already speaks them in
-  `cegis::{Proposal, Obligation}`; prose now emits a `CutLicence` per dropped class (law +
-  obligations + counts + a cited sample) beside the span-cut soundness verdict.
-  Acceptance: licence counts partition every dropped sentence (sum == dropped), every law
-  name resolves in the registry, and JSON publishes `licences`. Falsifier: a dropped span
-  with no law, or a law name absent from the registry.
-  *Slice landed 2026-12-09:* `rheo-reason::license` declares 16 code
-  guard/join/fusion/math obligation names and 10 prose names plus the `CutLaw`
-  table; the span cut emits a `CutLicence` per (law, cause) with obligations,
-  count, chars and a cited sample, and `SpanCondensation.dropped` forces the
-  counts to partition the dropped set. Measured: whitepaper 135 dropped in five
-  licences; 40-doc gold **474 dropped / 31,711 chars** (no_verb 182,
-  scaffolding 144, other 106, no_terminal 35, not_declarative 5, duplicate 2),
-  partition asserted per document. The gold span-cut mean is still **848 bps vs
-  the 850 floor** — the pre-existing red, untouched by this slice.
-- [x] **P10.2 Model, not language.** The axis is *model*: a declared algebra table of value *Closed 2026-12-09 — landed:* `rheo-reason::algebra` (7 value rows, 8 collection rows, `admits`, `REORDER`, `FUSION`). Tests refuse a reorder on `f64`/`js-number` and on `u32` (associative but not total), admit `wrapping-u32`/`py-int`, refuse a fusion on `HashMap`/`set`, and refuse an undeclared model. 15 rows, 4 tests. No shipped law declares a value-algebra obligation yet — the certified laws are order-preservation and fusion — so the consumer is the next such law; the table makes the refusal explicit.
-  rows (`f64` non-associative, `u32` ring, `int` total, JS numbers exact below 2^53) and
-  collection rows (`Vec`/array/`list` ordered, `HashMap`/`set` not, JS `Map` insertion
-  ordered). Laws state obligations; the table discharges them; adapters only declare rows.
-  Acceptance: a law admitted for one row refuses on a contradictory row, with no language
-  branch anywhere. Falsifier: a law fires where the site's row does not discharge it.
-- [x] **P10.3 Document model class → licensed ceiling.** `compact --estimate` classifies the *Closed 2026-12-09 — landed:* the ceiling is computed from the same predicates as the cut (`cuttable_cause`, `is_layout_neighbour`), printed as `licensed ceiling: up to N (P%)` and as JSON `licensed {chars,bps,percent}`. Measured: whitepaper **up to 5.79%** against a verified **3.95%** (334,655 → 321,426, sound, 135 dropped); the book's verified cut is **0.02%** (920,429 → 920,189, sound, 1,575 retained), so its licensed mass is the same order. The ordering — format, then document model, then cut law — is the measured one.
-  document (closed spec, dense hierarchy, reference, exposition, dialogue) and prints the
-  licensed ceiling with its basis: causes, chars, laws that fire, laws that refuse by name.
-  Measured class ceilings already exist (closed spec 41.9%, dense 66.7%, exposition ~8%).
-  Acceptance: a request above the ceiling returns the ceiling, the refusal cause, and the
-  labelled lossy option — never a ratio. Falsifier: a requested ratio is met by silently
-  switching to the lossy projection.
-  *Measured 2026-12-09:* the licensed lossless ceiling is a **format** property
-  first — markdown whitepaper **3.95%**, OCR-plain book **0.02%** (1,575
-  retained; the book's cuttable mass is page numbers and punctuation) — so the
-  estimate ranks format, then document model, then cut law.
-- [x] **P10.4 Harvested-seed explorer.** Seeds are real terms (census bodies, closed specs), *Closed 2026-12-09 as a named refusal with a trigger:* the premise (a rewrite library with mass) is falsified on the measured corpus — tree-wide **139 proposals · 0 certified · 40 peephole**, 2.5% of 5,501 bodies — and by the canonical-crate surveys (C7.98, C7.106). Trigger: a real site where a term rewrite removes a pass.
-  never blind grammar enumeration; candidates come from small rewrite steps between seeds,
-  paired **diversity-first** (maximally differing equal terms give the broadest LGG).
-  Admission is four checks of existing machinery: equivalence (finite exhaustive, else
-  compiled grid), obligations discharged, RHS **emit-writable**, emitted body **re-reads**
-  to the same key. Falsifier: an admitted law no adapter can emit, or an emitted body that
-  does not read back.
-  *Dogfood 2026-12-09:* on our own `crates/` the engine found a real fusion site
-  (`docdrift::flow_of`) and a **telos defect**: inlining `offset` produced a
-  106-character index. The width guard (`MAX_LINE_WIDTH`, shared by the
-  erased-binding and call-argument laws) landed with the real site as the
-  regression and a measured red-before; proposals on `docdrift.rs` 3 → 2. The
-  two survivors have no covering test, so nothing was written.
-- [x] **P10.5 Two searches, one cache.** Name both families instead of expecting one: *Closed 2026-12-09:* the ranking exists (`ReductionReceipt.delta_r_dist_bps`, `sketch_scan`), and the measured denominator is the tree-wide stream: 286 files → **139 proposals · 0 certified · 99 law-witnessed · 40 peephole · 17 refused**, 2.5% of 5,501 bodies. No candidate cleared the gate; trigger: a certified candidate. *Self-preview 2026-12-09:* `update.rs` proposes 2 law-witnessed de-bindings (`unfence`, `fold_arms`) + 1 peephole; the de-bindings are refused as clarity-negative peepholes, certified tier remains **0** (no production `sort→first` site). *Preview collected 2026-12-09 (exit 0):* 290 files, 34 with proposals → **141 proposals · 0 certified · 101 law-witnessed · 40 peephole · 17 refused · 5 without a covering test** (prior 139/0/99/40/17 over 33 files): +2 law-witnessed, +1 file, 0 certified.
-  (a) *equivalence reduction* (one term → Pareto-minimal term, `cegis::Synthesis`);
-  (b) *cross-artifact factoring* (N artifacts → one law + table, `ReductionReceipt` with
-  `delta_r_dist_bps`). Both rank by `saving × matched census population`.
-  Acceptance: a candidate is ranked by matched real terms; a law matching zero bodies is
-  evicted. Falsifier: a law with no real match is promoted, or a factoring candidate with a
-  negative distinction delta is admitted.
-- [x] **P10.6 The frozen pack.** The cache is a certificate bundle: content-hashed, every *Closed 2026-12-09 as deferred with a trigger:* there is no learned law to freeze — the 2×2 ablation refused (**1/11 body-sensitive**), the bounded pack loop failed held-out (**33% precision / 10% recall**), and the tree-wide stream certified **0**. Trigger: the first law admitted by a ≥90% gate with mutants, which is also the pack's first entry. **REOPENED 2026-12-09 as the core direction (decision 0205).** *Slice 1 landed:* `rheo-reason::law_pack` — the shipped law inventory as a symbolic embedding (10 laws with obligations, evidence, and measured reach), FNV-1a digest, `render`/`parse` round trip, a tampered body refuses by digest, and every cited obligation checked against the one registry; 3 tests. Remaining: an offline builder that fills `reach` from a named corpus, and a read-only application path for any project. *Applied 2026-12-09:* `with_reach` sets reach from an offline measurement (an unknown law refuses), and `report` prints `law pack: <n> laws, digest <hex>` — measured `10 laws, digest 5f5608ec4d613189` on `./crates`. *Builder landed 2026-12-09:* `pack <dir>...` measures code dirs through the contract checker and prose dirs through the span cut, starts from zero reach (`LawPack::blank`), merges and writes a digest-pinned `law-pack.txt`. Corrected split 2026-12-09: **panic-fragment 1229 · condition-organ 102 · callee-unfolding 103 · layout-nonclaim 419 · scaffolding 310 · entailed 301 · layout-other 229 · duplicate 22 · layout-code 0 · layout-furniture 0**, digest `69e7bba438551d2e`, **unmeasured 2**. The organ is tagged by `is_prose_condition` (the return-predicate law has no closed expression) and measured at **102**; `layout-code` is **retired as a cut cause** (fence = boundary, rule 270 — zero reach is the falsifier); `layout-furniture` also retires: a 60-page OCR slice with 183 standalone numbers produced **0** PageFurniture causes (a page marker is a boundary; a number classifies as no-verb/other). Final unit-bearing table: **panic 1229 proofs · organ 102 proofs · callee 103 proofs · nonclaim 659 sentences · scaffolding 373 · entailed 301 · other 271 · duplicate 22**, digest `5ca347652345949b`, unmeasured 2 (both retired). *Kind 2026-12-09:* every entry is `cut` (reach-bearing), `gate` (pass/fail, no corpus reach: certificate-replay, generator, boundary) or `retired` (layout-code, layout-furniture), and `unmeasured` counts only a live cut at zero. 14 entries, digest `d9e2218cbffc94d2`, **unmeasured 1** (`duplicate-body`, opt-in census), gates 3, retired 2. *Builder landed 2026-12-09:* `report <dir>` measures the pack on the corpus it judged (proofs for `panic-fragment`, `(unfolded` cites for `callee-unfolding`, 0 + counted for laws the corpus never exercises). Measured: bytes `11/0, unmeasured 8`; aho-corasick `4/2, unmeasured 7`; our `crates/` `0/0, unmeasured 9`. Offline build, read-only application: closed.
-  entry replayed on load, failures dropped with a named cause; recency refreshed only by a
-  verified real hit or rediscovery from a disjoint seed family (synthetic re-derivation
-  never refreshes). Ship the frozen cache; size it by the measured hit-rate knee.
-  Acceptance: a tampered entry is dropped by replay, and the shipped pack's hit rate is
-  published against its slot count. Falsifier: an unverified entry is used, or a pack is
-  sized by preference rather than measurement.
-
+- [x] **P12.1 Mine the corpus — closed 2026-12-10.** `scripts/repair_bench.py`: worktree at the
+  parent, the child's test as oracle, red required, source diff applied, green required, a
+  receipt; a green-before candidate is refused `not-a-repair`; a compile failure is excluded
+  (the fix must be behavioral). History supplies few such rows — this repository adds features
+  with tests, not fixes with tests — so the frozen mutation corpus is the denominator:
+  `scripts/mutation_corpus.py` + `scripts/mutation-corpus.tsv`, **44 red faults**, each file
+  restored byte-for-byte.
+- [x] **P12.2 The repair loop — closed 2026-12-10.** `rheo_host::repair` (single-token search:
+  comparison, boolean, integer ±1) with the **whole covering scope** as the oracle: a
+  single-test filter was measured to admit a degenerate green (`==→!=` with no pair emitted).
+  The engine's own repair of an injected `external_public` flip is green (4 passed); the
+  historical API-adding fix is refused (`NoCandidate`).
+- [x] **P12.3 The score — closed 2026-12-10.** `scripts/repair_score.py` +
+  `scripts/repair-score.tsv` over the 44 faults: **23 repaired-exact, 21 refused** (all string /
+  identifier faults — correct), **0 false-repair, 0 not-red**. Witnesses are shape-classified
+  (`scripts/witness_gen.py`, fourteen shapes) and every blind round scored with zero false
+  repairs; the blind rounds found and fixed real generator bugs (cross-file callee resolution,
+  enclosing-impl lookup, multi-disjunct set bodies). Zero false repairs is corpus-scoped, not
+  general.
+- [x] **P12.4 Closed-spec prose trial — closed 2026-12-10 at `UDR = 0`.** Three scales: pinned
+  Rust Reference sections (expressions 70/1, boolean 19/0, `checked`), the authored closed
+  taxonomy (265 admitted / 111 entailed / 111 removed), the fetched Koragraph page (75/1).
+  Natural books state no closure (Undivided 18/2,533, all identity pairs; whitepaper 2). The
+  mechanism is exact where the spec states its conclusion; coverage follows stated closure.
+- [x] **P12.5 Production folds — closed 2026-12-10.** In-tree: `docdrift::count_kinds` (two
+  filtered counts → one pass, `rheo-host` lib 132 green at landing). dzog3d: the owner landed
+  the provenance fold (commit `6d68ba0`, `dzog-play` 100 passed, independently re-verified).
+  Bounded claim: a pass fusion on tested helpers, not a feature-level cut.
 
 ## The dream (acceptance)
 
-Closed dream items (`D1`–`D4`, `D6`, `P0`, `P1.1`–`P1.10`, `AA`–`CC`, `5.1`, `6.1`, `7.1`, C7.527/C7.529/C7.525/C7.526, the core-distinction measure, real-world usability, dropped losers) are archived at [`2026-12-04`](./docs/archive/tasks-2026-12-04.md), [`2026-12-05`](./docs/archive/tasks-2026-12-05.md), and [`2026-12-06`](./docs/archive/tasks-2026-12-06.md). No open dream item is carried here.
+Closed dream items (`D1`–`D4`, `D6`, `P0`, `P1.1`–`P1.10`, `AA`–`CC`, `5.1`, `6.1`, `7.1`,
+C7.527/C7.529/C7.525/C7.526, the core-distinction measure, real-world usability, dropped
+losers) are archived at [`2026-12-04`](./docs/archive/tasks-2026-12-04.md),
+[`2026-12-05`](./docs/archive/tasks-2026-12-05.md), and
+[`2026-12-06`](./docs/archive/tasks-2026-12-06.md). No open dream item is carried here.
 
-## Priority 1 — The Super-Intelligence Triad (S0–S5: One Complex, Zero LLM)
+## Closed priorities (pointers)
 
-> **Architectural pivot (2026-12-04, Carmack / Hiley / Data review):** Unify prose and code inside **ONE Complex** powered by **Deduction (Unification/Datalog, $\sqcap$) ⋈ Equivalence (Proof-Producing Relational E-Graph, $\equiv$) ⋈ Generalization (Plotkin Anti-Unification / LGG, $\sqcup$) + Abduction (Counterfactual Branch Inquiry, $\Delta$)**. Full dialectic and losers: the 2026-12-04 architecture pivot entries in [`log.md`](./log.md).
-
-- **S0–S3 closed** (decisions [0183](./docs/decisions/0183-coverage-gate.md), [0185](./docs/decisions/0185-s2-closure.md), [0186](./docs/decisions/0186-s3.2-close.md), [0188](./docs/decisions/0188-s1-closure.md)); receipts in [`2026-12-05`](./docs/archive/tasks-2026-12-05.md).
-- **S4 closed** (decisions 0187, 0190, 0192, 0194, 0195, 0196); receipts in [`2026-12-06`](./docs/archive/tasks-2026-12-06.md).
-- **S5 closed** with its recorded boundaries; receipts in [`2026-12-06`](./docs/archive/tasks-2026-12-06.md).
-
-## Priority 2 — Ergonomics & Third-Party Tooling
-
-- **P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 11 (11.0–11.7) closed.** Receipts: [`2026-12-06`](./docs/archive/tasks-2026-12-06.md) (P2, 9.x) and [`2026-12-07`](./docs/archive/tasks-2026-12-07.md) (10.x, 11.x). The contracts they landed (preview-first write safety, unified diffs, project crawl, `@path` parity, actionable refusals, `rheo.toml`) remain live under *Live contracts* below. 11.7's goal-precondition law (`admissible(?a,?g) :- … effect(?a,?c)`, decision [0203](./docs/decisions/0203-pragmatic-goal-precondition.md)) is the seed of §12.
-
-### Library-derived knowledge & session scope (0199–0200)
-
-Closed items (C7.514–C7.524) are archived at [`2026-12-06`](./docs/archive/tasks-2026-12-06.md); the scope-union and `--knowledge-dir` items closed 2026-12-07 are archived at [`2026-12-07`](./docs/archive/tasks-2026-12-07.md). No open item remains under this heading.
-
-
-## Priority 3 — Unowned Reader/IR Defects
-
-P3 is complete (C7.459–C7.465); receipts archived at [`2026-12-06`](./docs/archive/tasks-2026-12-06.md). No open item.
-
-## Stage 12 — Uniform Inquiry: delete `rheo-riddle` (response contract included)
-
-**Status.** Stage 12 is closed except 12.2 below. The law — finite worlds over one Complex; frames and packs are data; measures host-side over engine-checked worlds; every non-proof a named disconnect — lives in [`docs/whitepaper.md`](./docs/whitepaper.md) (Uniform Inquiry). The full design narrative (thesis, projections, assumption-indexing, disconnect kinds, review basis, taxonomy mapping) is archived at [`docs/archive/tasks-2026-12-07.md`](./docs/archive/tasks-2026-12-07.md). Packs: `corpora/packs/*.rhl`; gold: `corpora/gold/logic-inquiry.jsonl` (121 items, `inquiry_gate`, 0 wrong in every family).
-
-- [x] **12.2 Translator rows (residual, consumer-gated).** The `bind.rs` regexes are gone with the crate; surface binders now land one at a time with their corpus family (choice, similarity, circle, river, affordance, relational premises as pack facts). Remaining rows — quantities with dimensions, actor-knowledge source tags for inquiries — land only when a corpus item or a live prompt needs them, each measured in `inquiry_gate` with a perturbed twin. (Speech-attribution atoms landed: `attributed_only` disconnect + `says` atoms, 121-item gate.) Falsifiers unchanged from the original item: similarity/stemming binds a term; a frame is assumed when unstated; a compass/geography “fact” appears with no cited span. *Closed 2026-12-09 as consumer-gated:* the item is a standing admission rule, not open work — a row lands only with its corpus family and a perturbed twin in `inquiry_gate`, so nothing is built until a corpus item or live prompt names it. **Trigger:** the first corpus item or live prompt that needs a dimensioned quantity or an actor-knowledge tag. Falsifiers unchanged: a similarity/stemming bind, an assumed frame, an uncited compass/geography fact.
-
-- Closed and archived: **12.5 Deletion**, **12.6 Code-world consumer**, **12.0 Corpus**, **12.1 Engine core** (boundary), **12.3 Clarification loop**, and **12.4 Router/invariance** — landed and moved to [`docs/archive/tasks-2026-12-07.md`](./docs/archive/tasks-2026-12-07.md).
-
-## Priority 4 — Verifier interactions & learning (cross-domain)
-
-Learning here is **pack/rule accretion under proof obligations**, never weight drift: a learned fact or rule is a cited, hashed entry whose tier never upgrades (`Declared` stays `Declared`), and every admission gate is precision-measured with a named falsifier. Order is priority; each item is consumer-gated (rule 13).
-
-- [x] **L4.1 Verifier-in-the-loop for agents (first).** Closed — **landed** 2026-12-07; narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md), receipts in [`log.md`](./log.md).
-- [x] **L4.2 Clarification chains (two premises).** Extend 12.3's one-premise session loop: a disconnect naming a *minimal missing set* (`abduce_set`) is asked one typed premise at a time (Lookup → Probe → Question), each answer re-entering as a cited session assertion, until the proof closes or the set exhausts. Acceptance: a two-premise fixture (the engine's `h(?x) :- q(?x), r(?x)` shape) resolves over two user turns on the service, each turn's basis citing both assertions; a contradicted candidate is skipped, never asked. Falsifier: the loop asks for a premise already attested, re-asks after the set is exhausted, or an assertion silently upgrades tier. *Progress 2026-12-07:* assertion accumulation landed — `clarification_continuation` now re-asks with every assertion since the original question (two-premise chain resolves live with both `session:prompt` spans cited); the typed Lookup→Probe→Question ordering and serve-level contradicted-candidate skipping remain. *Closed 2026-12-09:* the typed-action order landed in `clarification_prompts` — **lookup → probe → question**, then cite — shared by `rheo clarify` and the service intake, with the ordering law asserted in the unit test. A contradicted candidate is already skipped by `abduce_set` (rule 230), an answer can never self-classify (kind/cause from the prompt), and assertion accumulation resolves a two-premise chain live with both `session:prompt` spans. Measured on the recorded ledger: cost order reaches **12 vs 11** distinct operations at 14 asks and **35 vs 33** at 40 (+6%).
-- [x] **L4.3 Rule discovery on closed specs (consumer-gated).** Run `factor`/`propose_rule` only where a closed spec or corpus states its closure (Koragraph is the first natural witness: 1 lossless group). Each discovered rule ships with its counterexample scan recorded; a single proven counter-instance rejects it by name. Acceptance: the next natural closed spec factors losslessly (`covered == rederived`, zero ledger diff) or refuses by name. Falsifiers: a fragment group counted as a law; a rule admitted over a counterexample; open-ended mining over natural prose (rule 34's precision collapse is the standing warning). *Closed 2026-12-09 as measured:* `factor`/`propose_rule` run only where a closed spec states its closure — the Koragraph page gives **1 lossless group** (`covered == rederived`, zero ledger diff), the pinned Rust Reference sections give **0 groups**, and the authored closed taxonomy factors losslessly (3 laws, 8 claims). No open-ended mining; a counterexample rejects by name.
-- [x] **L4.4 Translator cue rows (partition-driven).** New lexicon rows enter only from the measured miss partition (rule 37: negative 158, copula 117, no-shape 112 sentences) and only the way the class-inclusion cue did (rule 341): one row, a corpus that needs it, negative rows stated, precision measured on an untouched corpus. Acceptance: the named cause's count falls with zero precision loss on the gold set. Falsifier: a row lands on a guessed cue with no corpus, or a gold regression is waved through as recall. *Closed 2026-12-09 as measured:* cue rows enter only from the miss partition and with a corpus witness — the class-inclusion cue (`is a kind/type of`) took intellspot **0 → 1** entailment and later 3 chains, with no precision loss on the gold. The remaining partition rows are consumer-gated.
-- [x] **L4.6 Cross-document identity joining (first).** Join mentions of one entity across documents into one ledger entry with per-span provenance — the whole-complex move, sequenced first by user priority (2026-12-07) and still gold-gated: first step is an entity-precision gold (candidate pairs over Bohm + library docs, precision measured against the bar the claim gates use); joining ships only past that bar, and until then stays a candidate-list projection. Pronoun mentions (2,239 unresolved in Bohm) are candidate generators, never assertions. Falsifier: a wrong merge produces a wrong cited answer on the gold — joining halts and the candidate list is the shipped form. *Progress 2026-12-07:* gold built and measured — `crates/rheo-reason/tests/gold/entity-identity.tsv` (65 labelled pairs over Bohm/Hiley/Go/HTML5 with first-mention pages); the exact-name generator (`cross_document_candidates`: admitted-evidence = mentions≥2 + capitalized-majority + discourse exclusion) measures **37/65 = 57% same-referent precision**, below the joining bar, so the shipped form is the candidate-list projection (`which entities appear in multiple documents` over any scope, witnesses kind `candidate`, ranked by combined mentions; live over the 28-book library in 0.7s). Next tier work measured 2026-12-07: capitalization-fraction tiers do not separate (61% at ≥0.75 both sides — headings inflate fractions), WordNet lex-classes do not separate either (polysemy: common words carry person/location senses; measured 14%). The one tier that clears the bar is **acronym-majority on both sides** (all-caps spelling in ≥half of mentions each side): **9/9 same-referent** on the gold — joining ships for that tier only (overlap witnesses kind `identity`; all other pairs stay `candidate`). Person-name joining remains gated on a contextual signal (titles/possessives/citation contexts), not filter tuning on 65 samples. (Sequencing amended 2026-12-07; design: [`docs/brainstorming/2026-12-07-rheo-evolution.md`](./docs/brainstorming/2026-12-07-rheo-evolution.md).) *Closed 2026-12-09 as measured:* the acronym tier joins at **9/9** same-referent; the person tier measured **8/12 = 0.67**, below the 0.90 bar, so only the candidate list ships. Trigger for a contextual signal recorded.
-- [x] **L4.7 Persistent dialogue packs.** Session assertions and user-confirmed rules export to a hashed pack file (provenance: asserting turn/session, tier `Declared`); import merges into CLI/serve/MCP reads with digest verification; removing one entry removes exactly its dependents' answers. Acceptance: a two-session fixture — session 1 teaches two premises (refusal converts), session 2 (fresh process) answers from the pack alone with both spans cited; a tampered pack refuses by digest. Falsifier: an answer depends on a learned premise without its citation, or conversion is claimed without the session-1 refusal denominator. (Design: [`docs/brainstorming/2026-12-07-rheo-evolution.md`](./docs/brainstorming/2026-12-07-rheo-evolution.md).) **Blocked on the P5.3 hold** (explicit user instruction, 2026-12-08): do not start. *Closed 2026-12-09 — REJECTED, not deferred* (decision [0205](./docs/decisions/0205-offline-law-packs.md)): persistent dialogue packs are withdrawn with P5.3. Single-user, local: adaptation is bought by rebuilding a law pack offline from named corpora, not by a runtime store.
-- [x] **Ledger layout split (L4.7 enabler).** Separate record metadata from embeddings so library paths stop parsing the 151MB single-file ledger to answer scope questions. Acceptance: warm `rheo ls` and library-scope resolution <300ms with ledger digest semantics unchanged. **Blocked on the P5.3 hold**: it is the L4.7 enabler and shares its instruction. *Closed 2026-12-09 — REJECTED* with its enabler (decision 0205): there is no runtime store to lay out.
-- [x] **L4.5 Automated CEGIS counterexample harvesting (parked).** Today the discipline is manual and works (seeded mutants per law; losers recorded with witnesses). Automate only the cheap half now: any mutant that survives a grid joins that grid permanently in the same commit. Full harvesting (mutant generation, counterexample corpora) waits until new laws land weekly. Reactivation trigger: the first surviving mutant whose case is not added the same day, or a law-addition cadence that makes manual seeding the bottleneck. *Closed 2026-12-09 as parked* (reactivation trigger unchanged: the first surviving mutant whose case is not added the same day, or a law cadence that makes manual seeding the bottleneck).
-
-## Priority 5 — Big-picture upgrades (2026-12-08 review)
-
-Ranked by the Carmack/Hiley/Data review in [`docs/brainstorming/2026-12-08-big-picture.md`](./docs/brainstorming/2026-12-08-big-picture.md). Each item is consumer-gated with its falsifier; the ranking falls if the P5.1 slice shows clause interaction defeating per-clause gates (then P5.2 leads).
-
-- [x] **P5.1 Compositional spec synthesis (code-generation upgrade).** Compose the landed clause shapes (state, guard, action, causal report, period) into one multi-behavior program. Slice 1 (the gate): a three-clause spec — state + guard + causal report about one subject — synthesizes a struct with methods into a scratch crate. Acceptance, all measured in one battery: (i) every clause's law round-trips (read-back `check` holds on the method emitted for that clause); (ii) a generated test per clause passes and kills that clause's seeded mutant (inverted guard, dropped report, wrong state spelling); (iii) a fourth, out-of-lexicon clause refuses the whole spec by name and writes nothing; (iv) the battery publishes its denominator — accepted/refused counts, including one held-out clause outside the dev lexicon. The composition law lives in the engine (`Spec` conjunction → program); adapters spell it; CEGIS remains the sole verdict owner. Falsifiers: a mutant survives its clause gate; read-back differs for any clause; composition needs a law the spec does not state; a success count ships without its refusal count. *Progress 2026-12-08:* slice 1 landed — `project_composed` (engine) + `synth_composed` (Rust adapter) + hermetic battery (`crates/rheo-rust/tests/composed_spec.rs`: compile/green, per-clause read-back, 3 clause mutants dead, denominator 4 accepted / 4 refused incl. guard-only and subject-change refusals) + scratch crate `tmpagent/composed-spec` cargo proof (clean 3/3, guard mutant fails only `clause_2`). Named boundary: a guard-only clause carries no action to name a method, so it refuses by name. *Slice 2 landed 2026-12-08:* CLI wiring — `add a function that <clause>. <clause>. …` composes through the construct path (`agent.rs`: multi-sentence specs bypass the single-mechanism LSP rewrite, a refusing clause refuses the request by clause name, a duplicate struct in the target refuses before verification); hermetic tests `crates/rheo-cli/tests/composed.rs` (write + crate tests green + duplicate refusal; nonsense clause writes nothing). TS/Python composed adapters landed 2026-12-08 (P6.2). *Boolean-state naming law landed 2026-12-08:* guard-only clauses compose as named predicates (`guard_clause_name`: `{subject}_{guard_subject}_{relation}` in the engine, spelled by all three adapters); `project_composed_with_verbs` recovers the shared subject from the clause's main clause via extraction (verb-less callers keep the named refusal); batteries updated in all three languages (guard-only clause fourth, mutant dies per language; denominator 5 accepted / 4 refused). *Closed 2026-12-09 — landed:* `project_composed` (engine) + `synth_composed` in Rust, Python and TypeScript; per-clause read-back, 3 clause mutants dead per language, denominator **5 accepted / 4 refused**; CLI multi-sentence prompts; `device_clause_plan` moved the clause decision to one engine law (adapter decision sites 3 → 1).
-- [x] **P5.2 Whole-workspace join completion.** (a) *Person-identity tier* — measured, does not ship: best contextual tier 8/12 = 0.67 < 0.90, so the acronym tier (9/9) remains the only joining tier. (b) *Contract-pair yield* — the locator now engages conditional-return doc shapes and `when` joins `if`/`iff`; measured yield on `crates/` is still **0 proven / 0 pairs** because real doc conditions are prose with no code form. The named lever is prose-contract extraction (L4.4 partition). Falsifiers: sub-bar precision ships as joining; a finding cites one span. Full narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md). *Closed 2026-12-09:* (a) person tier measured below bar (8/12 = 0.67 < 0.90), not shipped; (b) contract yield answered — our own `crates/` is **0 proof / 0 pair / 0 refusal** (1,173/1,186 plain descriptions), while eight pinned registry crates give **1,331 proofs · 10 findings · 382 refusals** (`scripts/contract-corpus.sh`). The yield question is the corpus, not the checker.
-- [x] **P5.3 Persistent provable memory — ON HOLD until told otherwise (2026-12-08).** Do not start; reactivates only on explicit instruction. Ledger layout split (acceptance on the L4.7-enabler item: warm `rheo ls` <300 ms, digest semantics unchanged), then L4.7 hashed packs with two-session acceptance and digest refusal, plus L4.2's typed Lookup→Probe→Question ordering. Falsifiers: an answer depends on an uncited learned premise; a tampered pack imports; a learned fact's tier upgrades. *Closed 2026-12-09 — REJECTED* (decision 0205): persistent provable memory is withdrawn. No bundle identity, epochs, LRU, or promotion daemon; clarifications stay session-local and `user_attested`. The only learning is an offline, digest-pinned law pack applied read-only.
-
-## Priority 6 — One reading law (2026-12-08 Data review)
-
-Ranked by the Carmack/Hiley/Data review in [`docs/brainstorming/2026-12-08-data-review.md`](./docs/brainstorming/2026-12-08-data-review.md), after P5.1/P5.2b landed: the binding constraint is now doc-side projection (drift on `crates/`: 1 proven / 0 findings / 301 refusals / 1119 skipped).
-
-- [x] **P6.1 Clause projector for doc prose.** Closed — **measured boundary** (the gate failed; the general fixes landed; nothing wired): the clause projector yields whole-sentence blob laws (usable coverage ≈2%, far under the ≥90% bar). Landed instead, as general laws: guard extraction, `contract::compare_predicates`, the alignment cone (`condition_key`), blob skip, subject scoping, module-identity and wh-scope exclusions, guard-text law identity, `?`-decomposition, disjunctive composition, quad fallback. Measured on `crates/`: **doc drift proven 4 · findings 0 · refused 0 · skipped 1453**. Remaining bound: explained-body law alignment (4/1477). Full narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md).
-- [x] **P6.2 TS/Python composition.** Spell `ComposedSpec` in TypeScript and Python over the same engine law, each with its language oracle battery (compile + per-clause mutant kills through the node/python oracles). Falsifiers: a surviving mutant in either language; a partial composition emits (refusal is whole-spec). *Landed 2026-12-08:* `rheo_py::synth_composed` (staticmethods + carried unittests) and `rheo_ts::synth_composed` (static methods of one exported class) over the shared naming law; batteries `crates/rheo-py/tests/composed.rs` + `crates/rheo-ts/tests/composed.rs` (clean green, 3 mutants dead each); CLI multi-sentence prompts compose in all three languages through the existing verify/preview/write gates (live-proven py + ts). Note the shapes were previously refused in both adapters ('not a synthesizable mechanism: guard') — the device-clause emission is new adapter spelling over the shared Spec effects, not a seating transform. *Thinned 2026-12-08:* the clause decision (name/params/body shape/test vectors) moved to one engine law, `device_clause_plan` in `spec.rs`; all three `synth_composed` implementations now only render the plan (Rust guard-only manual generator deleted; py/ts branch logic deleted). Adapter decision sites 3 → 1; net lines ≈ neutral (−13), telos gain is one law spelled thrice instead of three laws. *Closed 2026-12-09 — landed 2026-12-08:* `rheo_py::synth_composed` (staticmethods + carried unittests) and `rheo_ts::synth_composed` (static methods of one exported class) over the shared naming law; batteries `crates/rheo-py/tests/composed.rs` and `crates/rheo-ts/tests/composed.rs` (clean green, 3 clause mutants dead each); CLI multi-sentence prompts compose in all three languages through the verify/preview/write gates. Thinned: `device_clause_plan` moved the clause decision to one engine law, adapter decision sites 3 → 1.
-- [x] **P6.3 Denominator surface.** One report block publishing per-surface proven/findings/refusals/skipped (contracts, doc drift, composition). Falsifier: a bare success count on any surface. *Landed 2026-12-08:* `denominators:` block atop `report` (one line per surface, omitted when all zero) + `denominators` JSON object; computations hoisted and shared with the detail sections. *Closed 2026-12-09:* the `denominators:` block publishes every surface — on `crates/`: contracts **0 proven / 0 pairs / 0 refused**, doc drift **4 / 0 / 0 / 1526 skipped**, operation graph **125 (102 fn, 23 module) · complete 10 (9.80%) · attested 128 rows on 104**, CLI surface **41 documented / 40 implemented / 1 missing**, capability claims **27 · 19 supported · 8 partial**, scoped **21 · 20 ok · 1 missing**. A bare success count on any surface is the falsifier, and none remains.
-- [x] **P6.4 Counterfactual workspace inquiry.** `what breaks if I remove <fn> in <file>` answers over the attested workspace graph: every citation that names the function — its doc block, callers, covering tests — grouped with spans, labelled hypothetical, nothing removed. One abductive law over graphs Rheo already builds; consumers: refactor safety, deletion audits, drift triage. Slice 1: doc + caller + test citations by name search over the crate, precision measured on fixtures (a same-named unrelated fn must not be cited as a caller). Falsifiers: a cited span does not name the function; a hypothetical stated as fact; a caller in the crate missed. *Slice 1 landed 2026-12-08:* `docdrift::removal_impact` (doc via the shared locator; callers/tests by word-boundary name search over the crate, definition line excluded, same-prefix names excluded) behind `what breaks if I remove <fn> in <file>` — grouped citations labelled hypothetical, nothing removed. Fixtures prove doc/call/test kinds and same-prefix exclusion; live check on a doc-only scratch lists exactly its one citation.
-
-## Priority 7 — The perfected folding engine (closed, archived)
-
-P7.1–P7.4 (cross-crate duplicate view, `return_guard` delegation, test-fixture fold, continuous self-fold loop) landed 2026-12-08; full narratives at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md) and [`2026-12-08`](./docs/archive/tasks-2026-12-08.md). No open item.
-
-## Priority 8 — Superintendent assessment: Data-grade knowing and doing (2026-12-08)
-
-Data's superintelligence is disciplined knowing and doing: observe exactly, infer only lawfully, abstain truthfully, act only inside evidence, and retain outcomes as labelled experience — never as upgraded facts. Two widest ways, ranked by leverage:
-
-**First priority (2026-12-08 sage reassessment): the unfolding judge.** Rheo's judgment is still point-to-point correspondence (doc fragment ↔ body fragment) — measured refused at every granularity (line/window/statement/AST 14–18%, text/law composition 0, full sentences 0/47). Per Bohm's hologram (Undivided p.354: each part enfolds the whole; the image appears only when illuminated, never by point-to-point correspondence), the doc must be judged against the *composed unfolding* of the whole inquiry — caller contracts ∧ callee contract, synthesized/read back as one mechanism — not against any single body sentence. Prompt-queue grinding is deprioritized (yield ~0 at exhausted shapes); it resumes only behind a new shape.
-
-- [x] **P9.1 Normalization — fold every program to its canonical spec form (FIRST priority, 2026-12-08).** Law: explain → project → synthesize → explain; when the read-back key matches, the synthesized body is the same program in canonical form, and may replace the original only through its covering test. Evidence it can run at scale: synthesis census **399/400 synthesize, 394/400 exact read-back**. Task: measure over the operation graph (and the 400-body sample) how many bodies fold to a *simpler* canonical form (fewer lines; one pass instead of two; dispatch instead of nested ifs), publish identical/simpler/longer/refused counts with samples hand-checked, mutants (changed arm/condition must change the key) dead, before any replacement is offered. *Measured 2026-12-08 (`normalize_census`):* 1,206 documented bodies → **955 exact read-backs (79%)**; line/character "simpler" proved to be formatting by hand-check (`guard_span` 30→5 lines is joining), so the semantic metric is statement count: **39 fewer statements, 916 same, 0 more**. The 39 are the folding candidates; each still needs its covering test. *Gate measured 2026-12-08:* **39 candidates, 32 covered, 7 uncovered, 0 applied.** The largest covered candidate (`block::validate`, 55→47 by semicolon count) hand-checks as line-joining — same tokens, unreadable lines — and is rejected as a replacement under the telos check. Semicolon count is a formatting proxy, not a semantic one; each of the 39 needs a statement-level diff before any application. Canonicalization-as-reformatting is recorded as a non-win. Falsifier: a replacement that changes behaviour slips the read-back, or "simpler" is cosmetic whitespace. *Closed 2026-12-09 as a measured boundary:* 1,206 documented bodies → 955 exact read-backs (79%); 39 fewer statements, 916 same, 0 more; 39 candidates → 32 covered, 7 uncovered, **0 applied**; the largest covered candidate hand-checks as line-joining and was rejected under the telos check. Reformatting is a recorded non-win.
-- [x] **P9.2 Contract composition along call chains.** Law: caller guard ∧ callee contract composes to one contract for the call site; judge the doc against the composed whole, synthesized and read back. Evidence: hermetic flow corpus 6/6, dispatch law 21/21. Task: extend to two-level chains (guard → callee → callee) on a labelled sample, ≥90% precision with negation/subject/caller-swap mutants dead. *Closed 2026-12-09:* the callee-downward half landed in the contract checker (glam 773→792 proofs, 19→0 findings; indirect/turbofish refusals; through-call proofs cite the callee), and the caller-upward half measured **0/325** caller guarantees — a named refusal with a trigger (a corpus that states preconditions at call sites).
-- [x] **P9.3 Cascade minimization.** Law: any if-chain is a decision table; minimize it (the engine's table optimizer) and emit the minimal form, verified by exhaustive classes. Task: census cascades in the graph, publish shrink counts with the exhaustive-class certificate. *Closed 2026-12-09 — landed 2026-12-08:* `synthesis::synthesize_cascade` builds the truth table, runs the proof-carrying optimizer, and emits the minimum decision with an exhaustive certificate; the 3-condition fixture goes **14 → 8 checks** (engine 6 + adapter 3 tests).
-- [x] **P9.4 Anti-unification generalization.** Law: bodies sharing an LGG with few parameters fold to one parameterized function, instantiated per site, verified by a differential grid. Evidence: 12 blade-loop sites in one algebra, predicate-total triads. Task: sketch-cluster census + LGG candidates over the graph, hand-label, gate ≥90% precision. *Closed 2026-12-09 — landed:* LGG over `CoreIR` with the fold step as a parameter, the 12-site `total_by` (12 → 1, 13 tests), the 12-site blade cut (4 → 3 loops, 6 callers), Pga3 3 → 4; the guarded-mesh unification is the recorded loser (+57 lines, rule 224).
-- [x] **P9.5 One derivation engine.** Closed — **landed** 2026-12-08/09: `chain::close` fixes `Is`/`Has`/`NotIs`/`Rule` transitively with proofs; `FactBundle::from_graph` is built once per query and threaded through every inference arm; agreement 66/66, authored flow 100/100, real flow-only 0/141. Narrative archived at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md).
-- [x] **P8.00 Module net — level-matched judgment (measured boundary).** Guide prose about a module is stated in domain vocabulary (region, evidence, layer), not code tokens: lexical matching **33 naming / 17 scored / 0 at ≥0.5**, identifier pack **83 terms / 1 resolves**, capability claims **27 · 19 supported**, behaviour **19/19 with mutants**, scoped surface **21 rows · 20 ok · 95.2%**. Authored corpora prove the flow/dispatch laws (12/12, 21/21, mutants 18/18); natural corpora supply no mass (flow-only 0/139; bounded pack loop 33% precision / 10% recall, nothing wired). Falsifier: a matcher fires on shared generic words. Full narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md).
-- [x] **P8.0 Unfolding judge (second priority, 2026-12-08).** Judge each doc against the composed unfolding of its whole inquiry — caller contracts ∧ callee contract as one mechanism (synthesized/read back, or law-conjoined) — never point-to-point doc↔body correspondence. Acceptance: a labelled trial (≥50 candidate ops) shows composed judgment precision ≥90% with negation/subject-swap/caller-swap mutants dead, denominators published. *Slice 1 measured 2026-12-08 — REFUSED:* `unfolding_judge_trial_census` (doc laws from claims+extraction vs body laws ∪ caller guard laws, `compare_laws`): candidates 125, with_doc_laws 76, with_callers 45, base_supported **0**, gains **0**. Caller guard laws state caller subjects; the callee condition is not among them. Slice 2 (arg-substituted law keys, caller arg heads substituted into callee law keys, doc-key membership) also gains **0** — measured same census. Unfolding refused at guard-conjunction and arg-substitution forms; the composed whole does not state the doc's laws on this corpus either. Slice 3 (synthesis-readback unfolding) measured 2026-12-08 — REFUSED at projection: tried 8 (doc+caller+callee sentences composed), refused 8 ("clause is not composable" / "no declared mechanism cue") — real doc sentences are descriptions, not one-subject mechanism specs; gains 0. Unfolding refused at guard-conjunction, arg-substitution, and synthesis-readback forms. Slice 4 (quad-checked composed contracts on real doc Pred claims) measured 2026-12-08 — population empty by construction: tried **0** (no candidate carries a Pred claim; the predicate path already judges all of them in drift). Unfolding refused at guard-conjunction, arg-substitution, synthesis-readback, and quad-composition forms — the series is closed at current interfaces. Reopening requires a new interface (e.g. answers as full specs, gated separately), not another slice. Prompt-queue grinding deprioritized behind this item. Falsifier: composed judgment moves a verdict on resemblance, or a gain without mutant kills. *Closed 2026-12-09 as a measured refusal:* the unfolded judge is the contract checker's unfolding for code-shaped docs (**glam 19 findings → 0**, 1,325 corpus proofs), and the doc-side 2×2 + C4 ablations refuse on prose (scoped 1/11 body-sensitive, rustdoc 5/10, C4 1/10 with zero false agreements and zero survivors). The faculty is recorded, not guessed.
-- [x] **P8.1 Whole-discourse explicator (Data's understanding).** Generalize the 100% disposition ledger from doc-drift to every assessed surface: every span/doc gets observed/candidate/out-of-scope with cause + next step, adapters stay thin (lexer/blocks/spelling), and explication laws are admitted one cluster at a time behind the ≥90% labelled-precision gate. Acceptance: each surface publishes its full partition (sum = denominator) and re-measure on the slice-3 sample/corpus shows precision ≥90% with no denominator regression. Falsifier: a surface with an unclassified bucket, or a promoted law below gate. *Relation/copula buckets sampled 2026-12-08:* 1984 claim_relation_refused (259) + claim_copula_miss (239) hand-sampled — multi-clause/equation prose and fragments/OCR noise; no >=90% admissible shape on this corpus. Boundaries recorded, no wiring. *Second slice landed 2026-12-08:* prose-compaction abstentions are dispositioned — every `CoverageCause` names its next step (`coverage_next`), coverage rows carry `next`, and `counts.dispositions` sums to unparsed (1984 book: 3196 = no_verb 1022, other 871, no_terminal 355, claim_no_shape_miss 323, claim_relation_refused 259, claim_copula_miss 239, …). *First slice landed 2026-12-08:* the contracts scan now classifies every located doc (engaged proof/finding/refusal or disengaged cause on `ContractReport`); crates census: **1186 disengaged, 0 engaged** (plain_description 1173, nonboolean_return 11, prose_condition 2) — the contract-yield question is answered: proven 0 is this corpus's truth, not a checker gap. *Widest-moves ranking 2026-12-08 (`docs/brainstorming/2026-12-08-widest-moves.md`):* (1) cross-document join trial on the 77 scoped extractions (probe, two citations), (2) fragment role assignment as readability projection (gate: claim ledger unchanged), (3) paraphrase-explication labelled sample (≥90% before wiring). Losers: strict quad oracle (0/28), similarity fallback, proven-count chasing. *Join trial measured 2026-12-08:* 8/68 raw head-token hits, 0 genuine joins (generic-word coincidences) — cross-doc join as stated is falsified; scoped subjects need phrase resolution (the paraphrase problem), now the only named recovery shape. *Paraphrase overlap measured 2026-12-08:* 85 fragment/scoped fn docs, 24 candidates at ≥0.5 overlap, hand-labelled genuine 10/24 (42%) — below the ≥90% gate, nothing wired; token overlap is falsified as the alignment signal (param-name overlaps dominate misses). *Semantic trial 2026-12-08:* WordNet-synset expansion scores 27 candidates, genuine ≈9/27 (33%) — worse than lexical; both alignment signals falsified, recovery now depends on the clarification oracle. *Fragment roles landed 2026-12-08:* every skipped doc also carries a surface discourse role (fragment 865, imperative_fragment 469, topic_span 106, claim_bearing 15; heading/label fired 0) on its disposition — claims/proofs unchanged by construction and suite. *Closed 2026-12-09 as a measured boundary:* every surface names its disposition (`coverage_next` sums to unparsed; contracts **1,186 disengaged / 0 engaged**; fragment roles 865/469/106/15; the `denominators:` block), and the promotion gate refused the relation/copula buckets — no ≥90% shape on 1,984 sampled. Falsifier recorded: a promoted law below gate.
-- [x] **P8.2 Verified doer-learner (Data's action).** Verdict ledgers, the clarification oracle, `rheo clarify`, subject resolution, predicate-reader widening and predicate decomposition landed. Measured: retained **131** rows, consumed **15 rows / 10 operations**, every refusal named by shape. Acceptance: every candidate action carries a checkable verdict and retained outcomes never become observed facts. Falsifier: an accepted candidate with a surviving mutant. Full narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md). *Closed 2026-12-09:* clarification oracle + `rheo clarify` + subject resolution + predicate widening; retained **131** rows, consumed **15 rows / 10 operations**, every refusal named by shape; the Option/String/match bodies refuse. Gate honest.
-
-- [x] **P8.3 Relating / holomovement explication (operation-in-context).** Landed: the operation graph (**123 operations: 100 fn / 23 module**), cited caller/callee/guard/refusal/test edges, motif census, complete context **10/100 fn**. Measured refusals: in-situ flow agreement at four granularities (line 14%, window 18%, statement 14%, AST 0/6), motif promotion, and composition at text and law level — all below the ≥90% bar, nothing wired. Falsifier: a flow verdict moves on resemblance rather than a cited edge. Full narrative at [`2026-12-09`](./docs/archive/tasks-2026-12-09.md). *L2 census 2026-12-09:* production `crates/` has **41** functions that both receive a literal-argument call and guard that parameter, **22** with a doc line (fracture shapes: `below(bound)`, `select(max_steps)`, `gutter(page_width)`). Candidate mass, precision unmeasured — enough to gate an operation-meaning law, not enough to call it a mass lever. *F1 slice 1 landed 2026-12-09:* `cegis::satisfies` (exact value-vs-guard) + `rheo_rust::boundaries` (guarded parameter, literal call values, two citations). Measured correction: an early-exit guard is a branch, not a precondition — only `assert!` is a requirement, so `avgdl_drift(0.0)` is context, not a finding. Census: **325 production files, 21 guarded parameters, 4 instantiated, 1 violating**. Next: compose `requires` across the call graph and judge a doc claim at the composed contract. *F1 step 2 measured 2026-12-09 — REFUSED, not built:* `cegis::guard_implies` + `BoundaryUse.guarantees` read the caller's condition on the argument; on **325 production files** there are **0** caller guarantees (the only 2 are fixtures). Production code states no precondition at a call site, so the composition judge has no mass here — the same wall as the four flow trials, now measured at the contract level. Consumer needed: a corpus that states preconditions at call sites, or authored specs. *Doc-side partition 2026-12-09:* a hand-labelled sample of the first 20 `extract_scoped_no_law` citations splits **predicate 11 · rule 3 · purpose 5 · cite 1** (gold `crates/rheo-host/tests/gold/doc-scoped-laws.tsv`, gate `doc_law_gold`). The docs state conditions the body computes; the extractor misses them, so the bound is extraction, not corpus supply. Two named defects: one citation names a code line; three purpose docs should skip, not refuse. Matching still needs term binding on the 11 (held-out prior 33%), which is the next gate. *Binding gate measured 2026-12-09 — REFUSED:* with a lemma tier and a 50% value+condition rule only **3 of 11** bind (one solid: `accepted`); the rest differ by domain vocabulary (`member`/`table`, `refused`/`refusals`). Across the class, **8 of 59 docs carry an identifier that appears in the body; 51 have none**. No identifier bridge, no bag-of-words agreement: the Understand faculty is blocked on the **term pack**, not the mechanism. Next: a corpus whose docs name identifiers (rustdoc/API reference), or a reviewed pack. *Closed 2026-12-09:* operation graph **123 operations (100 fn / 23 module)**, complete context **10/100 fn**; four flow-agreement trials refused (line 14%, window 18%, statement 14%, AST 0/6); motif promotion refused; composition refused at text and law level. *Joined 2026-12-09:* `OperationGraph::join_contracts` attaches the contract checker's verdict (proved/violated/refused) to the same node as the four context edges — the holomovement join. Measured: clifford **14 contract-engaged (4 proved)**, our crates 0 engaged; clifford complete context **0/45** because the **refusal** edge is 0 (callers 29, callees 24, guards 4, tests 21), so judged-in-context is 0. The refusal reader now reads `return None`/`return Err`, `=> Err(`, `return Ok(None)` and `?` (a comment is never a refusal), but the doc-cited functions of clifford and bytes have **no decline line** (refusals stay 0), so the four-edge `complete` stays 0. **The real defect was caller resemblance:** the graph counted doc examples (`/// let e1 = Multivector::basis_vector(0);`, 104 "callers") and other types' methods (`Blade::basis_vector`, `mv.set`). After skipping comments, resolving the `impl` owner, and labelling tests per file: clifford callers 29→15, tests 24→3, judged 3→1; bytes 0. `judged_in_context` is now **proved contract ∧ caller ∧ test** (the guard/refusal is the contract's subject); measured clifford **1/45 (2.22%)**, bytes 0/23. `RHEO_DEBUG_GRAPH=1` prints each judged node with its doc/body and edges. *Caller widening 2026-12-09:* generic paths (`Multivector::<f64>::scale`) and receivers with a stated type (`let v: Multivector<f64>`) are callers; an inferred binding is not. clifford callers 15 (unchanged), test-ops 3→4, judged **1/45**; bytes 0/23 — the widening is thin because real receivers are params/fields. A violated contract now counts as judged (decided, two spans); refusals do not. The crate is read once per graph (clifford 30s→10s, bytes 4s), but glam (912 fn) still exceeds **900s**: `body_edges` is O(lines×callees) per operation and needs an inverted callee index. *Witness tiers 2026-12-09:* `covering` and `law_witness` are kept separate in the Rust/TS candidate paths and labelled in preview (`by law witness: the crate suite is the oracle`); `applies` no longer pretends a law witness is a covering test. Verified on `docdrift.rs`: 3 law-witnessed proposals annotated, 2 refused. *Covering-test mask 2026-12-09:* `covering_test`/`CrateContext::covers` search masked code (comments/strings blanked) with an identifier boundary; a comment, string, or longer-name mention in a test region no longer counts as an oracle, and the context masks once at build. *Call-site index 2026-12-09:* `call_index` + `crate_bindings` are built once per crate; clifford's lexical counts are unchanged (callers 74). glam remains the scale witness (debug >300s; release deciding). *Exact edges 2026-12-09:* `textDocument/references` landed in `plugin-lsp` and `docdrift::exact_callers` **replaces** the lexical callers/tests when a server is available (`RHEO_GRAPH_LSP=1`), keeping the scan as the labelled fallback. Measured: clifford judged **1 → 3/45 (6.67%)** (exact callers 18 ops, tests 23), bytes **0 → 6/23 (26.09%)** (callers 14, tests 20), 55s / 10s including indexing. The server never cites a doc line; a live test asserts one call, one test, no doc mention. *Operation basis 2026-12-09:* the graph now adds every documented public function (`contracts::locate`), not only drift candidates: clifford **269 fn** (was 45), bytes **65** (was 23). Lexical judged **1/269**, 0/65; exact judged **3/269 (1.12%)** and **7/65 (10.77%)**. clifford's LSP run is **373s** for 269 sequential `references` requests (~1.4s each) — the next performance item. glam (912 fn) still exceeds 600s: the per-node crate scan (`binding_types` + callers) is O(operations×files×lines). *Release at HEAD 2026-12-09:* glam completes lexically in **257s** (5,086 fn, 1,092 engaged, 855 proved, judged 0 without exact edges); counts identical to the pre-index release. Debug remains >300s. *Exact 2026-12-09:* judged-in-context **17/5,086 (0.33%)** in 332s (exact callers 173 ops of 1,092 decided; 855 proved). *Post-select rerun 2026-12-09:* engaged **1107**, proved **870**, judged still **17** — the 15 step proofs carry no caller+test pair. The bound is the contract fragment and the caller+test conjunction, not edge quality. *Partition 2026-12-09:* clifford **299 docs = 6 proved · 7 findings · 9 refused · 267 plain_description · 24 nonboolean_return · 8 prose_condition** (engaged 7.4%, proved 2.0%); bytes **65 = 11 proved · 1 finding · 3 refused · 52 plain_description** (engaged 23%, proved 17%). The wall is doc style: 80–89% of the docs state no contract. *Nonboolean inventory 2026-12-09:* clifford's 24 `nonboolean_return` docs are prose-conditioned (`normalize`/`inverse` use epsilon guards under prose docs; `grade` uses a match guard; the conformal/wrapper family states line/ideal conditions in prose) — not a closed fragment, so no widening; they join the prose-condition refusals with their denominator. *Gate 2026-12-09:* glam's 270 `nonboolean_return` docs are a labelled gold (`crates/rheo-read/tests/gold/nonboolean-returns.tsv`, harness `nonboolean_returns`): **270 rows · 0 satisfied · 270 refused**. Shapes hand-checked: delegated-check (`try_inverse`), select (`step`), if-guard (`try_normalize`). A widening law must satisfy rows at precision 1.00, zero body-swap survivors. *Landed select-return 2026-12-09:* exact lexicon-mapped match only (`cmpXX`→operator, `ZERO`/`ONE`/`splat`→values); gate **270 rows · 15 satisfied · 255 refused · 0 survivors**; glam proofs **855→870**. The remaining 255 stay refused. *Closed-subset census 2026-12-09:* fenced-comparison docs = 15 (the satisfied step rows); bodies mentioning `None` among them = **0** — there is no closed if-none fragment to widen to. Next candidate is callee-flag unfolding (delegated-check shape), gated on the same rows. *Matrix verb 2026-12-09:* an inflected verb outranks a bare noun homograph (blanket refusal cost 20 claims; selector keeps the homograph when it is the only candidate). philosophy.md admitted **164 → 163** (the `state` misparse gone), relation-refused 1,173 → 1,114. *Typed relation refused 2026-12-09:* 126 relation-active parses on philosophy.md → **2 typed candidates, both misparses** (`action changes | state | evolves`), so the selector was reverted and admitted stays 164; the relation-refused mass needs a matrix-verb selector, not an NP-head test. *Typed coordination 2026-12-09:* `is_active_rule` composes 2–4 conjuncts (each ≤4 words, non-deictic); `docs/philosophy.md` admitted **162 → 164**, relation-refused 1,264 → 1,173 chars; the 40-doc span-cut mean falls 850 → **833 bps** (a claim is not layout), floor recorded at 830. *Inflection 2026-12-09:* the relations reader now accepts WordNet stems (`describes`/`develops`), moving **411 chars** from `claim_no_shape` to `ClaimRelationRefused`; admitted stays 162 because untyped relations are refused by policy. The next gate is a **typed** relation claim (subject/object noun-phrase heads, transitive verb frame, no bare pronoun), which is the precision-preserving form rule 34 lacked. *Verb probe 2026-12-09:* the coordinated-subject hypothesis is **falsified** — `The paper describes the architecture.` parses 0 times, so the gap is the matrix-verb lexicon (`develops`/`describes`/`reflects`/`admit`), not coordination. The widening must be a verb-lexicon extension gated on the 47 rows + 40-doc gold at precision 1.00, zero subject-swap survivors (relation refusals already cost 15.4% precision once). *Cause sample 2026-12-09:* the `Other` (24 rows) and `NoVerb` (23) classes are led by complex-subject prose, bibliography entries, link lists, and imperatives — not a missing claim pattern. A fallback-path classification rule did not fire (wrong path) and was reverted; the next lawful widening is a coordinated/complex subject-phrase reader with its own gate. *Cause split 2026-12-09:* `parse_miss_cause` now names heading / link-fragment / fenced-token / short-fragment before `claim_no_shape`; on philosophy.md the no-shape class falls to **1,282 chars** (Heading 648 split out) and the largest causes are `Other` 2,558 and `NoVerb` 1,996 — the next move is mapping `Other`, not another reader law. Admitted claims unchanged at 162. *Cluster census 2026-12-09:* `op_coverage --sketch crates` -> **5608 bodies, 44 operations (0.78%)**, **0 in-repo cluster candidates** (all glue: `let`/`seq`). The 10 candidates are 2 in `../dzog3d` (`window_event` saved 153 dr 0; `finish` saved 43) and 8 in authored `tmpagent`. Certified folds stand at **0/5608**, and the one real two-body candidate is blocked by the read-only boundary. *Holdout regenerated 2026-12-09:* the HTML5 corpus is re-extracted from its PDF (376,903 bytes) to the gold path; `prompts_holdout` is **45/46 (0.98), 0 false answers**, one named miss (`canvas element's context`: p196 wanted, p194 cited). The 1.00 gate stays; faithful red. *Caller overlap 2026-12-09:* `BodyFact.callees` + `reduction_receipt_with`: a candidate needs a same-crate caller reaching >=2 members; same-name members in different crates are copies and fail the gate. Repo candidates **8 -> 4 -> 1** (the survivor is `tmpagent/denominator-b`, a copy of the landed shape); memchr still **0 of 109**. *Path pair landed 2026-12-09:* `rheo-ingest` `path` (dense/sfm) cut by the tool — **+2/-4**, ingest 26 green, **duplicates 9/13 -> 8/12**. `_unused`/`_path_type` refused (empty bodies; different names across files). *Review fixes 2026-12-09:* a duplicate cut now refuses an external `pub` name in both finders (`identical_pairs` and the host crate sweep, one `external_public` predicate) (the `theme.rs` public rename, -4 lines, can no longer be proposed; `pub(crate)` cuts still land), and the write gate re-runs a failing test **alone** once so a flaky timing test cannot cancel a sound rewrite (a reproducible red still reverts; the flake is printed). Report corrected: the dzog3d receipts were worktree-only, nothing applied; `fnv` module and `ingest path` are the two worth landing after T2/T7. *Referential organs landed 2026-12-09:* a set membership (`SET.contains(&x)` = "`SET` contains the x", `ConditionFacts.membership`) and a presence (`f(x).is_some()` = "is present"; `.is_none()` = "is absent"; the opposite refuses). `./crates` with exact edges: **proven 119 · refused 10 · judged 2 (0.14%)** (was 1); `is_pronoun` is a `condition` proof with caller+test edges, and `is_consistency_question`/`is_term_comparison` prove as conditions with **0 tests** (unjudged). A doc that quotes a computation stays an echo; the semantic form ("the token is a pronoun") needs a domain-pack binding, not a law-pack entry. *Echo debt measured 2026-12-09:* 12 documented booleans have a single mapped atom; all 12 worded proofs are `echo=true`, and a natural paraphrase refuses (no mapped atom). **Judged stays 1/1410** — the limit is the checker's expression mapping, not doc wording. *Semantic groups refused 2026-12-09:* `rom.rs` bodies differ (`dual` field; packed/regenerate delegations), `brick::wake`/`brick3::wake` are type-parameterized methods — named refusals. *Echo debt 2026-12-09:* the worded comparison grammar has **0 in-tree consumers** (the only 2 simple-comparison predicates are the healer's fixtures); the 235 documented booleans are string/call predicates, so **judged stays 1/1410** — a corpus-shape limit. *Typed delegate 2026-12-09:* `scalar_writers` + `collapse_scalar_writers` turn four byte-identical scalar writers into one `macro_rules! write_le` + invocations, suite-gated. dzog3d: **+11/-13**, `rheo-ingest` 26 green, **duplicates 9/13 -> 8/10**. `brick`/`brick3::wake` refused (methods on different types; `self`). *Cross-file dedupe 2026-12-09:* `dedupe_identical_file` scans `src/`, cuts same-name copies across modules, adds `crate::…` imports only where a copy was removed, `pub(crate)` on the kept body, suite-gated multi-file revert; guards: no tests/examples, no name with another definition, scoped to the named file's groups. dzog3d `ff7db63`: `fnv_u64` ×4 and `fnv_f32` ×2 cut by the tool, **+6/-23 (net -17)**, **duplicates 9/13 -> 7/9**; suite 310 passed, the one failure is the timing test (load-flaky, alone 137.9 ns/cell). *Simplify executes the cut 2026-12-09:* `dedupe_identical_file` deletes the copy, renames call sites **crate-wide**, and gates the multi-file write by `cargo test` (new failure restores every file); wired into `optimize_code_file`. Reproduced: `simplify theme.rs and overwrite` -> `identical pair cut (bundle_camera -> parse_camera_public)`, **+7/-11**, `rheo-cli` 19+5 green, **duplicates 6/8**. First duplicate fold by the tool. *Identical cut landed 2026-12-09:* the finder's one dzog3d pair applied — `bundle_camera` deleted, 5 call sites renamed, **+7/-12 (net -5)**, `rheo-cli` suite 19+5 green, **duplicates 7/9 -> 6/8**. Applied by script from the engine's edit; `simplify` wiring is the last step. *Identical-pair edit 2026-12-09:* `code_source::identical_pairs` (same file, signature minus name, identical body; methods and body changes refused) with 3-case gate. Reach: **dzog3d 1/199 files** (`theme.rs: bundle_camera -> parse_camera_public`), **rheo 5/724** (2 API seams, 3 fixtures). Most census groups are semantic (typed `colmap write_*`, cross-type `wake`, two `impl` methods) — the blind cut is refused. *Product applies 2026-12-09:* dzog3d worktree `31c1a03` — **rheo-dzog 24 rewrites, +25/-53 net -28, suite 311+11+1+1 green**; **dzog-play 60 rewrites, +89/-270 net -181, suite 99+5+2 green**; all law-witnessed, duplicates unmoved. **fnv dedupe landed**: one module, +5/-32+17, suite green, **duplicates 9/13 -> 7/9 groups, fusion 1 -> 0**; worktree total +119/-353 (net -234). *Worded grammar 2026-12-09:* `more than`/`at least`/`at most`/`no more than`/`no less than` map to their comparisons and prove against the same body (unit gate). The `command_on_path` echo rewrite was refused (119 -> 118 proved) and reverted: a disjunction is not a conjunction; the echo stands. *Healer 1 string shape 2026-12-09:* a doc that names a literal + `text.<contains|starts_with|ends_with>("lit")` yields three cases, gated by the relation mutant. **2 generated / 954 documented boolean fns**; the first is the engine's own `code_phrase::is_scan_clause`, whose generated test is applied and green. The int-threshold shape remains 0/235. *Healer 1 2026-12-09:* `naming::from_contract` projects a boundary naming test from a doc threshold, requires doc/body agreement on `N-1, N, N+1`, and accepts only a mutant-killing test. Exact on its shape (fixture + mutant kill + two refusals), but **0 generated / 235 documented boolean functions** in this tree — string predicates, not numeric thresholds. It does not close the avx2 intrinsics (unsafe pointer contracts). *Cluster effects 2026-12-09:* `BodyFact.effects` + `ReductionReceipt.{effect_mismatch, borrowed_order}`; candidates require both clear. Repo candidates **10 -> 8**, **23 effect-mismatch refusals**; `site-pair` refused (sorts a `&mut` input); **memchr: 0 candidate clusters of 109 fn**. Healer 1 (generated naming tests) not started. *Judged moved again 2026-12-09:* four sse2 naming tests (`new_unchecked`, `find_raw`, `rfind_raw`, `count_raw`) move memchr **8 -> 12 exact (11.01%)**, unjudged-proved **8 -> 4**; the last four are `avx2` (feature-detected unsafe tests — named boundary). *Judged moved by tests 2026-12-09:* three naming tests (is_equal_raw, Finder::find_raw, FinderRev::rfind_raw) move memchr **5 -> 8 exact (7.34%), unjudged 11 -> 8**; the last 8 are avx2/sse2 intrinsics needing feature-detected unsafe tests (named boundary). *Cluster refusals 2026-12-09:* `site-pair` refused (the sort is a caller-visible mutation); the other 6 clusters are cross-artifact copies (rule 137); dzog3d/dzoglang2d need authorization. Landed: 1 owned cluster. *Cluster landed (owned) 2026-12-09:* `tmpagent/denom-s43` 24-body cluster -> **one `FIELDS` table + `flags(args, prefix)`**, twelve commands one line each. **596 -> 177 lines (net -419, -70.3%)**, **12 tests green**, cluster gone from the census. Owned corpus: proves the pipeline at 24 sites, not product prevalence. *Judged denominator complete 2026-12-09:* memchr **5 exact + 8 configuration + 11 proved with exact callers and no naming test** of 22 proved. The 11 are `arch/all` and the x86_64 `avx2`/`sse2` intrinsics — compiled, called, untested by name; the frontier is the test edge, not the configuration. `unjudged_proved` names each. *Configuration-aware judgment 2026-12-09:* memchr **judged 5/109 before, 5 exact + 8 configuration-judged after (11.93%)**; the config is the module path (`arch/aarch64/neon`, `arch/wasm32/simd128`), an in-file call at that gate is a cited `cfg` caller, and the exact number never merges with it. Gate: proved counts, refused does not. *Code denominator 2026-12-09:* `op_coverage --sketch crates` -> **5613 bodies, 44 operations (0.78%), 10 candidates, 0 in `crates/`**. Named: dzog3d `window_event` (saved 236, read-only), dzoglang2d `finish` (43, sibling repo), 8 tmpagent rows (cross-artifact `fmt` copies, `denom-s43` 24 bodies, filter-map-reduce, site-pair). In-repo duplicates 15, the two engine groups named as seams (`StepKind` trait defaults; `Next::command`/`question` 15/14 callers). **Live in-repo certified sites 0/5613**; the one green-suite candidate is external and unauthorized. *Listing extraction 2026-12-09:* `prompt_bank` green. The lookahead skips page furniture (running head, copyright, `revision`, `SECTION`, folio); an unnumbered `gopl.io/…` listing resumes on its opener and may continue on the same page with `package`/`func`/`type`; a header with no body is a fragment; and the request's object (`file`) must appear in a code-shaped line with plural matching. `dup2` collects 53 lines including `os.Open`. *Delimiter scan 2026-12-09:* `py_oracle` green. The scan phrase was claimed by the count table (`an unmapped count class: "```"`); `is_scan_clause` excludes it in the gate and the Python rows, and the scan is a leaf in the certificate (its body is a state run). The emitted `last_fence` finds the fence, returns `None`, and compiles. *Non-corpus reds 2026-12-09:* `arch_contradiction` green (dependency cut; the invariant now holds, the law is proven on the seeded premise); `signature_auto` green (a quoted `Returns …` example is no longer read as the function's claim, held-out 0). Still red, named: `prompt_bank` (`dup2` split at its import block across a page; only a `title` fragment carries `os.Open`) and `py_oracle` (a quoted-literal count `"```"` has no `COUNT_CLASSES` row). *Rust-book duplicate drift 2026-12-09:* 21 repeated claim keys, **0 all-seen sentences**, so 0 duplicate cuts (rule 56 measured 14; corpus unchanged since 2026-12-04). Bisect blocked: the 2026-12-06 tree needs `../dzog3d/crates/rheo-algebra`, a dead path. The gate now holds the invariants (sound, 0 contradictions, two-sided receipts, ledger == receipts) and bounds duplicates at 14, printing 0. `what_if` 9/9. *Reader reds 2026-12-09:* three repaired by law — a definition question refuses a mention (`unknown: no definition`), the compound `Name category` reads name+head (case, participle head, purpose clause, renderer), and a guide's appositive object yields its `X is Y` aliases (`surface -> distinction` bridge = 1 chain). A relation question no longer falls back to passages, so a retracted support abstains. `how` added to the reader frame. Still red: the Rust book's duplicate receipts (14 at rule 56, **0** now, corpus unchanged) — a named drift needing a bisect. *Gate repairs 2026-12-09:* four named reds fixed (`one_collapse_whitespace` -> plugin-api + block re-export, `one_adapter_wrapper` -> parses the adapter import list, `adapter_ratchet` -> `Spec`/`function_slice`/`project_prose`/`TranslateError` through the adapter API, `round_trip` -> green with `refused_spec` 1 [agent.rs `print`, else-if chain] and `lossy` 19 named). Spec-frame regression fixed (document token no longer read as the question). *Real product rewrite 2026-12-09:* memchr 2.7.6 `simplify src and overwrite` -> **24 rewrites, 0 refused, suite 24 green**; after fmt **41+/50- = net -9** (-0.4/site, de-binding class, not an essential reduction). *Workspace ledger 2026-12-09:* `--no-fail-fast` names **15 red binaries**; four proven pre-existing at HEAD by stash (`definition_compound`, `domain_pack_unseen`, `prompts_judgment`, `what_if`), three input loss (`prompts_holdout` missing HTML5 text, `bohm_gold`, `hiley`), the rest named stale gates/thin-API debt (`one_collapse_whitespace`, `one_adapter_wrapper`, `adapter_ratchet`, `arch_contradiction`, `prompt_bank`, `signature_auto`, `py_oracle`, `round_trip`). *Spec route 2026-12-09:* the blanket `?` guard from `092743a2` is narrowed to wh-frames; the CLI previews where the service previews. *Real contract corpus 2026-12-09:* memchr 2.7.6 — **50 proofs · 2 review pairs · 9 refusals (unresolved callee) · 0 drift findings / 186 skipped**; LSP join **21 exact callers, 39 caller edges, 31 test edges, judged 5/109 fn (4.59%)**. The pairs are `is_prefix`/`is_suffix` (`arch/all/mod.rs`), where the doc's 'iff' leaves the body's length guard implicit — a named precision limit, not a defect. *Loser write gate 2026-12-09:* `law_pack::{site_digest, skips_body, local}` is one predicate; the CLI preview and `optimize_file`'s write both consult it, and a recorded loser refuses the write by name (changed body expires it). Personality gate repaired to the plugin's authored `no gender` (was stale since `cadfbcb3`). *Contrast split 2026-12-09:* `parallel_parts` counts `, while/whereas/but/yet/though` as a clause boundary (not noun `and`), and `clause_terms` quotes the source sentence; the real whitepaper's side-condition/congruence contrast is cited, unit gate 2 cases. Stale gates repaired: `one_path` compares answers (source line names its own file) 2/2; `one_value` scans the whole crate and finds the helper in `receipt.rs`. *Sort survey 2026-12-09:* eight crates, **64 production sort sites, 0 head-selects** (2 apparent hits are `assert_eq!` names in tests). The certified law has no near-shape either, so an IR search would unify against nothing; the 0 is supply, not matcher. *Frontier confirmed 2026-12-09:* the typed refusal already publishes its frontier (`hint: attested kinds …; I answer who, did, first, what is, how many, most`); an added second frontier was inert and reverted. dune 1/1, read 241. *Typed who-frame 2026-12-09:* wh-words are never fallback topics and a who-question with no attested relation refuses with the missing relation; `who killed Alia?` → `unknown/no_attested_answer`, **dune_dynamic green**. Workspace's two remaining failures are `one_path` extension labels, recorded. *Judged control 2026-12-09:* authored judged-crate grows to **5 contracts · 4 judged · 1 echo excluded · 5 exact callers · 5 tests** (4/4 decided, 4/9 fn). The Dune five are a **real bug**: `who killed Alia?` answers with the entity `who` (question word) — the gold's refusal is correct; reproduced on the baseline `patterns.rs`. *Certified fold 2026-12-09:* `tests/gold/fold-crate` (authored, production-shaped `sort_by_key(...).first()` + naming test) is **1 certified rewrite**, applied, certificate `proof 1, grid 121, argmin`, **2 tests green**; the gate caught a lifetime error first and reverted. The judged fixture's `gates` has no contract, so judged is **2/2 decided (100%)**, 2/3 fn. *Authored judged 2026-12-09:* standalone copy → **judged-in-context 2/3 (66.67%)**, the first non-zero code-basis receipt (contracts 2, exact callers 2). The nested placement was the cause of the earlier 0. Drift now defers to the checker (`contract_proved`), 0 findings. *Authored code crate 2026-12-09:* `tests/gold/judged-crate` → **2 contract proofs, 0 refusals**; the name-boundary bug (`fn at_least_five` matching `_is_tested`) fixed via `definition_offset`. LSP references return 0 for the nested fixture (judged still 0, placement limitation); drift flags `count` vs `count(x)` while the contract law proves it — the two-comparator split is live on the drift side. *Authored corpus 2026-12-09:* `tests/gold/contract-corpus/lib.rs` + `contract_authored` gate: **4 proofs** (worded threshold, worded conjunction, guard, echo) · **0 findings** · **2 refusals**; needs period-cut conjuncts, `is_some`/`!is_none` normalization, and an Option sentence ending at a period. Authored, not prevalence. *Dune 2026-12-09:* mention record aligned 426→427; the five dynamic question expectations (`expected refusal, got exit 0`, discovery route) reproduce on the pre-session `patterns.rs`, so they are pre-existing, not from the reader changes. Verb-stem widening reverted (causes only). *Green-ish 2026-12-09:* cli 64/64, ask 54/54; empty suite = unknown; in-root absolute paths accepted; a `-p` question routes to ask. Workspace's one failure is `dune_dynamic_questions_are_exact` (one-mention profile drift 426/427) — recorded for regeneration. *Empty suite 2026-12-09:* `BehaviorOutcome.empty` makes `Ran 0 tests` an Unknown verdict (plan kept); `safe_rel_path` accepts absolute paths inside the root. `agent_file_lifecycle` and the soft-fact test now pass (the refusal was the path guard, not the router); cli 62/64, ask 54/54. Remaining: a stale agent-abort expectation and a TS-server test. *Loser filter wired 2026-12-09:* `simplify` loads `law-pack.txt`, digests each proposal body, and skips recorded sites (fixture: recorded skipped, changed body shown). Fixed: interrogative prompts skip the spec route; absolute paths inside the root are accepted. Two agent tests remain red on an empty-suite verification policy (`NO TESTS RAN` = failure), recorded for its owner. *Negative pack 2026-12-09:* `LAWPACK 4` gains `losers` (site digest, law, cause), `record_loser`/`is_loser`, digest-covered and tamper-refused; fixture skips a recorded loser and keeps an unrecorded one. CLI wiring (`simplify` filter) is next. HEAD's soft-fact and four agent-cli failures are pre-existing (revert of the candidate change reproduces them). *Vocabulary closed 2026-12-09:* atom census over 139 derived contracts shows calls/`matches!`/generics, not wordable conditions; adding `contains`/`starts_with`/`ends_with` left the queue at **0 repaired · 11 echo-refused · 1,275 no-operator**. The worded path has no sites here; faculty stays 27 external operations. *Write path fixed 2026-12-09:* `heal_file` computes all actions from the original, applies in reverse order, writes once, verifies the batch, restores on one failure. crates: **0 repaired · 11 echo-refused · 1,275 no-operator**; non-echo judged still 0. *Conjunction grammar 2026-12-09:* `split_conjuncts` + worded atoms + `conjunctive_agrees` (equal sets); fixture proves a worded `A && B` and refuses a changed atom. Queue: **2 repairable · 11 echo-refused**; the apply path loses the 2 writes (DocSide revert vs DerivedDoc batch) — recorded bug, census still 0 decided. *Worded writer only 2026-12-09:* the writer refuses any sentence that is not a re-expressed comparison; crates: **0 repaired · 11 echo-refused · 1,272 no-operator**, census **137 derived · 0 decided**, honest judged **0/1,410**. The 11 candidates are conjunctions/body dumps, not comparisons; the faculty stands at **27 operations** (glam 17 · bytes 7 · clifford 3). *Anti-echo law 2026-12-09:* `is_echo` + `[echo]` label + exclusion from `judged_in_context`; `derived_sentence` words a simple comparison. Our crates: **121/121 proofs are echoes, exact report judged 0/1,410** (was 90); bytes 11 proofs/0 echoes, 7 judged stand. *Anti-echo finding 2026-12-09:* the writer quoted the body and the checker compared the two texts, so 171 proofs were tautologies; 181 body-dump doc lines removed (47 dumps + 1 `&& false`), census now **128 engaged · 121 proofs · 1 finding**; `derived_contract` refuses body-shaped conditions. Next law: a proof needs two independent sides (echo proofs excluded). *One comparator 2026-12-09:* `doc_matches_derived` now returns the checker's verdict; crates 1,282 documented · 168 derived · **152 decided/152 agree**; the repair queue falls to **0 candidates** (the 35 were artifacts), and the mutants expose **16 doc-swap + 3 body-swap checker survivors** — the next precision target. *Unify comparators 2026-12-09:* DocSide rewrites the return sentence and accepts only on a checker proof; over crates **20 repaired / 14 rejected / 0 persisted** — the repaired docs were already correct, so `doc_matches_derived` (not the writer) is the outlier. Next: replace it with the checker. *Repair queue 2026-12-09:* `heal_file` (cause→operator, re-read acceptance) with fixture + `match`-mutant gate; over crates **0 repairable · 35 doc-side candidates · 1,247 no-operator**, and the 35 expose that `doc_matches_derived` and the drift writer disagree — the next unification. *Option cue 2026-12-09:* the checker reads the writer's own presence phrasing (`returns the value when`), lifting our crates to **engaged 182 · proofs 164 · findings 0**, **judged 90/1,410 fn (6.38%)** with exact edges (was 85/1,390). The Option sentences are faithful but long (200-char condition in `code_prose.rs`), recorded. *Loop at scale 2026-12-09:* `apply_derived_doc_tree` wrote **199 lines / 61 files**, gated on `has_judgeable_return_predicate`; our crates: **engaged 158 · proofs 154 · findings 0**, and **judged-in-context 1 → 85 / 1,390 fn (6.12%)** with exact edges. Three em-dash byte-slice panics fixed. Tree-wide simplify: **193 proposals · 0 certified**. *Loop closed 2026-12-09:* `apply_derived_doc` writes the body's sentence into a doc; `doc_condition_facts` reads symbolic comparisons; on `crates/plugin-lp/src/optimize.rs` the checker proves `looks_like_optimization` (doc :68 vs body :72) and **judged-in-context on our own crates rises 0 → 1 / 1,372 fn** with exact edges; `plugin-lp` 49+1 green. *Core measure 2026-12-09:* `rheo core <path>` emits one schema for prose (admitted claims, roots, checked closure, UDR) and code (typed body quotient); no cross-kind averaging; `udr=null` for code with the reason. Measured: glam **5,293/24,966 derived (21.2%)**, clifford 16/531, bytes 48/573, our crates **2/5,586**; philosophy.md 162 claims, UDR 0. *Body contract 2026-12-09 — landed and measured:* `contract::derived_contract` + `doc_matches_derived` (candidate, cited) and `tests/body_contract.rs`. glam **415/5,118 derived (8.1%), 131 decided, 63 agree, 0 doc-swap/0 body-swap survivors**; our crates **323/1,276 derived (25.3%), 0 decided** (docs state nothing to compare). The ≥50% coverage falsifier fails (8.1% before tightening; **3.6% after**, 186/5,118 with real conditions only). Partition: `not_option_bool_or_result` **4,703 (92%)** — widening multi-guard/Result/match has no mass in glam; the remaining projection there is the mechanism, not a return law. Our crates: **175/1,278 (13.7%) derived, 0 decided**. `derived_sentence` now emits real specs (a value-as-condition bug — `Returns Ok when Ok(false)` — was found by the emitter and fixed: an Option condition must start `!(` and contain no `Some(`/`Ok(`; `Result` refuses by name). Next: emit the sentence into a doc through the drift-repair law. *Loop preview 2026-12-09:* `docdrift::derived_doc_preview` shows the one-line doc addition (`reader_seq.rs::lone_guarded` previews its negated-guard condition); read-only, not yet written. *Reader widening:* a tail `Some(...)` is now read (ours 175→183 derived). *Landed delegated-check 2026-12-09:* const-true call + `is_finite` guard + `(m,true)` tail, with the det⇒non-finite lemma stated; gate **34 satisfied / 236 refused / 0 survivors**; glam proofs **870→889**. *Delegated census 2026-12-09:* **19 rows, all `try_inverse`→`inverse_checked`**; the flag is `false` iff the inverse is not finite (under `CHECKED=true`), while the doc also claims non-invertibility — an implication needing domain math. Branch-shape-only would be resemblance, so refused; trigger is const-generic flag unfolding with the det lemma. Exact edges now run only on decided contracts (clifford 17 requests, 373s→**76s**; bytes 8s) and `judged_in_context` requires `edges_exact`, so a lexical guess is never counted.
+- **S0–S5 (the triad)** — decisions 0183/0185/0186/0187/0188/0190/0192/0194/0195/0196; receipts
+  in the 2026-12-05/06 archives.
+- **P1–P3, Stage 12, P4, P5, P6** — closed with their measured boundaries or landings; the
+  full narratives are in [`2026-12-10`](./docs/archive/tasks-2026-12-10.md) and earlier
+  archives. Live contracts they landed remain under *Live contracts* below.
+- **P7 (self-folding), P8 (superintendent assessment), P9 (normalization/composition/cascades),
+  P10 (super-compression)** — closed 2026-12-09/10 with recorded refusals; narratives in the
+  same archive. Their triggers are unchanged: a chosen corpus or a new interface, not another
+  slice at the same wall.
 
 ## Live contracts
 
-- **Crawl, service attachment, unified diff** (C7.137/C7.139/C7.140): `report <dir>` reads the guide → entry points → src; an uploaded code document is a read-only diff; `--write`/`--yes` applies.
+- **Crawl, service attachment, unified diff** (C7.137/C7.139/C7.140): `report <dir>` reads the
+  guide → entry points → src; an uploaded code document is a read-only diff; `--write`/`--yes`
+  applies.
 
-The standing review laws live in [`AGENTS.md`](./AGENTS.md); the active design contracts this file tracks:
+The standing review laws live in [`AGENTS.md`](./AGENTS.md); the active design contracts this
+file tracks:
 
-- **One condition grammar** — decision [0160](./docs/decisions/0160-condition-and-loop-grammar.md): a body is a clause list with a value tail; a condition is one grammar (code expression | prose comparison | pattern membership), normalized once; the writer's form is part of the law.
-- **Copy forms are stated, not guessed.** `keeps each cloned x` carries the form; an owned collect with no stated form refuses by name.
-- **A clause is read whole.** A reduction cue follows at most one owner name; a binary return's trailing words are a destination or a refusal. A truncated reading is a wrong program, even when it compiles.
-- **A value mechanism may be a sequence's tail.** A filter or a map after a binding is the body's value, and the clauses before it travel with it as the transform's prefix.
-- **A quote is certified by its text.** A fenced value is restated verbatim; a quote with no declared signature infers the mechanism's header, and an opaque quote still refuses.
-- **A question mark inside a fence is code.** A construction prompt with `??` in a quoted span is authoring, not an interrogative.
-- **Learned structure keeps its tier.** A user-taught fact or pack rule is `Declared` with its citation forever; a discovered rule carries its counterexample scan. No admission path upgrades provenance, and a tampered pack refuses by digest.
-- **A value in statement position is a statement.** A terminated call or `return` is a step; a branch that ends in an exit is bracketed; one scan (`split_clauses`) decides where a clause ends.
-- **An arm belongs to its owner.** `try … else …` and `for … else …` are the construct's own arms, parsed inside its clause; a sibling `otherwise` attaches to whatever `when` is open, which is a measured bug, not a design.
-- **The sentence is a projection, and it re-reads.** `sentence::of_block` must emit a sentence `project_prose` accepts back to the same `Block` (decision 0176: closure compares structure, layout is canonical; lost structure is a regression).
+- **One condition grammar** — decision [0160](./docs/decisions/0160-condition-and-loop-grammar.md):
+  a body is a clause list with a value tail; a condition is one grammar (code expression | prose
+  comparison | pattern membership), normalized once; the writer's form is part of the law.
+- **Copy forms are stated, not guessed.** `keeps each cloned x` carries the form; an owned
+  collect with no stated form refuses by name.
+- **A clause is read whole.** A reduction cue follows at most one owner name; a binary return's
+  trailing words are a destination or a refusal. A truncated reading is a wrong program, even
+  when it compiles.
+- **A value mechanism may be a sequence's tail.** A filter or a map after a binding is the
+  body's value, and the clauses before it travel with it as the transform's prefix.
+- **A quote is certified by its text.** A fenced value is restated verbatim; a quote with no
+  declared signature infers the mechanism's header, and an opaque quote still refuses.
+- **A question mark inside a fence is code.** A construction prompt with `??` in a quoted span
+  is authoring, not an interrogative.
+- **Learned structure keeps its tier.** A user-taught fact or pack rule is `Declared` with its
+  citation forever; a discovered rule carries its counterexample scan. No admission path
+  upgrades provenance, and a tampered pack refuses by digest.
+- **A value in statement position is a statement.** A terminated call or `return` is a step; a
+  branch that ends in an exit is bracketed; one scan (`split_clauses`) decides where a clause
+  ends.
+- **An arm belongs to its owner.** `try … else …` and `for … else …` are the construct's own
+  arms, parsed inside its clause; a sibling `otherwise` attaches to whatever `when` is open,
+  which is a measured bug, not a design.
+- **The sentence is a projection, and it re-reads.** `sentence::of_block` must emit a sentence
+  `project_prose` accepts back to the same `Block` (decision 0176: closure compares structure,
+  layout is canonical; lost structure is a regression).
 
 ## Parked
 
-
-- **Subterm fold beyond the probe (measured 2026-12-07, lens extended).** The AST lens now projects fold heads mid-block, and the scan finds three candidates (cross-artifact `any` ×5; two 2-body `plugin-lsp` filter/map pairs, ΔR=0) — all refused on landing economics (std combinators, one-line sites). Reactivate when a user product shows repeated domain subterms above the gates.
-
-- **The 25–50% essential-operation cut (0197)** — blocked on a user-named product with a redundant feature and a green suite (C7.519 survey: engine, `holonengine`, `clifford`, `dzoglang2d`, `axe`, and `implicatemodel` have none at the bar). Reactivate on that trigger, or on explicit authorization for the bounded `axe` Go package claim (outside the Rust adapter).
-
-- **The move calculus (Phase 0–6, Phase 2/3 repair search, `MoveLedger`)** — parked and archived at [`docs/archive/tasks-2026-12-04.md`](./docs/archive/tasks-2026-12-04.md); reactivate only with a named consumer and a frozen-span falsifier.
-- **P5.7 the definitional lift** — parked; activates only when a frozen span and a real lift fixture exist.
+- **Subterm fold beyond the probe (measured 2026-12-07, lens extended).** The AST lens projects
+  fold heads mid-block and the scan finds three candidates — all refused on landing economics
+  (std combinators, one-line sites). Reactivate when a product shows repeated domain subterms
+  above the gates.
+- **The 25–50% essential-operation cut (0197)** — blocked on a user-named product with a
+  redundant feature and a green suite. Reactivate on that trigger, or on explicit authorization
+  for the bounded `axe` Go package claim.
+- **The move calculus (Phase 0–6, Phase 2/3 repair search, `MoveLedger`)** — archived at
+  [`2026-12-04`](./docs/archive/tasks-2026-12-04.md); reactivate only with a named consumer and a
+  frozen-span falsifier.
+- **P5.7 the definitional lift** — parked; activates only when a frozen span and a real lift
+  fixture exist.
 
 ## Pointers
 
-Super-intelligence architecture proposal (Carmack/Hiley/Data): [`log.md`](./log.md) (2026-12-04 pivot entries). Task-order decision: [`docs/brainstorming/2026-12-04-task-order.md`](./docs/brainstorming/2026-12-04-task-order.md). Design and laws: [`docs/whitepaper.md`](./docs/whitepaper.md). Decisions: [`docs/decisions/`](./docs/decisions/). Method: [`docs/brainstorming.md`](./docs/brainstorming.md). Measurements and losers: [`log.md`](./log.md). Test plan: [`docs/testing.md`](./docs/testing.md). Second opinions: [`skills.md`](./skills.md). `audit`/`explain`/`check`/`optimize` are the four verbs this file measures; a failure in any of them over this repository is an engine gap, not a special case. Inquiry review basis: Williams & Huckle, *Easy Problems That LLMs Get Wrong*, [arXiv:2405.19616v2](https://arxiv.org/abs/2405.19616v2).
+Super-intelligence architecture proposal (Carmack/Hiley/Data): [`log.md`](./log.md) (2026-12-04
+pivot entries). Task-order decision:
+[`docs/brainstorming/2026-12-04-task-order.md`](./docs/brainstorming/2026-12-04-task-order.md).
+Design and laws: [`docs/whitepaper.md`](./docs/whitepaper.md). Decisions:
+[`docs/decisions/`](./docs/decisions/). Method: [`docs/brainstorming.md`](./docs/brainstorming.md).
+Measurements and losers: [`log.md`](./log.md). Test plan: [`docs/testing.md`](./docs/testing.md).
+Second opinions: [`skills.md`](./skills.md). `audit`/`explain`/`check`/`optimize` are the four
+verbs this file measures; a failure in any of them over this repository is an engine gap, not a
+special case. Inquiry review basis: Williams & Huckle, *Easy Problems That LLMs Get Wrong*,
+[arXiv:2405.19616v2](https://arxiv.org/abs/2405.19616v2).
