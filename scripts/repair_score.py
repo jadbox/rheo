@@ -37,6 +37,11 @@ FUNCTIONS = {
     "m10": "function_entries",
     "m11": "doc_condition_facts",
     "t01": "external_public",
+    "n01": "presence_cue",
+    "n02": "conjunctive_agrees",
+    "n03": "identifier",
+    "n04": "signature_key",
+    "n05": "identical_pairs",
 }
 
 

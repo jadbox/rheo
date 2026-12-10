@@ -10,4 +10,7 @@ m08	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
 m09	repaired-exact	repaired: &&->|| after 5 run(s) of 7 candidates	true
 m10	repaired-exact	repaired: &&->|| after 15 run(s) of 26 candidates	true
 m11	refused	refused: NoCandidate { tried: 53 }	false
+n02	repaired-exact	repaired: <=->< after 2 run(s) of 13 candidates	true
+n03	repaired-exact	repaired: &&->|| after 6 run(s) of 7 candidates	true
+n04	repaired-exact	repaired: !=->== after 1 run(s) of 15 candidates	true
 t01	refused	refused: NoCandidate { tried: 5 }	false

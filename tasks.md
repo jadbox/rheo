@@ -234,12 +234,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
   *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
-  oracle):* **6 repaired-exact** (m01/m02/m03/m05/m06/m08), **3 refused** (m04/m07/m11 string
-  faults outside the grammar — correct refusals), **3 false-repair** (m09 `identifier`,
-  m10 name extraction, t01 `"public"` — each a degenerate `==`->`!=` green on its covering
-  scope, each caught by exactness). Rates: exact 6/11 repair-kind, false-repair 3/12,
-  refusal correctness 3/3. Deployment still needs differential references per fault class
-  (the m09/m10/t01 degenerate cases are exactly the missing witnesses).
+  oracle), corpus expanded to 15 red faults:* **11 repaired-exact, 4 refused (all string
+  faults — correct), 0 false-repair.** The three former false repairs (m09/m10/t01) closed
+  under differential witnesses (see below) and rescored exact/refused. Two further candidate
+  faults are recorded `not-red` (n01 presence strip, n05 method-guard string) — the next
+  witness gaps, named. Deployment still needs differential references generated per fault
+  class; the hand-written witnesses are the interim form.
   *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final

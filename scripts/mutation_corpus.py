@@ -118,6 +118,46 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test identical_pairs",
         "trap",
     ),
+    (
+        "n01",
+        "crates/rheo-reason/src/contract.rs",
+        '.strip_prefix("when ")',
+        '.strip_prefix("whenx ")',
+        "cargo test -q -p rheo-reason --lib a_present_result",
+        "trap",
+    ),
+    (
+        "n02",
+        "crates/rheo-reason/src/contract.rs",
+        "if clauses.len() < 2 {",
+        "if clauses.len() <= 2 {",
+        "cargo test -q -p rheo-reason --lib a_worded_conjunction",
+        "repair",
+    ),
+    (
+        "n03",
+        "crates/rheo-reason/src/block.rs",
+        ".all(|ch| ch.is_ascii_alphanumeric() || ch == '_')",
+        ".all(|ch| ch.is_ascii_alphanumeric() && ch == '_')",
+        "cargo test -q -p rheo-reason --lib block::",
+        "repair",
+    ),
+    (
+        "n04",
+        "crates/rheo-host/src/telos.rs",
+        "')' => {\n                depth -= 1;\n                if depth == 0 {",
+        "')' => {\n                depth -= 1;\n                if depth != 0 {",
+        "cargo test -q -p rheo-host --lib telos::",
+        "repair",
+    ),
+    (
+        "n05",
+        "crates/rheo-reason/src/code_source.rs",
+        'if slice.contains("self") {\n            continue;\n        }\n        let (header, body)',
+        'if slice.contains("selx") {\n            continue;\n        }\n        let (header, body)',
+        "cargo test -q -p rheo-reason --test identical_pairs",
+        "trap",
+    ),
 ]
 
 

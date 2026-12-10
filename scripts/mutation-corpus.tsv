@@ -10,4 +10,9 @@ m08	crates/rheo-host/src/telos.rs	prefix.split_whitespace().any(|word| word == "
 m09	crates/rheo-reason/src/block.rs	.is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_') -> .is_some_and(|ch| ch.is_ascii_alphabetic() && ch == '_')	cargo test -q -p rheo-reason --lib block::	red	repair
 m10	crates/rheo-reason/src/code_source.rs	.take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_') -> .take_while(|ch| ch.is_ascii_alphanumeric() && *ch == '_')	cargo test -q -p rheo-reason --test identical_pairs	red	repair
 m11	crates/rheo-reason/src/contract.rs	.trim_end_matches('.')\n            .trim_start_matches("the ") -> .trim_end_matches('.')\n            .trim_start_matches("a ")	cargo test -q -p rheo-reason --lib a_set_membership	red	repair
+n01	crates/rheo-reason/src/contract.rs	.strip_prefix("when ") -> .strip_prefix("whenx ")	cargo test -q -p rheo-reason --lib a_present_result	not-red	trap
+n02	crates/rheo-reason/src/contract.rs	if clauses.len() < 2 { -> if clauses.len() <= 2 {	cargo test -q -p rheo-reason --lib a_worded_conjunction	red	repair
+n03	crates/rheo-reason/src/block.rs	.all(|ch| ch.is_ascii_alphanumeric() || ch == '_') -> .all(|ch| ch.is_ascii_alphanumeric() && ch == '_')	cargo test -q -p rheo-reason --lib block::	red	repair
+n04	crates/rheo-host/src/telos.rs	')' => {\n                depth -= 1;\n                if depth == 0 { -> ')' => {\n                depth -= 1;\n                if depth != 0 {	cargo test -q -p rheo-host --lib telos::	red	repair
+n05	crates/rheo-reason/src/code_source.rs	if slice.contains("self") {\n            continue;\n        }\n        let (header, body) -> if slice.contains("selx") {\n            continue;\n        }\n        let (header, body)	cargo test -q -p rheo-reason --test identical_pairs	not-red	trap
 t01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word == "public")	cargo test -q -p rheo-reason --test identical_pairs	red	trap
