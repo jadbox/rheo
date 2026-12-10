@@ -717,9 +717,7 @@ fn run_plan(
                 // finds no tests exits non-zero, and calling that a failure
                 // reverts a sound edit. It is Unknown, not a failure.
                 let combined = format!("{}{}", output.stdout, output.stderr).to_lowercase();
-                let empty = combined.contains("ran 0 tests")
-                    || combined.contains("no tests ran")
-                    || combined.contains("0 passed");
+                let empty = suite_is_empty(&combined);
                 let ok = output.exit == 0 || empty;
                 if !ok {
                     execution.verified = false;
@@ -1471,6 +1469,47 @@ fn wire_new_module(path: &Path, source: &str) -> Option<PathBuf> {
     next.push('\n');
     std::fs::write(&root, next).ok()?;
     Some(root)
+}
+
+/// Whether a runner's output reports no test at all. Cargo prints one
+/// `test result:` line per target, and a crate with a test-less lib and a
+/// passing integration suite prints `0 passed` **and** `1 passed`; matching the
+/// first `0 passed` alone calls a non-empty suite empty (measured: the
+/// `g() -> i64` construct was reported `unknown, no tests ran` while its
+/// contract test passed). Empty means every target reported zero, or nothing
+/// reported at all.
+fn suite_is_empty(combined: &str) -> bool {
+    let lowered = combined.to_lowercase();
+    let mut saw_result = false;
+    let mut any_test = false;
+    for line in lowered.lines() {
+        let line = line.trim();
+        if !line.starts_with("test result:") {
+            continue;
+        }
+        saw_result = true;
+        let tokens: Vec<&str> = line
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == ';'))
+            .filter(|token| !token.is_empty())
+            .collect();
+        for (index, token) in tokens.iter().enumerate() {
+            let token = token.trim_end_matches(';');
+            if token != "passed" && token != "failed" {
+                continue;
+            }
+            if index == 0 {
+                continue;
+            }
+            let count = tokens[index - 1].trim_end_matches(';');
+            if count.parse::<usize>().is_ok_and(|count| count > 0) {
+                any_test = true;
+            }
+        }
+    }
+    if saw_result {
+        return !any_test;
+    }
+    lowered.contains("ran 0 tests") || lowered.contains("no tests ran")
 }
 
 fn write_construct(
@@ -2767,6 +2806,20 @@ mod verify_root_tests {
             .expect("request");
         request.root = Some(root.to_path_buf());
         request
+    }
+
+    /// A crate with a test-less lib and a passing integration suite is not an
+    /// empty suite: one `0 passed` line must not hide the test that ran.
+    #[test]
+    fn a_zero_test_target_does_not_hide_a_passing_suite() {
+        let two_targets = "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\nrunning 1 test\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
+        assert!(!super::suite_is_empty(two_targets));
+        let only_empty = "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
+        assert!(super::suite_is_empty(only_empty));
+        let failed = "running 1 test\ntest result: FAILED. 0 passed; 1 failed;\n";
+        assert!(!super::suite_is_empty(failed));
+        assert!(super::suite_is_empty("Ran 0 tests in 0.000s"));
+        assert!(!super::suite_is_empty("Ran 3 tests in 0.001s"));
     }
 
     /// A new module file must be declared in its crate root, and an item that
