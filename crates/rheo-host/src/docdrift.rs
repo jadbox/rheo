@@ -686,11 +686,6 @@ fn call_identifiers(line: &str) -> Vec<(&str, usize)> {
     out
 }
 
-/// Replace every node's lexical callers/tests with the language server's
-/// reference index: the compiler's own model of who uses the operation.
-/// Returns the number of operations with an exact caller, or `None` when no
-/// server is available — the lexical scan then stands as the labelled
-/// fallback, never silently mixed with exact edges.
 /// LSP `SymbolKind` preference: a callable symbol before a data symbol of the
 /// same name. A field and a method may share a name (`States::complementary`),
 /// and a field reference is not a caller of the method — measured: the field
@@ -718,6 +713,11 @@ fn choose_symbol<'a>(
         })
 }
 
+/// Replace every node's lexical callers/tests with the language server's
+/// reference index: the compiler's own model of who uses the operation.
+/// Returns the number of operations with an exact caller, or `None` when no
+/// server is available — the lexical scan then stands as the labelled
+/// fallback, never silently mixed with exact edges.
 pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
     let mut session = plugin_lsp::Session::open(root).ok()?;
     let texts = crate_texts(root);
