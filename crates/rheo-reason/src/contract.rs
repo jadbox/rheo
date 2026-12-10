@@ -991,6 +991,51 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         .unwrap_or(tail_line)
         .trim_end_matches(';')
         .trim();
+    // Guarded tail: `if C { return false; } <tail>` with no other return
+    // before the tail reads as `!(C) && tail` — the negated guard is a
+    // conjunct, never dropped. Only the joined single-line guard form
+    // qualifies, and any other return/loop/match before the tail refuses.
+    if source[at..open].contains("-> bool") && !matches!(tail, "true" | "false") {
+        let mut guards: Vec<String> = Vec::new();
+        let mut clean = true;
+        for line in &lines[..tail_at] {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with("//") {
+                continue;
+            }
+            if let Some(cond) = t
+                .strip_prefix("if ")
+                .and_then(|head| head.strip_suffix(" { return false; }"))
+            {
+                guards.push(cond.trim().to_string());
+                continue;
+            }
+            if t.contains("return")
+                || t.starts_with("for ")
+                || t.starts_with("while ")
+                || t.starts_with("match ")
+            {
+                clean = false;
+                break;
+            }
+        }
+        if clean && !guards.is_empty() {
+            // `!(C)` for a positive guard; a guard already spelled `!C`
+            // negates to `C` itself (no double negation in the synthesis).
+            let mut parts: Vec<String> = guards
+                .iter()
+                .map(|g| {
+                    let g = g.trim();
+                    match g.strip_prefix('!') {
+                        Some(rest) if !rest.starts_with('(') => rest.trim().to_string(),
+                        _ => format!("!({g})"),
+                    }
+                })
+                .collect();
+            parts.push(tail.to_string());
+            return Some((parts.join(" && "), body_line));
+        }
+    }
     if tail
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
@@ -1563,6 +1608,39 @@ pub fn compare_predicates(
     PredicateComparison::Incomparable(format!("doc `{doc}`, body `{body}`"))
 }
 
+/// `CALL.is_some_and(|v| SET.contains(v))` as `(call, set)`, or `None`:
+/// the closure must test membership of its own binder and nothing else.
+fn option_membership_shape(body: &str) -> Option<(String, String)> {
+    let (call, rest) = body.trim().split_once(".is_some_and(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let param = params.trim().trim_start_matches('&').trim();
+    let (set, arg) = cond.trim().split_once(".contains(")?;
+    let arg = arg.strip_suffix(')')?.trim();
+    let arg = arg.trim_start_matches('&').trim();
+    if arg != param {
+        return None;
+    }
+    Some((call.trim().to_string(), set.trim().to_string()))
+}
+
+/// The option-membership doc: "`SET` contains the value of `CALL`" — the
+/// two fenced spans are the set and the call, in that order, and the prose
+/// between them says `contains`. Exact span identity, never a guess.
+fn option_membership_doc(rest: &str, body: &str) -> bool {
+    let Some((call, set)) = option_membership_shape(body) else {
+        return false;
+    };
+    if !rest.contains("contains") {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    spans.len() == 2
+        && collapse_space(&spans[0]) == collapse_space(&set)
+        && collapse_space(&spans[1]) == collapse_space(&call)
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -1612,6 +1690,15 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         } else {
             None
         };
+    }
+    // An option-membership doc ("`SET` contains the value of `CALL`") is
+    // the `CALL.is_some_and(|v| SET.contains(v))` body: spans compared
+    // exactly, so this path is not gated by `code_quoted`.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && option_membership_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
     }
     // A partial doc (`Returns true if <prose>`) has no closed expression to
     // compare. The condition organ reads the prose as facts; only an agreement
@@ -3568,6 +3655,25 @@ fn atom_canonical(text: &str) -> Option<String> {
             }
         }
     }
+    // `MAP maps KEY to VAL` is the map-get equality atom.
+    if let Some((receiver, rest)) = core.split_once(" maps ") {
+        if let Some((key, val)) = rest.split_once(" to ") {
+            let receiver = receiver.trim().trim_matches('`').trim();
+            let key = key.trim().trim_matches('`').trim();
+            let val = val.trim().trim_matches('`').trim().trim_end_matches('.');
+            let simple = |text: &str| {
+                !text.is_empty()
+                    && text
+                        .chars()
+                        .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            };
+            if simple(receiver) && simple(key) && simple(val) {
+                let atom = format!("{receiver}.get({key}) == {val}");
+                return Some(if negated { format!("!({atom})") } else { atom });
+            }
+            return None;
+        }
+    }
     // `<lhs> is <op-words> <bound>`
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() >= 5 {
@@ -3629,6 +3735,38 @@ fn iter_any_membership(atom: &str) -> Option<String> {
     Some(format!("{receiver}.contains({arg})"))
 }
 
+/// `MAP.get(&KEY).is_some_and(|v| *v == VAL)` as the map-get equality atom
+/// `MAP.get(KEY) == VAL`, or `None` for any other shape.
+fn map_get_equality(atom: &str) -> Option<String> {
+    let simple = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+    };
+    let (map, rest) = atom.split_once(".get(")?;
+    let close = rest.find(')')?;
+    let key = rest[..close].trim().trim_start_matches('&').trim();
+    let closure = rest[close + 1..]
+        .trim()
+        .strip_prefix(".is_some_and(")?
+        .strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let param = params.trim().trim_start_matches('&').trim();
+    let (lhs, rhs) = cond.split_once("==")?;
+    let lhs = lhs.trim().trim_start_matches('*').trim();
+    let lhs = lhs.trim_start_matches('&').trim();
+    if lhs != param {
+        return None;
+    }
+    let val = rhs.trim().trim_start_matches('&').trim();
+    if !simple(map) || !simple(key) || !simple(val) {
+        return None;
+    }
+    Some(format!("{map}.get({key}) == {val}"))
+}
+
 /// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
 fn normalize_atom(atom: &str) -> String {
     let atom = atom.trim();
@@ -3638,6 +3776,21 @@ fn normalize_atom(atom: &str) -> String {
     // identities, not spellings.
     if let Some(membership) = iter_any_membership(atom) {
         return membership;
+    }
+    if let Some(equality) = map_get_equality(atom) {
+        return equality;
+    }
+    // `!(a == b)` and `a != b` are one atom.
+    if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')'))
+        && !inner.contains("&&")
+        && !inner.contains("||")
+    {
+        if let Some((left, right)) = inner.split_once(" == ") {
+            return format!("{} != {}", left.trim(), right.trim());
+        }
+        if let Some((left, right)) = inner.split_once(" != ") {
+            return format!("{} == {}", left.trim(), right.trim());
+        }
     }
     if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
         if let Some(receiver) = inner.trim().strip_suffix(".is_none()") {
@@ -5266,6 +5419,53 @@ mod tests {
             ),
             Some(false)
         );
+    }
+
+    /// `CALL.is_some_and(|v| SET.contains(v))` is the option-membership
+    /// doc "`SET` contains the value of `CALL`". A wrong set refuses.
+    #[test]
+    fn an_option_membership_doc_proves_only_with_its_set_and_call() {
+        let source = "pub fn functional_subject(subject: &str, functional: &BTreeSet<String>) -> bool {\n    relation_noun(subject).is_some_and(|noun| functional.contains(noun))\n}\n";
+        let doc = "Returns `true` when `functional` contains the value of `relation_noun(subject)`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "functional_subject", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "functional_subject"));
+        let wrong_set = "Returns `true` when `other` contains the value of `relation_noun(subject)`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_set, source, "functional_subject", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_call = "Returns `true` when `functional` contains the value of `other_noun(subject)`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_call, source, "functional_subject", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A guarded map-get tail reads as the conjunction of the negated
+    /// guard and the map-get equality atom: dropping either conjunct from
+    /// the doc refuses.
+    #[test]
+    fn a_guarded_map_get_conjunction_proves_and_a_missing_conjunct_refuses() {
+        let source = "pub fn complementary(&self, left: &str, right: &str) -> bool {\n    if left == right {\n        return false;\n    }\n    self.complementary.get(&left).is_some_and(|antonym| *antonym == right)\n}\n";
+        let doc = "Returns `true` when `left` is not equal to `right`; `self.complementary` maps `left` to `right`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "complementary", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "complementary"));
+        let no_guard = "Returns `true` when `self.complementary` maps `left` to `right`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(no_guard, source, "complementary", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_value = "Returns `true` when `left` is not equal to `right`; `self.complementary` maps `left` to `middle`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_value, source, "complementary", "t", None),
+            super::Verdict::Satisfied
+        ));
     }
 
     #[test]

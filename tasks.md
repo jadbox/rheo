@@ -300,6 +300,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *is_some_and organ + findings join 2026-12-10:* option-membership
+  (`CALL.is_some_and(|v| SET.contains(v))`) and guarded-tail map-get
+  conjunction (`if C { return false; } tail` = `!(C) && tail`, "`MAP` maps
+  `K` to `V`") convert `functional_subject` and `complementary`. Findings
+  now join by doc citation, not file (two true doc omissions exposed:
+  `needs_evidence`, `is_value_product` — repaired to full predicate).
+  Measured: **judged 14 -> 15**, **independent 33 -> 35**, contradicted 0.
   *Iter-any membership 2026-12-10:* `COLL.iter().any(|v| v == &x)` normalizes to
   `COLL.contains(x)` in the conjunction reader (compound closures refuse).
   Converts exclusive `contains` and `contains_word_ci` echo -> condition.

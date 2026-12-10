@@ -130,7 +130,7 @@ impl States {
 
     /// Whether two adjectives are declared complementary antonyms: they cannot
     /// both hold at once.
-    /// Returns `true` when `self.complementary.get(&left).is_some_and(|antonym| *antonym == right)`.
+    /// Returns `true` when `left` is not equal to `right`; `self.complementary` maps `left` to `right`.
     pub fn complementary(&self, left: &str, right: &str) -> bool {
         if left == right {
             return false;

@@ -549,7 +549,7 @@ pub fn is_code_request(prompt: &str) -> bool {
 
 /// Whether planning this prompt could cite a document page. Callers use it to
 /// load a basis document only when the code-example path might need one.
-/// Returns `true` when `!has_quoted_code(prompt.trim()) && strip_file_clause(prompt.trim(), &lower).is_none() && strip_mkdir_clause(prompt.trim(), &lower).is_none()`.
+/// Returns `true` when `code_request(&lower) && !has_quoted_code(prompt.trim()) && strip_file_clause(prompt.trim(), &lower).is_none() && strip_mkdir_clause(prompt.trim(), &lower).is_none()`.
 pub fn needs_evidence(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
     if !code_request(&lower) {

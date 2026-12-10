@@ -395,11 +395,23 @@ impl OperationGraph {
                     law: proof.law.clone(),
                 })
                 .or_else(|| {
+                    // A finding carries no name, only its two spans: it joins
+                    // by its doc citation, never by file alone — a file-only
+                    // join attaches one fn's finding to another fn in the
+                    // same file (measured: two findings landed on
+                    // `execute`/`canonical_state`, whose own docs state
+                    // nothing checkable).
                     report
                         .findings
                         .iter()
                         .enumerate()
-                        .find(|(index, finding)| !used_findings[*index] && same(&finding.body))
+                        .find(|(index, finding)| {
+                            !used_findings[*index]
+                                && node
+                                    .doc_cites
+                                    .iter()
+                                    .any(|cite| cite_key(cite) == cite_key(&finding.doc))
+                        })
                         .map(|(index, finding)| {
                             used_findings[index] = true;
                             OperationContract {
@@ -415,7 +427,13 @@ impl OperationGraph {
                         .refusals
                         .iter()
                         .enumerate()
-                        .find(|(index, refusal)| !used_refusals[*index] && same(&refusal.body))
+                        .find(|(index, refusal)| {
+                            !used_refusals[*index]
+                                && node
+                                    .doc_cites
+                                    .iter()
+                                    .any(|cite| cite_key(cite) == cite_key(&refusal.doc))
+                        })
                         .map(|(index, refusal)| {
                             used_refusals[index] = true;
                             OperationContract {
@@ -3354,6 +3372,7 @@ mod tests {
                 id: "src/lib.rs::first".to_string(),
                 file: "src/lib.rs".to_string(),
                 name: "first".to_string(),
+                doc_cites: vec!["src/lib.rs:1".to_string()],
                 ..Default::default()
             }],
         }
@@ -3800,6 +3819,40 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         assert_eq!(graph.join_contracts(&report), 1);
         assert_eq!(graph.operations[0].contract.as_ref().unwrap().verdict, "refused");
         assert_eq!(graph.proved_contract(), 0, "a refusal is a named gap");
+    }
+
+    /// A finding joins by its doc citation, not its file: two nodes in one
+    /// file, the finding cites the second node's doc — only that node is
+    /// contradicted; the first stays silent (measured misjoin: findings
+    /// landed on `execute`/`canonical_state` by file alone).
+    #[test]
+    fn a_finding_joins_by_its_doc_cite_not_its_file() {
+        let mut graph = one_node();
+        let mut second = graph.operations[0].clone();
+        second.id = "src/lib.rs::second".to_string();
+        second.name = "second".to_string();
+        second.doc_cites = vec!["src/lib.rs:10".to_string()];
+        graph.operations.push(second);
+        let mut report = rheo_read::contracts::ContractReport::default();
+        report.findings.push(ContractFinding {
+            doc: "src/lib.rs:10".to_string(),
+            body: "src/lib.rs:12".to_string(),
+            law: "guard".to_string(),
+            receipt: rheo_read::ops::IllogicalityReceipt {
+                kind: "contract".to_string(),
+                left: None,
+                right: None,
+                derivation: "doc/body".to_string(),
+                cut: None,
+                sound: false,
+            },
+        });
+        assert_eq!(graph.join_contracts(&report), 1);
+        assert!(graph.operations[0].contract.is_none(), "the first node stays silent");
+        assert_eq!(
+            graph.operations[1].contract.as_ref().unwrap().verdict,
+            "violated"
+        );
     }
 
     #[test]

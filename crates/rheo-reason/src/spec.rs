@@ -10287,7 +10287,7 @@ pub fn has_place_element(text: &str) -> bool {
 /// A value that is a product: `f(), g()`. It is the mirror of a destructuring
 /// target -- each element is an expression, and the source stated the product
 /// with a top-level comma. A lone expression is not a product.
-/// Returns `true` when `parts.len() > 1 && parts.iter().all(|part| crate::code_source::is_expression(part))`.
+/// Returns `true` when `!(outer_group(text).is_some()) && parts.len() > 1 && parts.iter().all(|part| crate::code_source::is_expression(part))`.
 pub fn is_value_product(text: &str) -> bool {
     let text = text.trim();
     if outer_group(text).is_some() {
