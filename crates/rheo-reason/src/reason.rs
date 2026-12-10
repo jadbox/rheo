@@ -808,7 +808,7 @@ impl<'a> BranchView<'a> {
     }
 
     /// True when the branch is a shared delta over the base rather than a copy.
-    /// Returns `true` when `self.shared.get().is_some_and(|overlay| overlay.is_ok())`.
+    /// Returns `true` when the value of `self.shared.get()` is ok.
     pub fn is_shared(&self) -> bool {
         self.shared.get().is_some_and(|overlay| overlay.is_ok())
     }

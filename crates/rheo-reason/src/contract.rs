@@ -2293,6 +2293,61 @@ fn is_some_and_field_doc(rest: &str, body: &str) -> bool {
     }
 }
 
+/// `CALL.is_some_and(|v| v.METHOD())` as `(call, method)`, or `None`: a
+/// present Option's value test is the value's test, so the body reads as
+/// "the value of `CALL` is METHOD". A method with arguments, or a second
+/// operation in the closure, refuses.
+fn option_method_shape(body: &str) -> Option<(String, String)> {
+    let (call, rest) = body.trim().split_once(".is_some_and(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let binder = params.trim().trim_start_matches('&').trim();
+    if binder.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let cond = cond.trim();
+    if cond.contains("&&") || cond.contains("||") || cond.contains("==") {
+        return None;
+    }
+    let method = cond
+        .strip_prefix(binder)?
+        .strip_prefix('.')?
+        .strip_suffix("()")
+        .map(str::trim)?;
+    if method.is_empty()
+        || !method
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((call.trim().to_string(), method.to_string()))
+}
+
+/// The option-method doc: "the value of `CALL` is METHOD". One span (the
+/// call), the method named as a word, so both sides are stated.
+fn option_method_doc(rest: &str, body: &str) -> bool {
+    let Some((call, method)) = option_method_shape(body) else {
+        return false;
+    };
+    let spans = fenced_spans(rest);
+    if spans.len() != 1 || collapse_space(&spans[0]) != collapse_space(&call) {
+        return false;
+    }
+    // The predicate's own spelling is `is ok` for the method `is_ok`: the
+    // doc states the property, not the identifier.
+    let bare = method.strip_prefix("is_").unwrap_or(&method);
+    rest.contains("value")
+        && rest
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|word| word == method || word == bare)
+}
+
 /// `LIST.iter().any(|v| v.FIELD == ARG)` (either operand order) as
 /// `(list, field, arg)`, or `None`.
 fn field_any_shape(body: &str) -> Option<(String, String, String)> {
@@ -3018,6 +3073,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && match_call_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // An option-method doc ("the value of `CALL` is METHOD") is the
+    // `CALL.is_some_and(|v| v.METHOD())` body. Exact span, method named.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && option_method_doc(&rest, &body_text)
     {
         return Some(Verdict::Satisfied);
     }
@@ -7216,6 +7279,36 @@ mod tests {
         let missing = "Returns `true` when `request.to_lowercase()` contains `\"places marks\"`; `board_grid(&request.to_lowercase())` is present.";
         assert!(!matches!(
             super::check_in_file_with_pack(missing, source, "is_marks", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A present Option's method test is its value's test: the body
+    /// `CALL.is_some_and(|v| v.is_ok())` proves "the value of `CALL` is ok".
+    /// A wrong method, a missing value phrase, or a compound closure refuses.
+    #[test]
+    fn an_option_method_doc_proves_the_value_test() {
+        let source = "pub fn is_shared(&self) -> bool {\n    self.shared.get().is_some_and(|overlay| overlay.is_ok())\n}\n";
+        let doc = "Returns `true` when the value of `self.shared.get()` is ok.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_shared", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_shared"));
+        let wrong_method = "Returns `true` when the value of `self.shared.get()` is absent.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_method, source, "is_shared", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_call = "Returns `true` when the value of `self.other.get()` is ok.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_call, source, "is_shared", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // A compound closure is not one method test.
+        let compound = "pub fn is_shared(&self) -> bool {\n    self.shared.get().is_some_and(|overlay| overlay.is_ok() && overlay.is_empty())\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, compound, "is_shared", "t", None),
             super::Verdict::Satisfied
         ));
     }

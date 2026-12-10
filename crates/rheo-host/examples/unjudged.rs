@@ -48,4 +48,24 @@ fn main() {
         println!("{file}::{name}\tcallers={callers}\t{law}");
     }
     println!("TOTAL {}", rows.len());
+    // The highest-value conversions: rows proved only by restating the body,
+    // with both world edges already exact. An independent doc would make each
+    // one judged, so this is the echo frontier.
+    let mut echoes: Vec<(&str, &str, usize, usize)> = Vec::new();
+    for op in &graph.operations {
+        let Some(contract) = &op.contract else {
+            continue;
+        };
+        if contract.verdict != "proved" || contract.law != "echo" {
+            continue;
+        }
+        if op.edges_exact && !op.callers.is_empty() && !op.tests.is_empty() {
+            echoes.push((&op.file, &op.name, op.callers.len(), op.tests.len()));
+        }
+    }
+    echoes.sort();
+    for (file, name, callers, tests) in &echoes {
+        println!("ECHO {file}::{name}\tcallers={callers}\ttests={tests}");
+    }
+    println!("ECHO_TOTAL {}", echoes.len());
 }
