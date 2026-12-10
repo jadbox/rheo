@@ -589,6 +589,31 @@ printed and has no outlier; it is a false candidate of the address+literal
 definition heuristic. The top family is the law; the heuristic's false
 candidates are a named boundary.
 
+## Fourteenth stage: the definition beyond address-of, and the different-project attempt
+
+The induced shape no longer requires an address-of argument. A definition is any
+call with the key literal that does not contain the reference call and does not
+sit on the binding's own line. The `config.Get`/`config.Set("alpha", false)`
+fixture (no `&`) induces `Get#0 -> Set#0`; the outlier `missing` is repaired to
+`config.Set("missing", false)`, and the re-scan is 0.
+
+The real `glow` law is pinned so the same shape is checked before and after:
+
+```
+--shape=Lookup#0   reference Lookup#0 ... (10 healthy); outlier "debug"; exit 1
+--declare          BoolVarP(&debug, ...) + var debug bool
+--shape=Lookup#0   (11 healthy); exit 0
+go test ./...      green
+```
+
+**The different real project did not deliver the required outlier.** On
+`go-task/task` (a real Go CLI, full `go test ./...` green) the top shape was
+`Outf#1 -> Split#1, WriteString#0` with five false outliers (`"%sn"`,
+`"task: "`, ...); the `Lookup#0` family was not selected. The task lookups
+(`color`, `taskfile`) are all defined, and the address-free definition
+heuristic is not enough to prefer the real binding family over a formatting
+method. The different-project genuine-outlier receipt remains **not met**.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

@@ -143,6 +143,9 @@ fn main() -> ExitCode {
     let infer = args.iter().any(|arg| arg == "--infer-bindings");
     let infer_shape = args.iter().any(|arg| arg == "--infer-shape");
     let declare = args.iter().any(|arg| arg == "--declare");
+    let shape = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--shape=").map(str::to_string));
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -160,6 +163,7 @@ fn main() -> ExitCode {
             && arg != "--infer-bindings"
             && arg != "--infer-shape"
             && arg != "--declare"
+            && !arg.starts_with("--shape=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -370,111 +374,153 @@ fn main() -> ExitCode {
             let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
             by_dir.entry(dir).or_default().push((file.clone(), text));
         }
-        let mut outliers: Vec<rheo_code::surface::CallSite> = Vec::new();
+        let mut candidates: Vec<(
+            usize,
+            usize,
+            String,
+            usize,
+            Vec<rheo_code::surface::CallSite>,
+            Vec<rheo_code::surface::CallSite>,
+        )> = Vec::new();
         for (_, sources) in &by_dir {
-            let mut definitions: BTreeMap<(String, usize), Vec<rheo_code::surface::CallSite>> =
-                BTreeMap::new();
+            let mut sites = Vec::new();
+            for (file, text) in sources {
+                sites.extend(rheo_code::surface::go_call_sites(
+                    &file.display().to_string(),
+                    text,
+                ));
+            }
             let mut references: BTreeMap<(String, usize), Vec<rheo_code::surface::CallSite>> =
                 BTreeMap::new();
-            for (file, text) in sources {
-                for site in rheo_code::surface::go_call_sites(&file.display().to_string(), text) {
-                    let Some((position, _)) = &site.literal else {
+            for site in &sites {
+                let Some((position, _)) = &site.literal else {
+                    continue;
+                };
+                if site.address {
+                    continue;
+                }
+                references
+                    .entry((site.name.clone(), *position))
+                    .or_default()
+                    .push(site.clone());
+            }
+            for ((reference, position), sites_ref) in references {
+                let reference_literals: std::collections::BTreeSet<String> = sites_ref
+                    .iter()
+                    .filter_map(|site| site.literal.as_ref().map(|(_, literal)| literal.clone()))
+                    .collect();
+                let mut defined = std::collections::BTreeSet::new();
+                let mut definitions = Vec::new();
+                for site in &sites {
+                    let Some((def_position, literal)) = &site.literal else {
                         continue;
                     };
-                    if site.address {
-                        definitions
-                            .entry((site.name.clone(), *position))
-                            .or_default()
-                            .push(site);
-                    } else {
-                        references
-                            .entry((site.name.clone(), *position))
-                            .or_default()
-                            .push(site);
+                    if !reference_literals.contains(literal) {
+                        continue;
                     }
+                    if site.name == reference && *def_position == position {
+                        continue;
+                    }
+                    if sites_ref
+                        .iter()
+                        .any(|reference| reference.cite == site.cite)
+                    {
+                        continue;
+                    }
+                    // A call whose argument contains the reference is a binding
+                    // around it, not a definition of the key.
+                    if site
+                        .args
+                        .iter()
+                        .any(|arg| arg.contains(&format!("{reference}(")))
+                    {
+                        continue;
+                    }
+                    defined.insert(literal.clone());
+                    definitions.push(site.clone());
                 }
-            }
-            let defined: std::collections::BTreeSet<String> = definitions
-                .values()
-                .flatten()
-                .filter_map(|site| site.literal.as_ref().map(|(_, lit)| lit.clone()))
-                .collect();
-            let mut best: Option<((String, usize), Vec<&rheo_code::surface::CallSite>)> = None;
-            for (key, sites) in &references {
-                let healthy = sites
+                let healthy: Vec<&rheo_code::surface::CallSite> = sites_ref
                     .iter()
                     .filter(|site| {
                         site.literal
                             .as_ref()
-                            .is_some_and(|(_, lit)| defined.contains(lit))
+                            .is_some_and(|(_, literal)| defined.contains(literal))
                     })
-                    .count();
-                if healthy == 0 {
+                    .collect();
+                if healthy.len() < 2 {
                     continue;
                 }
-                let args = sites.first().map(|site| site.args.len()).unwrap_or(0);
-                let better = match &best {
-                    None => true,
-                    Some((_, best_sites)) => {
-                        let best_healthy = best_sites
-                            .iter()
-                            .filter(|site| {
-                                site.literal
-                                    .as_ref()
-                                    .is_some_and(|(_, lit)| defined.contains(lit))
-                            })
-                            .count();
-                        healthy > best_healthy
-                            || (healthy == best_healthy
-                                && args < best_sites.first().map(|s| s.args.len()).unwrap_or(0))
-                    }
-                };
-                if better {
-                    best = Some((key.clone(), sites.iter().collect()));
-                }
-            }
-            let Some(((reference, position), sites)) = best else {
-                continue;
-            };
-            let healthy = sites
-                .iter()
-                .filter(|site| {
-                    site.literal
-                        .as_ref()
-                        .is_some_and(|(_, lit)| defined.contains(lit))
-                })
-                .count();
-            if healthy < 2 {
-                continue;
-            }
-            let definition_names: Vec<String> = definitions
-                .keys()
-                .map(|(name, pos)| format!("{name}#{pos}"))
-                .collect();
-            println!(
-                "inferred shape: reference {reference}#{position} -> definitions {} ({} healthy)",
-                definition_names.join(", "),
-                sites
+                let outliers: Vec<rheo_code::surface::CallSite> = sites_ref
                     .iter()
-                    .filter(|site| site
-                        .literal
-                        .as_ref()
-                        .is_some_and(|(_, lit)| defined.contains(lit)))
-                    .count()
-            );
-            for site in &sites {
-                let Some((_, lit)) = &site.literal else {
-                    continue;
-                };
-                if !defined.contains(lit) {
-                    println!("outlier: {reference}#{position} {:?} ({})", lit, site.cite);
-                    outliers.push((*site).clone());
-                }
+                    .filter(|site| {
+                        site.literal
+                            .as_ref()
+                            .is_some_and(|(_, literal)| !defined.contains(literal))
+                    })
+                    .cloned()
+                    .collect();
+                let args_len = sites_ref.first().map(|site| site.args.len()).unwrap_or(0);
+                candidates.push((
+                    healthy.len(),
+                    args_len,
+                    reference,
+                    position,
+                    definitions,
+                    outliers,
+                ));
             }
+        }
+        candidates.sort_by(|left, right| {
+            left.5
+                .is_empty()
+                .cmp(&right.5.is_empty())
+                .then(right.0.cmp(&left.0))
+                .then(left.1.cmp(&right.1))
+                .then(left.2.cmp(&right.2))
+        });
+        let chosen = if let Some(shape) = &shape {
+            let Some((name, position)) = shape.rsplit_once('#') else {
+                eprintln!("refused: --shape wants Name#position");
+                return ExitCode::from(2);
+            };
+            candidates
+                .iter()
+                .find(|candidate| candidate.2 == name && candidate.3.to_string() == position)
+        } else {
+            candidates.first()
+        };
+        let Some((healthy, _, reference, position, definitions, outliers)) = chosen else {
+            eprintln!("no induced shape: no reference family with a stable definition");
+            return ExitCode::from(1);
+        };
+        let definition_names: Vec<String> = definitions
+            .iter()
+            .filter_map(|site| {
+                site.literal
+                    .as_ref()
+                    .map(|(pos, _)| format!("{}#{}", site.name, pos))
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        println!(
+            "inferred shape: reference {reference}#{position} -> definitions {} ({healthy} healthy)",
+            definition_names.join(", ")
+        );
+        for site in outliers {
+            let literal = site
+                .literal
+                .as_ref()
+                .map(|(_, literal)| literal.as_str())
+                .unwrap_or("");
+            println!(
+                "outlier: {reference}#{position} {:?} ({})",
+                literal, site.cite
+            );
         }
         if declare && !outliers.is_empty() {
             let mut repaired = 0usize;
-            for site in &outliers {
+            for site in outliers {
                 let Some((path, line)) = site.cite.rsplit_once(':') else {
                     continue;
                 };
@@ -489,46 +535,30 @@ fn main() -> ExitCode {
                 if number == 0 || number > lines.len() {
                     continue;
                 }
-                // The best definition template is the largest definition group.
-                let mut best_template: Option<rheo_code::surface::CallSite> = None;
-                for (file, source) in by_dir.values().flatten() {
-                    for candidate in
-                        rheo_code::surface::go_call_sites(&file.display().to_string(), source)
-                    {
-                        if candidate.address && candidate.literal.is_some() {
-                            let better = best_template
-                                .as_ref()
-                                .is_none_or(|current| candidate.args.len() > current.args.len());
-                            if better {
-                                best_template = Some(candidate);
-                            }
-                        }
-                    }
-                }
-                let Some(template) = best_template else {
+                let Some(template) = definitions
+                    .iter()
+                    .filter(|candidate| {
+                        candidate.literal.as_ref().is_some_and(|(_, lit)| lit != "")
+                    })
+                    .max_by_key(|candidate| candidate.args.len())
+                else {
                     continue;
                 };
-                let Some((lit_pos, _)) = &template.literal else {
+                let Some((literal_position, _)) = &template.literal else {
                     continue;
                 };
+                let literal = site
+                    .literal
+                    .as_ref()
+                    .map(|(_, lit)| lit.clone())
+                    .unwrap_or_default();
                 let mut args = template.args.clone();
                 let arg_count = args.len();
                 for (index, arg) in args.iter_mut().enumerate() {
-                    if index == *lit_pos {
-                        *arg = format!(
-                            "{:?}",
-                            site.literal
-                                .as_ref()
-                                .map(|(_, lit)| lit.clone())
-                                .unwrap_or_default()
-                        );
+                    if index == *literal_position {
+                        *arg = format!("{literal:?}");
                     } else if arg.trim_start().starts_with('&') {
-                        let name = site
-                            .literal
-                            .as_ref()
-                            .map(|(_, lit)| lit.as_str())
-                            .unwrap_or("value");
-                        *arg = format!("&{name}");
+                        *arg = format!("&{literal}");
                     } else if arg.trim_start().starts_with('"')
                         && arg.trim_matches('"').chars().count() <= 2
                     {
@@ -539,7 +569,7 @@ fn main() -> ExitCode {
                 }
                 let default = args
                     .iter()
-                    .skip(*lit_pos + 1)
+                    .skip(*literal_position + 1)
                     .find(|arg| {
                         let short_string =
                             arg.starts_with('"') && arg.trim_matches('"').chars().count() <= 2;
@@ -558,11 +588,6 @@ fn main() -> ExitCode {
                 } else {
                     "string"
                 };
-                let name = site
-                    .literal
-                    .as_ref()
-                    .map(|(_, lit)| lit.as_str())
-                    .unwrap_or("value");
                 let definition = format!(
                     "\t{}{}({})",
                     template.receiver,
@@ -570,11 +595,12 @@ fn main() -> ExitCode {
                     args.join(", ")
                 );
                 lines.insert(number - 1, definition);
-                if let Some(init) = lines
-                    .iter()
-                    .position(|line| line.trim_start().starts_with("func init()"))
+                if template.address
+                    && let Some(init) = lines
+                        .iter()
+                        .position(|line| line.trim_start().starts_with("func init()"))
                 {
-                    lines.insert(init, format!("var {name} {kind}"));
+                    lines.insert(init, format!("var {literal} {kind}"));
                 }
                 let mut out = lines.join("\n");
                 if text.ends_with('\n') {
@@ -589,7 +615,7 @@ fn main() -> ExitCode {
         }
         if fix && !outliers.is_empty() {
             let mut repaired = 0usize;
-            for site in &outliers {
+            for site in outliers {
                 let Some((path, line)) = site.cite.rsplit_once(':') else {
                     continue;
                 };

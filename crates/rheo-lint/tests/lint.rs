@@ -291,14 +291,14 @@ fn the_extractor_shape_is_induced_from_a_new_idiom() {
     let (code, out, _) = run(&["--infer-shape", &dir.display().to_string()]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("reference Get#0"), "{out}");
-    assert!(out.contains("Set#1"), "{out}");
+    assert!(out.contains("Set#0"), "{out}");
     assert!(out.contains("outlier: Get#0 \"missing\""), "{out}");
     let (code, _, err) = run(&["--infer-shape", "--declare", &dir.display().to_string()]);
     assert_eq!(code, 0, "{err}");
     let fixed = std::fs::read_to_string(dir.join("main.go")).expect("fixed");
     assert!(
-        fixed.contains("config.Set(&missing, \"missing\", \"\")")
-            || fixed.contains("config.Set(&missing, \"missing\", false)"),
+        fixed.contains("config.Set(\"missing\", false)")
+            || fixed.contains("config.Set(&missing, \"missing\", "),
         "{fixed}"
     );
     let (code, out, _) = run(&["--infer-shape", &dir.display().to_string()]);

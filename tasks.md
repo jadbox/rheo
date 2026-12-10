@@ -372,6 +372,16 @@ re-scan is 11 healthy / 0 outliers, and the full `go test ./...` is green. A fix
 `Get`/`Set`. A lower-support false candidate (`Count#1 -> Fprint#1/Fprintf#1`) has no outlier; the
 address+literal definition heuristic is the named boundary. Tests: `rheo-lint` 19.
 
+**Definition beyond address-of; the different-project attempt (`part-109`).** The shape induction
+accepts a definition with no address-of (a call with the key literal that does not contain the
+reference and is not on the binding line). The `config.Get`/`config.Set("alpha", false)` fixture
+induces `Get#0 -> Set#0`, repairs `missing`, and re-scans 0. On `glow` the `--shape=Lookup#0` pin gives
+the red→green receipt (`debug` outlier → `BoolVarP(&debug, ...)` + `var debug bool` → 11 healthy, 0
+outliers) and the full `go test` is green. **The different real project is not delivered:** on
+`go-task/task` the top shape is `Outf#1` with five false outliers; the task's `Lookup#0` family is not
+selected. The task full suite is green, but the genuine-outlier receipt remains open; a corpus with a
+stale lookup or a stronger definition role is needed.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
