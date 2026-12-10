@@ -97,6 +97,35 @@ and keeps its universal as a hypothesis. A body that contradicts an asserted
 example is the repair finding, and the failing test is the oracle. A test does
 not license writing the universal sentence into the source.
 
+## The decision rule (recorded before Neon's review)
+
+The engine never decides by a score. It asks **which witness is authoritative
+for this claim at this scope**, and the answer selects the action.
+
+| decision | may act when | otherwise |
+|---|---|---|
+| complete a contract | an **authored** sentence exists (a surface row) | the inferred completion stays a `Hypothesis`; printed, never written |
+| repair the code | a **failing covering test** names the behaviour | refuse, even with a strong inferred intention |
+| change a file/module | the file's tests and the guide claim agree | refuse |
+| change an invariant | the manifest/guide invariant is itself checked | refuse |
+| call something perfect/cheapest | test + role (not entry/oracle/frozen) + a cost measure | refuse; asymptotic is not cheapest |
+
+Thresholds:
+
+- **Two independent witnesses, at least one authoritative for the kind.**
+  Usage + body agreeing on "predicate" is a `Hypothesis`; a test asserting the
+  examples makes those examples `Observed`; the universal needs an authored
+  sentence or a property test.
+- **One weak witness is never an act.** A name, a doc phrase, or a single call
+  site can propose; it cannot authorise.
+- **A mention is not a claim.** A quotation, an example, or a doc reference is
+  provenance. The census proved this: a doc quoting `` `Returns true when
+  <body>` `` was flagged as a return-type finding until a cue inside a fenced
+  span was excluded.
+- **The human authors the authority.** A universal contract, a new invariant,
+  or a public/entry rename is the human's decision; the engine proposes with
+  citations and never writes it into the source.
+
 ## Falsifiers
 
 - A usage class inferred from a name match instead of the exact reference is
