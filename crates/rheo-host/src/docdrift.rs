@@ -3002,6 +3002,53 @@ pub struct ImpactCitation {
     pub detail: String,
 }
 
+/// How a call site consumes the returned value. The class rides the exact
+/// reference detail (the compiler's reference index); a global name grep is
+/// invalid, because `contains`, `insert`, and `install` collide with std and
+/// other names (measured: 35 "conflicts" in `crates` were collisions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Usage {
+    Condition,
+    Value,
+    Discard,
+    Unwrap,
+    Other,
+}
+
+/// Classify one exact-reference detail line. A line that both binds and ends
+/// with `;` is a value; an unwrap is reported before any binding.
+pub fn usage_of(line: &str) -> Usage {
+    let line = line.trim();
+    if line.contains(".unwrap(") || line.contains(".expect(") {
+        return Usage::Unwrap;
+    }
+    let condition = line.starts_with("if ")
+        || line.starts_with("while ")
+        || line.starts_with('!')
+        || line.contains("&&")
+        || line.contains("||")
+        || line.contains("matches!")
+        || line.contains("assert!")
+        || line.contains("assert_eq!")
+        || line.contains("assert_ne!")
+        || line.contains(" == ")
+        || line.contains(" != ")
+        || line.contains(" <= ")
+        || line.contains(" >= ")
+        || line.contains(".is_some_and")
+        || line.contains(".then(");
+    if condition {
+        return Usage::Condition;
+    }
+    if line.contains(" = ") || line.starts_with("return ") || line.contains("=>") {
+        return Usage::Value;
+    }
+    if line.ends_with(';') {
+        return Usage::Discard;
+    }
+    Usage::Other
+}
+
 /// The type of the nearest `impl` above a function definition. A free
 /// function has no owner (`""`).
 fn impl_owner(text: &str, name: &str) -> String {
@@ -3866,6 +3913,17 @@ mod tests {
                 .any(|(from, to)| production >= *from && production <= *to),
             "{ranges:?}"
         );
+    }
+
+    /// A call-site usage is one of four shapes; unwrap wins over a binding,
+    /// and a binding wins over a discarded statement.
+    #[test]
+    fn a_call_site_usage_is_condition_value_discard_or_unwrap() {
+        assert_eq!(usage_of("if catalog.is_state(&effect.kind) =>"), Usage::Condition);
+        assert_eq!(usage_of("let ok = is_state(kind);"), Usage::Value);
+        assert_eq!(usage_of("is_state(kind);"), Usage::Discard);
+        assert_eq!(usage_of("let x = is_state(kind).unwrap();"), Usage::Unwrap);
+        assert_eq!(usage_of("is_state(kind)"), Usage::Other);
     }
 
     #[test]

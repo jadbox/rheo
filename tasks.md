@@ -156,6 +156,17 @@ reserves `# Errors` for `Result` and `# Safety` for `unsafe`), not logic bugs �
 but a maintainer may call them intentional. No logic contradiction was found. The honest claim is
 generality at the doc/body layer, not bug-finding.
 
+**Intention as a multi-witness hypothesis (2026-12-10, decision 0208).** The docstring is
+demoted to one witness; an intention is a cited set (exact usage, body kind, test, role, name), and
+it is `Observed` only when an authoritative witness asserts it, otherwise a `Hypothesis`. The first
+rung lands: `docdrift::usage_of` classifies an exact call-site line as `Condition`, `Value`,
+`Discard`, or `Unwrap` (test `a_call_site_usage_is_condition_value_discard_or_unwrap`). The crude
+text-level probe was **invalid** — its 35 "conflicts" were `contains`/`insert` name collisions — so
+the witness must ride the compiler's reference index. Next rung: attach the class to
+`ImpactCitation` in `exact_callers`, count the classes in the partition, and report predicate
+candidates for job-label functions. A completion is a `Hypothesis`, never `judged`; a repair needs a
+failing covering test as its oracle.
+
 **Explicit contract surface (2026-12-10).** `rheo-read::contracts::check_surface(dir,
 contracts.tsv)` reads an **authored** second witness per function (`path:fn<TAB>sentence`) and
 checks it with the one checker; the docstring is never rewritten. A row is `Proved`, `Violated`,
