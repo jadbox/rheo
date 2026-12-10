@@ -727,7 +727,7 @@ pub fn claim_partial(spec: &Spec) -> Option<(rheo_reason::signature::PartialSign
 /// constructs. The declaration names the wrapper; the prose names the payload,
 /// so `Some(1)` is a number, not only an option. A body the scan cannot
 /// classify is a refusal, not a guess.
-/// Returns the value when `!(doc.ret == ReturnKind::Unknown) && !(body_kind == ReturnKind::Unknown) && !(agree)`, or `None` otherwise.
+/// Returns the value when `spec.effects.first().is_some() && claim_name(effect).is_some() && rheo_reason::spec::render_prose(spec).ok().is_some() && from_doc(&sentence).ok().is_some() && !(doc.ret == ReturnKind::Unknown) && !(body_kind == ReturnKind::Unknown) && !(agree)`, or `None` otherwise.
 pub fn compare_claim_body(spec: &Spec, body: &str) -> Option<rheo_reason::signature::Verdict> {
     use rheo_reason::signature::{
         ReturnKind, Verdict, from_doc, kind_from_body, payload_from_body,

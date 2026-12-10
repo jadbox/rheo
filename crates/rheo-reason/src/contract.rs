@@ -842,12 +842,25 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     // keep their semantics), mirroring the bool form below.
     if source[at..open].contains("-> Option<") {
         let mut guards: Vec<String> = Vec::new();
+        // `let x = EXPR?;` before the loop is a presence conjunct of its
+        // own: the `?` refuses exactly when EXPR is `None`.
+        let mut question_parts: Vec<(usize, String)> = Vec::new();
         let mut saw_none = false;
         let mut saw_some = false;
-        for line in &lines[.._tail_at] {
+        for (index, line) in lines[.._tail_at].iter().enumerate() {
             let trimmed = line.trim();
             if trimmed == "return None;" {
                 saw_none = true;
+            }
+            if trimmed.starts_with("let ")
+                && trimmed.ends_with("?;")
+                && !trimmed.contains("else")
+                && let Some(eq) = trimmed.find('=')
+            {
+                let expr = trimmed[eq + 1..].trim().trim_end_matches("?;").trim();
+                if !expr.is_empty() {
+                    question_parts.push((index, format!("{expr}.is_some()")));
+                }
             }
             // A `Some(...)` construction anywhere before the tail counts:
             // a loop may assign `best = Some(region)` rather than return
@@ -887,9 +900,17 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             .get(_tail_at)
             .map(|line| line.trim().starts_with("Some("))
             .unwrap_or(false);
-        if saw_none && (saw_some || tail_is_some) && !guards_pre_loop.is_empty() {
-            let parts: Vec<String> =
-                guards_pre_loop.iter().map(|g| format!("!({g})")).collect();
+        let question_pre_loop: Vec<String> = question_parts
+            .into_iter()
+            .filter(|(index, _)| *index < loop_at.unwrap_or(_tail_at))
+            .map(|(_, part)| part)
+            .collect();
+        if saw_none
+            && (saw_some || tail_is_some)
+            && (!guards_pre_loop.is_empty() || !question_pre_loop.is_empty())
+        {
+            let mut parts: Vec<String> = question_pre_loop;
+            parts.extend(guards_pre_loop.iter().map(|g| format!("!({g})")));
             return Some((parts.join(" && "), body_line));
         }
     }
@@ -1898,20 +1919,66 @@ fn cue_list_resolved(body: &str, source: &str) -> Option<(String, String, &'stat
 /// the RHS of the let binding it — the doc states the substituted form.
 /// Exact span identity throughout; a wrong list, receiver, or method
 /// phrase refuses.
+fn cue_clause_matches(
+    clause: &str,
+    list: &str,
+    recv: &str,
+    phrase: &str,
+    source: &str,
+    name: &str,
+) -> bool {
+    if !clause.contains(phrase) {
+        return false;
+    }
+    let spans = fenced_spans(clause);
+    if spans.len() != 2 || collapse_space(&spans[1]) != collapse_space(list) {
+        return false;
+    }
+    collapse_space(&spans[0]) == collapse_space(recv)
+        || let_rhs_in(source, name, recv)
+            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs))
+}
+
 fn cue_list_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
     let Some((list, recv, phrase)) = cue_list_resolved(body, source) else {
         return false;
     };
-    if !rest.contains(phrase) {
+    cue_clause_matches(rest, &list, &recv, phrase, source, name)
+}
+
+/// A conjunction of cue-list tests: every conjunct is a cue shape and
+/// every doc clause matches a distinct conjunct (exact spans throughout).
+fn cue_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let atoms = split_conjuncts(body);
+    if atoms.len() < 2 {
         return false;
     }
-    let spans = fenced_spans(rest);
-    if spans.len() != 2 || collapse_space(&spans[1]) != collapse_space(&list) {
+    let mut shapes = Vec::new();
+    for atom in &atoms {
+        match cue_list_shape(atom) {
+            Some(shape) => shapes.push(shape),
+            None => return false,
+        }
+    }
+    let clauses: Vec<&str> = rest.split(';').collect();
+    if clauses.len() != shapes.len() {
         return false;
     }
-    collapse_space(&spans[0]) == collapse_space(&recv)
-        || let_rhs_in(source, name, &recv)
-            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs))
+    let mut used = vec![false; clauses.len()];
+    for (list, recv, phrase) in &shapes {
+        let mut matched = false;
+        for (index, clause) in clauses.iter().enumerate() {
+            if !used[index] && cue_clause_matches(clause, list, recv, phrase, source, name) {
+                used[index] = true;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
+    true
 }
 
 /// `matches!(CALL, PATTERN)` (optionally negated) as `(call, pattern,
@@ -2156,6 +2223,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     {
         return Some(Verdict::Satisfied);
     }
+    // A cue-list conjunction doc is a `LIST.iter().any` test per
+    // conjunct, clauses matched one-to-one. Exact spans, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && cue_conjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
     // A match-on-call doc ("`CALL` is `PATTERN`") is the
     // `matches!(CALL, PATTERN)` body, with let-bound call arguments
     // stated by their RHS. Exact span identity, as above.
@@ -2191,6 +2266,22 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         && condition_agrees(&rest, &body_text)
     {
         return Some(Verdict::Satisfied);
+    }
+    // An ok/err doc (`… when `f()` is ok`) states the body's `.is_ok()`;
+    // `is err` states `.is_err()`. Same shape as presence.
+    if found.partial
+        && !code_quoted
+        && let Some((rest, _)) = return_cue_rest(doc)
+    {
+        let outside = outside_fences(&rest);
+        for (phrase, suffix) in [("is ok", ".is_ok()"), ("is err", ".is_err()")] {
+            if outside.contains(phrase)
+                && let Some(receiver) = body_text.trim().strip_suffix(suffix)
+                && collapse_space(receiver) == collapse_space(&found.expr)
+            {
+                return Some(Verdict::Satisfied);
+            }
+        }
     }
     // A presence doc (`… when `f(x)` is present`) states the body's
     // `.is_some()`; `is absent`/`is missing` states `.is_none()`. The receiver
@@ -4149,6 +4240,13 @@ fn atom_canonical(text: &str) -> Option<String> {
         if let Some((receiver, arg)) = core.split_once(phrase) {
             let receiver = receiver.trim().trim_matches('`').trim();
             let arg = arg.trim().trim_matches('`').trim();
+            // "… any cue from `LIST`" is the cue-list organ's vocabulary,
+            // not a membership argument: refusing here keeps the garbage
+            // atom `recv.contains(any cue from …)` out of the conjunction
+            // comparison (which would short-circuit the cue path).
+            if arg.starts_with("any cue from ") {
+                continue;
+            }
             if !receiver.is_empty() && !arg.is_empty() {
                 let atom = format!("{receiver}.{method}({arg})");
                 return Some(if negated { format!("!({atom})") } else { atom });
@@ -5883,9 +5981,7 @@ mod tests {
         // The derived condition is the body's own conjunction; the sentence
         // states its atoms in words (two independent sides).
         let contract = derived_contract(source, "ready").expect("a contract");
-        eprintln!("COND {}", contract.condition);
         let sentence = derived_sentence(&contract);
-        eprintln!("SENT {sentence}");
         assert!(!is_echo(&sentence, source, "ready"), "{sentence}");
         assert!(matches!(
             check_in_file(&sentence, source, "ready", "src.rs:1"),
@@ -6151,6 +6247,68 @@ mod tests {
         let partial = "Returns the value when `lines` is not empty. Otherwise `None`.";
         assert!(!matches!(
             super::check_in_file_with_pack(partial, source, "region_view", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// An `is_ok` doc states the body's `.is_ok()`; a wrong suffix refuses.
+    #[test]
+    fn an_is_ok_doc_proves_against_the_is_ok_body() {
+        let source = "pub fn install(kind: OracleKind) -> bool {\n    slot(kind).set(oracle).is_ok()\n}\n";
+        let doc = "Returns `true` when `slot(kind).set(oracle)` is ok.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "install", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong = "Returns `true` when `slot(kind).set(oracle)` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "install", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A conjunction of two cue-list tests proves clause-by-clause; a
+    /// swapped list or a missing clause refuses.
+    #[test]
+    fn a_cue_list_conjunction_proves_and_a_swapped_list_refuses() {
+        let source = "pub fn is_generation(prompt: &str) -> bool {\n    let lower = prompt.trim().to_ascii_lowercase();\n    CUES.iter().any(|cue| lower.starts_with(cue)) && GENERATION.iter().any(|cue| lower.contains(cue))\n}\n";
+        let doc = "Returns `true` when `prompt.trim().to_ascii_lowercase()` starts with any cue from `CUES`; `prompt.trim().to_ascii_lowercase()` contains any cue from `GENERATION`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_generation", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let swapped = "Returns `true` when `prompt.trim().to_ascii_lowercase()` starts with any cue from `GENERATION`; `prompt.trim().to_ascii_lowercase()` contains any cue from `CUES`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(swapped, source, "is_generation", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let partial = "Returns `true` when `prompt.trim().to_ascii_lowercase()` starts with any cue from `CUES`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "is_generation", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A `let x = EXPR?;` before the tail is a presence conjunct of the
+    /// synthesized predicate; a doc stating only the if-guard is refused
+    /// as incomplete, and the full worded conjunction proves.
+    #[test]
+    fn a_question_mark_guard_is_a_presence_conjunct() {
+        let source = "pub fn tail_of(p: &str) -> Option<String> {\n    let rest = p.strip_prefix(\"a\")?;\n    if p.is_empty() {\n        return None;\n    }\n    Some(rest.to_string())\n}\n";
+        let (predicate, _) = super::returned_predicate(source, "tail_of").expect("a predicate");
+        assert_eq!(
+            predicate,
+            "p.strip_prefix(\"a\").is_some() && !(p.is_empty())",
+            "{predicate}"
+        );
+        let doc = "Returns the value when `p.strip_prefix(\"a\")` is present; `p` is not empty. Otherwise `None`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "tail_of", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let partial = "Returns the value when `p` is not empty. Otherwise `None`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "tail_of", "t", None),
             super::Verdict::Satisfied
         ));
     }

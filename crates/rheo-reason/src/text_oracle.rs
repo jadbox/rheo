@@ -68,7 +68,7 @@ fn slot(kind: OracleKind) -> &'static OnceLock<&'static (dyn DifferentialOracle 
 
 /// Install one language's oracle once. A second install is a no-op and returns
 /// false; the first installed oracle for that language wins.
-/// Returns `true` when `slot(kind).set(oracle).is_ok()`.
+/// Returns `true` when `slot(kind).set(oracle)` is ok.
 pub fn install(
     kind: OracleKind,
     oracle: &'static (dyn DifferentialOracle + Send + Sync),

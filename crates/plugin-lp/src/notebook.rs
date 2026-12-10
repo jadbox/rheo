@@ -337,7 +337,7 @@ impl NotebookAnswer {
 
 /// Parse a feasibility or preference prompt. `None` means the sentence is not
 /// this shape; the caller must fall through, not guess.
-/// Returns the value when `!(!optimal && !feasibility) && !(tasks.is_empty()) && !(!optimal)`, or `None` otherwise.
+/// Returns the value when `resource_quantities(prompt).is_some() && task_quantities(prompt, &resources, optimal).is_some() && !(!optimal && !feasibility) && !(tasks.is_empty()) && !(!optimal)`, or `None` otherwise.
 pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
     if lower.contains("what if")

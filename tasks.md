@@ -300,6 +300,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *?-guard / is_ok / cue-conjunction organs 2026-12-10:* pre-loop `EXPR?`
+  lets are presence conjuncts in Option synthesis; `is ok`/`is err` presence
+  suffixes; cue clauses conjoin one-to-one (and "any cue from" excluded from
+  membership atoms). Converts `install`, `is_generation`, plus
+  `cluster_arms`/`parse_attribution_question` unblocked. Six incomplete docs
+  repaired to full predicates; `notation`'s bogus line (same-name private fn)
+  removed. Measured: **judged 24 -> 26**, **independent 50 -> 54**.
   *Option-guard synthesis widening 2026-12-10:* `Some(` containment (loop
   assignment counts) lets guarded `Option` bodies synthesize their presence
   conjunction; converts `region_view` echo -> condition. Boundaries named:

@@ -56,7 +56,6 @@ impl Space {
     }
 
     /// `2d6`, `1d6 + 1d8`, `1 coin`, or a mixed description.
-    /// Returns the value when `!(right.is_empty() || !right.chars().all(|ch| ch.is_ascii_digit()))`, or `None` otherwise.
     pub fn notation(&self) -> String {
         if self.all(Kind::Die) && self.trials.iter().all(|t| t.sides == self.trials[0].sides) {
             return format!("{}d{}", self.len(), self.trials[0].sides);

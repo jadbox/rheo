@@ -766,7 +766,7 @@ const PROPERTY_CUES: &[&str] = &[
 /// so a per-question table is not needed. Falsifier: a phrase that introduces
 /// a claim rather than a source (`according to the report, the basis is
 /// empty.`), which is not an interrogative and is not answered here.
-/// Returns the value when `!(!determiner || !noun)`, or `None` otherwise.
+/// Returns the value when `lower.strip_prefix("according to ").is_some() && rest.find(',').is_some() && !(!determiner || !noun)`, or `None` otherwise.
 pub fn source_adjunct(question: &str) -> Option<String> {
     const NOUNS: [&str; 7] = [
         "text", "source", "document", "passage", "book", "author", "reading",

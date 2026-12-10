@@ -135,7 +135,7 @@ pub fn recognizes(prompt: &str) -> bool {
 
 /// Whether a form-shaped request asks for generation instead of retrieval
 /// (`write a poem in the style of Rumi`). rheo refuses; it does not imitate.
-/// Returns `true` when `CUES.iter().any(|cue| lower.starts_with(cue)) && GENERATION.iter().any(|cue| lower.contains(cue))`.
+/// Returns `true` when `prompt.trim().to_ascii_lowercase()` starts with any cue from `CUES`; `prompt.trim().to_ascii_lowercase()` contains any cue from `GENERATION`.
 pub fn is_generation(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
     CUES.iter().any(|cue| lower.starts_with(cue))
