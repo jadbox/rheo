@@ -198,6 +198,30 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --test auxiliary_witness",
         "trap",
     ),
+    (
+        "b01",
+        "crates/rheo-read/src/closure.rs",
+        "PREPOSITIONS.contains(&token)",
+        "DETERMINERS.contains(&token)",
+        "cargo test -q -p rheo-read --test preposition_witness",
+        "trap",
+    ),
+    (
+        "b02",
+        "crates/rheo-read/src/closure.rs",
+        "INTERROGATIVES.contains(&token)",
+        "PRONOUNS.contains(&token)",
+        "cargo test -q -p rheo-read --test interrogative_witness",
+        "trap",
+    ),
+    (
+        "b03",
+        "crates/rheo-read/src/state.rs",
+        "state == TERMINAL",
+        "state != TERMINAL",
+        "cargo test -q -p rheo-read --test terminal_witness",
+        "repair",
+    ),
 
 ]
 

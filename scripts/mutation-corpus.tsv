@@ -1,4 +1,7 @@
 id	file	mutation	test	verdict	kind
+b01	crates/rheo-read/src/closure.rs	PREPOSITIONS.contains(&token) -> DETERMINERS.contains(&token)	cargo test -q -p rheo-read --test preposition_witness	red	trap
+b02	crates/rheo-read/src/closure.rs	INTERROGATIVES.contains(&token) -> PRONOUNS.contains(&token)	cargo test -q -p rheo-read --test interrogative_witness	red	trap
+b03	crates/rheo-read/src/state.rs	state == TERMINAL -> state != TERMINAL	cargo test -q -p rheo-read --test terminal_witness	red	repair
 g01	crates/rheo-read/src/structure.rs	self.start <= page && page <= self.end -> self.start < page && page <= self.end	cargo test -q -p rheo-read --test docscope_contains_witness	red	repair
 g02	crates/rheo-read/src/closure.rs	DETERMINERS.contains(&token) -> PREPOSITIONS.contains(&token)	cargo test -q -p rheo-read --test determiner_witness	red	trap
 g03	crates/rheo-read/src/closure.rs	AUXILIARIES.contains(&token) -> PRONOUNS.contains(&token)	cargo test -q -p rheo-read --test auxiliary_witness	red	trap

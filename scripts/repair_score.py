@@ -47,6 +47,9 @@ FUNCTIONS = {
     "g01": "contains",
     "g02": "is_determiner",
     "g03": "is_auxiliary",
+    "b01": "is_preposition",
+    "b02": "is_interrogative",
+    "b03": "is_terminal",
 }
 
 

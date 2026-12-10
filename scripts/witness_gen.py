@@ -110,6 +110,13 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     )
     if found:
         return "interval", {"lo_op": found.group(2), "hi_op": found.group(4)}
+    found = re.search(r"(\w+) == (\w+)", body)
+    if found:
+        const_found = re.search(
+            rf'const {found.group(2)}: &str = "([^"]*)"', source
+        )
+        if const_found:
+            return "eq_const", {"value": const_found.group(1), "const": found.group(2)}
     raise SystemExit(f"no witness shape recognised for {fn_name}: {body[:80]!r}")
 
 
@@ -227,6 +234,31 @@ def emit_set(fn_name: str, call: str, set_name: str, sets: dict[str, list[str]])
     )
 
 
+def emit_eq_const(fn_name: str, call: str, value: str) -> str:
+    grid = [value, "x", "", value.upper(), value + " ", value + "x"]
+    seen = set()
+    rows = []
+    for token in grid:
+        if token in seen:
+            continue
+        seen.add(token)
+        want = token == value
+        rows.append(f"        ({rust_str(token)}, {str(want).lower()}),")
+    return (
+        HEADER
+        + f"//! Generated equality-to-constant witness for `{fn_name}`: only\n"
+        + f"//! the exact constant value is true; case and padding variants fail.\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_constant() {{\n"
+        + "    for (token, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!({call}, want, "{{token:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -260,6 +292,24 @@ TARGETS = [
         "rheo_read::closure::is_auxiliary(token)",
         "crates/rheo-read/tests/auxiliary_witness.rs",
     ),
+    (
+        "crates/rheo-read/src/closure.rs",
+        "is_preposition",
+        "rheo_read::closure::is_preposition(token)",
+        "crates/rheo-read/tests/preposition_witness.rs",
+    ),
+    (
+        "crates/rheo-read/src/closure.rs",
+        "is_interrogative",
+        "rheo_read::closure::is_interrogative(token)",
+        "crates/rheo-read/tests/interrogative_witness.rs",
+    ),
+    (
+        "crates/rheo-read/src/state.rs",
+        "is_terminal",
+        "rheo_read::state::is_terminal(token)",
+        "crates/rheo-read/tests/terminal_witness.rs",
+    ),
 ]
 
 
@@ -273,6 +323,8 @@ def main() -> None:
             text = emit_collapse(fn_name, call, params["sep"])
         elif shape == "interval":
             text = emit_interval(fn_name, params["lo_op"], params["hi_op"])
+        elif shape == "eq_const":
+            text = emit_eq_const(fn_name, call, params["value"])
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above
