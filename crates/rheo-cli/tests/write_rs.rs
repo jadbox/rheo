@@ -37,7 +37,10 @@ fn fixture(tag: &str) -> PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("write-rs-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-write")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("probe-write"),
+            ),
             ("src/lib.rs", LIB),
         ],
     )
@@ -190,7 +193,7 @@ fn a_new_rust_file_is_written_and_verified_against_the_crate() {
     let lib = dir.join("src/lib.rs");
     let before = fs::read_to_string(&lib).unwrap();
     let prompt = format!(
-        "add a function named total_negative(items: &[Item]) -> i64 that keeps each item in items when item.cents < 0 and maps each item to item.cents and returns the sum of them to {}",
+        "add a function named total_negative(items: &[i64]) -> i64 that keeps each item in items when item < 0 and maps each item to item * 2 and returns the sum of them to {}",
         dir.join("src/more.rs").display()
     );
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -206,19 +209,16 @@ fn a_new_rust_file_is_written_and_verified_against_the_crate() {
     assert!(output.status.success(), "{stdout:?} {stderr:?}");
     let made = fs::read_to_string(dir.join("src/more.rs")).expect("new file");
     assert!(
-        made.contains("items.iter().filter(|item| item.cents < 0).map(|item| item.cents).sum()"),
+        made.contains(
+            "items.iter().copied().filter(|item| *item < 0).map(|item| item * 2).sum()"
+        ),
         "{made}"
     );
-    // The verification occurs in the crate's root module and puts it back.
-    assert_eq!(fs::read_to_string(&lib).unwrap(), before);
-    // The construct type-checks where it will live: declare the module and
-    // bring the crate's type into its scope, as the user would.
-    let mut declared = before.clone();
-    declared.push_str("\nmod more;\n");
-    fs::write(&lib, declared).unwrap();
-    let more = dir.join("src/more.rs");
-    let text = fs::read_to_string(&more).unwrap();
-    fs::write(&more, format!("use crate::Item;\n{text}")).unwrap();
+    // The CLI wires the new module in, so the file is reachable and the crate
+    // verifies as it will be used.
+    let wired = fs::read_to_string(&lib).unwrap();
+    assert!(wired.contains("pub mod more;"), "{wired}");
+    assert_ne!(wired, before);
     let checked = Command::new(env!("CARGO"))
         .arg("check")
         .current_dir(&dir)
@@ -230,6 +230,34 @@ fn a_new_rust_file_is_written_and_verified_against_the_crate() {
         String::from_utf8_lossy(&checked.stdout),
         String::from_utf8_lossy(&checked.stderr)
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A module that names a crate type without its `use` cannot verify as a
+/// module: the create path refuses and leaves nothing behind. The root-module
+/// spelling is the user's choice (`use crate::Item;` in the new file).
+#[test]
+fn a_new_module_that_needs_a_crate_use_is_refused() {
+    let dir = fixture("newfile-type");
+    let lib = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&lib).unwrap();
+    let prompt = format!(
+        "add a function named total_negative(items: &[Item]) -> i64 that keeps each item in items when item.cents < 0 and maps each item to item.cents and returns the sum of them to {}",
+        dir.join("src/more.rs").display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "must refuse: {stderr}");
+    assert!(stderr.contains("does not compile"), "{stderr}");
+    assert!(!dir.join("src/more.rs").exists(), "the refused file is reverted");
+    assert_eq!(fs::read_to_string(&lib).unwrap(), before);
     let _ = fs::remove_dir_all(&dir);
 }
 
