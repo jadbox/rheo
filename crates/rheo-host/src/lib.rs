@@ -20,6 +20,7 @@ pub mod improve;
 mod plan;
 mod query;
 pub mod reflect;
+pub mod repair;
 mod resources;
 pub mod soft;
 pub mod update;

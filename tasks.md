@@ -212,6 +212,15 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
   the test, never the engine's derived contract. Falsifier: a green test that was already
   green, or a repair with no oracle.
+  *First engine-found repair 2026-12-09:* `rheo_host::repair` (single-token search:
+  comparison/boolean/integer ±1, structural before constants) + `repair_search`. Injecting
+  `word == "pub"` → `!=` in `external_public` makes the whole `identical_pairs` binary red;
+  the search's candidate 1 (`!=->==`) restores it (4 passed). The historical `6b31b9fc` is
+  **refused** (`NoCandidate { tried: 22 }`): the fix adds an API. **The strong-witness
+  finding:** with a single-test filter the search found `==->!=`, green but degenerate (no
+  pair is emitted); the whole binary catches it. The repair oracle must be the whole
+  covering scope, and the corpus must be scored with a differential reference, not one
+  test.
 - [ ] **P12.3 The score.** On the held-out N: repair rate at **0 regressions**, false-repair
   rate (mutant-killed), refusal correctness on the traps (oracle, frozen, planned deletion,
   no test). Baseline: `cargo fix` and the tests alone. Falsifier: a demo scored on authored
