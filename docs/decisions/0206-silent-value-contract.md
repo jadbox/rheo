@@ -382,10 +382,15 @@ a guess; a wrong pair is an `Unknown`, never a proof.
 `fn is_<noun>` over `SET.contains(&token)` when `SET` is the noun's plural; the
 engagement gate is now source-aware (`has_judgeable_doc_in(doc, text, name)`),
 because the doc alone cannot show the function's name. Five closure predicates
-prove (`is_interrogative`, `is_determiner`, `is_preposition`, `is_auxiliary`,
-`is_pronoun`), the report rises **128 -> 132**, and `prose_condition` falls
-6 -> 2 (the remaining two are `is_function_word`'s disjunction and
-`complex.rs`). Refusals tested: a different doc noun, a set not derived from the
+prove in the report (`is_interrogative`, `is_determiner`, `is_preposition`,
+`is_auxiliary`, `is_pronoun`), the report rises **128 -> 132**, and
+`prose_condition` falls 6 -> 2 (the remaining two are `is_function_word`'s
+disjunction and `complex.rs`). **Ledger correction (part-77):** the five closure
+rows were already `judged` by the drift path; the law moved the *contract
+report*'s classification, not the ledger. Its only ledger effect is the new
+public helper `has_judgeable_doc_in`, which is **silent** (rows 1,315 -> 1,316,
+silent 1,170 -> 1,171). The law is a report-level proof and a better worded doc,
+not a new judgment. Refusals tested: a different doc noun, a set not derived from the
 noun (`STOPWORDS`), and a name/set mismatch. The pack tests' fixture is renamed
 `mentions_pronoun` so the pack law still has a non-local witness.
 
