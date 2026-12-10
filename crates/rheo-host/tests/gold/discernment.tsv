@@ -19,3 +19,4 @@ contradicted	new_unchecked_ideal	/home/jdunlap/github/clifford/crates/clifford/s
 contradicted	new_unchecked_proper	/home/jdunlap/github/clifford/crates/clifford/src/wrappers.rs	violated	safety	0	0	wrappers.rs:899 doc vs :905 body	-	contradicted
 contradicted	new_unchecked_spacelike	/home/jdunlap/github/clifford/crates/clifford/src/wrappers.rs	violated	safety	0	0	wrappers.rs:1049 doc vs :1055 body	-	contradicted
 contradicted	new_unchecked_null	/home/jdunlap/github/clifford/crates/clifford/src/wrappers.rs	violated	safety	0	0	wrappers.rs:1197 doc vs :1203 body	-	contradicted
+suboptimal	run_bot_provenance_counts	/home/jdunlap/github/jadbox/implicate_order/dzog3d/crates/dzog-play/src/demo3d/mod.rs	proved	condition	1	1	mod.rs:4959 two filtered counts; fused helper proven in worktree	provenance_totals	suboptimal

@@ -251,10 +251,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
   corpus rates over 25 red faults: **exact 14, refused 11, false-repair 0**. The discernment
-  corpus is **14 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
-  (`suboptimal`), a `violated` guard (`contradicted`), and all seven **live** clifford safety
+  corpus is **15 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
+  (`suboptimal`), a `violated` guard (`contradicted`), all seven **live** clifford safety
   findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:
-  contradicted 4/269).
+  contradicted 4/269), and the **live suboptimal** dzog3d `run_bot` provenance counts
+  (mod.rs:4959, still two-pass in main; fused helper proven in the authorized worktree).
   Zero false repairs is corpus-scoped, not general.
   *Production feature fold 2026-12-09 (authorized worktree):* dzog3d `run_bot` provenance
   counts extracted to `provenance_totals` with naming test, law emission spliced (2 passes
@@ -266,7 +267,7 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
   feature-level essential-operation cut. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
-- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09).** Pinned Rust Reference sections through `rheo-read --compact --json`: expressions **70 admitted / 1 entailed / 69 roots / UDR 0.0 / checked**, invariance sound, one two-citation receipt (`c_81 -> c_82`, `sentence-conclusion`, :267); boolean **19 / 0 / UDR 0.0**, sound. The mechanism is exact at UDR = 0; coverage is small because a reference states definitions once. Corpus-scale compression stays the authored closed taxonomy (41.9%, UDR 0). Next: a closed spec with stated chains at scale (the Koragraph page yields 1 chain; a real API hierarchy is the target corpus).
+- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09, two scales).** Pinned Rust Reference: expressions **70 / 1 / 69 roots / UDR 0.0 / checked** with receipt `c_81 -> c_82` (:267); boolean **19 / 0**, sound. Authored closed taxonomy (claim-combined): **265 admitted / 111 entailed / 154 roots / UDR 0.0 / checked, 111 removed**, sound, receipts quoting both premises (dog/mammal/animal). Real fetched page (Koragraph type hierarchies): **75 / 1 / UDR 0.0 / checked**, receipt `A dog is a mammal.` + `a mammal is an animal` -> `a dog is an animal too.` The mechanism is exact at UDR = 0 at both scales; coverage follows how much closure the spec states. Next: a real API hierarchy stating its chains at scale.
 
 ## Next, in order (2026-12-09)
 
