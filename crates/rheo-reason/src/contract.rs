@@ -4950,6 +4950,7 @@ impl FileFacts {
 /// only on an exact match of condition and both values; every other outcome
 /// is `None`, so this law can never invent a finding. Measured on glam's
 /// 270-row nonboolean gold: the 15 `step` rows satisfy, the rest refuse.
+/// Returns `true` when `select_doc(doc)` is present.
 pub fn has_select_return(doc: &str) -> bool {
     select_doc(doc).is_some()
 }
@@ -5139,6 +5140,7 @@ fn select_return(doc: &str, source: &str, name: &str) -> Option<Verdict> {
 /// `is_finite` guard, the `(value, true)` tail — are checked; with the lemma,
 /// `flag = false` iff the doc's condition holds. Measured on glam's 270-row
 /// nonboolean gold: the 19 `try_inverse` rows satisfy, nothing else does.
+/// Returns `true` when `delegated_doc(doc)` is present.
 pub fn has_delegated_flag_return(doc: &str) -> bool {
     delegated_doc(doc).is_some()
 }
@@ -6262,6 +6264,7 @@ fn worded_comparison(condition: &str) -> Option<String> {
 /// Does the doc carry a return cue at all? A doc with none states nothing
 /// about the returned value, so a derived contract adds a new claim rather
 /// than repairing an existing one.
+/// Returns `true` when `return_cue_rest(doc)` is present.
 pub fn has_return_cue(doc: &str) -> bool {
     return_cue_rest(doc).is_some()
 }

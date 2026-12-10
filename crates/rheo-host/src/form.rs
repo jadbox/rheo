@@ -129,6 +129,7 @@ pub fn request(prompt: &str) -> Option<Request> {
 
 /// Whether a request asks to retrieve a form. The cue is grammatical; the
 /// source, not a list in rheo, decides whether the form is attested.
+/// Returns `true` when `request(prompt)` is present.
 pub fn recognizes(prompt: &str) -> bool {
     request(prompt).is_some()
 }
