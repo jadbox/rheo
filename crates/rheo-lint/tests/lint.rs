@@ -210,5 +210,7 @@ fn ts_route_repair_writes_a_vitest_witness() {
         "{witness}"
     );
     assert!(witness.contains("import app from './index'"), "{witness}");
+    assert!(witness.contains("toBe(404)"), "{witness}");
+    assert!(witness.contains("toBe(500)"), "{witness}");
     let _ = std::fs::remove_dir_all(&dir);
 }

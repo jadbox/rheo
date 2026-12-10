@@ -390,6 +390,55 @@ The project's own suite is the gate; the generated tests run beside it. The
 status assertion accepts a legitimate 5xx (`/error` and `/type-error` are
 intentional), so the witness proves reachability, not non-stub behavior.
 
+## Ninth stage: status promises and the real Rust crate
+
+The TypeScript witness now infers the handler's promise:
+
+- an explicit status (`404`, `500`, `302`, `401`, `201`) is asserted exactly;
+- a normal handler asserts `2xx`/`3xx`;
+- `501`/`not implemented`/`TODO` is a **stub**: the witness asserts `2xx`, so a
+  stub fails;
+- a `fetch(` effect is **stubbed** (`globalThis.fetch`), so the witness does not
+  touch the network;
+- `/auth/*` inherits the auth middleware's `401`.
+
+On the real Hono app this found a behavioral defect: the app's `onError`
+returned `500` for every error, so the basic-auth route answered `500` where its
+witness expected `401`. The witness was red; the repair preserves the
+`HTTPException` response:
+
+```ts
+if (err instanceof HTTPException) return err.getResponse()
+```
+
+Red→green: `GET /auth/*` 500 → 401; `npm test` **16 passed / 2 files**. A
+temporary `/stub` returning `501` failed as designed:
+
+```
+FAIL src/route_witness.test.ts > GET /stub
+AssertionError: expected 501 to be less than 400
+```
+
+The method is now part of the request (`POST`, `PUT`, `DELETE`), and a mounted
+root (`app.route('/book', book)` + `book.get('/')`) resolves to `/book`, not
+`/book/`.
+
+### The real Rust crate
+
+A clean worktree of the real `rheo-cli` crate at HEAD:
+
+```
+--rust-cli          hidden-command: clarify, doctor, update
+--rust-cli --repair repaired ... documented hidden commands
+                    ratchet: crates/rheo-cli/tests/surface.rs
+cargo test --test surface
+                    test result: ok. 1 passed
+```
+
+The covering surface test is the gate. The crate's full suite still has **2
+pre-existing `write_gate` failures** unrelated to this repair; they are named,
+not hidden.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

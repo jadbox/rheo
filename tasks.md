@@ -324,6 +324,16 @@ red→green repairs; chi Go 13 router witnesses; rheo Rust 3 hidden → 0; Hono 
 Boundary: the TS witness asserts a defined status (`<600`), so it proves reachability, not non-stub
 behavior.
 
+**Status promises and the real Rust crate (`part-104`).** The TS route witness infers the handler
+promise: exact `404`/`500`/`302`/`401`/`201`, `2xx` for normal routes, `501`/`TODO` as a **stub**
+that fails the witness, `fetch(` as an **external effect** stubbed via `globalThis.fetch`, and
+`/auth/*` as `401`. On the real Hono app the witness was red (`GET /auth/*` expected 401, got 500);
+the app's `onError` swallowed `HTTPException`; preserving it made the test green and `npm test`
+**16 passed / 2 files**. A temporary `/stub` 501 failed (`expected 501 to be less than 400`). POST
+methods and mounted roots (`/book`, not `/book/`) are now correct. A clean `rheo-cli` worktree at
+HEAD: **3 hidden commands** → help + test ratchet, `cargo test --test surface` **1 passed**. The
+crate's full suite has 2 pre-existing `write_gate` failures, named.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

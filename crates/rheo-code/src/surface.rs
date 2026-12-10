@@ -317,6 +317,11 @@ pub struct TsRoute {
     pub prefix: String,
     pub app: String,
     pub stem: String,
+    /// The status the handler promises: an exact code, or `2xx`.
+    pub expectation: String,
+    /// The handler performs an external effect (`fetch`), so a witness must
+    /// stub it.
+    pub external: bool,
     pub cite: String,
 }
 
@@ -355,6 +360,15 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
         .and_then(|stem| stem.to_str())
         .unwrap_or("index")
         .to_string();
+    let auth_re =
+        Regex::new(r#"\.use\(\s*['"]([^'"]+)['"]\s*,\s*(?:basicAuth|bearerAuth|apiKeyAuth)"#)
+            .expect("ts auth regex");
+    let auth_prefixes: Vec<String> = auth_re
+        .captures_iter(source)
+        .map(|captures| captures[1].trim_end_matches('*').to_string())
+        .collect();
+    let status_re =
+        Regex::new(r"(?:status\s*\(\s*|status\s*:\s*|,\s*)([1-5]\d\d)\b").expect("ts status regex");
     let mut out = Vec::new();
     for captures in route_re.captures_iter(source) {
         let receiver = captures[1].to_string();
@@ -368,16 +382,78 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
         let leaf = captures[3].to_string();
         let prefix = mounts.get(&receiver).cloned().unwrap_or_default();
         let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+        let full = format!("{prefix}{leaf}").replace("//", "/");
+        // The handler window is its line, or the brace-matched block when the
+        // route line opens a closure. A fixed-width window would read the next
+        // route's status and mislabel this one.
+        let line_end = source[at..]
+            .find('\n')
+            .map(|offset| at + offset)
+            .unwrap_or(source.len());
+        let line = &source[at..line_end];
+        let window = if line.trim_end().ends_with('{') {
+            match source[..line_end].rfind('{') {
+                Some(open) => match rheo_reason::code_source::matching_brace(source, open) {
+                    Some(close) => &source[at..close + 1],
+                    None => line,
+                },
+                None => line,
+            }
+        } else {
+            line
+        };
+        let external = window.contains("fetch(");
+        let auth = auth_prefixes
+            .iter()
+            .any(|auth| full.starts_with(auth.as_str()));
+        let expectation = if auth {
+            "401".to_string()
+        } else if window.contains("redirect(") {
+            "302".to_string()
+        } else if window.contains("notFound(") {
+            "404".to_string()
+        } else if window.contains("throw ")
+            || window.contains("return '")
+            || window.contains("=> '")
+        {
+            "500".to_string()
+        } else if window.contains("Not Implemented")
+            || window.contains("not implemented")
+            || window.contains("TODO")
+            || Regex::new(r"\b501\b")
+                .ok()
+                .is_some_and(|re| re.is_match(window))
+        {
+            "stub".to_string()
+        } else if let Some(captures) = status_re.captures(window) {
+            captures[1].to_string()
+        } else {
+            "2xx".to_string()
+        };
         out.push(TsRoute {
             method,
             path: leaf,
             prefix,
             app: app.clone(),
             stem: stem.clone(),
+            expectation,
+            external,
             cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
         });
     }
     out
+}
+
+impl TsRoute {
+    /// The full request path. A mounted root (`app.route('/book', book)` with
+    /// `book.get('/')`) is `/book`, not `/book/`.
+    pub fn full_path(&self) -> String {
+        if self.path == "/" && !self.prefix.is_empty() {
+            self.prefix.clone()
+        } else {
+            format!("{}{}", self.prefix, self.path).replace("//", "/")
+        }
+    }
 }
 
 /// A TypeScript route is witnessed when a test names its path. The path is the
@@ -386,7 +462,7 @@ pub fn unwitnessed_ts_routes(routes: &[TsRoute], tests: &[String]) -> Vec<TsRout
     routes
         .iter()
         .filter(|route| {
-            let full = format!("{}{}", route.prefix, route.path).replace("//", "/");
+            let full = route.full_path();
             !tests.iter().any(|test| test.contains(&full))
         })
         .cloned()
@@ -933,6 +1009,20 @@ func (rs todosResource) Routes() chi.Router {
             "func TestList(t *testing.T) { var rs todosResource; rs.List(nil, nil) }".to_string(),
         ];
         assert_eq!(unwitnessed_routes(&routes, &tests).len(), 2);
+    }
+
+    #[test]
+    fn a_stub_route_is_not_a_status_promise() {
+        let source = r#"
+const app = new Hono()
+app.get('/stub', (c) => c.text('not implemented', 501))
+app.get('/missing', (c) => c.text('no', 404))
+export default app
+"#;
+        let routes = ts_routes("index.ts", source);
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0].expectation, "stub");
+        assert_eq!(routes[1].expectation, "404");
     }
 
     #[test]
