@@ -173,6 +173,17 @@ def disjunct_elements(disjunct: str, source: str, source_path, depth: int):
 
 def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tuple[str, dict]:
     body = extract_body(source, fn_name)
+    # Every recognised shape is a single expression. A multi-statement body
+    # (a `let` or a `;` before the end) is refused by name rather than
+    # classified by whichever comparison happens to occur inside it —
+    # measured on a fresh repo: `step`/`write_frame` each contained one
+    # field comparison deep in a long body and were misclassified.
+    cleaned = re.sub(r"const \w+: &\[&str\] = &\[.*?\];", "", body, flags=re.DOTALL)
+    statements = cleaned.strip().rstrip(";")
+    if re.search(r"\blet\s", statements) or ";" in statements:
+        raise SystemExit(
+            f"no witness shape recognised for {fn_name}: multi-statement body"
+        )
     found = re.fullmatch(r"(\w+)\.contains\(&\w+\)", body.strip())
     if found:
         sets = parse_all_sets(source)

@@ -289,6 +289,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   **zero** proofs beyond the pack docs (independent stays 8, refused back to 1) — the
   current guides state no further provable claims for silent rows. Discernment 22/22,
   fault corpus unchanged at 0 false repairs.
+  *Blind trial on dzoglang2d 2026-12-09:* frozen classifier over 199 pub fns initially
+  misclassified 2 multi-statement methods; hardened to single-expression bodies — re-probe
+  accepts **0**, all refused by name, zero false witnesses. Its partition (dzog-core) flags
+  1 contradicted row (`carve_cleavage_fissure`); inspection shows the body guard matches the
+  doc (`energy >= 1.8` at :50 vs cited :14) — a suspected checker extraction false positive,
+  **not** encoded in discernment. Guide discovery misses lowercase `readme.md` there.
   *Guide-misfit receipts 2026-12-09:* `telos::retired_dependency_misfits` — guide requirement
   lines vs code retirement lines, two citations, precision-gated (seeded positive + three
   negatives in unit tests). Live: dzog3d **1 misfit** (README.md:170 colmap vs
