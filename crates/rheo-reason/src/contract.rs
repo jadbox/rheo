@@ -849,7 +849,10 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             if trimmed == "return None;" {
                 saw_none = true;
             }
-            if trimmed.starts_with("Some(") {
+            // A `Some(...)` construction anywhere before the tail counts:
+            // a loop may assign `best = Some(region)` rather than return
+            // the tail directly.
+            if trimmed.contains("Some(") {
                 saw_some = true;
             }
             if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
@@ -6128,6 +6131,26 @@ mod tests {
         let wrong_value = "Returns `true` when `self.lookup(kind)` is present and its class is `RenderClass::Event`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_value, source, "is_state", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// An `Option` body whose guards return `None` and whose tail
+    /// constructs `Some` (even via a loop assignment) reads as the
+    /// conjunction of the negated guards: worded presence conjuncts
+    /// prove, a missing conjunct refuses.
+    #[test]
+    fn an_option_guarded_body_reads_as_its_presence_conjunction() {
+        let source = "pub fn region_view(text: &str, question: &str) -> Option<String> {\n    let lines = parse(text);\n    if lines.is_empty() {\n        return None;\n    }\n    let keywords = question_keywords(question);\n    if keywords.is_empty() {\n        return None;\n    }\n    let mut best: Option<String> = None;\n    for region in regions(&lines) {\n        if title_matches(region, &keywords) {\n            best = Some(region.to_string());\n        }\n    }\n    let region = best?;\n    Some(format!(\"region: {region}\"))\n}\n";
+        let doc = "Returns the value when `lines` is not empty; `keywords` is not empty. Otherwise `None`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "region_view", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "region_view"));
+        let partial = "Returns the value when `lines` is not empty. Otherwise `None`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "region_view", "t", None),
             super::Verdict::Satisfied
         ));
     }

@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Option-guard synthesis widening 2026-12-10:* `Some(` containment (loop
+  assignment counts) lets guarded `Option` bodies synthesize their presence
+  conjunction; converts `region_view` echo -> condition. Boundaries named:
+  `source_adjunct` (`?` + derived-bool lets), cross-file delegations
+  (single-file checker). Measured: **independent 49 -> 50**, judged 24,
+  contradicted 0, proven steady 123.
   *Match-on-call + is_some_and-field organs 2026-12-10:* `matches!(CALL, PATTERN)`
   proves "`CALL` is `PATTERN`" (let arguments stated by RHS); `CALL.is_some_and`
   field presence/equality proves "`CALL` is present and its `FIELD` …".

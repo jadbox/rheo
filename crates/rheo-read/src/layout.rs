@@ -166,7 +166,7 @@ fn word_matches(line: &str, term: &str) -> bool {
 
 /// The last region whose title matches a content word in the question.
 /// The title match is exact per token, never a body substring.
-/// Returns the value when `!(lines.is_empty()) && !(keywords.is_empty())`, or `None` otherwise.
+/// Returns the value when `lines` is not empty; `keywords` is not empty. Otherwise `None`.
 pub fn region_view(text: &str, question: &str, source: &str) -> Option<String> {
     let lines = parse(text);
     if lines.is_empty() {
