@@ -34,7 +34,7 @@ pub fn is_pronoun(token: &str) -> bool {
 }
 
 /// Everything the grammar may skip when it looks for a verb or a kind.
-/// Returns `true` when `is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)`.
+/// Returns `true` when the token is an interrogative or a determiner or a preposition or an auxiliary.
 pub fn is_function_word(token: &str) -> bool {
     is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)
 }

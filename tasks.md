@@ -300,6 +300,9 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
   plugin-lsp partition gains `typescript_server_available` as independent. The remaining
   echo population (echo_probe list) converts the same way, each measured before/after.
+  *Disjunctive pack proof 2026-12-09:* `bound_disjunction_proof` — every disjunct set
+  must be bound and named in the doc (partial naming refuses). `is_function_word`
+  converts echo -> independent (closure.rs:36 -> :38); rheo-read independent 9 -> 10.
   *Guide-paragraph wiring 2026-12-09:* `report_with_pack_and_guide` — a guide sentence
   naming the function with a bound term stands as its doc **only if it proves** (checked
   before adoption, cited `guide:<line>`); CLI passes joined guide texts at both report

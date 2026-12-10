@@ -3779,6 +3779,104 @@ fn bound_membership_proof(
     })
 }
 
+/// A disjunctive pack proof: the body is `p1(token) || p2(token) || …`
+/// where every disjunct resolves (directly or one call deep) to a set
+/// membership over the same member, and the doc names a bound prose term
+/// for **every** disjunct set. A missing term refuses — partial
+/// disjunctions are not the contract.
+fn bound_disjunction_proof(
+    doc: &str,
+    source: &str,
+    name: &str,
+    pack: &crate::domain_pack::DomainPack,
+) -> bool {
+    let Some((body_text, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    let Some(memberships) = body_disjunct_memberships(source, &body_text) else {
+        return false;
+    };
+    let member = memberships[0]
+        .1
+        .trim_start_matches('&')
+        .trim_start_matches("mut ")
+        .trim();
+    if member.is_empty()
+        || memberships.iter().any(|(_, other)| {
+            other.trim_start_matches('&').trim_start_matches("mut ").trim() != member
+        })
+    {
+        return false;
+    }
+    let words = |text: &str| {
+        text.to_lowercase()
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-'))
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let doc_words = words(doc);
+    if !doc_words.iter().any(|word| word.starts_with("return")) {
+        return false;
+    }
+    if !doc_words.iter().any(|word| word.eq_ignore_ascii_case(member)) {
+        return false;
+    }
+    let doc_phrase = doc_words.join(" ");
+    memberships.iter().all(|(set, _)| {
+        pack.bindings().iter().any(|(prose, symbol)| {
+            symbol.eq_ignore_ascii_case(set) && {
+                let phrase = words(prose).join(" ");
+                !phrase.is_empty() && doc_phrase.contains(&phrase)
+            }
+        })
+    })
+}
+
+/// The memberships a disjunctive body admits: each `||` disjunct is either
+/// a direct membership or one call to a predicate whose body is (possibly
+/// itself a disjunction of) memberships over the same member.
+fn body_disjunct_memberships(
+    source: &str,
+    body_text: &str,
+) -> Option<Vec<(String, String)>> {
+    fn resolve(
+        source: &str,
+        part: &str,
+        depth: usize,
+    ) -> Option<Vec<(String, String)>> {
+        let part = part.trim();
+        if let Some(membership) = body_condition_facts(part).membership {
+            return Some(vec![membership]);
+        }
+        if depth > 1 {
+            return None;
+        }
+        let callee = part.split('(').next()?.trim().rsplit("::").next()?;
+        if callee.is_empty() || callee.contains(|ch: char| !(ch.is_alphanumeric() || ch == '_')) {
+            return None;
+        }
+        let (callee_body, _) = body_return_predicate(source, callee)?;
+        if let Some(membership) = body_condition_facts(&callee_body).membership {
+            return Some(vec![membership]);
+        }
+        let mut out = Vec::new();
+        for sub in callee_body.split("||") {
+            out.extend(resolve(source, sub, depth + 1)?);
+        }
+        (!out.is_empty()).then_some(out)
+    }
+    let parts: Vec<&str> = body_text.split("||").collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend(resolve(source, part, 0)?);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// `check_in_file` with an optional domain pack. The pack is consulted only
 /// where every existing path refuses, so a pack can convert a refusal into a
 /// proof but never mask a finding.
@@ -3794,7 +3892,12 @@ pub fn check_in_file_with_pack(
         return verdict;
     }
     match pack {
-        Some(pack) if bound_membership_proof(doc, source, name, pack) => Verdict::Satisfied,
+        Some(pack)
+            if bound_membership_proof(doc, source, name, pack)
+                || bound_disjunction_proof(doc, source, name, pack) =>
+        {
+            Verdict::Satisfied
+        }
         _ => verdict,
     }
 }
@@ -4809,6 +4912,58 @@ mod tests {
         let wrong = "Returns `true` when `text` contains \" and returns the first \".";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong, source, "is_scan_clause", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A disjunctive pack proof: every disjunct set must be bound and named
+    /// in the doc; dropping one term refuses the whole conjunction of sets.
+    #[test]
+    fn a_bound_disjunction_proves_only_when_every_term_is_named() {
+        let source = "static INTERROGATIVES: &[&str] = &[\"who\"];\nstatic DETERMINERS: &[&str] = &[\"the\"];\nstatic PREPOSITIONS: &[&str] = &[\"by\"];\nstatic AUXILIARIES: &[&str] = &[\"am\"];\npub fn is_interrogative(token: &str) -> bool { INTERROGATIVES.contains(&token) }\npub fn is_determiner(token: &str) -> bool { DETERMINERS.contains(&token) }\npub fn is_preposition(token: &str) -> bool { PREPOSITIONS.contains(&token) }\npub fn is_auxiliary(token: &str) -> bool { AUXILIARIES.contains(&token) }\npub fn is_function_word(token: &str) -> bool { is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token) }\n";
+        let bindings = [
+            crate::domain_pack::Binding {
+                prose: "interrogative".to_string(),
+                symbol: "INTERROGATIVES".to_string(),
+                span: "test:1".to_string(),
+            },
+            crate::domain_pack::Binding {
+                prose: "determiner".to_string(),
+                symbol: "DETERMINERS".to_string(),
+                span: "test:1".to_string(),
+            },
+            crate::domain_pack::Binding {
+                prose: "preposition".to_string(),
+                symbol: "PREPOSITIONS".to_string(),
+                span: "test:1".to_string(),
+            },
+            crate::domain_pack::Binding {
+                prose: "auxiliary".to_string(),
+                symbol: "AUXILIARIES".to_string(),
+                span: "test:1".to_string(),
+            },
+        ];
+        let pack = crate::domain_pack::DomainPack::compile_parts(
+            "test",
+            &crate::domain_pack::PackParts {
+                bindings: &bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the pack compiles");
+        let doc = "Returns `true` when the token is an interrogative or a determiner or a preposition or an auxiliary.";
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(doc, source, "is_function_word", "t", Some(&pack)),
+                super::Verdict::Satisfied
+            ),
+            "{:?}",
+            super::check_in_file_with_pack(doc, source, "is_function_word", "t", Some(&pack))
+        );
+        assert!(!super::is_echo(doc, source, "is_function_word"));
+        let partial = "Returns `true` when the token is an interrogative or a determiner.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "is_function_word", "t", Some(&pack)),
             super::Verdict::Satisfied
         ));
     }
