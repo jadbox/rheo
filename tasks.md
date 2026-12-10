@@ -46,9 +46,9 @@ product; the trigger for reopening is a user-named product.
 per public function, 1,311 unique rows, 0 duplicates):
 
 ```
-judged         56   decided contract (non-echo) ∧ exact caller ∧ test
+judged         57   decided contract (non-echo) ∧ exact caller ∧ test
 independent    19   proved non-echo, missing a caller or a test
-echo           49   proved by restating the body
+echo           48   proved by restating the body
 contradicted    0   two-citation findings (8 true doc defects repaired en route)
 refused        12   a contract the engine will not read
 silent      1,175   no checkable contract
@@ -56,8 +56,8 @@ silent      1,175   no checkable contract
 total       1,311
 ```
 
-Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **58 red
-faults → 29 repaired-exact / 29 refused / 0 false repairs** (all three gates re-run 2026-12-10; the
+Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **59 red
+faults → 29 repaired-exact / 30 refused / 0 false repairs** (all three gates re-run 2026-12-10; the
 last fourteen are the P11.6 witnesses, so every new test is auditable, and one of them exposed a
 **false repair** that the strengthened witness now kills).
 The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolute path
