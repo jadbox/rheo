@@ -2047,6 +2047,7 @@ fn cue_clause_matches(
     if spans.len() != 2 || collapse_space(&spans[1]) != collapse_space(list) {
         return false;
     }
+    let recv = strip_outer_parens(recv);
     collapse_space(&spans[0]) == collapse_space(recv)
         || let_rhs_in(source, name, recv)
             .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs))
@@ -2391,7 +2392,7 @@ fn literal_disjunction_shape(body: &str) -> Option<(String, &'static str, Vec<St
         out
     }
     let parts = split_disjuncts(body.trim());
-    if parts.len() < 2 {
+    if parts.is_empty() {
         return None;
     }
     let mut receiver: Option<String> = None;
@@ -2433,21 +2434,242 @@ fn literal_disjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> 
     let Some((recv, phrase, literals)) = literal_disjunction_shape(body) else {
         return false;
     };
-    if !rest.contains(phrase) || !rest.contains(" or ") {
+    if !rest.contains(phrase) || (literals.len() > 1 && !rest.contains(" or ")) {
         return false;
     }
     let spans = fenced_spans(rest);
     if spans.len() != literals.len() + 1 {
         return false;
     }
-    let recv_ok = collapse_space(&spans[0]) == collapse_space(&recv)
-        || let_rhs_in(source, name, &recv)
+    let recv = strip_outer_parens(&recv);
+    let recv_ok = collapse_space(&spans[0]) == collapse_space(recv)
+        || let_rhs_in(source, name, recv)
             .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs));
     recv_ok
         && spans[1..]
             .iter()
             .zip(literals.iter())
             .all(|(span, lit)| collapse_space(span) == collapse_space(lit))
+}
+
+/// Replace whole-identifier occurrences of `from` outside string literals.
+fn substitute_outside_strings(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut current = String::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            if current == from {
+                out.push_str(to);
+            } else {
+                out.push_str(&current);
+            }
+            current.clear();
+            in_string = true;
+            out.push(ch);
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            current.push(ch);
+        } else {
+            if current == from {
+                out.push_str(to);
+            } else {
+                out.push_str(&current);
+            }
+            current.clear();
+            out.push(ch);
+        }
+    }
+    if current == from {
+        out.push_str(to);
+    } else {
+        out.push_str(&current);
+    }
+    out
+}
+
+/// Expand simple `let` bindings of `name`'s body into the tail expression:
+/// bindings in source order (multi-line RHS captured to the terminating
+/// `;`), each RHS first expanded by earlier bindings, then substituted
+/// parenthesized into the following text. String literals are never
+/// rewritten.
+fn expand_simple_lets(source: &str, name: &str, tail: &str) -> String {
+    let Some(at) = definition_offset(source, name) else {
+        return tail.to_string();
+    };
+    let Some(open) = source[at..].find('{').map(|off| at + off) else {
+        return tail.to_string();
+    };
+    let Some(close) = matching_brace_ignoring_comments(source, open) else {
+        return tail.to_string();
+    };
+    let slice = &source[open..close];
+    // Collect (name, rhs) for simple lets: line-start declarations,
+    // multi-line RHS captured to the terminating `;`.
+    let mut bindings: Vec<(String, String)> = Vec::new();
+    let mut line_starts: Vec<usize> = vec![0];
+    for (at, ch) in slice.char_indices() {
+        if ch == '\n' {
+            line_starts.push(at + 1);
+        }
+    }
+    for start in line_starts {
+        let line = &slice[start..];
+        let trimmed = line.trim_start();
+        let Some(rest) = trimmed.strip_prefix("let ") else {
+            continue;
+        };
+        let Some(eq) = rest.find('=') else {
+            continue;
+        };
+        // The `=` must be the assignment: a `let` line whose first `=`
+        // is inside a pattern/string is not a simple binding (the name
+        // validation below refuses it).
+        let raw_name = rest[..eq].trim().trim_start_matches("mut ").trim();
+        if raw_name.is_empty()
+            || raw_name.starts_with(|ch: char| ch.is_ascii_digit())
+            || !raw_name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            continue;
+        }
+        let eq_at = start + (line.len() - trimmed.len()) + 4 + eq;
+        // Capture to `;` at depth 0, skipping string literals.
+        let mut depth = 0i32;
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut end = None;
+        for (off, ch) in slice[eq_at + 1..].char_indices() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => in_string = true,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                ';' if depth == 0 => {
+                    end = Some(eq_at + 1 + off);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else { continue };
+        let rhs = slice[eq_at + 1..end].trim();
+        if !rhs.is_empty() && !rhs.contains(" else ") {
+            // Fold the RHS to one line: whitespace runs outside strings
+            // collapse, and vanish next to `.`/`(`/`)` (continuation lines
+            // join tight, as the body's own line-joining reads them).
+            let mut folded = String::with_capacity(rhs.len());
+            let mut in_string = false;
+            let mut escaped = false;
+            let mut chars = rhs.chars().peekable();
+            while let Some(ch) = chars.next() {
+                if in_string {
+                    folded.push(ch);
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                if ch == '"' {
+                    in_string = true;
+                    folded.push(ch);
+                    continue;
+                }
+                if ch.is_whitespace() {
+                    while chars.peek().is_some_and(|next| next.is_whitespace()) {
+                        chars.next();
+                    }
+                    let prev = folded.chars().last();
+                    let next = chars.peek().copied();
+                    let tight = prev.is_some_and(|p| p == '.' || p == '(')
+                        || next.is_some_and(|n| n == '.' || n == ')');
+                    if !tight && prev.is_some() {
+                        folded.push(' ');
+                    }
+                    continue;
+                }
+                folded.push(ch);
+            }
+            let rhs = folded;
+            let mut expanded_rhs = rhs.to_string();
+            for (prev_name, prev_rhs) in &bindings {
+                expanded_rhs =
+                    substitute_outside_strings(&expanded_rhs, prev_name, &format!("({prev_rhs})"));
+            }
+            bindings.push((raw_name.to_string(), expanded_rhs));
+        }
+    }
+    let mut expanded = tail.to_string();
+    for (binding, rhs) in &bindings {
+        expanded = substitute_outside_strings(&expanded, binding, &format!("({rhs})"));
+    }
+    expanded
+}
+
+/// A conjunction whose conjuncts are lets-expanded shapes: expand the
+/// tail's simple lets, split conjuncts, and match every doc clause
+/// one-to-one (literal disjunction, cue list, or single membership).
+fn let_expanded_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let expanded = expand_simple_lets(source, name, body);
+    if expanded == body {
+        return false;
+    }
+    let conjuncts = split_conjuncts(&expanded);
+    if conjuncts.len() < 2 {
+        return false;
+    }
+    let clauses: Vec<&str> = rest.split(';').collect();
+    if clauses.len() != conjuncts.len() {
+        return false;
+    }
+    let matches_conjunct = |clause: &str, conjunct: &str| {
+        let conjunct = strip_outer_parens(conjunct);
+        literal_disjunction_doc(clause, conjunct, source, name)
+            || cue_list_doc(clause, conjunct, source, name)
+            || membership_doc(clause, conjunct, source, name)
+    };
+    let mut used = vec![false; clauses.len()];
+    for conjunct in &conjuncts {
+        let mut matched = false;
+        for (index, clause) in clauses.iter().enumerate() {
+            if !used[index] && matches_conjunct(clause, conjunct) {
+                used[index] = true;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
+    true
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
@@ -2531,6 +2753,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && literal_disjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A let-expanded conjunction doc: simple lets substituted into the
+    // tail, each conjunct matched clause-by-clause. Exact spans.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && let_expanded_conjunction_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -4751,6 +4981,39 @@ pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
     if clauses.len() < 2 {
         return None;
     }
+    // A clause carrying a top-level `or` is a disjunction, not an atom:
+    // the disjunction organs own it, so the conjunction law abstains
+    // rather than comparing garbage atoms.
+    let has_top_or = |clause: &str| {
+        let bytes = clause.as_bytes();
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut at = 0usize;
+        while at < bytes.len() {
+            let ch = bytes[at] as char;
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_string = false;
+                }
+            } else if ch == '"' {
+                in_string = true;
+            } else if clause[at..].starts_with(" or ")
+                && !clause[..at].trim_end().ends_with("than")
+            {
+                // `than or equal` is the comparison phrase, not a disjunction.
+                return true;
+            }
+            at += 1;
+        }
+        false
+    };
+    if clauses.iter().any(|clause| has_top_or(clause)) {
+        return None;
+    }
     let mut doc_atoms = Vec::new();
     for clause in clauses {
         doc_atoms.push(normalize_atom(&atom_canonical(clause)?));
@@ -6609,6 +6872,41 @@ mod tests {
         let half = "Returns `true` when `A` contains `x`.";
         assert!(!matches!(
             super::check_in_file_with_pack(half, source, "either", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// Simple lets expanded into the tail: a conjunction of derived-bool
+    /// lets proves clause-by-clause in substituted form; dropping a
+    /// conjunct or swapping a literal refuses.
+    #[test]
+    fn a_let_expanded_conjunction_proves_clause_by_clause() {
+        let source = "pub fn is_counting(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    let words = lower.contains(\"word\") || lower.contains(\"token\");\n    let ranked = lower.contains(\"most common\") || lower.contains(\"frequency\");\n    words && ranked\n}\n";
+        let doc = "Returns `true` when `request.to_lowercase()` contains `\"word\"` or `\"token\"`; `request.to_lowercase()` contains `\"most common\"` or `\"frequency\"`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_counting", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_counting"));
+        let partial = "Returns `true` when `request.to_lowercase()` contains `\"word\"` or `\"token\"`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "is_counting", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let swapped = "Returns `true` when `request.to_lowercase()` contains `\"word\"` or `\"token\"`; `request.to_lowercase()` contains `\"most common\"` or `\"rarest\"`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(swapped, source, "is_counting", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    #[test]
+    fn a_let_expanded_conjunction_with_cue_and_single_contains() {
+        let source = "pub fn is_word_count(request: &str) -> bool {\n    let lower = request\n        .to_lowercase()\n        .replace(\"command line\", \"cli\")\n        .replace(\"command-line\", \"cli\");\n    let unit = lower.contains(\"word\") || lower.contains(\"token\");\n    let counting = lower.contains(\"count\");\n    let stream = [\"file\", \"stdin\"].iter().any(|cue| lower.contains(cue));\n    unit && counting && stream\n}\n";
+        let chain = "request.to_lowercase().replace(\"command line\", \"cli\").replace(\"command-line\", \"cli\")";
+        let doc = format!("Returns `true` when `{chain}` contains `\"word\"` or `\"token\"`; `{chain}` contains `\"count\"`; `{chain}` contains any cue from `[\"file\", \"stdin\"]`.");
+        assert!(matches!(
+            super::check_in_file_with_pack(&doc, source, "is_word_count", "t", None),
             super::Verdict::Satisfied
         ));
     }

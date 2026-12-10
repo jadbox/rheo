@@ -131,7 +131,7 @@ pub fn assemble_task_list(request: &str) -> Result<GeneratedProgram, String> {
 }
 
 /// Whether the request asks for a word-frequency report over a stream.
-/// Returns `true` when `words && ranked`.
+/// Returns `true` when `request.to_lowercase()` contains `"word"` or `"token"`; `request.to_lowercase()` contains `"most common"` or `"frequency"` or `"counts each"` or `"count how many times"`.
 pub fn is_counting(request: &str) -> bool {
     let lower = request.to_lowercase();
     let words = lower.contains("word") || lower.contains("token");
@@ -146,7 +146,7 @@ pub fn is_counting(request: &str) -> bool {
 /// word, the action is counting, and the source is a stream. The shape decides,
 /// not the wording — "counts words in files" and "a CLI that counts tokens" are
 /// the same request.
-/// Returns `true` when `unit && counting && stream`.
+/// Returns `true` when `request.to_lowercase().replace("command line", "cli").replace("command-line", "cli")` contains `"word"` or `"token"`; `request.to_lowercase().replace("command line", "cli").replace("command-line", "cli")` contains `"count"`; `request.to_lowercase().replace("command line", "cli").replace("command-line", "cli")` contains any cue from `["file", "stdin", "input", "stream", "cli"]`.
 pub fn is_word_count(request: &str) -> bool {
     let lower = request
         .to_lowercase()

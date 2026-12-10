@@ -10459,7 +10459,7 @@ pub fn ident(text: &str) -> String {
 
 /// A relation that carries an object (`report temperature`) needs an explicit
 /// encoding when the body is a guard.
-/// Returns `true` when `relation.split_whitespace().count() > 1`.
+/// Returns `true` when `relation.split_whitespace().count()` is greater than 1.
 pub fn bridge_relation(relation: &str) -> bool {
     relation.split_whitespace().count() > 1
 }

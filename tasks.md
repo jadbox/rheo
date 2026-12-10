@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Derived-bool let-elimination 2026-12-10:* simple lets expand into the tail
+  (span-captured, string-safe, parenthesized); conjuncts match doc clauses via
+  literal-disjunction/cue/membership shapes. Converts `is_counting`,
+  `is_word_count`; `bridge_relation` doc-only on the comparison organ.
+  Measured: **judged 32 -> 33**, **independent 62 -> 65**, contradicted 0
+  (one caught regression on "than or equal" fixed by its unit test).
   *Membership disjunction completeness 2026-12-10:* every `||` membership
   disjunct must be stated (condition organ and exact-span path alike);
   unit-tested refusals. Measured: **zero partition rows change** (judged 32,
