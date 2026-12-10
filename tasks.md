@@ -421,6 +421,15 @@ seeded `max_by_key` mutant fails it (left `use std::os::linux::fs`, right `use s
 `rheo-cli` crate suite still has the pre-existing `write_gate` failures; the covering bin scope is
 the gate.
 
+**The filesystem witness; the stale-lookup corpus (`part-114`).** A TypeScript route with a literal
+filesystem effect is now **witnessed** with a temp cwd and a fixture file (not refused): the
+`/files` route reads `x`, the witness writes `"fixture"`, and restores the cwd. The `/db` route
+remains a named refusal. The effects fixture generates the fs witness (2 witnesses, exit 1 for the
+db). The stale-lookup search found none: `cli/cli` 19 `Lookup` sites, literal family **12 healthy /
+0 outliers**, `Lookup(flagName)` a variable gap; `lazygit`, `soft-serve`, `gotify`, `miniflux`,
+`lazydocker` no flag `Lookup`. Open: a real Go stale lookup and a real filesystem/database route
+(the fs law is fixture-proven).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

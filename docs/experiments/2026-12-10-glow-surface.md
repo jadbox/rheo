@@ -741,6 +741,38 @@ This is a behavior-level rewrite with a live covering test, not a doc repair.
 The full `rheo-cli` crate suite still has the pre-existing `write_gate` failures;
 the covering bin scope is the gate.
 
+## Nineteenth stage: the filesystem witness, and the stale-lookup corpus
+
+**A filesystem effect is now witnessed, not refused.** When a TypeScript route
+reads or writes a literal path, the witness creates a temp working directory,
+writes a fixture file, runs the route, and restores the cwd:
+
+```ts
+const old = process.cwd()
+const dir = mkdtempSync(join(tmpdir(), 'rheo-witness-'))
+process.chdir(dir)
+writeFileSync("x", "fixture")
+try {
+  const res = await app.request('http://localhost/files')
+  expect(res.status).toBeGreaterThanOrEqual(200)
+  expect(res.status).toBeLessThan(400)
+} finally { process.chdir(old) }
+```
+
+On the effects fixture the `/files` route is now a **witness**; the `/db`
+route remains a **named refusal** (a database needs a project-specific
+fixture); the `/clock` route uses fake timers. Exit 1 is the database refusal.
+
+**The stale-lookup search found none.** `cli/cli` 19 `Lookup` sites: the literal
+family is 12 healthy / 0 outliers; its `Lookup(flagName)` calls are variables
+(a named gap). `lazygit`, `soft-serve`, `gotify`, `miniflux`, `lazydocker` have
+no flag `Lookup`. The real stale lookup remains `glow`'s `debug`, already
+repaired.
+
+**Still open:** a real Go CLI with a stale flag lookup and a green suite, and a
+real project with a filesystem/database route (the filesystem witness is
+demonstrated on the fixture; the Hono basic app has no file route).
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

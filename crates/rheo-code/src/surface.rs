@@ -492,8 +492,11 @@ pub struct TsRoute {
     /// A clock effect the witness freezes with fake timers.
     pub clock: bool,
     /// An effect with no generic stub (`filesystem`, `database`): the witness
-    /// is refused, not faked.
+    /// is refused, not faked. A filesystem effect with a literal path is
+    /// witnessed with a temp working directory instead.
     pub refuse: Option<String>,
+    /// The literal paths a filesystem effect reads or writes.
+    pub fs_paths: Vec<String>,
     pub cite: String,
 }
 
@@ -594,6 +597,18 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
         } else {
             None
         };
+        let fs_paths = if refuse.as_deref() == Some("filesystem") {
+            Regex::new(r#"(?:readFileSync|writeFileSync|readFile|writeFile|existsSync)\(\s*['"]([^'"]+)['"]"#)
+                .ok()
+                .map(|re| {
+                    re.captures_iter(window)
+                        .map(|captures| captures[1].to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let fetch = window.contains("fetch(");
         let clock = window.contains("Date.now(")
             || window.contains("new Date(")
@@ -635,6 +650,7 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             fetch,
             clock,
             refuse,
+            fs_paths,
             cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
         });
     }
