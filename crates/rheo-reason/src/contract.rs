@@ -738,7 +738,7 @@ pub fn has_judgeable_return_predicate(doc: &str) -> bool {
         // satisfies it or the check refuses. Measured on the rustdoc gold:
         // this engages the `Returns true if any elements are NaN` family.
         let facts = doc_condition_facts(&rest);
-        !facts.methods.is_empty() || facts.compare.is_some()
+        !facts.methods.is_empty() || facts.compare.is_some() || facts.presence.is_some()
     })
 }
 
@@ -1058,10 +1058,13 @@ pub struct ConditionFacts {
     pub membership: Option<(String, String)>,
 }
 
-/// An absent value, named by the doc or by the body's code.
+/// The value's presence: an absent value (`None`/`empty`/`nothing`) or a
+/// present one (`Some`, \"not empty\"). Polarity is part of the fact: a
+/// negated emptiness is presence, not absence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {
     Absent,
+    Present,
 }
 
 fn condition_identifier(token: &str) -> String {
@@ -1157,10 +1160,32 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             })
     };
     let compare = word_compare.or(symbolic_compare);
-    let presence = words
+    // Polarity-aware presence: "not empty" is presence, plain "empty" is
+    // absence. Words are punctuation-trimmed first ("empty." at a sentence
+    // end is still the word `empty`).
+    let clean: Vec<String> = words
         .iter()
-        .any(|word| *word == "none" || *word == "nothing" || *word == "empty")
-        .then_some(Presence::Absent);
+        .map(|word| {
+            word.trim_matches(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-'))
+                .to_string()
+        })
+        .collect();
+    let negated_empty = clean
+        .windows(2)
+        .any(|pair| pair[0] == "not" && pair[1] == "empty")
+        || clean
+            .iter()
+            .any(|word| matches!(word.as_str(), "nonempty" | "non-empty" | "notempty"));
+    let presence = if negated_empty {
+        Some(Presence::Present)
+    } else if clean
+        .iter()
+        .any(|word| matches!(word.as_str(), "none" | "nothing" | "empty"))
+    {
+        Some(Presence::Absent)
+    } else {
+        None
+    };
     ConditionFacts {
         quantifier,
         methods,
@@ -1271,6 +1296,21 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
     }
     if expr.contains("None") || expr.contains("is_none()") || expr.contains("is_empty()") {
         presence = Some(Presence::Absent);
+    }
+    // Polarity: a negated emptiness/none test is presence, a negated
+    // presence test is absence. Single-atom bodies only — a compound body
+    // has no single presence fact.
+    let trimmed = expr.trim();
+    let negated_single = trimmed.starts_with('!')
+        && !trimmed.starts_with("!=")
+        && !trimmed[1..].contains("&&")
+        && !trimmed[1..].contains("||");
+    if negated_single && (trimmed.contains("is_empty()") || trimmed.contains("is_none()")) {
+        presence = Some(Presence::Present);
+    } else if negated_single && trimmed.contains("is_some()") {
+        presence = Some(Presence::Absent);
+    } else if presence.is_none() && expr.contains(".is_some()") {
+        presence = Some(Presence::Present);
     }
     ConditionFacts {
         quantifier,
@@ -4765,12 +4805,40 @@ mod tests {
         );
     }
 
+    /// Polarity-aware presence: \"not empty\" proves a negated `is_empty`
+    /// body and refuses the plain polarity, and vice versa. Without the
+    /// polarity the two docs are indistinguishable to the fact reader.
+    #[test]
+    fn a_negated_emptiness_is_present_not_absent() {
+        let negated =
+            "pub fn is_searchable(rec: &Rec) -> bool {\n    !rec.embedding.is_empty()\n}\n";
+        let positive =
+            "pub fn is_searchable(rec: &Rec) -> bool {\n    rec.embedding.is_empty()\n}\n";
+        let not_empty = "Returns `true` when the embedding is not empty.";
+        let empty = "Returns `true` when the embedding is empty.";
+        assert!(matches!(
+            super::check_in_file_with_pack(not_empty, negated, "is_searchable", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!matches!(
+            super::check_in_file_with_pack(empty, negated, "is_searchable", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!matches!(
+            super::check_in_file_with_pack(not_empty, positive, "is_searchable", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(matches!(
+            super::check_in_file_with_pack(empty, positive, "is_searchable", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     /// Differential witness (mutation n01): the cue reader itself, on the
     /// clause shapes the doc path strips. The end-to-end test above passes
     /// through a second path, so it cannot see a broken `when` strip.
     #[test]
-    fn presence_cue_reads_a_present_when_clause() {
-        assert_eq!(super::presence_cue(" when is present."), Some(true));
+    fn presence_cue_reads_a_present_when_clause() {        assert_eq!(super::presence_cue(" when is present."), Some(true));
         assert_eq!(super::presence_cue(" when is absent."), Some(false));
         assert_eq!(super::presence_cue(" is present."), Some(true));
         assert_eq!(super::presence_cue(" is missing."), Some(false));

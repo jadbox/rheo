@@ -285,6 +285,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   *Echo batch 2 2026-12-09:* `arrow_expression` echo -> independent via semicolon
   conjunction doc (rheo-ts partition row, two citations); `is_searchable` probed and
   reverted (negated emptiness needs polarity-aware presence — named boundary).
+  *Polarity-aware presence 2026-12-09:* `Presence::{Absent,Present}` with negation
+  handling in both fact extractors; `is_searchable` ("not empty" vs `!is_empty()`)
+  converts echo -> condition proof, and `same_source` path normalization joins its
+  partition row (independent, two citations). Both polarities unit-tested.
   *Presence conversions 2026-12-09:* three echo/silent docs rewritten to worded presence
   (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
   plugin-lsp partition gains `typescript_server_available` as independent. The remaining

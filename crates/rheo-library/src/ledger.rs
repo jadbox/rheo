@@ -77,7 +77,7 @@ pub struct LedgerRecord {
 
 impl LedgerRecord {
     /// A document that was seen but cannot be text-embedded (e.g. a PDF).
-    /// Returns `true` when `!self.embedding.is_empty()`.
+    /// Returns `true` when the embedding is not empty.
     pub fn is_searchable(&self) -> bool {
         !self.embedding.is_empty()
     }

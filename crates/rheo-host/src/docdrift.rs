@@ -3045,11 +3045,22 @@ fn same_source(cite: &str, file: &str) -> bool {
         // suffix matches every path, which would join one row to many nodes.
         return false;
     }
+    // The two sides spell the same path differently (`./crates/x.rs` from
+    // the crawl, `/abs/crates/x.rs` from the locator): normalize `.` segments
+    // before comparing, or the join silently misses.
+    fn norm(path: &str) -> String {
+        let mut out = path.to_string();
+        while let Some(rest) = out.strip_prefix("./") {
+            out = rest.to_string();
+        }
+        out.replace("/./", "/")
+    }
     let path = cite.split(" (").next().unwrap_or(cite);
     let path = match path.rfind(':') {
         Some(at) if path[at + 1..].chars().all(|ch| ch.is_ascii_digit()) => &path[..at],
         _ => path,
     };
+    let (path, file) = (norm(path), norm(file));
     path == file
         || path.ends_with(&format!("/{file}"))
         || file.ends_with(&format!("/{path}"))
