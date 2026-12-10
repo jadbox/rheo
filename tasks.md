@@ -79,8 +79,10 @@ spellings; the join fix publishes one node per operation.
 `plain_description` **1,195**, `nonboolean_return` **12**, `prose_condition` **2**. The partition's
 1,191 silent rows are almost all docs that state a *job* ("Parse a feasibility prompt", "Returns
 the merged source") rather than a proposition about a boolean return; 1,066 contain no return word
-at all. The next lever is a value-contract or description→effect law, refused for now in
-`docs/decisions/0206-silent-value-contract.md` with its falsifier. A report must also be run by a
+at all. The description→effect law is **measured and refused**: of 219 effect-worded plain
+docs, 38 have a direct effect, 189 delegate to a call, and **0 are refutable leaves**; a
+class-only proof would bless "writes the report" from a body that writes something else, so
+the law waits on an interprocedural effect summary (`docs/decisions/0206-silent-value-contract.md`). A report must also be run by a
 binary built from the tree it reads and never while a source file is being edited: a stale binary
 read the worded `entry_point` doc as `refused` (`part-61`), and a scan overlapping an edit read
 three `contract.rs` rows as `silent` (`part-60`).

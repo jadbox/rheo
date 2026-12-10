@@ -438,6 +438,30 @@ the 20 sentences are deleted. Falsifier: a `bool` function with a boolean
 sentence must still prove, and a non-boolean return must never prove a
 boolean sentence.
 
+## The effect law is refused by measurement
+
+The largest silent cause is a doc that states a job or an effect
+(`plain_description` **1,195**). A description→effect law was the candidate
+next lever. Measured over all 1,195 on `./crates` (2026-12-10), classifying
+the doc's effect verb against the body's **direct** effects:
+
+| class | docs | direct effect in body | delegated to a call | refutable leaf |
+|---|---|---|---|---|
+| write | 76 | 18 | 58 | 0 |
+| read | 136 | 9 | 127 | 0 |
+| render | 15 | 11 | 4 | 0 |
+
+**0 refutable leaves.** Every doc whose body has no direct effect makes a
+call, and the callee may carry the effect; 13 bodies did not parse at all.
+So a class-level law would be a **prover only** (≈38 rows), never a finding —
+and it would be unsound: "Writes the report" is proved by a body that writes
+*something*, including a different file. The doc's object is not checked.
+The law is refused until an **interprocedural effect summary** attributes the
+target through the callee chain; a class-only proof risks the same false-proof
+class as the boolean docs. Reopening trigger: an effect summary with a target,
+measured on the 58 write/127 read delegated docs, with 0 false proofs on a
+held-out sample.
+
 ## The value sentence writer: 22 undocumented value bodies, proved before written
 
 Measured on `./crates` (2026-12-10): **26** production functions have a body whose
