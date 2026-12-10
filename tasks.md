@@ -285,6 +285,9 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   *Echo batch 2 2026-12-09:* `arrow_expression` echo -> independent via semicolon
   conjunction doc (rheo-ts partition row, two citations); `is_searchable` probed and
   reverted (negated emptiness needs polarity-aware presence — named boundary).
+  *Dotted-bound conjunctions 2026-12-09:* sentence cut no longer splits inside
+  `self.start`; non-numeric dotted bounds canonicalize. `DocScope::contains` converts
+  (silent -> independent, rheo-read independent 8 -> 9), contradicted back to 0, lib 699 green.
   *Polarity-aware presence 2026-12-09:* `Presence::{Absent,Present}` with negation
   handling in both fact extractors; `is_searchable` ("not empty" vs `!is_empty()`)
   converts echo -> condition proof, and `same_source` path normalization joins its

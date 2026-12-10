@@ -23,6 +23,8 @@ impl DocScope {
         format!("{}_{}", self.level, self.number)
     }
 
+    /// Returns `true` when `self.start` is less than or equal to `page`;
+    /// `page` is less than or equal to `self.end`.
     pub fn contains(&self, page: usize) -> bool {
         self.start <= page && page <= self.end
     }

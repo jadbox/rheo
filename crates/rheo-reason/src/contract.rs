@@ -3540,8 +3540,14 @@ fn atom_canonical(text: &str) -> Option<String> {
             "is not equal to" => "!=",
             _ => return None,
         };
-        let bound = words[words.len() - 1].trim_matches('`');
-        if !bound.chars().any(|ch| ch.is_ascii_digit()) {
+        let bound = words[words.len() - 1].trim_matches('`').trim_end_matches('.');
+        // A bound is a number or a plain (possibly dotted) identifier.
+        let bound_ok = bound.chars().any(|ch| ch.is_ascii_digit())
+            || (!bound.is_empty()
+                && bound
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.'));
+        if !bound_ok {
             return None;
         }
         let atom = format!("{lhs} {op} {bound}");
@@ -3573,9 +3579,14 @@ fn normalize_atom(atom: &str) -> String {
 /// conjunct is not the same contract.
 /// Returns the value when !(clauses.len() is less than 2), or `None` otherwise.
 pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
-    // The condition sentence ends at its first period; `Otherwise …` is the
-    // value's alternative, not an atom.
-    let rest = rest.split('.').next().unwrap_or(rest);
+    // The condition sentence ends at its first sentence period; `Otherwise …`
+    // is the value's alternative, not an atom. A period inside an identifier
+    // (`self.start`) is not a sentence end — cut at period+space, or trim
+    // the final period.
+    let rest = match rest.find(". ") {
+        Some(at) => &rest[..at],
+        None => rest.trim_end_matches('.').trim_end(),
+    };
     let clauses: Vec<&str> = rest.split(';').collect();
     if clauses.len() < 2 {
         return None;
@@ -4896,6 +4907,28 @@ mod tests {
     #[test]
     #[test]
     #[test]
+    /// Dotted field bounds are identifiers, not sentence ends: the
+    /// conjunction reader must not cut `self.start` at its dot, and a
+    /// non-numeric bound still canonicalizes exactly.
+    #[test]
+    fn a_worded_interval_with_dotted_bounds_proves() {
+        let source = "pub fn contains(&self, page: usize) -> bool {\n    self.start <= page && page <= self.end\n}\n";
+        let doc = "Returns `true` when `self.start` is less than or equal to `page`; `page` is less than or equal to `self.end`.";
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(doc, source, "contains", "t", None),
+                super::Verdict::Satisfied
+            ),
+            "{:?}",
+            super::check_in_file_with_pack(doc, source, "contains", "t", None)
+        );
+        let reversed = "Returns `true` when `page` is less than or equal to `self.start`; `page` is less than or equal to `self.end`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(reversed, source, "contains", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn a_worded_conjunction_is_proved_and_a_changed_atom_refuses() {
         let source = "pub fn ready(cache: Option<i32>, tail: &str) -> bool {\n    let ok = cache.is_some() && !tail.is_empty();\n    ok\n}\n";
