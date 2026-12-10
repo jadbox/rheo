@@ -720,6 +720,11 @@ fn report(dir: &Path) -> Result<(), String> {
                     graph.judged_in_context() as f64 * 100.0 / graph.fn_operations() as f64
                 },
             );
+            if std::env::var_os("RHEO_DEBUG_ECHO").is_some() {
+                for echo in graph.echoes(20) {
+                    println!("      echo {echo}");
+                }
+            }
             if std::env::var_os("RHEO_DEBUG_CONTEXT").is_some() {
                 for node in graph.unjudged_proved(12) {
                     println!(

@@ -279,6 +279,22 @@ impl OperationGraph {
             .count()
     }
 
+    /// Proved operations whose doc merely restates the body (`echo`): the
+    /// anti-echo law excludes them from the judged count. A worded contract
+    /// is what makes them judgments.
+    pub fn echoes(&self, limit: usize) -> Vec<String> {
+        self.operations
+            .iter()
+            .filter(|op| {
+                op.contract
+                    .as_ref()
+                    .is_some_and(|contract| contract.verdict == "proved" && contract.law == "echo")
+            })
+            .take(limit)
+            .map(|op| format!("{}::{}", op.file, op.name))
+            .collect()
+    }
+
     /// Proved operations that are not judged: `(file::name, callers,
     /// configuration, exact)`. A diagnostic, not a metric: it names the
     /// context that is missing.
