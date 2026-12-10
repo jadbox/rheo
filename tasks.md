@@ -187,6 +187,16 @@ explicit: `operation_graph` still builds rows from doc blocks, so the other undo
 functions are absent; closing it needs the adapter to expose visibility (a parsed `public` fact),
 not a second text parser.
 
+**Full denominator (`part-91`): every public function is a row.** `operation graph 2,023 operations
+(1,998 fn, 25 module)`; `judged 71 · independent 8 · echo 37 · contradicted 0 · refused 11 · silent
+1,871 · 1,998 rows`. The 675 undocumented public functions are now **silent** rows; judged is
+unchanged and `complex::len` stays judged via the authored surface. The honest rate is **71 / 1,998
+= 3.6% judged, 93.6% silent** — the previous 71/1,323 overstated coverage by not seeing the
+undocumented membrane. The usage census printed **3,244** because the no-doc nodes carried
+**lexical** callers (`edges_exact=false`); `usage_census`/`usage_review` now count **exact** callers
+only (the previously measured 1,625 with the surface node; the lexical fallback is a labelled
+non-witness). This is the membrane law's first honest denominator.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase

@@ -3073,6 +3073,11 @@ pub fn usage_of(line: &str) -> Usage {
 pub fn usage_census(graph: &OperationGraph) -> BTreeMap<&'static str, usize> {
     let mut counts = BTreeMap::new();
     for node in &graph.operations {
+        // A lexical caller is a labelled fallback, not the exact witness; a
+        // name match is invalid (measured: contains/insert collisions).
+        if !node.edges_exact {
+            continue;
+        }
         for caller in &node.callers {
             let key = match usage_of(&caller.detail) {
                 Usage::Condition => "condition",
@@ -3093,6 +3098,9 @@ pub fn usage_census(graph: &OperationGraph) -> BTreeMap<&'static str, usize> {
 pub fn usage_review(graph: &OperationGraph) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for node in &graph.operations {
+        if !node.edges_exact {
+            continue;
+        }
         let Some(contract) = &node.contract else {
             continue;
         };
@@ -4093,6 +4101,7 @@ mod tests {
                     node("let ok = catalog.is_state(kind);", "b.rs:20"),
                     node("catalog.is_state(kind);", "c.rs:30"),
                 ],
+                edges_exact: true,
                 ..Default::default()
             }],
         };
