@@ -101,7 +101,24 @@ Reach on `./crates`: `derived_contract` now reads **87** Result conditions
 (proofs 119, refusals 10, no Result doc exists in the tree), so the ledger stays
 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313.
 
-The `?` class (37 by the first partition) remains the next Result slice.
+**The `?` slice landed, 2026-12-10.** A `let x = EXPR?;` line is an `Err` exit,
+so it contributes `EXPR.is_ok()` (not `is_some()`) to the Ok condition; the
+presence atoms gain `is ok`/`is err` so the writer and the checker share one
+spelling. An `Ok(expr?)` tail is a value, not a condition, and refuses
+(`value_is_not_a_condition`). Falsifier, met:
+
+```
+let n = text.parse::<i32>()?; if limit < 0 { return Err(..) } Ok(..)
+    -> "Returns `Ok` when `text.parse::<i32>()` is ok; it is not the case that limit is less than 0."  proves
+single `?` body        one atom -> the body's own expression -> echo, no write
+Ok(expr?) tail         value_is_not_a_condition
+```
+
+Reach on `./crates`: `derived_contract` reads **151** conditions (was 109;
+`result` 129), the proof-gated writer admits **16**, and the contract report is
+unchanged (proofs 119, refusals 10). The remaining Result/unread classes:
+`not_option_bool_or_result` 610, `loop_body` 202, `body_dump` 93,
+`value_is_not_a_condition` 80, `match_body` 74, `no_readable_guard` 3.
 
 ### Description → effect
 

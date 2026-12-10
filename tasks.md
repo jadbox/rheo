@@ -93,9 +93,14 @@ reader is **landed for the guard-exit class**: `derived_contract` reads **87**
 Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
 proof gate admits **2**, a `?` body refuses (it needs an `is_ok()` law), and a
 one-guard body is an echo (no write). The two-guard fixture wordifies, is
-non-echo, and proves; the contract report is unchanged (proofs 119, refusals 10),
-so the ledger stays 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313. Decision 0206 records
-the landing and the remaining `?` slice.
+non-echo, and proves. The **`?` slice** also lands: `let x = EXPR?;` contributes
+`EXPR.is_ok()` (the `is ok` atom), a single `?` is an echo, and `Ok(expr?)` is
+`value_is_not_a_condition`. Reach: `derived_contract` reads **151** conditions
+(result 129; was 109), the proof-gated writer admits **16**, and the contract
+report is unchanged (proofs 119, refusals 10), so the ledger stays
+61 · 20 · 43 · 0 · 12 · 1,177 · 1,313. The remaining unread classes:
+`not_option_bool_or_result` 610, `loop_body` 202, `body_dump` 93,
+`value_is_not_a_condition` 80, `match_body` 74, `no_readable_guard` 3.
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 

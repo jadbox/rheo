@@ -900,13 +900,6 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     // refuses rather than spell `is_some()` for a Result.
     let option = source[at..open].contains("-> Option<");
     let result = source[at..open].contains("-> Result<");
-    if result
-        && lines[.._tail_at]
-            .iter()
-            .any(|line| line.trim().ends_with('?') || line.trim().ends_with("?;"))
-    {
-        return None;
-    }
     if option || result {
         let mut guards: Vec<String> = Vec::new();
         // `let x = EXPR?;` before the loop is a presence conjunct of its
@@ -928,7 +921,13 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             {
                 let expr = trimmed[eq + 1..].trim().trim_end_matches("?;").trim();
                 if !expr.is_empty() {
-                    question_parts.push((index, format!("{expr}.is_some()")));
+                    // A `?` on a Result exits on `Err`, so the success
+                    // condition is `is_ok()`; an Option keeps `is_some()`.
+                    let presence = if result { "is_ok()" } else { "is_some()" };
+                    question_parts.push((index, format!("{expr}.{presence}")));
+                    if result {
+                        saw_none = true;
+                    }
                 }
             }
             // A `Some(...)` construction anywhere before the tail counts:
@@ -5059,6 +5058,12 @@ pub fn derived_contract_cause(
         if kind == "option" && !guard_form {
             return Err("value_is_not_a_condition");
         }
+        // A Result tail `Ok(expr)` (or `Ok(expr?)`) is the value, not a
+        // condition: a real condition is the negated-guard conjunction or a
+        // `?` presence, never a bare `Ok(…)`.
+        if kind == "result" && condition.trim_start().starts_with("Ok(") {
+            return Err("value_is_not_a_condition");
+        }
         if kind == "option" && !body.contains("return None") {
             return Err("no_guard");
         }
@@ -5192,6 +5197,8 @@ fn atom_words(atom: &str) -> Option<String> {
         ("is_empty()", "is empty", "is not empty"),
         ("is_some()", "is present", "is not present"),
         ("is_none()", "is absent", "is not absent"),
+        ("is_ok()", "is ok", "is not ok"),
+        ("is_err()", "is err", "is not err"),
     ] {
         if let Some(receiver) = core.strip_suffix(method) {
             let receiver = receiver.trim().trim_end_matches('.').trim();
@@ -5379,6 +5386,10 @@ fn atom_canonical(text: &str) -> Option<String> {
         (" is present", "is_some()", false),
         (" is not absent", "is_none()", true),
         (" is absent", "is_none()", false),
+        (" is not ok", "is_ok()", true),
+        (" is ok", "is_ok()", false),
+        (" is not err", "is_err()", true),
+        (" is err", "is_err()", false),
     ] {
         if let Some(receiver) = core.strip_suffix(phrase) {
             let receiver = receiver.trim().trim_matches('`').trim();
@@ -7986,11 +7997,37 @@ mod tests {
         ));
     }
 
+    /// A Result `?` states its Ok condition: `let n = EXPR?;` contributes
+    /// `EXPR.is_ok()`, worded "`EXPR` is ok". A single `?` wordifies to one
+    /// atom, so its sentence is the body's own expression (echo); an
+    /// `Ok(expr?)` tail is not the `let` form and states no condition.
+    #[test]
+    fn a_result_question_states_its_ok_condition() {
+        let source = "pub fn parse(text: &str, limit: i32) -> Result<usize, String> {\n    let n = text.parse::<i32>()?;\n    if limit < 0 {\n        return Err(\"negative\".to_string());\n    }\n    Ok(n as usize)\n}\n";
+        let contract = super::derived_contract(source, "parse").expect("a ? condition");
+        assert_eq!(contract.kind, "result");
+        let sentence = super::derived_sentence(&contract);
+        assert!(sentence.contains("is ok"), "{sentence}");
+        assert!(!super::is_echo(&sentence, source, "parse"));
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(&sentence, source, "parse", "t", None),
+                super::Verdict::Satisfied
+            ),
+            "{sentence}"
+        );
+        let one = "pub fn parse(text: &str) -> Result<usize, String> {\n    let n = text.parse::<i32>()?;\n    Ok(n as usize)\n}\n";
+        let contract = super::derived_contract(one, "parse").expect("one question");
+        let sentence = super::derived_sentence(&contract);
+        assert!(super::is_echo(&sentence, one, "parse"), "{sentence}");
+        let tail = "pub fn parse(text: &str) -> Result<usize, String> {\n    Ok(text.parse::<i32>()? as usize)\n}\n";
+        assert!(super::derived_contract(tail, "parse").is_none());
+    }
+
     /// A Result guard-exit states its Ok condition: two method guards give a
-    /// worded, non-echo sentence the checker proves. A `?` body refuses (the
-    /// condition would be `is_ok()`, not `is_some()`), and a one-guard body
+    /// worded, non-echo sentence the checker proves. A one-guard body
     /// wordifies to the body's own expression, so the writer refuses it as an
-    /// echo.
+    /// echo; the `?` body is its own law (`a_result_question_…`).
     #[test]
     fn a_result_guard_exit_states_its_ok_condition() {
         let source = "pub fn parse(values: &[i32], name: &str) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    if name.is_empty() {\n        return Err(\"no name\".to_string());\n    }\n    Ok(values.len())\n}\n";
@@ -8008,7 +8045,12 @@ mod tests {
             "{sentence}"
         );
         let question = "pub fn parse(values: &[i32]) -> Result<usize, String> {\n    let first = values.first().ok_or(\"empty\".to_string())?;\n    Ok(*first as usize)\n}\n";
-        assert!(super::derived_contract(question, "parse").is_none());
+        let contract = super::derived_contract(question, "parse").expect("the ? condition");
+        assert!(super::is_echo(
+            &super::derived_sentence(&contract),
+            question,
+            "parse"
+        ));
         let one = "pub fn parse(values: &[i32]) -> Result<usize, String> {\n    if values.is_empty() {\n        return Err(\"no values\".to_string());\n    }\n    Ok(values.len())\n}\n";
         let contract = super::derived_contract(one, "parse").expect("one guard");
         let sentence = super::derived_sentence(&contract);
