@@ -3546,55 +3546,239 @@ pub struct DedupeReport {
 /// an identical signature (name excluded) and body. A method on another
 /// `impl` binds a different type and is refused by `identical_pairs`.
 pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
-    let source =
-        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let pairs = rheo_reason::code_source::identical_pairs(&source);
-    if pairs.is_empty() {
+    let dir = crate_dir(file)?;
+    // The library modules only: an example, a test, or a bench is a separate
+    // compilation unit, and a `pub(crate)` body is not visible there.
+    let src = dir.join("src");
+    let files = rust_files_under(if src.is_dir() { &src } else { dir });
+    // One entry per free function: the file, the printed name, the item span,
+    // and the normalized signature (name excluded) with its body.
+    struct Entry {
+        file: PathBuf,
+        name: String,
+        start: usize,
+        end: usize,
+        key: (String, String),
+    }
+    let mut texts: Vec<(PathBuf, String)> = Vec::new();
+    for path in &files {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            texts.push((path.clone(), text));
+        }
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for (path, text) in &texts {
+        for (printed, at) in rheo_reason::code_source::function_entries(text) {
+            let Some(slice) = rheo_reason::code_source::function_slice(text, &printed) else {
+                continue;
+            };
+            if slice.contains("self") {
+                continue;
+            }
+            let Some(open) = slice.find('{') else {
+                continue;
+            };
+            let header = slice[..open]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let header = match header.split_once('(') {
+                Some((before, after)) => {
+                    let mut words: Vec<&str> = before.split(' ').collect();
+                    if let Some(last) = words.last_mut() {
+                        *last = "?";
+                    }
+                    format!("{}({after}", words.join(" "))
+                }
+                None => header,
+            };
+            let body = slice[open..]
+                .trim_end_matches('}')
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if body.is_empty() {
+                continue;
+            }
+            let start = item_start(text, at);
+            entries.push(Entry {
+                file: path.clone(),
+                name: printed,
+                start,
+                end: at + slice.len(),
+                key: (header, body),
+            });
+        }
+    }
+    // Identical copies across files are one operation; a same-file pair is the
+    // same law with one file. A group with one occurrence is not a duplicate.
+    let mut groups: std::collections::BTreeMap<(String, String), Vec<usize>> = Default::default();
+    for (index, entry) in entries.iter().enumerate() {
+        groups.entry(entry.key.clone()).or_default().push(index);
+    }
+    let mut cuts: Vec<(usize, String)> = Vec::new(); // (copy index, kept name)
+    for members in groups.values() {
+        if members.len() < 2 {
+            continue;
+        }
+        // A crate-wide sweep cuts every pair at once; scoping to the file the
+        // caller named keeps the suite gate's failure surface small.
+        if !members
+            .iter()
+            .any(|member| entries[*member].file == file)
+        {
+            continue;
+        }
+        let kept = &entries[members[0]];
+        let cross_file = members
+            .iter()
+            .any(|member| entries[*member].file != kept.file);
+        // A name with any other definition (a different body) cannot be
+        // imported safely: the modules would disagree about what it means.
+        let name_occurrences = entries
+            .iter()
+            .filter(|entry| entry.name == kept.name)
+            .count();
+        if cross_file && name_occurrences > members.len() {
+            continue;
+        }
+        for member in &members[1..] {
+            let copy = &entries[*member];
+            // Across modules only a same-name copy is a pure duplicate: a
+            // rename there can collide with a local name, so it is refused.
+            if cross_file && copy.name != kept.name {
+                continue;
+            }
+            cuts.push((*member, kept.name.clone()));
+        }
+    }
+    if cuts.is_empty() {
         return Ok(None);
     }
-    // The copy's doc comment and attributes belong to it.
-    let mut spans: Vec<(usize, usize, String, String)> = pairs
-        .iter()
-        .map(|pair| {
-            let start = item_start(&source, pair.start);
-            (start, pair.end, pair.copy.clone(), pair.kept.clone())
-        })
-        .collect();
-    spans.sort_by_key(|(start, _, _, _)| *start);
-    let mut spliced = source.clone();
-    for (start, end, _, _) in spans.iter().rev() {
-        let mut end = *end;
-        if spliced[end..].starts_with('\n') {
-            end += 1;
+    // The retained definitions become reachable from every caller module.
+    let mut keepers: std::collections::BTreeSet<usize> = Default::default();
+    for (_, kept) in &cuts {
+        if let Some(index) = entries.iter().position(|entry| &entry.name == kept) {
+            keepers.insert(index);
         }
-        spliced.replace_range(*start..end, "");
     }
-    // The call sites are crate-wide: a caller in another module names the
-    // removed function too, so every file in the crate is renamed.
-    let dir = crate_dir(file)?;
-    let mut texts: Vec<(PathBuf, String)> = Vec::new();
-    for path in rust_files_under(dir) {
-        let Ok(text) = std::fs::read_to_string(&path) else {
+    // Apply: delete the copies, rename their calls crate-wide, make the kept
+    // function `pub(crate)`, and import it where it is now called.
+    let mut next: std::collections::BTreeMap<PathBuf, String> = texts.iter().cloned().collect();
+    let mut by_file: std::collections::BTreeMap<PathBuf, Vec<(usize, usize)>> = Default::default();
+    for (index, _) in &cuts {
+        let entry = &entries[*index];
+        by_file
+            .entry(entry.file.clone())
+            .or_default()
+            .push((entry.start, entry.end));
+    }
+    for (path, mut spans) in by_file {
+        let text = next.get_mut(&path).expect("read above");
+        spans.sort_by_key(|(start, _)| *start);
+        for (start, end) in spans.iter().rev() {
+            let mut end = *end;
+            if text[end..].starts_with('\n') {
+                end += 1;
+            }
+            text.replace_range(*start..end, "");
+        }
+    }
+    for (index, kept) in &cuts {
+        let copy = &entries[*index].name;
+        if copy == kept {
+            continue;
+        }
+        for text in next.values_mut() {
+            *text = text.replace(&format!("{copy}("), &format!("{kept}("));
+        }
+    }
+    for index in &keepers {
+        let entry = &entries[*index];
+        let Some(text) = next.get_mut(&entry.file) else {
             continue;
         };
-        texts.push((path, text));
-    }
-    let mut renamed: Vec<(PathBuf, String)> = Vec::new();
-    for (path, text) in &texts {
-        let mut next = if path == file { spliced.clone() } else { text.clone() };
-        for (_, _, copy, kept) in &spans {
-            if copy != kept {
-                next = next.replace(&format!("{copy}("), &format!("{kept}("));
+        let slice = rheo_reason::code_source::function_slice(text, &entry.name)
+            .unwrap_or_default()
+            .to_string();
+        if !slice.starts_with("pub") && !slice.starts_with("pub(crate)") {
+            if let Some(at) = text.find(&format!("fn {}(", entry.name)) {
+                text.replace_range(at..at, "pub(crate) ");
             }
         }
-        if next != *text {
-            renamed.push((path.clone(), next));
+    }
+    // The module a kept function lives in, from the crate's `src` root.
+    let module_of = |path: &Path| -> Option<String> {
+        let src = dir.join("src");
+        let rel = path.strip_prefix(&src).ok()?;
+        let mut parts: Vec<String> = rel
+            .with_extension("")
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().to_string())
+            .collect();
+        if parts.last().is_some_and(|last| last == "mod") {
+            parts.pop();
+        }
+        (!parts.is_empty()).then(|| format!("crate::{}", parts.join("::")))
+    };
+    // Only a file whose copy was deleted needs the retained name imported. A
+    // caller that never held a copy already resolves its own name.
+    let removed_files: std::collections::BTreeSet<PathBuf> = cuts
+        .iter()
+        .map(|(index, _)| entries[*index].file.clone())
+        .collect();
+    for (index, kept) in &cuts {
+        let entry = &entries[*index];
+        let _ = entry;
+        let Some(keeper) = keepers
+            .iter()
+            .find(|index| entries[**index].name == *kept)
+            .map(|index| &entries[*index])
+        else {
+            continue;
+        };
+        let Some(module) = module_of(&keeper.file) else {
+            continue;
+        };
+        let import = format!("use {module}::{};", keeper.name);
+        for (path, text) in next.iter_mut() {
+            if *path == keeper.file || !removed_files.contains(path) {
+                continue;
+            }
+            if !text.contains(&format!("{}(", keeper.name)) {
+                continue;
+            }
+            if text.contains(&import) {
+                continue;
+            }
+            let lines: Vec<&str> = text.lines().collect();
+            let last_use = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.starts_with("use "))
+                .map(|(at, _)| at)
+                .next_back();
+            let insert_at = last_use.map(|at| at + 1).unwrap_or(0);
+            let mut rebuilt = String::new();
+            for (at, line) in lines.iter().enumerate() {
+                if at == insert_at {
+                    rebuilt.push_str(&import);
+                    rebuilt.push('\n');
+                }
+                rebuilt.push_str(line);
+                rebuilt.push('\n');
+            }
+            if insert_at >= lines.len() {
+                rebuilt.push_str(&import);
+                rebuilt.push('\n');
+            }
+            *text = rebuilt;
         }
     }
-    if renamed.is_empty() {
+    if next.iter().all(|(path, text)| texts.iter().any(|(p, t)| p == path && t == text)) {
         return Ok(None);
     }
-    for (path, text) in &renamed {
+    for (path, text) in &next {
         std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
     }
     let restore = |texts: &[(PathBuf, String)]| {
@@ -3613,15 +3797,12 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
                 .cloned()
                 .collect();
             if !new_failures.is_empty() {
-                restore(&texts);
                 return Err(format!(
                     "dedupe reverted: new failing tests: {}",
                     new_failures.join(", ")
                 ));
             }
-            // Restore the rename, not the baseline: the tests that still fail
-            // are the crate's, not this cut's.
-            for (path, text) in &renamed {
+            for (path, text) in &next {
                 let _ = std::fs::write(path, text);
             }
         }
@@ -3631,8 +3812,11 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
         }
     }
     Ok(Some(DedupeReport {
-        removed: spans.iter().map(|(_, _, copy, _)| copy.clone()).collect(),
-        kept: spans[0].3.clone(),
+        removed: cuts
+            .iter()
+            .map(|(index, _)| entries[*index].name.clone())
+            .collect(),
+        kept: cuts[0].1.clone(),
         backup: None,
     }))
 }
