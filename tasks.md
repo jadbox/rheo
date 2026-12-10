@@ -472,6 +472,25 @@ measured win 0.228 -> 0.088 ms (1k), 3.600 -> 1.442 ms (10k), 58.530 -> 20.956 m
 380/380.** The prose grammar is bounded (latest/oldest/count, one entity/owner); the JS application is manual,
 the law is the engine's.
 
+**The certified argmin on a real body (`part-119`).** The public `sort_by_key` corpus (691 files) has no
+adjacent `.first()` for a canonical pure-field key. `cockpit`'s `find_matching_account_id` has the adjacent
+site with a pure tuple key `(acc.disabled, Reverse(acc.last_used))`; `pure_key` now accepts a tuple of field
+paths optionally wrapped in `Reverse` (unit test; calls/operators still refuse). `rheo ask ... "simplify"`
+proposes the certified rewrite with **proof 1, grid 121, "argmin"**. The covering test (three same-email
+accounts: old enabled, newest enabled, disabled -> newest) passes; `cockpit-core` is **77/77**; a
+`min_by_key` -> `max_by_key` mutant fails (`disabled` vs `newest`); measured 0.023 -> 0.017 ms (1k), 0.186 ->
+0.077 (10k), 2.500 -> 0.788 (100k).
+
+**The held-out test refuses; the missing premises are named (`part-120`).** Two fresh, green clones:
+`etymology-site` (TS; `test:hide-ai`, `tsc` clean) and `glow` (Go; `go test ./...` green). The project report
+reads **0 bodies/operations** in both; the Go CLI surface says **3 documented / 0 implemented**, but the flags
+are real at `main.go:476-477` (a false contradiction). The TS `receipt --assess` reads 117 functions (0 refused)
+but the crawl does not use it. No two-citation defect outside the table; the 30+ TS route gaps are tests. The
+code core is **68.9% lossy** (46,816 -> 14,540 chars), a spec, not a proved cut. The ledger is not coherent on
+Go and the capability does not transfer. Named next laws: (1) feed the assess reader into the project crawl;
+(2) a Go implementation reader for the CLI surface; (3) a proof-carrying code cut law; (4) a docs-claim ↔
+realization contradiction law for a service.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

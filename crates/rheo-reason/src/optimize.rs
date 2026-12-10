@@ -3833,11 +3833,36 @@ fn pure_key(key: &str) -> bool {
     let params_ok = params
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ',' | '(' | ')' | ' '));
-    let body_ok = !body.contains(" as ")
-        && body
+    params_ok && pure_key_body(body)
+}
+
+/// A field path (`a.b.c`) or a tuple of field paths, optionally wrapped in
+/// `Reverse(...)`. A tuple of pure terms is pure; a call of any other function
+/// is not, because the sort evaluates it a different number of times.
+fn pure_key_body(body: &str) -> bool {
+    let body = body.trim();
+    let body = body.strip_prefix('&').unwrap_or(body).trim();
+    if let Some(inner) = body.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        return inner
+            .split(',')
+            .filter(|term| !term.trim().is_empty())
+            .all(pure_key_term);
+    }
+    pure_key_term(body)
+}
+
+fn pure_key_term(term: &str) -> bool {
+    let term = term.trim();
+    let term = term.strip_prefix('*').unwrap_or(term).trim();
+    let term = term
+        .strip_prefix("std::cmp::Reverse(")
+        .or_else(|| term.strip_prefix("Reverse("))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or(term);
+    !term.is_empty()
+        && term
             .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '*' | ' '));
-    params_ok && body_ok
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.'))
 }
 
 /// An argmin loop is the index it spells: `let mut best = 0usize; let mut
@@ -5441,6 +5466,16 @@ pub(crate) fn rust_spell(term: &CoreIR) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pure_tuple_key_is_a_pure_key() {
+        assert!(pure_key(
+            "|acc| (acc.disabled, std::cmp::Reverse(acc.last_used))"
+        ));
+        assert!(pure_key("|(_, length)| *length"));
+        assert!(!pure_key("|acc| f(acc)"));
+        assert!(!pure_key("|acc| acc.a + acc.b"));
+    }
 
     /// The Rust spelling, kept here so the driver's guards are tested without
     /// making the engine depend on the adapter.

@@ -1044,6 +1044,143 @@ Full project suite:
 npm test   380 tests, 380 pass, 0 fail
 ```
 
+## Twenty-fourth stage: the certified argmin on a real body
+
+**The engine proves and applies the law, not a hand rewrite.** The public
+`sort_by_key` corpus (691 files) has no adjacent `.first()` for the canonical
+pure-field key; `cockpit`'s `find_matching_account_id` has the adjacent site
+with a pure tuple key:
+
+```rust
+let mut sorted = email_matches;
+sorted.sort_by_key(|acc| (acc.disabled, std::cmp::Reverse(acc.last_used)));
+if let Some(best) = sorted.first() { return Ok(Some(best.id.clone())); }
+```
+
+The guard `pure_key` rejected the tuple; it now accepts a tuple of field paths,
+optionally wrapped in `Reverse`, because a tuple of pure terms is pure. A unit
+test pins it; a call or an operator is still refused.
+
+`rheo ask ... "simplify"` proposes exactly one certified rewrite there and
+prints the certificate:
+
+```
+certificate: find_matching_account_id: egraph sorted sort_by
+  |acc| (acc.disabled, std::cmp::Reverse(acc.last_used));
+  proof 1, grid 121; "argmin"($"sorted", lit:"|acc| (...)")
+
+-        sorted.sort_by_key(|acc| (acc.disabled, std::cmp::Reverse(acc.last_used)));
+-        if let Some(best) = sorted.first() {
++        if let Some(best) = sorted
++            .iter()
++            .min_by_key(|acc| (acc.disabled, std::cmp::Reverse(acc.last_used)))
++        {
+```
+
+The covering test `find_matching_account_id_prefers_the_enabled_newest_account`
+creates three same-email accounts (old enabled, newest enabled, disabled) and
+asserts the newest enabled id. Full `cockpit-core` suite:
+
+```
+cargo test -p cockpit-core --no-default-features --lib
+  77 passed, 0 failed
+```
+
+A seeded mutant (`min_by_key` -> `max_by_key`) dies:
+
+```
+left: Some("disabled")   right: Some("newest")
+restore: 1 passed
+```
+
+The Pareto, on the site's shape (200 reps at 1k/10k, 20 at 100k):
+
+```
+1000   0.023 ms -> 0.017 ms
+10000  0.186 ms -> 0.077 ms
+100000 2.500 ms -> 0.788 ms
+```
+
+## Twenty-fifth stage: the held-out test — the claim is not earned
+
+The decisive experiment was run on two fresh clones, no project edits:
+
+- TS: `kilolonion/etymology-site` (Hono + `node:sqlite`), `test:hide-ai`
+  passes, `tsc` clean.
+- Go: `charmbracelet/glow`, `go test ./...` green.
+
+**Step 1, the surface map — refused.** The project report reads **0 bodies, 0
+operations** for the TS service and for the Go CLI:
+
+```
+project: .../etymology-site/backend
+guide: none (no README.md or whitepaper.md)
+crawl: 1 members, 0 entry points, 22 files
+bodies: 0 accepted, 0 operations (0.00%)
+laws: 0 guide anchors, 0 checked operations
+```
+
+```
+project: .../glow
+guide: README.md
+crawl: 1 members, 0 entry points, 36 files
+bodies: 0 accepted, 0 operations (0.00%)
+cli surface 3 documented · 0 implemented · 3 missing (100.00%)
+  missing flag: --help / --images / --image-max-rows
+```
+
+The Go ledger is **false**: the flags are implemented at `main.go:476-477`
+(`BoolVarP(&images, "images", ...)`, `IntVar(&imageMaxRows, "image-max-rows",
+...)`). The surface probe reads no Go implementation, so its contradiction is
+an artifact.
+
+The TS `receipt --assess` path **can** read the service: 117 functions, 117
+explained, 0 refused — but the project report does not use that reader.
+
+**Step 2, discover a defect with two citations — refused.** The TS route organ
+reports 30+ unwitnessed routes; that is a test gap, not a contradiction. The
+only contradiction the report produces is the false Go CLI one. No two-citation
+defect outside the existing table was found.
+
+**Step 3, repair — not reached.**
+
+**Step 4, condense the interior by >25% with every cut proved — refused.**
+`receipt --assess src/db.ts --core` gives **46,816 -> 14,540 chars (68.9%)**,
+but it is labelled `lossy`: a contract/mechanism **spec**, not a cut ledger.
+The prose span cut is the only proved cut; there is no code cut law.
+
+**Step 5, the ledger:**
+
+| class | TS etymology | Go glow |
+|---|---|---|
+| coherent | 30+ routes, 117 TS functions explained | README, 3 documented flags |
+| gap | report 0 bodies, guide none, 30+ route tests missing | report 0 bodies, 0 implementations |
+| hidden | none (no docs↔code map) | none |
+| contradicted | none | **false**: 3 real flags reported missing |
+| inert | none | none |
+| duplicate | none | none |
+| refused | proved >25% code cut, docs contradiction law | Go code reader, CLI implementation reader |
+
+**Step 6, second domain — the same refusal.** Go has no code surface in the
+report; the CLI probe is false. The capability does not transfer.
+
+**Named missing premises (the next laws):**
+
+1. One project code reader: the `receipt --assess` TS reader must feed
+   `report`/`condense`; today the assess path reads 117 functions and the
+   crawl reads 0.
+2. A Go implementation reader for the CLI surface: read
+   `Flags().BoolVarP/IntVar` and `viper.BindPFlag`, so the 3 documented flags
+   have realizations and the contradiction is two-citation.
+3. A proof-carrying code cut law: the core is a lossy spec; a >25% interior cut
+   needs a per-cut proof and a green suite (the prose span cut is the model).
+4. A docs-claim ↔ realization contradiction law for a service: the README
+   promises `/api` and `/api/mcp`; the route table realizes them; no law compares
+   the two with two citations.
+
+The claim is not earned. The refusal, and these four premises, are the honest
+result.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
