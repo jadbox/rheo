@@ -1491,6 +1491,60 @@ file-level cuts still refuse (their candidates are live), and the project-level
 >25% total is not claimed. The next laws are a tag-aware Go deadcode run and a
 TS import-graph reachability oracle.
 
+## Thirty-third stage: tag-aware Go, the TS dead body, and a wider grammar
+
+**The Go oracle with build tags.** `deadcode -test -tags selfupdate` and
+`GOOS=windows deadcode -test -tags selfupdate` on `restic`:
+
+- Linux: the five `internal/data` helpers and the `internal/debug` test helpers
+  are unreachable;
+- Windows: a different set (`HandleAllUnknown…`, `TestSetSnapshotID`,
+  `lookupUid/Gid`), and the debug helpers are reachable through the Windows
+  test;
+- with `-tags selfupdate`, the selfupdate package is reachable.
+
+A function dead on one platform is live on the other, so no cross-platform
+dead body exists; `glow` has 0 unreachable functions. The tag-aware oracle
+refuses a cut that the default build would allow.
+
+**The TS dead body.** The reference census over every source, script, test, and
+web file finds `getMailLog` in `src/db.ts:384` with zero references:
+
+```
+dead body: ./src/db.ts:384 getMailLog (4 lines, 256 chars)
+census: 0 references in 27 files; entry ./src/main.ts
+suite before: npm run typecheck && npm run test:hide-ai green
+suite after:  npm run typecheck && npm run test:hide-ai green
+removed getMailLog from ./src/db.ts
+report: 513 accepted (was 514)
+```
+
+The receipt cites the definition and the entry that never reaches it. The
+`tsc` and `test:hide-ai` gates are green. This is a **dead body**, not a file;
+`getMailLog` is 0.5% of `db.ts`.
+
+**The prose grammar widens beyond entity/owner.** A new aggregation cue:
+
+```
+GET /api/pages/:pageId/tile-width-sum returns the sum of w for the tiles on the page
+```
+
+is parsed to `sum of <field> for the <entity> on the <owner>`; the route is
+`SELECT SUM(w) AS total FROM tiles WHERE page_id = ?`, and the seeded witness
+creates two tiles (`w: 2`, `w: 3`) and asserts `total == 5`:
+
+```
+✔ GET /api/pages/:pageId/tile-width-sum (prose)
+selfdash npm test   377 passed (was 376)
+```
+
+The grammar is wider (a numeric field, an aggregate over a collection), but it
+is still a cue set, not general prose-to-code.
+
+The held-out ledger: TS 513 bodies / 26 ops; Go 2092 / 2; the Rust dead module
+100% of a 227-line file; the TS dead body cut; the sum route. The TS/Go
+file-level >25% cut and the Go operation basis remain open.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

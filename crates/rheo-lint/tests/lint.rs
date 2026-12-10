@@ -385,6 +385,45 @@ fn a_byte_identical_ts_definition_is_cut_to_one_module() {
 }
 
 #[test]
+fn a_zero_reference_ts_body_is_cut_and_a_used_one_refuses() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-body-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("src/lib.ts"),
+        "export function dead(): number {\n  return 1;\n}\n\nexport function live(): number {\n  return 2;\n}\n",
+    )
+    .expect("lib");
+    std::fs::write(
+        dir.join("src/main.ts"),
+        "import { live } from './lib';\n\nexport const x = live();\n",
+    )
+    .expect("main");
+    let (code, out, err) = run(&[
+        "--ts-cut-function=dead",
+        "--write",
+        "--suite=true",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("census: 0 references"), "{out}");
+    assert!(out.contains("entry"), "{out}");
+    assert!(out.contains("suite after: true green"), "{out}");
+    let lib = std::fs::read_to_string(dir.join("src/lib.ts")).expect("lib");
+    assert!(!lib.contains("function dead"), "{lib}");
+    assert!(lib.contains("function live"), "{lib}");
+    let (code, _, err) = run(&[
+        "--ts-cut-function=live",
+        "--write",
+        "--suite=true",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("referenced by"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_compiler_dead_module_is_cut_with_the_suite_gate() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-rust-dead-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -508,6 +547,40 @@ fn a_differing_ts_body_is_not_cut() {
     ]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("differ"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_prose_sum_clause_synthesizes_an_aggregate_route() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-sum-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in [
+        "server.js",
+        "src/routes/tiles.js",
+        "test/helpers/server.mjs",
+    ] {
+        let target = dir.join(name);
+        std::fs::create_dir_all(target.parent().unwrap()).expect("parent");
+        std::fs::copy(format!("tests/fixtures/ts-witness/{name}"), &target).expect("fixture");
+    }
+    let clause =
+        "GET /api/pages/:pageId/tile-width-sum returns the sum of w for the tiles on the page";
+    let (code, out, err) = run(&[&format!("--ts-prose={clause}"), &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let route = std::fs::read_to_string(dir.join("src/routes/tileWidthSum.js")).expect("route");
+    assert!(
+        route.contains("SELECT SUM(w) AS total FROM tiles WHERE page_id = ?"),
+        "{route}"
+    );
+    let witness =
+        std::fs::read_to_string(dir.join("test/route_witness.prose.test.mjs")).expect("witness");
+    assert!(
+        witness.contains("assert.equal(res.body.total, 5)"),
+        "{witness}"
+    );
+    assert!(witness.contains("\"w\":2"), "{witness}");
+    assert!(witness.contains("\"w\":3"), "{witness}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

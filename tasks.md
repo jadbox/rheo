@@ -551,6 +551,15 @@ removes the file and its `mod` line, and gates on the suite. Cockpit `qoder_nati
 build tag/platform (Windows test, `selfupdate` tag). The file-level >25% cut is earned in Rust (100% of the
 file); TS/Go candidates remain live; the project-level total is not claimed.
 
+**Tag-aware Go, the TS dead body, the wider grammar (`part-128`).** `deadcode -tags selfupdate` and
+`GOOS=windows` show restic's dead functions are platform-live (Linux vs Windows sets; the selfupdate package under
+its tag); glow 0. The TS reference census finds `getMailLog` (`src/db.ts:384`, 4 lines/256 chars) with 0 references
+in 27 files; `--ts-cut-function=getMailLog` cuts it with the definition + the entry `src/main.ts` as the receipt,
+`tsc` and `test:hide-ai` green, the report 513. The prose grammar adds `sum of <field> for the <entity> on the
+<owner>`: the `tile-width-sum` route (`SUM(w) AS total`) with a seeded witness (`w:2`,`w:3` -> 5) passes and
+selfdash is **377/377**. The Rust dead module remains the 100% file-level cut. Open: TS/Go file-level >25%, the Go
+2-operation basis, the cue grammar.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

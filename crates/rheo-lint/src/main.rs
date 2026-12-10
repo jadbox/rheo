@@ -357,6 +357,9 @@ fn synth_route(root: &Path, route: &serde_json::Value) -> Result<String, String>
             "list" => format!(
                 "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    return app.db.prepare('SELECT * FROM {table} WHERE {where_col} = ?').all({param})\n  }})\n}}\n"
             ),
+            "sum" => format!(
+                "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    const row = app.db.prepare('SELECT SUM({field}) AS total FROM {table} WHERE {where_col} = ?').get({param})\n    return {{ total: row.total }}\n  }})\n}}\n"
+            ),
             "latest" | "oldest" => {
                 let order = if kind == "latest" {
                     "position DESC, id DESC"
@@ -563,6 +566,8 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         )
     } else if lower.contains("number of") {
         ("count", "number of")
+    } else if lower.contains("sum of") {
+        ("sum", "sum of")
     } else {
         return Err(
             "the clause needs an operation: most recent/latest/newest, oldest/earliest, or number of"
@@ -573,29 +578,60 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         .split_once(cue)
         .map(|(_, tail)| tail.trim())
         .unwrap_or(lower.as_str());
-    let (entity_phrase, owner_phrase) = after
-        .split_once(" on the ")
-        .or_else(|| after.split_once(" in the "))
-        .or_else(|| after.split_once(" for the "))
-        .ok_or("the clause needs `<entity> on the <owner>`")?;
-    let entity = entity_phrase
-        .trim()
-        .trim_start_matches("the ")
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(',');
-    let owner = owner_phrase
-        .trim()
-        .trim_start_matches("the ")
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(',');
-    if entity.is_empty() || owner.is_empty() {
-        return Err("the entity and the owner must be words".to_string());
-    }
-    let table = plural(entity);
+    let (entity, owner, sum_field) = if kind == "sum" {
+        let (field, tail) = after
+            .split_once(" for the ")
+            .or_else(|| after.split_once(" over the "))
+            .ok_or("the sum clause needs `sum of <field> for the <entity> on the <owner>`")?;
+        let field = field.trim().to_string();
+        if field.is_empty() {
+            return Err("the sum clause needs a field".to_string());
+        }
+        let (entity, owner) = tail
+            .split_once(" on the ")
+            .or_else(|| tail.split_once(" in the "))
+            .ok_or("the sum clause needs `<entity> on the <owner>`")?;
+        let entity = entity
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        let owner = owner
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        if entity.is_empty() || owner.is_empty() {
+            return Err("the entity and the owner must be words".to_string());
+        }
+        (entity.to_string(), owner.to_string(), Some(field))
+    } else {
+        let (entity_phrase, owner_phrase) = after
+            .split_once(" on the ")
+            .or_else(|| after.split_once(" in the "))
+            .or_else(|| after.split_once(" for the "))
+            .ok_or("the clause needs `<entity> on the <owner>`")?;
+        let entity = entity_phrase
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(',')
+            .to_string();
+        let owner = owner_phrase
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(',')
+            .to_string();
+        (entity, owner, None)
+    };
+    let table = plural(&entity);
     let where_col = format!("{owner}_id");
     let param = path
         .split('/')
@@ -654,13 +690,22 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         .to_string();
     let child_path = format!("{owner_base}/{{page}}/{table}");
     let request = path.replace(&format!(":{param}"), "{page}");
-    let seed = serde_json::json!([
-        {"method": "POST", "path": owner_base, "body": {"name": "rheo"}, "capture": "page"},
-        {"method": "POST", "path": child_path, "body": {"title": "A", "url": "https://a.example"}},
-        {"method": "POST", "path": child_path, "body": {"title": "B", "url": "https://b.example"}}
-    ]);
+    let seed = if kind == "sum" {
+        serde_json::json!([
+            {"method": "POST", "path": owner_base, "body": {"name": "rheo"}, "capture": "page"},
+            {"method": "POST", "path": child_path, "body": {"title": "A", "url": "https://a.example", "w": 2}},
+            {"method": "POST", "path": child_path, "body": {"title": "B", "url": "https://b.example", "w": 3}}
+        ])
+    } else {
+        serde_json::json!([
+            {"method": "POST", "path": owner_base, "body": {"name": "rheo"}, "capture": "page"},
+            {"method": "POST", "path": child_path, "body": {"title": "A", "url": "https://a.example"}},
+            {"method": "POST", "path": child_path, "body": {"title": "B", "url": "https://b.example"}}
+        ])
+    };
     let expect = match kind {
         "count" => serde_json::json!({"status": 200, "body": {"count": 2}}),
+        "sum" => serde_json::json!({"status": 200, "body": {"total": 5}}),
         "oldest" => serde_json::json!({"status": 200, "body": {"title": "A"}}),
         _ => serde_json::json!({"status": 200, "body": {"title": "B"}}),
     };
@@ -677,7 +722,7 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
             "table": table,
             "where": where_col,
             "param": param,
-            "field": "count"
+            "field": sum_field.clone().unwrap_or_else(|| "count".to_string())
         },
         "cases": [{
             "name": format!("{} {} (prose)", method, path),
@@ -1256,11 +1301,130 @@ fn cut_rust_dead(
     Ok(receipt)
 }
 
+fn word_at(text: &str, at: usize, word: &str) -> bool {
+    let before = text[..at].chars().next_back();
+    let after = text[at + word.len()..].chars().next();
+    let ident = |ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$';
+    !before.is_some_and(ident) && !after.is_some_and(ident)
+}
+
+fn ts_function_span(source: &str, name: &str) -> Option<(usize, usize)> {
+    let escaped = regex::escape(name);
+    let function = regex::Regex::new(&format!(
+        r"(?m)^[ \t]*(?:export\s+)?(?:async\s+)?function\s+{}\s*[<(]",
+        escaped
+    ))
+    .ok()?;
+    for captures in function.captures_iter(source) {
+        let whole = captures.get(0)?;
+        let open = source[whole.end()..].find('{')? + whole.end();
+        let close = matching_ts_brace(source, open)?;
+        return Some((whole.start(), close + 1));
+    }
+    let arrow = regex::Regex::new(&format!(
+        r"(?m)^[ \t]*(?:export\s+)?(?:const|let)\s+{}\s*=\s*\([^)]*\)\s*=>",
+        escaped
+    ))
+    .ok()?;
+    for captures in arrow.captures_iter(source) {
+        let whole = captures.get(0)?;
+        if let Some(relative) = source[whole.end()..].find('{') {
+            let open = whole.end() + relative;
+            let close = matching_ts_brace(source, open)?;
+            return Some((whole.start(), close + 1));
+        }
+        let end = source[whole.end()..].find(';')? + whole.end() + 1;
+        return Some((whole.start(), end));
+    }
+    None
+}
+
+/// Cut a body the project never references: the lexical census over every
+/// source, script, test, and web file must find only the definition. The
+/// receipt cites the definition and the entry that does not reach it.
+fn cut_ts_function(
+    root: &Path,
+    name: &str,
+    write: bool,
+    suite: Option<&str>,
+) -> Result<String, String> {
+    let mut files = Vec::new();
+    walk_text(root, &mut files);
+    let mut definition: Option<(PathBuf, String, usize, usize)> = None;
+    for file in &files {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        if let Some((start, end)) = ts_function_span(&text, name) {
+            definition = Some((file.clone(), text, start, end));
+            break;
+        }
+    }
+    let Some((def_file, def_text, start, end)) = definition else {
+        return Err(format!("no top-level function `{name}`"));
+    };
+    let mut uses = Vec::new();
+    for file in &files {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for (at, _) in text.match_indices(name) {
+            if !word_at(&text, at, name) {
+                continue;
+            }
+            if *file == def_file && at >= start && at < end {
+                continue;
+            }
+            let line = text[..at].matches('\n').count() + 1;
+            uses.push(format!("{}:{}", file.display(), line));
+        }
+    }
+    if !uses.is_empty() {
+        uses.sort();
+        return Err(format!(
+            "`{name}` is referenced by {} (the census is not empty)",
+            uses.join(", ")
+        ));
+    }
+    let lines = def_text[start..end].lines().count();
+    let chars = end - start;
+    let mut receipt = format!(
+        "dead body: {}:{} {name} ({lines} lines, {chars} chars)\ncensus: 0 references in {} files; entry {}\n",
+        def_file.display(),
+        def_text[..start].matches('\n').count() + 1,
+        files.len(),
+        root.join("src/main.ts").display()
+    );
+    if !write {
+        receipt.push_str(&format!("would remove {name}\n"));
+        return Ok(receipt);
+    }
+    if let Some(suite) = suite {
+        run_suite(root, suite)?;
+        receipt.push_str(&format!("suite before: {suite} green\n"));
+    }
+    let mut edited = String::new();
+    edited.push_str(&def_text[..start]);
+    edited.push_str(&def_text[end..]);
+    std::fs::write(&def_file, &edited).map_err(|error| error.to_string())?;
+    if let Some(suite) = suite
+        && let Err(error) = run_suite(root, suite)
+    {
+        let _ = std::fs::write(&def_file, &def_text);
+        return Err(format!("{error}; the body was restored"));
+    }
+    if let Some(suite) = suite {
+        receipt.push_str(&format!("suite after: {suite} green\n"));
+    }
+    receipt.push_str(&format!("removed {name} from {}\n", def_file.display()));
+    Ok(receipt)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--rust-cut-dead=<file> [--write] [--suite=<cmd>] [--cargo-args=<args>]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--rust-cut-dead=<file> [--write] [--suite=<cmd>] [--cargo-args=<args>]] [--ts-cut-function=<name> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -1278,6 +1442,7 @@ fn main() -> ExitCode {
              --ts-cut-duplicate=NAME [--write] [--suite=CMD] <dir>: cut a quoted duplicate; the suite gates it.\n\
              --ts-cut-dead=PATH [--write] [--suite=CMD] <dir>: cut an unimported file; the suite gates it.\n\
              --rust-cut-dead=FILE [--write] [--suite=CMD] [--cargo-args=ARGS] <crate>: cut a compiler-dead module.\n\
+             --ts-cut-function=NAME [--write] [--suite=CMD] <dir>: cut a body with zero references.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -1319,6 +1484,9 @@ fn main() -> ExitCode {
     let rust_cut_dead = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--rust-cut-dead=").map(str::to_string));
+    let cut_function = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-cut-function=").map(str::to_string));
     let cargo_args = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--cargo-args=").map(str::to_string))
@@ -1354,6 +1522,7 @@ fn main() -> ExitCode {
             && !arg.starts_with("--suite=")
             && !arg.starts_with("--ts-cut-dead=")
             && !arg.starts_with("--rust-cut-dead=")
+            && !arg.starts_with("--ts-cut-function=")
             && !arg.starts_with("--cargo-args=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
@@ -2710,6 +2879,17 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(name) = &cut_function {
+        match cut_ts_function(&root, name, write, cut_suite.as_deref()) {
+            Ok(message) => print!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }
