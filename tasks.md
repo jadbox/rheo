@@ -102,12 +102,13 @@ falls out of the partition.
   load-bearing for ordering. Reopening trigger: a feature whose alternative realization is not
   the present body. The `first`/argmin replay is *already* recorded (rule 141: the rewrite
   landed with `check` exact and its covering test green) and is not new evidence.
-- [ ] **P11.5 The telos ledger — role, optimum, discernment.** Landed: `telos::{role, status,
-  partition, classify}`, the oracle-refusal law (private helper, test-only callers, equality
-  assertion against the public implementation; the 38 loose false positives retired), the
-  private-file scan, and the four-kind corpus at **22 rows, precision 1.00**. Seven-class
-  partition printed by `report`; `RHEO_PARTITION=1` lists every row. Remaining: every row's role
-  printed beside its optimum on the real tree.
+- [x] **P11.5 The telos ledger — closed 2026-12-10.** `telos::{role, status, partition,
+  classify}`, the oracle-refusal law (private helper, test-only callers, equality assertion
+  against the public implementation; the 38 loose false positives retired), the private-file
+  scan, and the four-kind corpus at **22 rows, precision 1.00**. `report` prints the seven-class
+  partition and, with `RHEO_PARTITION=1`, `{status} {row} · role {role}` for every function — so a
+  row states both what was judged and what the function is for. A refusal is a judgment; the
+  oracle is refused by name with both sides cited.
 - [x] **P11.6 The witness leg — closed 2026-12-10: all 17 rows witnessed.** Seventeen proved
   rows had an exact caller and no naming test. Each now has a discriminating test in its owning
   crate (assemble ×5, reader question shapes ×2, engine predicates ×2, `is_fitted`,

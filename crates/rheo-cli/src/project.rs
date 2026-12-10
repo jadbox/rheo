@@ -811,8 +811,24 @@ fn report(dir: &Path) -> Result<(), String> {
                 graph.fn_operations()
             );
             if std::env::var_os("RHEO_PARTITION").is_some() {
+                // P11.5: every row carries its status **and its role** — the
+                // function's place in the whole, read from the same graph the
+                // partition is built on. An oracle is not optimizable; an entry
+                // point is not a candidate.
+                let roles: std::collections::BTreeMap<String, String> = graph
+                    .operations
+                    .iter()
+                    .filter(|op| !op.name.is_empty())
+                    .map(|op| {
+                        (
+                            format!("{}::{}", op.file, op.name),
+                            format!("{:?}", rheo_host::telos::role(op, &graph)).to_lowercase(),
+                        )
+                    })
+                    .collect();
                 for (status, row) in &partition.rows {
-                    println!("      {status} {row}");
+                    let role = roles.get(row).map(String::as_str).unwrap_or("unknown");
+                    println!("      {status} {row} · role {role}");
                 }
             }
             // A differential reference is refused by name with both sides: the
