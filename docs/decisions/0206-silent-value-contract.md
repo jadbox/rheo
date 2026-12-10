@@ -335,6 +335,21 @@ sound **aggregate** subset. The rest are refused **for now**:
 The next real lever is the value identity — a term for a sequence tail or a
 tuple with a declared binding — not a fifth phrase.
 
+**The sequence-tail scan is empty (2026-12-10).** A resolver for
+`let <name>[: T] = <chain>; <name>` would be the natural next term, but a scan
+of every `pub fn` in `crates/` finds **0** functions whose tail is a bare
+identifier bound by a simple let to an aggregate chain (`.sum()`, `.count()`,
+`.len()`, `.min()`, `.max()`). The 506 multi-statement bodies return locals bound
+to non-aggregate expressions, where a doc noun would need a binding. The term is
+a design step with its falsifier: a production function whose tail is a simple
+let-bound chain and whose doc words it.
+
+**The product target is absent.** No product with a redundant feature and a
+green suite exists in the scanned set (canonical public crates are minimal;
+`tmpagent` has no redundant feature), and `../dzog3d` is read-only. The 25–50%
+code-core claim therefore waits on a user-named product; the synthetic fixture
+is the bounded control, never a prevalence claim.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
