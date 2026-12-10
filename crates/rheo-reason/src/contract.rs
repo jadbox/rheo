@@ -6012,6 +6012,42 @@ pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Ver
     workspace.check(&path, doc, name, doc_span)
 }
 
+/// A **value** contract declared by the pack: the doc states "returns the
+/// <prose>" and the pack binds that prose noun to a symbol (`canonical name`
+/// -> `canonical_name`); the body's tail is a call to exactly that symbol.
+/// Two independent sides: the noun-to-symbol binding is domain data with its
+/// own span, so a wrong symbol or a missing pack refuses. This is the value
+/// analogue of the bound membership proof, and it never guesses a noun.
+fn bound_value_proof(
+    doc: &str,
+    source: &str,
+    name: &str,
+    pack: &crate::domain_pack::DomainPack,
+) -> bool {
+    let lower = doc.to_lowercase();
+    if !lower.contains("return") {
+        return false;
+    }
+    let Some((body_text, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    let body = body_text.trim().trim_end_matches(';').trim();
+    for (prose, symbol) in pack.bindings() {
+        let prose = prose.trim().to_lowercase();
+        if prose.is_empty()
+            || !(lower.contains(&format!("returns the {prose}"))
+                || lower.contains(&format!("returns {prose}")))
+        {
+            continue;
+        }
+        let call = format!("{symbol}(");
+        if body.starts_with(&call) {
+            return true;
+        }
+    }
+    false
+}
+
 /// A domain-pack proof: the doc names the set in words ("the token is a
 /// pronoun"), the pack binds that prose term to the code symbol (`PRONOUNS`),
 /// and the body is the membership test over that symbol. Two independent
@@ -6173,7 +6209,8 @@ pub fn check_in_file_with_pack(
     match pack {
         Some(pack)
             if bound_membership_proof(doc, source, name, pack)
-                || bound_disjunction_proof(doc, source, name, pack) =>
+                || bound_disjunction_proof(doc, source, name, pack)
+                || bound_value_proof(doc, source, name, pack) =>
         {
             Verdict::Satisfied
         }

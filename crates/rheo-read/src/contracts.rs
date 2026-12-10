@@ -596,6 +596,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A value contract: the doc states "returns the <prose>", the pack binds
+    /// the prose noun to a symbol, and the body returns that symbol. Without
+    /// the pack or with a different symbol it refuses.
+    #[test]
+    fn a_bound_value_doc_proves_only_with_its_pack() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-value",
+            &[(
+                "src/lib.rs",
+                "/// Returns the canonical name.\npub fn name_of(token: &str) -> String {\n    canonical_name(token)\n}\nfn canonical_name(token: &str) -> String {\n    token.to_lowercase()\n}\n",
+            )],
+        );
+        let bindings = [rheo_reason::domain_pack::Binding {
+            prose: "canonical name".to_string(),
+            symbol: "canonical_name".to_string(),
+            span: "pack:value".to_string(),
+        }];
+        let pack = rheo_reason::domain_pack::DomainPack::compile_parts(
+            "value",
+            &rheo_reason::domain_pack::PackParts {
+                bindings: &bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the pack compiles");
+        assert!(
+            report(&dir).proofs.is_empty(),
+            "without the pack the noun is not a term"
+        );
+        let with = report_with_pack(&dir, Some(&pack));
+        assert_eq!(with.proofs.len(), 1, "{:?}", with.proofs);
+        assert_eq!(with.proofs[0].name, "name_of");
+        let wrong = [rheo_reason::domain_pack::Binding {
+            prose: "canonical name".to_string(),
+            symbol: "other_name".to_string(),
+            span: "pack:value".to_string(),
+        }];
+        let wrong_pack = rheo_reason::domain_pack::DomainPack::compile_parts(
+            "value",
+            &rheo_reason::domain_pack::PackParts {
+                bindings: &wrong,
+                ..Default::default()
+            },
+        )
+        .expect("the wrong pack compiles");
+        assert!(
+            report_with_pack(&dir, Some(&wrong_pack)).proofs.is_empty(),
+            "a different symbol does not prove the value noun"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A guide sentence can stand as the doc when the function's own doc
     /// disengages — but only with both a pack and the guide text.
     #[test]
