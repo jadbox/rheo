@@ -429,8 +429,14 @@ were removed after the finding: report findings **20 -> 0**, proofs **132 ->
 row was one of the false labels and is corrected to the proved
 `is_interrogative` (a found mistake, not a fitted label).
 
-Falsifier: a `bool` function with a boolean sentence must still prove, and a
-non-boolean return must never prove a boolean sentence.
+**Measured (part-78, binary 11:36:52, HEAD `2982de23`).** The partition moves
+**20 rows, all false proofs removed**: independent -> silent 11, echo -> silent
+7, refused -> silent 1, judged -> silent 1; 1,316 rows, contradicted 0. The
+honest line is `67 judged / 11 independent / 36 echo / 11 refused / 1,191
+silent`. The standalone report is 113 proofs / 0 findings / 9 refusals after
+the 20 sentences are deleted. Falsifier: a `bool` function with a boolean
+sentence must still prove, and a non-boolean return must never prove a
+boolean sentence.
 
 ## Consequences
 

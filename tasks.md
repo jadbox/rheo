@@ -42,21 +42,31 @@ item. P11.3's *prevalence* claim is refused by design (no product with a redunda
 a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
 product; the trigger for reopening is a user-named product.
 
-**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `3262376e`; one row
-per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, binary 2026-12-10 11:36:52;
+HEAD `2982de23`; one row per public function, 1,316 unique rows, 0 duplicates; run by a binary
+built from this tree):
 
 ```
-judged         68   decided contract (non-echo) ∧ exact caller ∧ test
-independent    22   proved non-echo, missing a caller or a test
-echo           43   proved by restating the body
-contradicted    0   two-citation findings (8 true doc defects repaired en route)
-refused        12   a contract the engine will not read
-silent      1,171   no checkable contract
+judged         67   decided contract (non-echo) ∧ exact caller ∧ test
+independent    11   proved non-echo, missing a caller or a test
+echo           36   proved by restating the body
+contradicted    0   two-citation findings (8 doc defects + 20 false boolean sentences repaired)
+refused        11   a contract the engine will not read
+silent      1,191   no checkable contract
              ─────
 total       1,316
 ```
 
-Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **64 red
+The move from `part-77` is **20 rows, all false proofs removed**: independent -> silent 11,
+echo -> silent 7, refused -> silent 1, judged -> silent 1. Commit `02a82f62`'s derived-contract
+pass had written `Returns `true` when `Vec::new()`` (and `Document::default()`,
+`ComplexProgram::new()`) onto non-boolean returns; the loose comparator matched the doc expression
+to the body and counted 19 as proofs. The return-type law now makes that a two-citation finding,
+and the 20 false sentences are deleted. A lower count that refuses to lie is the correct trade.
+
+Proven **114** (partition); the standalone `rheo-read` contract report over `./crates` is
+**113 proofs / 0 findings / 9 refusals / 1,209 disengaged**; discernment corpus **22 rows at
+precision 1.00**; frozen fault corpus **64 red
 faults → 32 repaired-exact / 32 refused / 0 false repairs** (all gates re-run 2026-12-10; the
 last rows are the P11.6 witnesses, so every new test is auditable, and one of them exposed a
 **false repair** that the strengthened witness now kills).
@@ -64,9 +74,9 @@ The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolu
 spellings; the join fix publishes one node per operation.
 
 **The silent class is a fragment boundary, measured** (`rheo-read` contract report over
-`./crates`: 119 proofs, 10 refusals, 0 findings, **1,198 disengaged doc blocks**):
-`plain_description` **1,179**, `nonboolean_return` **13**, `prose_condition` **6**. The partition's
-1,176 silent rows are almost all docs that state a *job* ("Parse a feasibility prompt", "Returns
+`./crates`: 113 proofs, 9 refusals, 0 findings, **1,209 disengaged doc blocks**):
+`plain_description` **1,195**, `nonboolean_return` **12**, `prose_condition` **2**. The partition's
+1,191 silent rows are almost all docs that state a *job* ("Parse a feasibility prompt", "Returns
 the merged source") rather than a proposition about a boolean return; 1,066 contain no return word
 at all. The next lever is a value-contract or description→effect law, refused for now in
 `docs/decisions/0206-silent-value-contract.md` with its falsifier. A report must also be run by a
