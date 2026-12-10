@@ -233,6 +233,21 @@ distinction its environment does not read. The law's teeth are its six tests (a 
 a condition, a collapsed `Result`, a command, an absent environment, a re-export, a test
 assertion, an outer call).
 
+**The surface law: the program's telos is its interaction grammar (`part-95`).**
+`rheo-code::surface` binds **promises** (the help text's usage lines) to
+**realizations** (the top-level dispatch arms), and a body that only refuses is a
+**tombstone**, not a hidden command. Measured on the real `rheo` CLI: **11
+promised verbs**, **3 hidden** (`clarify`, `doctor`, `update` are dispatched but
+absent from `--help`, and `rheo help <cmd>` refuses them), **2 tombstones**
+(`audit`, `suggest`). The gate `crates/rheo-cli/tests/surface.rs` fails on a new
+hidden command or a new unimplemented promise; the hidden set is a ratchet until
+the surface is healed. A reference-reachability probe over `rheo-cli` (LSP,
+1,292 functions) measured **126 surface** (public + `main`) against **659
+interior**; its 164 "orphans" are mostly trait impls and tests, the measured
+proof that LSP dead code is the floor of this judgment, not the judgment. The
+next projections are the HTTP route table and semantic inertness (a flag parsed
+but never consumed).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

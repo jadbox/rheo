@@ -4954,6 +4954,21 @@ environment cannot act on is not a decision. Falsifier: a membrane whose answer 
 `unobserved`, one whose every use is a bare statement is `observed`, a re-export counts as a
 call, or a test assertion fails to observe.
 
+**The surface is the program's telos; the function membrane is its local case.**
+A program's surface is the interaction grammar its environment can invoke — CLI
+verbs and flags, HTTP methods and paths, public API signatures, game inputs. The
+declared grammar is a **promise**; the dispatch and handlers are the
+**realization**; a realization that only refuses is a **tombstone**, maintained
+surface rather than a hidden command. Binding the two yields `coherent`,
+`promised-only`, `hidden`, `contradicted`, `inert`, and `duplicate`. The interior
+is essential only when some promise's behavior observes it: reference
+reachability (and LSP dead code) is the floor, not the judgment. Condensation
+removes the unobserved interior; healing a promise or a contradiction is a
+membrane change that needs the authored authority. Falsifier: a promised
+interaction with no behavior passes, a realized interaction with no promise is
+not named, a tombstone is called hidden, or an interior component whose effect a
+promise observes is removed.
+
 The **partition** is the universal metric: every function row carries a status
 and a citation — `judged`, `independent`, `echo`, `contradicted`,
 `oracle-refused`, `refused`, `silent` — and `judged` is one class, not the
