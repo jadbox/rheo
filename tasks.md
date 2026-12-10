@@ -233,14 +233,19 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   scored on authored fixtures, or a claim without the traps. The t01 trap is expected to expose
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
-  *Partial score 2026-12-09 (`scripts/repair_score.py`, exactness oracle), 8/12 rows:*
-  **5 repaired-exact** (m01/m02/m05/m06/m08), **2 refused** (m04 presence string, m07 marker
-  string — both outside the grammar, correctly refused), **t01 false-repair** as predicted —
-  green on the whole binary, wrong against the original; the exactness check catches it, but
-  deployment needs a differential `pub(crate)` witness. Remaining rows (m03/m09/m10/m11)
-  scoring. *Private scan recount:* precise detector —
+  *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
+  oracle):* **6 repaired-exact** (m01/m02/m03/m05/m06/m08), **3 refused** (m04/m07/m11 string
+  faults outside the grammar — correct refusals), **3 false-repair** (m09 `identifier`,
+  m10 name extraction, t01 `"public"` — each a degenerate `==`->`!=` green on its covering
+  scope, each caught by exactness). Rates: exact 6/11 repair-kind, false-repair 3/12,
+  refusal correctness 3/3. Deployment still needs differential references per fault class
+  (the m09/m10/t01 degenerate cases are exactly the missing witnesses).
+  *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
+  extracted with naming test `count_kinds_counts_callers_and_tests`, then the
+  `two_pass_counts` law's one-loop emission spliced in (`rewritten=1`); `rheo-host` lib
+  **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
+  feature-level essential-operation cut. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
-
 ## Next, in order (2026-12-09)
 
 Order is priority; each item is a gate, not a feature. **Priority 11 (above) is the top of

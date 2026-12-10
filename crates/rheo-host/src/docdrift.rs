@@ -1197,12 +1197,22 @@ fn skip(
 fn flow_of(file: &Path, name: &str) -> String {
     match removal_impact(file, name) {
         Ok(cites) => {
-            let callers = cites.iter().filter(|cite| cite.kind == "call").count();
-            let tests = cites.iter().filter(|cite| cite.kind == "test").count();
+            let (callers, tests) = count_kinds(&cites);
             format!("callers={callers} tests={tests}")
         }
         Err(_) => "no_flow".to_string(),
     }
+}
+
+/// The caller/test citation counts of one removal impact.
+fn count_kinds(cites: &[ImpactCitation]) -> (usize, usize) {
+    let mut callers = 0usize;
+    let mut tests = 0usize;
+    for cite in cites.iter() {
+        if cite.kind == "call" { callers += 1; }
+        if cite.kind == "test" { tests += 1; }
+    }
+    (callers, tests)
 }
 
 /// The discourse role of a no-claim doc, from surface shape only: a
@@ -3228,6 +3238,21 @@ pub fn removal_impact_indexed(
 
 #[cfg(test)]
 mod tests {
+    /// The covering test for `count_kinds`: the two-pass counts the fusion law
+    /// (S2.1b) rewrites to one pass.
+    #[test]
+    fn count_kinds_counts_callers_and_tests() {
+        use super::{count_kinds, ImpactCitation};
+        let cite = |kind: &'static str| ImpactCitation {
+            kind,
+            cite: "src/lib.rs:1".to_string(),
+            detail: String::new(),
+        };
+        let cites = vec![cite("call"), cite("test"), cite("call"), cite("guard")];
+        assert_eq!(count_kinds(&cites), (2, 1));
+        assert_eq!(count_kinds(&[]), (0, 0));
+    }
+
     /// A configuration-judged operation is proved, carries the configuration
     /// its path declares, and is counted beside — never inside — the exact
     /// `judged_in_context` number.
