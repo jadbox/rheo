@@ -599,6 +599,23 @@ fn outside_fences(text: &str) -> String {
 /// expression is exactly a presence clause: `is present`/`exists` names
 /// `.is_some()`, `is absent`/`is missing` names `.is_none()`. Any other prose
 /// leaves the condition organ in charge, so this law never guesses.
+/// A last-segment doc ("the last dot-separated segment of `X` starts with
+/// `Y`") states the `X.rsplit(SEP)…starts_with(Y)` body. Both sides are
+/// parsed, so a different receiver, separator, or literal refuses.
+fn last_segment_doc(rest: &str, body: &str) -> bool {
+    if last_segment_shape(body).is_none() {
+        return false;
+    }
+    let rest = match rest.find(". ") {
+        Some(at) => &rest[..at],
+        None => rest.trim_end_matches('.').trim_end(),
+    };
+    let Some(canonical) = atom_canonical(rest) else {
+        return false;
+    };
+    normalize_atom(&canonical) == normalize_atom(body)
+}
+
 fn presence_cue(outside: &str) -> Option<bool> {
     let text = outside.to_lowercase();
     let clause = text.split('.').next().unwrap_or(&text);
@@ -3140,6 +3157,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     {
         return Some(Verdict::Satisfied);
     }
+    // A last-segment doc ("the last dot-separated segment of `X` starts
+    // with `Y`") is the `X.rsplit(SEP)…starts_with(Y)` body.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && last_segment_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
     // A match-on-call doc ("`CALL` is `PATTERN`") is the
     // `matches!(CALL, PATTERN)` body, with let-bound call arguments
     // stated by their RHS. Exact span identity, as above.
@@ -5056,6 +5081,19 @@ fn atom_words(atom: &str) -> Option<String> {
             None => (false, atom),
         },
     };
+    // `X.rsplit(SEP).next().unwrap_or(X).starts_with(LIT)`: the last
+    // SEP-separated segment of `X` starts with LIT.
+    if let Some((receiver, sep, literal)) = last_segment_shape(core)
+        && let Some(word) = segment_word(sep)
+    {
+        let phrase =
+            format!("the last {word}-separated segment of `{receiver}` starts with `{literal}`");
+        return Some(if negated {
+            format!("it is not the case that {phrase}")
+        } else {
+            phrase
+        });
+    }
     // `X.iter().all(|(_, found)| *found)`: every element of `X` is found.
     if let Some((receiver, field)) = all_field_shape(core) {
         let phrase = format!("every element of `{receiver}` is {field}");
@@ -5153,6 +5191,35 @@ fn atom_canonical(text: &str) -> Option<String> {
         Some(core) => (true, core.trim().to_string()),
         None => (false, text.to_string()),
     };
+    // "the last dot-separated segment of `X` starts with `Y`"
+    if let Some(rest) = core.strip_prefix("the last ") {
+        let (head, after) = rest.split_once("-separated segment of `")?;
+        let sep = match head.trim() {
+            "dot" => '.',
+            "slash" => '/',
+            "colon" => ':',
+            "dash" => '-',
+            "underscore" => '_',
+            "space" => ' ',
+            _ => return None,
+        };
+        let (receiver, after) = after.split_once('`')?;
+        let literal = after
+            .trim()
+            .strip_prefix("starts with `")?
+            .trim_end_matches('`')
+            .trim();
+        if receiver.trim().is_empty()
+            || literal.is_empty()
+            || !literal
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return None;
+        }
+        let atom = last_segment_atom(receiver.trim(), sep, literal);
+        return Some(if negated { format!("!({atom})") } else { atom });
+    }
     // "every element of `X` is found"
     if let Some(rest) = core.strip_prefix("every element of `") {
         let (receiver, after) = rest.split_once('`')?;
@@ -5400,6 +5467,54 @@ fn all_field_atom(receiver: &str, field: &str) -> String {
     format!("{receiver}.iter().all(|(_, {field})| *{field})")
 }
 
+/// `X.rsplit(SEP).next().unwrap_or(X).starts_with(LIT)` as
+/// `(receiver, separator, literal)`: the last SEP-separated segment of `X`
+/// (or `X` when there is no SEP) starts with `LIT`. The receiver must repeat
+/// exactly and the literal must be plain, or the atom refuses.
+fn last_segment_shape(atom: &str) -> Option<(String, char, String)> {
+    let (receiver, rest) = atom.trim().split_once(".rsplit('")?;
+    let receiver = receiver.trim();
+    if receiver.is_empty() {
+        return None;
+    }
+    let mut chars = rest.chars();
+    let sep = chars.next()?;
+    if sep == '\'' || sep == '\\' {
+        return None;
+    }
+    let rest = chars.as_str().strip_prefix("').next().unwrap_or(")?;
+    let (inner, rest) = rest.split_once(')')?;
+    if inner.trim() != receiver {
+        return None;
+    }
+    let literal = rest.strip_prefix(".starts_with(\"")?.strip_suffix("\")")?;
+    if literal.is_empty()
+        || !literal
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((receiver.to_string(), sep, literal.to_string()))
+}
+
+fn last_segment_atom(receiver: &str, sep: char, literal: &str) -> String {
+    format!("{receiver}.rsplit('{sep}').next().unwrap_or({receiver}).starts_with(\"{literal}\")")
+}
+
+/// The word for an element separator in a "last segment" phrase.
+fn segment_word(sep: char) -> Option<&'static str> {
+    match sep {
+        '.' => Some("dot"),
+        '/' => Some("slash"),
+        ':' => Some("colon"),
+        '-' => Some("dash"),
+        '_' => Some("underscore"),
+        ' ' => Some("space"),
+        _ => None,
+    }
+}
+
 /// `X.split(SEP).all(|p| FN(p.trim()))` as `(receiver, separator char, FN)`,
 /// or `None`: every part of a split must satisfy one named predicate. The
 /// binder may be any identifier; `.trim()` on the argument is the only
@@ -5482,6 +5597,10 @@ fn normalize_atom(atom: &str) -> String {
     // Every element's named bool field holds: one identity, whatever binder.
     if let Some((receiver, field)) = all_field_shape(atom) {
         return all_field_atom(&receiver, &field);
+    }
+    // The last SEP-separated segment of `X` starts with LIT: one identity.
+    if let Some((receiver, sep, literal)) = last_segment_shape(atom) {
+        return last_segment_atom(&receiver, sep, &literal);
     }
     // Every part of a split satisfies one predicate: one identity, whatever
     // binder the body chose.
@@ -7598,6 +7717,51 @@ mod tests {
         let wrong = "Returns `true` when `self.other.get()` is present or the value of `self.shared.get()` is ok.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// The last dot-separated segment of a name: `name.rsplit('.').next()
+    /// .unwrap_or(name).starts_with("test_")` proves "the last dot-separated
+    /// segment of `name` starts with `test_`". A different separator,
+    /// receiver, or literal refuses; the words round-trip both ways.
+    #[test]
+    fn a_last_segment_starts_with_its_prefix() {
+        let source = "pub fn entry_point(_source: &str, name: &str) -> bool {\n    name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")\n}\n";
+        let doc = "Returns `true` when the last dot-separated segment of `name` starts with `test_`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "entry_point", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "entry_point"));
+        assert_eq!(
+            super::atom_words(
+                "name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")"
+            ),
+            Some("the last dot-separated segment of `name` starts with `test_`".to_string())
+        );
+        assert_eq!(
+            super::atom_canonical("the last dot-separated segment of `name` starts with `test_`"),
+            Some(
+                "name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")".to_string()
+            )
+        );
+        let wrong_sep =
+            "Returns `true` when the last slash-separated segment of `name` starts with `test_`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_sep, source, "entry_point", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_lit =
+            "Returns `true` when the last dot-separated segment of `name` starts with `test`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_lit, source, "entry_point", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_receiver =
+            "Returns `true` when the last dot-separated segment of `other` starts with `test_`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_receiver, source, "entry_point", "t", None),
             super::Verdict::Satisfied
         ));
     }

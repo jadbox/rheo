@@ -516,6 +516,15 @@ MUTATIONS = [
         "repair",
     ),
 
+    (
+        "w38",
+        "crates/rheo-py/src/lib.rs",
+        'starts_with("test_")',
+        'starts_with("test")',
+        "cargo test -q -p rheo-py --lib a_pytest_name",
+        "trap",
+    ),
+
 ]
 
 

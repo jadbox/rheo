@@ -86,6 +86,7 @@ FUNCTIONS = {
     "w35": "is_binder_pattern",
     "w36": "is_materialized",
     "w37": "supported",
+    "w38": "entry_point",
 }
 
 

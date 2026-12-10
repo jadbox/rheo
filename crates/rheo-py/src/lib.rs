@@ -25,7 +25,7 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 /// role is a redefinition: the later binding is the function.
 /// Whether the function is an entry point in Python: pytest calls `test_*` by
 /// convention, so a test body is never a dead candidate.
-/// Returns `true` when `name.rsplit('.').next().unwrap_or(name).starts_with("test_")`.
+/// Returns `true` when the last dot-separated segment of `name` starts with `test_`.
 pub fn entry_point(_source: &str, name: &str) -> bool {
     name.rsplit('.').next().unwrap_or(name).starts_with("test_")
 }
@@ -4168,6 +4168,14 @@ fn doc_literal_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pytest_name_is_an_entry_point() {
+        assert!(entry_point("", "test_math"));
+        assert!(entry_point("", "TestMath.test_oracle"));
+        assert!(!entry_point("", "helper"));
+        assert!(!entry_point("", "test"));
+    }
 
     #[test]
     fn a_multiline_signature_has_a_body() {
