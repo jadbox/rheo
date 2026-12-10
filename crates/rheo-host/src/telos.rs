@@ -39,6 +39,35 @@ fn bare(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
+/// Whether the line *compares* two results: an equality assertion or an
+/// explicit equality. A call on the same line is not a comparison — `let x =
+/// f(a, Path::new(...))` names `new` without comparing anything (measured: the
+/// loose test reported 38 false oracles).
+fn is_comparison(line: &str) -> bool {
+    ["assert_eq!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("]
+        .iter()
+        .any(|marker| line.contains(marker))
+        || line.contains(" == ")
+        || line.contains(" != ")
+}
+
+/// Whether `line` calls `name`, at an identifier boundary. A plain substring
+/// test is wrong: `edit_plan(` contains `plan(`, so a call to one function was
+/// read as a call to its suffix (measured: 38 false oracles in one report).
+fn calls(line: &str, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let mut from = 0;
+    while let Some(at) = line[from..].find(&needle) {
+        let at = from + at;
+        let before = line[..at].chars().next_back();
+        if !before.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
+}
+
 /// The differential reference, when the evidence is exactly that: no production
 /// caller, at least one test, and every test call compares the function with a
 /// production one. `None` for any other shape (a test-only helper, a function
@@ -54,10 +83,9 @@ pub fn differential_reference(
     if name.len() < 3 {
         return None;
     }
-    let call = format!("{name}(");
     let mut compared = None;
     for test in &op.tests {
-        if !test.detail.contains(&call) {
+        if !is_comparison(&test.detail) || !calls(&test.detail, name) {
             return None;
         }
         let twin = graph.operations.iter().find(|other| {
@@ -65,7 +93,7 @@ pub fn differential_reference(
             other.name != op.name
                 && other_name.len() >= 3
                 && !other.callers.is_empty()
-                && test.detail.contains(&format!("{other_name}("))
+                && calls(&test.detail, other_name)
         })?;
         compared = Some((bare(&twin.name).to_string(), test.cite.clone()));
     }
@@ -280,6 +308,38 @@ mod tests {
             classify(&reference, &graph, Some("histogram")),
             Verdict::OracleRefused(receipt)
         );
+    }
+
+    /// A call to `edit_plan(` is not a call to `plan(`: the boundary is the
+    /// difference between 38 reported oracles and none.
+    #[test]
+    fn a_name_suffix_is_not_a_call() {
+        let mut plan = node("plan", "a.rs");
+        plan.callers = vec![cite("call", "b.rs:1", "plan(x)")];
+        let mut edit_plan = node("edit_plan", "a.rs");
+        edit_plan.tests = vec![cite(
+            "test",
+            "a.rs:90",
+            "assert!(edit_plan(x).is_some());",
+        )];
+        // A call in a `let` is not a comparison, even when a production `new`
+        // is called in its arguments.
+        let mut construct = node("extract_constants", "a.rs");
+        construct.tests = vec![cite(
+            "test",
+            "a.rs:91",
+            "let items = extract_constants(source, Path::new(\"lib.rs\"));",
+        )];
+        let mut new = node("new", "a.rs");
+        new.callers = vec![cite("call", "b.rs:2", "new()")];
+        let graph = OperationGraph {
+            operations: vec![plan, edit_plan.clone(), construct.clone(), new],
+        };
+        assert!(differential_reference(&edit_plan, &graph).is_none());
+        assert!(differential_reference(&construct, &graph).is_none());
+        assert!(calls("let p = plan(x);", "plan"));
+        assert!(!calls("let p = edit_plan(x);", "plan"));
+        assert!(calls("p.plan(x)", "plan"));
     }
 
     #[test]
