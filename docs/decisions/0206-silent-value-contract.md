@@ -438,6 +438,29 @@ the 20 sentences are deleted. Falsifier: a `bool` function with a boolean
 sentence must still prove, and a non-boolean return must never prove a
 boolean sentence.
 
+## The value sentence writer: 22 undocumented value bodies, proved before written
+
+Measured on `./crates` (2026-12-10): **26** production functions have a body whose
+tail is one of the value shapes the law reads (`iter().sum()`, `iter().count()`,
+`iter().product()`, `iter().min/max()`, `len()`, `values().sum()`, the square
+sum, the field sum). **4** carry a sentence; **22** are undocumented
+(`complex::len`, `retrieval::len`, `egraph::len`, `arm_table::arms`,
+`bm25::token_count`, `rheo-ts::census::operation_count`, …). This is the largest
+measured incompleteness the value fragment can close without a new mechanism.
+
+The writer law is `derived_value_sentence(source, name)`: it reads the tail's
+shape, builds the sentence (`Returns the count of `self.facts`.`), and returns
+it **only when `check_in_file_with_pack` proves it** — a candidate that cannot
+be proved is `None`, never written. The false-doc class (rule above) is why the
+gate is the checker, not the shape alone. The 22 sentences are true by
+construction (the doc and body read the same collection and mechanism), but the
+proof is the admission.
+
+Falsifier: a written sentence the checker does not prove, a shape whose
+collection is a call/composite (not a place), or an existing sentence
+overwritten. The write itself is a separate, user-gated mass edit; this law
+produces the sentence and its proof first.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
