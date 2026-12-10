@@ -3396,6 +3396,13 @@ fn fused_sums_certificate() -> Option<SumCertificate> {
     *CERT.get_or_init(prove_sums)
 }
 
+/// The sum law's own witness width: the compiled case count and the mutants
+/// the grid killed. `None` when no oracle is installed, so a feature selection
+/// can refuse instead of claiming a vacuous proof.
+pub fn sum_evidence() -> Option<(usize, usize)> {
+    fused_sums_certificate().map(|cert| (cert.cases, cert.mutants))
+}
+
 fn prove_sums() -> Option<SumCertificate> {
     const FIXTURE: &str = "let sf: f64 = x.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = x.iter().map(|(_, r)| *r).sum();\nlet sfr: f64 = x.iter().map(|(f, r)| *f * *r).sum();\nlet srr: f64 = x.iter().map(|(_, r)| *r * *r).sum();\nlet sff: f64 = x.iter().map(|(f, _)| *f * *f).sum();\nlet raw: f64 = x.iter().map(|(f, r)| (f - r).abs()).sum();";
     let (emitted, count) = rewrite_sums(
@@ -3466,6 +3473,12 @@ pub struct RescanCertificate {
 fn rescan_certificate() -> Option<RescanCertificate> {
     static CERT: std::sync::OnceLock<Option<RescanCertificate>> = std::sync::OnceLock::new();
     *CERT.get_or_init(prove_rescan)
+}
+
+/// The rescan law's own witness width (cases, mutants), or `None` without an
+/// oracle. The same accessor shape as `sum_evidence`.
+pub fn rescan_evidence() -> Option<(usize, usize)> {
+    rescan_certificate().map(|cert| (cert.cases, cert.mutants))
 }
 
 fn prove_rescan() -> Option<RescanCertificate> {

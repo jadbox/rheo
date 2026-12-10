@@ -41,6 +41,7 @@ pub mod egraph;
 pub mod error;
 pub mod evidence;
 pub mod factoring;
+pub mod feature;
 pub mod fold;
 pub mod inquiry;
 mod join;

@@ -93,11 +93,16 @@ intersection, so it sits at 2/1,404 (0.14%).
   as a loser. Falsifier: a realization that lowers passes but fails a witness is accepted,
   or the “alternative” is the same body in a different spelling. This is the slice that can
   say “a better operation”; fnv only said “the same operation, fewer copies”.
-  *Slice 0 (retrospective, no new material):* replay the two known algorithmic wins
-  (`mean_iou` per-class rescan → histogram, six sums → one pass) as features and require
-  the selector to choose the author’s realization; a failure names the missing alternative
-  or the missing cost coordinate. If replay succeeds, the selection works and only a new
-  feature (P11.3) is lacking.
+  *Slice 0 (retrospective, no new material) — **landed 2026-12-09**:* `feature::{Feature,
+  Realization, Witness, Choice, choose}` selects by the witnesses, not the shape: no
+  passed witness → not a candidate, a dominated candidate is dropped, the declared order
+  (passes → comparisons → allocs → space → name) decides a trade. Replay on the two known
+  wins: `mean_iou` picks the histogram (1 pass vs 2) and `combined_gate` picks the fused
+  sum (1 vs 6), each from the law’s own compiled witness (`rescan_evidence` `sum_evidence`,
+  cases+mutants > 0); `rescan_with(…, || None)` is `Refused` by name. `rheo-reason` 692 lib
+  + 5 feature + 3 replay. **The gap is now exact: selection works; generation of the
+  alternative from the *contract* does not** — both alternatives came from the rewrite law
+  on the original shape, not from inverse synthesis. That is the next slice.
 
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
 extractor and is the only slice that can choose a different operation**; P11.3 gates the
