@@ -97,34 +97,57 @@ and keeps its universal as a hypothesis. A body that contradicts an asserted
 example is the repair finding, and the failing test is the oracle. A test does
 not license writing the universal sentence into the source.
 
-## The decision rule (recorded before Neon's review)
+## The decision rule (corrected by Neon's review, 2026-12-10)
 
 The engine never decides by a score. It asks **which witness is authoritative
-for this claim at this scope**, and the answer selects the action.
+for this claim at this scope**; the witnesses are stratified, and no witness
+crosses roles.
 
-| decision | may act when | otherwise |
+| witness | authoritative for | never authoritative for |
 |---|---|---|
-| complete a contract | an **authored** sentence exists (a surface row) | the inferred completion stays a `Hypothesis`; printed, never written |
-| repair the code | a **failing covering test** names the behaviour | refuse, even with a strong inferred intention |
-| change a file/module | the file's tests and the guide claim agree | refuse |
-| change an invariant | the manifest/guide invariant is itself checked | refuse |
-| call something perfect/cheapest | test + role (not entry/oracle/frozen) + a cost measure | refuse; asymptotic is not cheapest |
+| authored contract (surface row, non-echo doc) | a universal obligation, repair direction and target | overriding a frozen scope veto |
+| covering test (digest-frozen, whole scope) | concrete examples, red→green liveness | the universal contract, or code-vs-test direction |
+| role (`pub`/private, oracle, frozen, `#[cfg(test)]`) | a **veto/permission gate** on edits | behavioural intent |
+| body | what the code does (the factual span) | what it ought to do (body-vs-body is a drift-pin) |
+| exact usage | kind compatibility, conflict `ReviewItem`s | contract admission or repair |
+| name | a tie-breaker inside a proven morphological law | contract admission or repair |
 
-Thresholds:
+Gates, in order:
 
-- **Two independent witnesses, at least one authoritative for the kind.**
-  Usage + body agreeing on "predicate" is a `Hypothesis`; a test asserting the
-  examples makes those examples `Observed`; the universal needs an authored
-  sentence or a property test.
-- **One weak witness is never an act.** A name, a doc phrase, or a single call
-  site can propose; it cannot authorise.
-- **A mention is not a claim.** A quotation, an example, or a doc reference is
-  provenance. The census proved this: a doc quoting `` `Returns true when
-  <body>` `` was flagged as a return-type finding until a cue inside a fenced
-  span was excluded.
-- **The human authors the authority.** A universal contract, a new invariant,
-  or a public/entry rename is the human's decision; the engine proposes with
-  citations and never writes it into the source.
+0. **Role/scope veto → `Refuse(RoleVeto)`.** A frozen oracle, a
+   `#[cfg(test)]` helper, an out-of-scope edit, or a public/entry rename.
+1. **Repair the code** requires **both**: an authored checkable contract that
+   is `Violated` (two citations), and a **digest-frozen covering test** that is
+   red→green over the whole covering scope. Additionally: the surviving patch
+   set must be **unique modulo `CoreIR` equivalence** (≥2 inequivalent green
+   patches → `Refuse(AmbiguousRepair)` with the abductive input), exact caller
+   usage/types must stay unbroken, and the emitted source must re-read.
+   Without an authored contract, an unfrozen failing test is
+   `Refuse(DirectionAmbiguous)`; a human-frozen test with a unique candidate is
+   `CandidateRepair(OracleBound)`, never `Proven`.
+2. **Complete the contract** is read-only: a body-derived sentence is one
+   witness (a drift-pin) and is **always refused** for `judged`. A `Hypothesis`
+   completion needs: a silent/job-label doc, a non-echo checkable body,
+   unanimous exact usage, zero contradicting test assertions, a name that does
+   not contradict the kind, and a non-test public/module role.
+3. **Refuse, named**: `ConflictNeedsReview` for non-authoritative disagreement
+   (a discarded bool contract, a name/usage clash); `NoAuthoritativeWitness` /
+   `NoCandidate` / `WeakOracle` with the missing premise.
+
+The corrected position on the earlier rule: **a failing covering test plus an
+inferred usage-intention is not enough to repair.** Usage constrains the kind
+(a predicate), not the universal (`x >= 1` vs `x == 1` vs `x != 0` all pass the
+same suite). The `is_ready` counterexample is the standing proof. Behavioral
+repair requires an authored contract, or a human who freezes the oracle and
+approves a uniquely determined candidate.
+
+Falsifier (Q1): a rule that returns *act* while an inequivalent body still
+satisfies every cited witness, or while mutating/reverting the authoritative
+witness does not flip the verdict. Falsifier (Q2): a repair admitted by a
+smaller witness set that later produces a false behavioural repair or violates
+another scope's invariant; until a held-out corpus of job-label bugs with 0
+false repairs under `{failing test + usage + name + role}` exists, the refusal
+stands. Neon's reply: `docs/brainstorming/2026-12-10-intention-neon-reply.md`.
 
 ## Falsifiers
 
