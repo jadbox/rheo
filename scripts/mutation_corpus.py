@@ -123,7 +123,7 @@ MUTATIONS = [
         "crates/rheo-reason/src/contract.rs",
         '.strip_prefix("when ")',
         '.strip_prefix("whenx ")',
-        "cargo test -q -p rheo-reason --lib a_present_result",
+        "cargo test -q -p rheo-reason --lib present",
         "trap",
     ),
     (

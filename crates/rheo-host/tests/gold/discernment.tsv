@@ -9,3 +9,8 @@ unfounded	mystery	a.rs	none	none	0	0	-	-	unfounded
 # doc/body threshold contradiction shape from the contracts fixture.
 suboptimal	count_kinds	crates/rheo-host/src/docdrift.rs	proved	guard	1	1	let (callers, tests) = count_kinds(&cites);	two_pass_counts	suboptimal
 contradicted	cleave_threshold	fixture.rs	violated	guard	0	0	-	-	contradicted
+# Live contradicted rows (clifford, measured 2026-12-09): # Safety doc on a
+# safe fn — the body is weaker than the doc (safety), wrappers.rs:128 -> :139
+# and :372 -> :378. Partition of that crate: contradicted 4 of 269 rows.
+contradicted	new_unchecked_unit	/home/jdunlap/github/clifford/crates/clifford/src/wrappers.rs	violated	safety	0	0	wrappers.rs:128 doc vs :139 body	-	contradicted
+contradicted	new_unchecked_second	/home/jdunlap/github/clifford/crates/clifford/src/wrappers.rs	violated	safety	0	0	wrappers.rs:372 doc vs :378 body	-	contradicted

@@ -4638,6 +4638,18 @@ mod tests {
         );
     }
 
+    /// Differential witness (mutation n01): the cue reader itself, on the
+    /// clause shapes the doc path strips. The end-to-end test above passes
+    /// through a second path, so it cannot see a broken `when` strip.
+    #[test]
+    fn presence_cue_reads_a_present_when_clause() {
+        assert_eq!(super::presence_cue(" when is present."), Some(true));
+        assert_eq!(super::presence_cue(" when is absent."), Some(false));
+        assert_eq!(super::presence_cue(" is present."), Some(true));
+        assert_eq!(super::presence_cue(" is missing."), Some(false));
+        assert_eq!(super::presence_cue(" when it rains."), None);
+    }
+
     /// The natural phrasings are the same comparison: a worded doc proves
     /// against the same body the operator spelling would.
     #[test]

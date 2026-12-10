@@ -104,3 +104,19 @@ pub(crate) fn second(a: u64) -> u64 {
     assert_eq!(pairs[0].kept, "first");
     assert_eq!(pairs[0].copy, "second");
 }
+
+#[test]
+fn a_private_method_in_another_impl_is_not_a_pair() {
+    // Differential witness (mutation n05): the `self` guard is what refuses a
+    // private method pair; the public pair above is already refused by the
+    // visibility guard, so it cannot see a broken `self` check.
+    let source = r#"
+impl A {
+    fn wake(&mut self, key: u8) -> u8 { self.activate(key, 0) }
+}
+impl B {
+    fn wake(&mut self, key: u8) -> u8 { self.activate(key, 0) }
+}
+"#;
+    assert!(identical_pairs(source).is_empty(), "self binds different types");
+}

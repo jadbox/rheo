@@ -234,18 +234,21 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
   *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
-  oracle), corpus expanded to 15 red faults:* **11 repaired-exact, 4 refused (all string
-  faults — correct), 0 false-repair.** The three former false repairs (m09/m10/t01) closed
-  under differential witnesses (see below) and rescored exact/refused. Two further candidate
-  faults are recorded `not-red` (n01 presence strip, n05 method-guard string) — the next
-  witness gaps, named. Deployment still needs differential references generated per fault
+  oracle), corpus expanded to 17 red faults:* **11 repaired-exact, 6 refused (all string
+  faults — correct), 0 false-repair, 0 not-red.** The three former false repairs (m09/m10/t01)
+  closed under differential witnesses and rescored exact/refused; the last two `not-red`
+  candidates (n01 presence strip, n05 method guard) closed under direct witnesses
+  (`presence_cue_reads_a_present_when_clause`, `a_private_method_in_another_impl_is_not_a_pair`)
+  and rescored refused. Deployment still needs differential references *generated* per fault
   class; the hand-written witnesses are the interim form.
   *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
-  corpus rates **exact 8/12, refused 4/12, false-repair 0/12**. The discernment corpus is
-  **7 rows at precision 1.00**, adding the real pre-fusion `count_kinds` (`suboptimal`) and
-  a `violated` guard (`contradicted`) row. Zero false repairs is corpus-scoped, not general.
+  corpus rates over 17 red faults: **exact 11, refused 6, false-repair 0**. The discernment
+  corpus is **9 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
+  (`suboptimal`), a `violated` guard (`contradicted`), and two **live** clifford safety rows
+  (`wrappers.rs:128 -> :139`, `:372 -> :378`; that crate's partition: contradicted 4/269).
+  Zero false repairs is corpus-scoped, not general.
   *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
   extracted with naming test `count_kinds_counts_callers_and_tests`, then the
   `two_pass_counts` law's one-loop emission spliced in (`rewritten=1`); `rheo-host` lib
