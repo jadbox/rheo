@@ -33,6 +33,33 @@ pub struct Realization {
     pub witness: Witness,
 }
 
+/// The function's place in the whole, as the third clause of the definition
+/// states it: a realization is a candidate only when its **role permits the
+/// change**. An oracle is the slow side of a differential — folding it deletes
+/// the witness; an entry point is the program's boundary; a planned deletion is
+/// not a redundancy. Only production code may be replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Production,
+    Oracle,
+    Entry,
+}
+
+impl Role {
+    fn label(self) -> &'static str {
+        match self {
+            Role::Production => "production",
+            Role::Oracle => "oracle",
+            Role::Entry => "entry",
+        }
+    }
+
+    /// Only production code may be replaced: the other roles are refusals.
+    fn permits_change(self) -> bool {
+        matches!(self, Role::Production)
+    }
+}
+
 /// The feature: a contract, the witnesses that define it, and the candidate
 /// realizations. The contract is a citation in words; the witnesses are what
 /// make it checkable.
@@ -42,6 +69,9 @@ pub struct Feature {
     pub contract: String,
     pub witnesses: Vec<String>,
     pub realizations: Vec<Realization>,
+    /// The function's place in the whole. A non-production role refuses every
+    /// realization before a witness is read.
+    pub role: Role,
 }
 
 /// The verdict: a selected realization with its cost and grid, a refusal that
@@ -67,6 +97,15 @@ pub enum Choice {
 /// declared lexicographic order decides (passes first), then the name breaks a
 /// tie. A feature with no witnesses is `Unknown`, never a vacuous proof.
 pub fn choose(feature: &Feature) -> Choice {
+    if !feature.role.permits_change() {
+        return Choice::Refused {
+            tried: feature.realizations.len(),
+            reasons: vec![format!(
+                "role: {} — the place does not permit the change",
+                feature.role.label()
+            )],
+        };
+    }
     if feature.realizations.is_empty() {
         return Choice::Unknown("no realization claims the feature");
     }
@@ -302,11 +341,42 @@ mod tests {
 
     fn feature(realizations: Vec<Realization>) -> Feature {
         Feature {
+            role: Role::Production,
             name: "a feature".to_string(),
             contract: "the contract".to_string(),
             witnesses: vec!["the grid".to_string()],
             realizations,
         }
+    }
+
+    /// The role clause: an oracle's realization is refused before a witness is
+    /// read — the slow side of a differential is never folded, however cheap a
+    /// replacement claims to be.
+    #[test]
+    fn a_non_production_role_refuses_every_realization() {
+        let mut trial = feature(vec![Realization {
+            name: "one_pass".to_string(),
+            profile: ResourceProfile {
+                passes: 1,
+                comparisons: Cost::Linear,
+                allocs: Cost::Zero,
+                extra_space: Cost::Const,
+            },
+            witness: Witness::Passed { cases: 6 },
+        }]);
+        trial.role = Role::Oracle;
+        match choose(&trial) {
+            Choice::Refused { tried, reasons } => {
+                assert_eq!(tried, 1);
+                assert_eq!(reasons.len(), 1);
+                assert!(reasons[0].contains("role: oracle"), "{reasons:?}");
+            }
+            other => panic!("an oracle realization was selected: {other:?}"),
+        }
+        trial.role = Role::Entry;
+        assert!(matches!(choose(&trial), Choice::Refused { .. }));
+        trial.role = Role::Production;
+        assert!(matches!(choose(&trial), Choice::Selected { .. }));
     }
 
     #[test]

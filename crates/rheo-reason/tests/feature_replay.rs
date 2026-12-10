@@ -47,6 +47,7 @@ fn profile(passes: u32, allocs: Cost, space: Cost) -> ResourceProfile {
 
 fn feature(name: &str, realizations: Vec<Realization>) -> Feature {
     Feature {
+        role: rheo_reason::feature::Role::Production,
         name: name.to_string(),
         contract: "the covering test names the operation".to_string(),
         witnesses: vec!["the compiled differential grid".to_string()],
