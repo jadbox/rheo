@@ -525,6 +525,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w39",
+        "crates/rheo-reason/src/domain_pack.rs",
+        "self.hash == fnv1a64(self.body.as_bytes())",
+        "self.hash != fnv1a64(self.body.as_bytes())",
+        "cargo test -q -p rheo-reason --lib a_pack_compiles_round_trips_and_evaluates",
+        "repair",
+    ),
+
 ]
 
 

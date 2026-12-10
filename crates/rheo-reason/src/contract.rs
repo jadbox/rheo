@@ -599,6 +599,23 @@ fn outside_fences(text: &str) -> String {
 /// expression is exactly a presence clause: `is present`/`exists` names
 /// `.is_some()`, `is absent`/`is missing` names `.is_none()`. Any other prose
 /// leaves the condition organ in charge, so this law never guesses.
+/// A digest doc ("`X` is the FNV-1a hash of `Y`") states the
+/// `X == fnv1a64(Y)` body. Both sides are parsed, so a different digest,
+/// field, or argument refuses.
+fn digest_doc(rest: &str, body: &str) -> bool {
+    if digest_shape(body).is_none() {
+        return false;
+    }
+    let rest = match rest.find(". ") {
+        Some(at) => &rest[..at],
+        None => rest.trim_end_matches('.').trim_end(),
+    };
+    let Some(canonical) = atom_canonical(rest) else {
+        return false;
+    };
+    normalize_atom(&canonical) == normalize_atom(body)
+}
+
 /// A last-segment doc ("the last dot-separated segment of `X` starts with
 /// `Y`") states the `X.rsplit(SEP)…starts_with(Y)` body. Both sides are
 /// parsed, so a different receiver, separator, or literal refuses.
@@ -3157,6 +3174,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     {
         return Some(Verdict::Satisfied);
     }
+    // A digest doc ("`X` is the FNV-1a hash of `Y`") is the
+    // `X == fnv1a64(Y)` body.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && digest_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
     // A last-segment doc ("the last dot-separated segment of `X` starts
     // with `Y`") is the `X.rsplit(SEP)…starts_with(Y)` body.
     if found.partial
@@ -5157,6 +5182,15 @@ fn atom_words(atom: &str) -> Option<String> {
             }
         }
     }
+    // `LHS == fnv1a64(ARG)`: `LHS` is the FNV-1a hash of `ARG`.
+    if let Some((lhs, arg)) = digest_shape(core) {
+        let phrase = format!("`{lhs}` is the FNV-1a hash of `{arg}`");
+        return Some(if negated {
+            format!("it is not the case that {phrase}")
+        } else {
+            phrase
+        });
+    }
     // A simple comparison `lhs op rhs`.
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() == 3 {
@@ -5191,6 +5225,17 @@ fn atom_canonical(text: &str) -> Option<String> {
         Some(core) => (true, core.trim().to_string()),
         None => (false, text.to_string()),
     };
+    // "`X` is the FNV-1a hash of `Y`"
+    if let Some(rest) = core.strip_prefix('`')
+        && let Some((lhs, after)) = rest.split_once("` is the FNV-1a hash of `")
+    {
+        let (arg, tail) = after.split_once('`')?;
+        if tail.trim().is_empty() && !lhs.is_empty() && !arg.is_empty() {
+            let atom = digest_atom(lhs, arg);
+            return Some(if negated { format!("!({atom})") } else { atom });
+        }
+        return None;
+    }
     // "the last dot-separated segment of `X` starts with `Y`"
     if let Some(rest) = core.strip_prefix("the last ") {
         let (head, after) = rest.split_once("-separated segment of `")?;
@@ -5515,6 +5560,51 @@ fn segment_word(sep: char) -> Option<&'static str> {
     }
 }
 
+/// `LHS == fnv1a64(ARG)` as `(lhs, arg)`: a digest identity. The digest name
+/// is the fixed `fnv1a64`; any other call, a different comparison, or a tail
+/// after the call refuses.
+fn digest_shape(atom: &str) -> Option<(String, String)> {
+    let (lhs, rhs) = atom.split_once(" == ")?;
+    let lhs = lhs.trim();
+    if lhs.is_empty()
+        || !lhs
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+    {
+        return None;
+    }
+    let open = rhs.find("fnv1a64(")?;
+    let rest = &rhs[open + "fnv1a64(".len()..];
+    let mut depth = 1i32;
+    let mut end = None;
+    for (at, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = end?;
+    if !rest[end + 1..].trim().is_empty() {
+        return None;
+    }
+    let arg = rest[..end].trim();
+    if arg.is_empty() {
+        return None;
+    }
+    Some((lhs.to_string(), arg.to_string()))
+}
+
+fn digest_atom(lhs: &str, arg: &str) -> String {
+    format!("{lhs} == fnv1a64({arg})")
+}
+
 /// `X.split(SEP).all(|p| FN(p.trim()))` as `(receiver, separator char, FN)`,
 /// or `None`: every part of a split must satisfy one named predicate. The
 /// binder may be any identifier; `.trim()` on the argument is the only
@@ -5601,6 +5691,10 @@ fn normalize_atom(atom: &str) -> String {
     // The last SEP-separated segment of `X` starts with LIT: one identity.
     if let Some((receiver, sep, literal)) = last_segment_shape(atom) {
         return last_segment_atom(&receiver, sep, &literal);
+    }
+    // The digest identity, whatever the spacing.
+    if let Some((lhs, arg)) = digest_shape(atom) {
+        return digest_atom(&lhs, &arg);
     }
     // Every part of a split satisfies one predicate: one identity, whatever
     // binder the body chose.
@@ -7719,6 +7813,46 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A digest identity: `self.hash == fnv1a64(self.body.as_bytes())` proves
+    /// "`self.hash` is the FNV-1a hash of `self.body.as_bytes()`". A different
+    /// digest, field, or argument refuses; the words round-trip both ways.
+    #[test]
+    fn a_digest_identity_is_the_hash_of_its_body() {
+        let source = "pub fn check(&self) -> bool {\n    self.hash == fnv1a64(self.body.as_bytes())\n}\n";
+        let doc =
+            "Returns `true` when `self.hash` is the FNV-1a hash of `self.body.as_bytes()`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "check", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "check"));
+        assert_eq!(
+            super::atom_words("self.hash == fnv1a64(self.body.as_bytes())"),
+            Some(
+                "`self.hash` is the FNV-1a hash of `self.body.as_bytes()`".to_string()
+            )
+        );
+        assert_eq!(
+            super::atom_canonical(
+                "`self.hash` is the FNV-1a hash of `self.body.as_bytes()`"
+            ),
+            Some("self.hash == fnv1a64(self.body.as_bytes())".to_string())
+        );
+        for wrong in [
+            "Returns `true` when `self.hash` is the FNV-1a hash of `self.body`.",
+            "Returns `true` when `self.hash` is the FNV-1a hash of `self.name.as_bytes()`.",
+            "Returns `true` when `self.hash` is `self.body.as_bytes()`.",
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong, source, "check", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong}"
+            );
+        }
     }
 
     /// The last dot-separated segment of a name: `name.rsplit('.').next()

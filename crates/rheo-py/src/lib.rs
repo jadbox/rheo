@@ -15,6 +15,13 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     explain_body(name, &body)
 }
 
+/// Whether the function is an entry point in Python: pytest calls `test_*` by
+/// convention, so a test body is never a dead candidate.
+/// Returns `true` when the last dot-separated segment of `name` starts with `test_`.
+pub fn entry_point(_source: &str, name: &str) -> bool {
+    name.rsplit('.').next().unwrap_or(name).starts_with("test_")
+}
+
 /// Every `def <name>(` item, once, in source order (methods included).
 ///
 /// A method is printed with its owner, `Left.put`: Python indentation is the
@@ -23,13 +30,6 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 /// source's own spelling: the property getter `A.x` and the setter
 /// `A.x.setter` (also `.deleter`). A spelling repeated at one owner with one
 /// role is a redefinition: the later binding is the function.
-/// Whether the function is an entry point in Python: pytest calls `test_*` by
-/// convention, so a test body is never a dead candidate.
-/// Returns `true` when the last dot-separated segment of `name` starts with `test_`.
-pub fn entry_point(_source: &str, name: &str) -> bool {
-    name.rsplit('.').next().unwrap_or(name).starts_with("test_")
-}
-
 pub fn function_names(source: &str) -> Vec<String> {
     printed_defs(source)
         .into_iter()

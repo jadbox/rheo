@@ -473,7 +473,7 @@ impl DomainPack {
     }
 
     /// The digest still commits to the body.
-    /// Returns `true` when `self.hash == fnv1a64(self.body.as_bytes())`.
+    /// Returns `true` when `self.hash` is the FNV-1a hash of `self.body.as_bytes()`.
     pub fn check(&self) -> bool {
         self.hash == fnv1a64(self.body.as_bytes())
     }
