@@ -251,9 +251,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
   corpus rates over 25 red faults: **exact 14, refused 11, false-repair 0**. The discernment
-  corpus is **9 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
-  (`suboptimal`), a `violated` guard (`contradicted`), and two **live** clifford safety rows
-  (`wrappers.rs:128 -> :139`, `:372 -> :378`; that crate's partition: contradicted 4/269).
+  corpus is **14 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
+  (`suboptimal`), a `violated` guard (`contradicted`), and all seven **live** clifford safety
+  findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:
+  contradicted 4/269).
   Zero false repairs is corpus-scoped, not general.
   *Production feature fold 2026-12-09 (authorized worktree):* dzog3d `run_bot` provenance
   counts extracted to `provenance_totals` with naming test, law emission spliced (2 passes
