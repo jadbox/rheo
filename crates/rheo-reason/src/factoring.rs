@@ -33,7 +33,7 @@ pub struct Factorization {
 impl Factorization {
     /// A factoring is lossless when every declared member is re-derived and
     /// nothing is refused. An empty set is not a law.
-    /// Returns `true` when `self.refusals.is_empty() && !self.table.is_empty() && self.covered == self.table.len()`.
+    /// Returns `true` when `self.refusals` is empty; `self.table` is not empty; `self.covered` is equal to `self.table.len()`.
     pub fn is_lossless(&self) -> bool {
         self.refusals.is_empty() && !self.table.is_empty() && self.covered == self.table.len()
     }

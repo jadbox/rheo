@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Field-any + exact membership paths 2026-12-10:* balanced-paren membership
+  extraction (call arguments keep their closer); targeted single-membership
+  and field-any ("contains an entry whose FIELD is `ARG`") paths. Converts
+  `auxiliary_initial`, `is_declared`, plus doc-only `implicit_tail`,
+  `external`, `is_lossless`. Measured: **judged 26 -> 30**,
+  **independent 54 -> 59**, contradicted 0.
   *?-guard / is_ok / cue-conjunction organs 2026-12-10:* pre-loop `EXPR?`
   lets are presence conjuncts in Option synthesis; `is ok`/`is err` presence
   suffixes; cue clauses conjoin one-to-one (and "any cue from" excluded from

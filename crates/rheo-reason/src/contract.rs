@@ -1372,8 +1372,26 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
             .next()
             .unwrap_or(set)
             .trim();
-        let member = rest
-            .trim_end_matches(')')
+        // The member is the argument inside the balanced parens — a call
+        // argument (`contains(&first_word(text).as_str())`) keeps its own
+        // closing paren, which a naive trim would eat.
+        let mut depth = 1i32;
+        let mut close_at = None;
+        for (at, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close_at = Some(at);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let member = close_at.map(|at| &rest[..at]).unwrap_or(rest);
+        let member = member
             .trim()
             .trim_start_matches('&')
             .trim_start_matches("mut ")
@@ -2155,6 +2173,97 @@ fn is_some_and_field_doc(rest: &str, body: &str) -> bool {
     }
 }
 
+/// `LIST.iter().any(|v| v.FIELD == ARG)` (either operand order) as
+/// `(list, field, arg)`, or `None`.
+fn field_any_shape(body: &str) -> Option<(String, String, String)> {
+    let (list, rest) = body.trim().split_once(".iter().any(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let binder = params.trim().trim_start_matches('&').trim();
+    if binder.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let (lhs, rhs) = cond.split_once("==")?;
+    let sides = [lhs.trim(), rhs.trim()];
+    let mut found = None;
+    for (index, side) in sides.iter().enumerate() {
+        if let Some(field) = side
+            .strip_prefix(binder)
+            .and_then(|rest| rest.strip_prefix('.'))
+            .map(str::trim)
+        {
+            if field.is_empty()
+                || field.starts_with(|ch: char| ch.is_ascii_digit())
+                || !field
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return None;
+            }
+            let arg = sides[1 - index]
+                .trim()
+                .trim_start_matches('*')
+                .trim()
+                .trim_start_matches('&')
+                .trim();
+            found = Some((field.to_string(), arg.to_string()));
+        }
+    }
+    let (field, arg) = found?;
+    if arg.is_empty() {
+        return None;
+    }
+    Some((list.trim().to_string(), field, arg))
+}
+
+/// The field-any doc: "`LIST` contains an entry whose FIELD is `ARG`" —
+/// the field is named as a word, both spans exact (ARG may be stated by
+/// its let RHS, as in the nested-any law).
+fn field_any_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((list, field, arg)) = field_any_shape(body) else {
+        return false;
+    };
+    if !rest.contains("contains")
+        || !outside_fences(rest)
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|word| word == field)
+    {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || collapse_space(&spans[0]) != collapse_space(&list) {
+        return false;
+    }
+    collapse_space(&spans[1]) == collapse_space(&arg)
+        || let_rhs_in(source, name, &arg)
+            .is_some_and(|rhs| collapse_space(&spans[1]) == collapse_space(&rhs))
+}
+
+/// The single-membership doc: "`SET` contains `ARG`" against a body whose
+/// membership fact is `(SET, ARG)` — ARG may be stated by its let RHS.
+/// Exact spans (set case-insensitive, as the membership law already is).
+fn membership_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((set, member)) = body_condition_facts(body).membership else {
+        return false;
+    };
+    if !rest.contains("contains") {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || !spans[0].eq_ignore_ascii_case(&set) {
+        return false;
+    }
+    let member = member.trim_start_matches('&').trim();
+    collapse_space(&spans[1]) == collapse_space(member)
+        || let_rhs_in(source, name, member)
+            .is_some_and(|rhs| collapse_space(&spans[1]) == collapse_space(&rhs))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -2245,6 +2354,24 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && is_some_and_field_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A single-membership doc ("`SET` contains `ARG`") is the body's
+    // membership atom, exact spans (the condition organ is gated off for
+    // two-span docs by `code_quoted`, so this path is ungated like the
+    // other targeted shapes).
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && membership_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A field-any doc ("`LIST` contains an entry whose FIELD is `ARG`")
+    // is the `LIST.iter().any(|v| v.FIELD == ARG)` body. Exact spans.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && field_any_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -6309,6 +6436,46 @@ mod tests {
         let partial = "Returns the value when `p` is not empty. Otherwise `None`.";
         assert!(!matches!(
             super::check_in_file_with_pack(partial, source, "tail_of", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A call argument to `contains` keeps its own closing paren: the
+    /// member is balanced-paren content, not a naive trim.
+    #[test]
+    fn a_contains_call_argument_keeps_its_closing_paren() {
+        let source = "pub fn auxiliary_initial(text: &str) -> bool {\n    AUXILIARIES.contains(&first_word(text).as_str())\n}\n";
+        let doc = "Returns `true` when `AUXILIARIES` contains `first_word(text).as_str()`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "auxiliary_initial", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong = "Returns `true` when `AUXILIARIES` contains `last_word(text).as_str()`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "auxiliary_initial", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// `LIST.iter().any(|v| v.FIELD == ARG)` proves "`LIST` contains an
+    /// entry whose FIELD is `ARG`". A wrong field word or argument refuses.
+    #[test]
+    fn a_field_any_doc_proves_with_its_field_and_argument() {
+        let source = "pub fn is_declared(name: &str) -> bool {\n    OBLIGATIONS.iter().any(|obligation| obligation.name == name)\n}\n";
+        let doc = "Returns `true` when `OBLIGATIONS` contains an entry whose name is `name`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_declared", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_declared"));
+        let wrong_field = "Returns `true` when `OBLIGATIONS` contains an entry whose title is `name`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_field, source, "is_declared", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_arg = "Returns `true` when `OBLIGATIONS` contains an entry whose name is `other`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_arg, source, "is_declared", "t", None),
             super::Verdict::Satisfied
         ));
     }

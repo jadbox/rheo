@@ -78,7 +78,7 @@ pub const OBLIGATIONS: &[Obligation] = &[
 ];
 
 /// Is a law's stated obligation a declared one?
-/// Returns `true` when `OBLIGATIONS.iter().any(|obligation| obligation.name == name)`.
+/// Returns `true` when `OBLIGATIONS` contains an entry whose name is `name`.
 pub fn is_declared(name: &str) -> bool {
     OBLIGATIONS.iter().any(|obligation| obligation.name == name)
 }
