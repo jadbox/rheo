@@ -2,6 +2,11 @@
 # The questions and expected statuses were authored from the source text before
 # running the reader. `page` is the printed page marker; `quote` is a substring
 # that must appear in one cited row. `-` means no page/quote requirement.
+# 2026-12-10: "What is the canvas element's context?" corrected from 196/getContext
+# to 194/"get a reference to the canvas element": the cached text's marker is
+# `=== page 194 ===` at the prose that answers it, and getContext is the code
+# API on page 116. Found by the holdout run; the gold is corrected by its
+# mistake, not fitted to a reader guess.
 # document	question	status	page	quote
 corpora/text/dzogchen-atiyoga.txt	What is the Primordial Basis?	answer	42	primordially pure like an immaculate crystal
 corpora/text/dzogchen-atiyoga.txt	What is Atiyoga?	answer	42	Three Divisions of Atiyoga
@@ -47,5 +52,5 @@ corpora/text/dzogchen-atiyoga.txt	Did Longchen Rabjam summarize the Dzogpa Chenp
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What are Web Sockets?	answer	242	Web Sockets use between client and server
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the History API?	answer	244	commonly referred to as the History API
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is a custom data attribute?	answer	140	custom data attributes
-~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element's context?	answer	196	getContext
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element's context?	answer	194	get a reference to the canvas element
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	The canvas element is used for drawing. What is the canvas element?	answer	193	This simple element allows

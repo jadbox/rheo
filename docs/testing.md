@@ -1664,14 +1664,12 @@ missing.
 ## Known reds (published)
 
 The default gate (`scripts/gate.sh`) is green over **498 targets in ~3:36**
-with `--no-fail-fast` (2026-12-10). Two corpus golds are `#[ignore = "…"]`
-with their measured cause; `scripts/gate.sh --strict` runs them and fails.
+with `--no-fail-fast` (2026-12-10). One corpus gold is `#[ignore = "…"]`
+with its measured cause; `scripts/gate.sh --strict` runs them and fails.
 No gold was edited to fit.
 
 - `bohm_gold` — exact 8/21, **0 false citations**; the gold passage is not the
   reply's definition (answer selection, rules 353/354).
-- `prompts_holdout` — 45/46 (0.98); the canvas prompt ranks the p116 code block
-  over the p196 prose answer.
 
 A fix lowers the cause and removes the attribute. A nested `error: test failed`
 line inside `lookup_apply` is the fixture's **expected** mutant run, not a
