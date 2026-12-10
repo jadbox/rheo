@@ -460,8 +460,56 @@ pub fn pages(text: &str) -> Vec<Page> {
 pub(crate) fn sentences(text: &str) -> Vec<String> {
     sentence_spans(text)
         .into_iter()
-        .map(|(start, end)| text[start..end].to_string())
+        .map(|(start, end)| strip_furniture_lines(&text[start..end]))
         .collect()
+}
+
+/// Drop a page-number line that the page break left *inside* a sentence.
+/// The span stays the original bytes (citation); the sentence's words are the
+/// source minus the furniture. `will be called a 0 0 temporal extensive`
+/// reads as `will be called a temporal extensive` (measured: the Hiley gold
+/// `called a temporal extensive` split on the `0 0` line).
+pub(crate) fn strip_furniture_lines(text: &str) -> String {
+    // A code block is data: its `}` line is not a page number. The compaction
+    // ledger kept the block whole; stripping a line from it is a real loss
+    // (measured: the Go `main` block's `}` line). A prose sentence with set
+    // braces is not a code block, so the guard is a code *opening*, not the
+    // general `is_code_like` (which also matches `{x, y}`).
+    let trimmed = text.trim_start();
+    let code_block = [
+        "package ", "import ", "func ", "fn ", "struct ", "impl ", "pub ", "var ", "const ",
+        "let ", "use ", "class ", "def ", "public ", "private ",
+    ]
+    .iter()
+    .any(|prefix| trimmed.starts_with(prefix))
+        || text
+            .lines()
+            .filter(|line| line.trim().ends_with(';'))
+            .count()
+            >= 2;
+    if code_block {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for (index, line) in text.split('\n').enumerate() {
+        // A line with no letters is layout: a page number, a metric signature
+        // (`0,2`), or an equation label. The span keeps it; the sentence's
+        // words do not (measured: `Euclidean 0,2 vector space`).
+        let no_letters = !line.chars().any(|ch| ch.is_alphabetic());
+        if index > 0
+            && !line.trim().is_empty()
+            && (crate::prose_filters::is_page_furniture(line)
+                || (no_letters && line.trim().len() <= 12))
+        {
+            out.push(' ');
+            continue;
+        }
+        if index > 0 {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// Byte ranges covered by a fenced code block, fence lines included.

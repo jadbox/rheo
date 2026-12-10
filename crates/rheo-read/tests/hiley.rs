@@ -64,7 +64,6 @@ fn hiley_text(root: &Path) -> Option<PathBuf> {
 }
 
 #[test]
-#[ignore = "known corpus layout gap: page furniture (`0 0`) and page-marker alignment split the gold fragments (`achieved by inner auto-`, `called a temporal extensive`); the gold is not fitted"]
 fn hiley_heldout_candidates_are_recalled_and_admitted() {
     let root = root();
     let wordnet_dir = root.join("training/lexicons/wordnet-3.1/dict");

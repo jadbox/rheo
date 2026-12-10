@@ -1664,15 +1664,12 @@ missing.
 ## Known reds (published)
 
 The default gate (`scripts/gate.sh`) is green over **498 targets in ~3:36**
-with `--no-fail-fast` (2026-12-10). Three corpus golds are `#[ignore = "…"]`
+with `--no-fail-fast` (2026-12-10). Two corpus golds are `#[ignore = "…"]`
 with their measured cause; `scripts/gate.sh --strict` runs them and fails.
 No gold was edited to fit.
 
 - `bohm_gold` — exact 8/21, **0 false citations**; the gold passage is not the
   reply's definition (answer selection, rules 353/354).
-- `hiley` — the `0 0` page furniture inside the sentence and page-marker
-  alignment split the gold fragments (`achieved by inner auto-`, `called a
-  temporal extensive`).
 - `prompts_holdout` — 45/46 (0.98); the canvas prompt ranks the p116 code block
   over the p196 prose answer.
 
