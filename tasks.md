@@ -74,6 +74,15 @@ last rows are the P11.6 witnesses, so every new test is auditable, and one of th
 The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolute path
 spellings; the join fix publishes one node per operation.
 
+**Gate 81 (2026-12-10, `RHEO_REQUIRE_INPUTS=1 cargo test --workspace --no-fail-fast`):** 158
+targets green, **2 failed targets, both named and outside the engine path**: `plugin-lsp --test live`
+(`live_typescript_symbols_and_rename`: no usable `tsserver.js`, TypeScript 7 ships none;
+`live_rust_analyzer_suite`: "duplicate must refuse" — the live RA returned an edit the guard did
+not refuse) and `rheo-cli --test cli` (`agent_repairs_compiler_errors`: the shared tree's
+uncommitted `rheo-cli` WIP proposes `let total = 0; total += a; total`, an uncompilable repair).
+Scoped `rheo-reason` 746, `rheo-read` 248, `rheo-host` 139, `rheo-rust` 151 green; the contract
+and value laws are not implicated by any failure.
+
 **The silent class is a fragment boundary, measured** (`rheo-read` contract report over
 `./crates`: 113 proofs, 9 refusals, 0 findings, **1,209 disengaged doc blocks**):
 `plain_description` **1,195**, `nonboolean_return` **12**, `prose_condition` **2**. The partition's
