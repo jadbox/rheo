@@ -650,7 +650,7 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
     let owner_base = path
         .split(&format!("/:{param}"))
         .next()
-        .unwrap_or(path.as_str())
+        .unwrap_or(path)
         .to_string();
     let child_path = format!("{owner_base}/{{page}}/{table}");
     let request = path.replace(&format!(":{param}"), "{page}");
