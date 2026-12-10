@@ -254,6 +254,278 @@ pub fn classify(
     }
 }
 
+/// A private helper compared with a public implementation by a test: the
+/// differential reference the operation graph cannot see (it reads public
+/// functions only). This is the measured `mean_iou_reference` shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateReference {
+    pub twin: String,
+    /// 1-based lines: the private definition and the witness call.
+    pub definition_line: usize,
+    pub witness_line: usize,
+}
+
+/// The declaration prefix of a function at `at` on its own line.
+fn declaration(source: &str, at: usize) -> &str {
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    &source[line_start..at]
+}
+
+fn is_external_public(prefix: &str) -> bool {
+    prefix.split_whitespace().any(|word| word == "pub")
+}
+
+fn collapse_space(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn split_params(params: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in params.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&params[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&params[start..]);
+    out
+}
+
+/// Parameter types and return type, names excluded.
+type SignatureKey = (Vec<String>, String);
+
+/// The parameter types and return type of a function, names excluded. A
+/// differential reference has the twin's signature; a test constructor does
+/// not.
+fn signature_key(source: &str, name: &str) -> Option<SignatureKey> {
+    let slice = rheo_reason::code_source::function_slice(source, name)?;
+    let open = slice.find('(')?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (offset, ch) in slice[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    let params = &slice[open + 1..close];
+    let tail = &slice[close + 1..];
+    let ret = tail
+        .find("->")
+        .map(|at| {
+            let rest = &tail[at + 2..];
+            let end = rest.find(['{', ';']).unwrap_or(rest.len());
+            collapse_space(rest[..end].trim())
+        })
+        .unwrap_or_default();
+    let mut types = Vec::new();
+    for part in split_params(params) {
+        let part = part.trim();
+        if part.is_empty() || part.starts_with("&self") || part.starts_with("self") {
+            continue;
+        }
+        let ty = part.split_once(':').map(|(_, ty)| ty.trim()).unwrap_or(part);
+        types.push(collapse_space(ty));
+    }
+    Some((types, ret))
+}
+
+/// Byte ranges of `#[cfg(test)] mod` regions. A test assertion can live in any
+/// of them; production code after the first test module is not a witness.
+fn test_regions(source: &str) -> Vec<(usize, usize)> {
+    let mut regions = Vec::new();
+    for (at, _) in source.match_indices("#[cfg(test)]") {
+        let after = at + "#[cfg(test)]".len();
+        let Some(brace) = source[after..].find('{') else {
+            continue;
+        };
+        let brace = after + brace;
+        if brace - after > 160 || !source[after..brace].contains("mod") {
+            continue;
+        }
+        if let Some(close) = rheo_reason::adapter::matching_brace(source, brace) {
+            regions.push((at, close));
+        }
+    }
+    if regions.is_empty()
+        && let Some(at) = source.find("#[cfg(test)]")
+    {
+        regions.push((at, source.len()));
+    }
+    regions
+}
+
+/// Equality assertions as statements, not lines: rustfmt puts the two calls on
+/// separate lines inside one `assert_eq!(…)`. Returns `(byte offset, 1-based
+/// line, collapsed statement)` for each assertion macro and each single-line
+/// equality.
+fn comparison_windows(source: &str) -> Vec<(usize, usize, String)> {
+    let mut windows = Vec::new();
+    for marker in [
+        "assert_eq!(",
+        "assert_ne!(",
+        "debug_assert_eq!(",
+        "debug_assert_ne!(",
+    ] {
+        for (at, _) in source.match_indices(marker) {
+            let open = at + marker.len() - 1;
+            let mut depth = 0i32;
+            let mut in_string = false;
+            let mut escaped = false;
+            let mut in_comment = false;
+            let mut close = None;
+            for (offset, ch) in source[open..].char_indices() {
+                if in_comment {
+                    if ch == '\n' {
+                        in_comment = false;
+                    }
+                    continue;
+                }
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                match ch {
+                    '"' => in_string = true,
+                    '/' if source[open + offset..].starts_with("//") => in_comment = true,
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = Some(open + offset);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(close) = close {
+                windows.push((
+                    at,
+                    source[..at].matches('\n').count() + 1,
+                    collapse_space(&source[at..=close]),
+                ));
+            }
+        }
+    }
+    for (index, line) in source.lines().enumerate() {
+        if line.contains(" == ") || line.contains(" != ") {
+            let at = source
+                .split_inclusive('\n')
+                .take(index)
+                .map(str::len)
+                .sum::<usize>();
+            windows.push((at, index + 1, collapse_space(line)));
+        }
+    }
+    windows.sort_by_key(|(at, _, _)| *at);
+    windows
+}
+
+/// The per-file facts a private-reference scan reuses: test regions, equality
+/// assertions, and the public twins with their signatures.
+struct ReferenceScan {
+    regions: Vec<(usize, usize)>,
+    windows: Vec<(usize, usize, String)>,
+    public: Vec<(String, Option<SignatureKey>)>,
+}
+
+fn reference_scan(source: &str) -> ReferenceScan {
+    let public = rheo_reason::code_source::function_entries(source)
+        .into_iter()
+        .filter_map(|(printed, at)| {
+            let prefix = declaration(source, at);
+            if is_external_public(prefix) && !printed.contains('.') {
+                let key = signature_key(source, &printed);
+                Some((printed, key))
+            } else {
+                None
+            }
+        })
+        .collect();
+    ReferenceScan {
+        regions: test_regions(source),
+        windows: comparison_windows(source),
+        public,
+    }
+}
+
+fn private_reference_in(
+    source: &str,
+    name: &str,
+    scan: &ReferenceScan,
+) -> Option<PrivateReference> {
+    let slice = rheo_reason::code_source::function_slice(source, name)?;
+    let at = source.find(slice)?;
+    if is_external_public(declaration(source, at)) {
+        return None;
+    }
+    let definition_line = source[..at].matches('\n').count() + 1;
+    let bare = name.rsplit('.').next().unwrap_or(name);
+    let key = signature_key(source, name)?;
+    for (offset, line, statement) in &scan.windows {
+        if *line == definition_line
+            || !calls(statement, bare)
+            || !scan
+                .regions
+                .iter()
+                .any(|(start, end)| offset >= start && offset <= end)
+        {
+            continue;
+        }
+        if let Some((twin, _)) = scan.public.iter().find(|(twin, twin_key)| {
+            twin != name && calls(statement, twin) && twin_key.as_ref() == Some(&key)
+        }) {
+            return Some(PrivateReference {
+                twin: twin.clone(),
+                definition_line,
+                witness_line: *line,
+            });
+        }
+    }
+    None
+}
+
+/// A private function in `source` whose only call sites are tests that compare
+/// it, by an equality assertion, with a public function of the same file with
+/// the same signature. The assertion must be inside a `#[cfg(test)]` region.
+pub fn private_reference(source: &str, name: &str) -> Option<PrivateReference> {
+    let scan = reference_scan(source);
+    private_reference_in(source, name, &scan)
+}
+
+/// Every private differential reference in one file, in source order.
+pub fn private_references(source: &str) -> Vec<(String, PrivateReference)> {
+    let scan = reference_scan(source);
+    rheo_reason::code_source::function_entries(source)
+        .into_iter()
+        .filter_map(|(name, _)| {
+            private_reference_in(source, &name, &scan).map(|reference| (name, reference))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,6 +619,31 @@ mod tests {
         assert!(calls("let p = plan(x);", "plan"));
         assert!(!calls("let p = edit_plan(x);", "plan"));
         assert!(calls("p.plan(x)", "plan"));
+    }
+
+    /// The real measured shape: a private slow reference compared with the
+    /// public implementation inside `#[cfg(test)]`.
+    #[test]
+    fn a_private_test_reference_is_found_by_the_file_scan() {
+        let source = "pub fn fast(x: i32) -> i32 {\n    x * 2\n}\n\n#[cfg(test)]\nmod tests {\n    fn slow_reference(x: i32) -> i32 {\n        x + x\n    }\n\n    #[test]\n    fn agrees() {\n        assert_eq!(fast(3), slow_reference(3));\n    }\n}\n";
+        let reference = private_reference(source, "slow_reference").expect("the oracle");
+        assert_eq!(reference.twin, "fast");
+        assert_eq!(reference.definition_line, 7);
+        assert_eq!(reference.witness_line, 13);
+        // A public function is not a private reference.
+        assert!(private_reference(source, "fast").is_none());
+        // A constructor with a different signature is not a reference.
+        let mismatched = source.replace("pub fn fast(x: i32) -> i32 {", "pub fn fast(x: i64) -> i64 {");
+        assert!(private_reference(&mismatched, "slow_reference").is_none());
+        // rustfmt puts each call on its own line inside one assertion.
+        let wrapped = source.replace(
+            "assert_eq!(fast(3), slow_reference(3));",
+            "assert_eq!(\n            fast(3),\n            slow_reference(3)\n        );",
+        );
+        let wrapped_reference =
+            private_reference(&wrapped, "slow_reference").expect("the wrapped oracle");
+        assert_eq!(wrapped_reference.twin, "fast");
+        assert_eq!(wrapped_reference.witness_line, 13);
     }
 
     /// A public function is API, even when only tests call it. This is the

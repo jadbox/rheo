@@ -157,7 +157,9 @@ labelled corpus). The next levers move rows out of `silent` (engagement) and `ec
   `partition`, `classify`); the oracle law is a **private** function, called only from
   tests, compared by an equality assertion with the **public** implementation, refused with
   two citations (a public test-only function is API, not a reference — the 38 measured
-  false positives); `report` prints the seven-class partition and
+  false positives). *File scan 2026-12-09:* `telos::private_references` (statement windows,
+  `#[cfg(test)]` regions, signature key) finds the real `mean_iou_reference` and `report`
+  prints it as `oracle-refused(private)`, beside the public partition. `report` prints the seven-class partition and
   `RHEO_PARTITION=1` lists every row; the four-kind gold (`tests/gold/discernment.tsv` +
   `tests/discernment.rs`) is **5/5 at precision 1.00**, including the **real**
   `mean_iou_reference` witness; the whitepaper states the law. The

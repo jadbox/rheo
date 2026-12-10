@@ -34,7 +34,7 @@ pub enum Refusal {
 
 fn slice_at(source: &str, name: &str) -> Option<(usize, usize)> {
     let slice = rheo_reason::code_source::function_slice(source, name)?;
-    let at = source.find(&slice)?;
+    let at = source.find(slice)?;
     Some((at, at + slice.len()))
 }
 
@@ -76,7 +76,6 @@ pub fn candidates(source: &str, name: &str) -> Vec<Candidate> {
             let skip = match needle {
                 "==" | "!=" => after == Some(b'='),
                 "<" | ">" => after == Some(b'='),
-                _ => false,
                 _ => false,
             };
             if !skip {

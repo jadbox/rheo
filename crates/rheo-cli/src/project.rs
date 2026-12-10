@@ -752,6 +752,25 @@ fn report(dir: &Path) -> Result<(), String> {
                     graph.fn_operations()
                 );
             }
+            // The repair universe: a failing test is the external oracle, and
+            // the contract is the edit guide. Both, or the site is not yet a
+            // repair candidate.
+            let tested = graph
+                .operations
+                .iter()
+                .filter(|op| !op.name.is_empty() && !op.tests.is_empty())
+                .count();
+            let repairable = graph
+                .operations
+                .iter()
+                .filter(|op| {
+                    !op.name.is_empty() && !op.tests.is_empty() && op.contract.is_some()
+                })
+                .count();
+            println!(
+                "  repair universe {tested} tested · {repairable} tested with a contract (of {} fn)",
+                graph.fn_operations()
+            );
             if std::env::var_os("RHEO_PARTITION").is_some() {
                 for (status, row) in &partition.rows {
                     println!("      {status} {row}");
@@ -774,6 +793,27 @@ fn report(dir: &Path) -> Result<(), String> {
                     receipt.witness,
                     receipt.compared_with
                 );
+            }
+            // Private differential references: the operation graph reads public
+            // functions only, so the oracle lives in the file scan. Reported
+            // beside the partition, never merged into its denominator.
+            for path in rheo_read::contracts::rust_files(dir) {
+                let Ok(source) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                for (name, reference) in rheo_host::telos::private_references(&source) {
+                    println!(
+                        "  oracle-refused(private) {}:{} {} · definition {}:{} · witness {}:{} · compared with {}",
+                        path.display(),
+                        reference.definition_line,
+                        name,
+                        path.display(),
+                        reference.definition_line,
+                        path.display(),
+                        reference.witness_line,
+                        reference.twin
+                    );
+                }
             }
             if std::env::var_os("RHEO_DEBUG_ECHO").is_some() {
                 for echo in graph.echoes(20) {
