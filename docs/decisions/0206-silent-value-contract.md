@@ -378,6 +378,17 @@ that is not the function's noun, or a set with no morphological relation to the
 noun must refuse. The generator is a **derived** binding (source-attested), not
 a guess; a wrong pair is an `Unknown`, never a proof.
 
+**Landed (2026-12-10).** `local_class_doc` + `plural_noun` prove
+`fn is_<noun>` over `SET.contains(&token)` when `SET` is the noun's plural; the
+engagement gate is now source-aware (`has_judgeable_doc_in(doc, text, name)`),
+because the doc alone cannot show the function's name. Five closure predicates
+prove (`is_interrogative`, `is_determiner`, `is_preposition`, `is_auxiliary`,
+`is_pronoun`), the report rises **128 -> 132**, and `prose_condition` falls
+6 -> 2 (the remaining two are `is_function_word`'s disjunction and
+`complex.rs`). Refusals tested: a different doc noun, a set not derived from the
+noun (`STOPWORDS`), and a name/set mismatch. The pack tests' fixture is renamed
+`mentions_pronoun` so the pack law still has a non-local witness.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not

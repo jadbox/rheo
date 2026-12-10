@@ -155,14 +155,14 @@ fn pack_engages(doc: &str, pack: Option<&rheo_reason::domain_pack::DomainPack>) 
         .any(|(prose, _)| lower.contains(&prose.to_lowercase()))
 }
 
-fn engagement_cause(doc: &str) -> Option<&'static str> {
+fn engagement_cause(doc: &str, source: &str, name: &str) -> Option<&'static str> {
     let lower = doc.to_lowercase();
     if lower.contains("# panics")
         || lower.contains("# safety")
         || lower.contains("# errors")
         || lower.contains("panics if")
         || lower.contains("panics when")
-        || rheo_reason::contract::has_judgeable_return_predicate(doc)
+        || rheo_reason::contract::has_judgeable_doc_in(doc, source, name)
     {
         return None;
     }
@@ -444,7 +444,8 @@ fn scan_with_pack(
         // Guide fallback: a disengaged doc does not end the inquiry when the
         // guide names this function with a bound term. The guide sentence
         // becomes the checked doc, cited as `guide:<line>`.
-        let disengaged = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack));
+        let disengaged =
+            engagement_cause(&doc, &text, name).filter(|_| !pack_engages(&doc, pack));
         // A doc with no return cue cannot prove through the pack either; the
         // guide sentence is the intent-side doc for those rows.
         let needs_guide =
@@ -572,7 +573,7 @@ mod tests {
             "contracts-pack",
             &[(
                 "src/lib.rs",
-                "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\n\n/// Returns \u{60}true\u{60} when the token is a pronoun.\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n",
+                "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\n\n/// Returns \u{60}true\u{60} when the token is a pronoun.\npub fn mentions_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n",
             )],
         );
         let bindings = [rheo_reason::domain_pack::Binding {

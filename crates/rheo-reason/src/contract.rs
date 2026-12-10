@@ -906,6 +906,68 @@ fn has_value_return_cue(doc: &str) -> bool {
     value_return_rest(doc).is_some_and(|rest| value_phrase_shape(&rest).is_some())
 }
 
+/// The plural of a closed-class noun: `determiner` -> `determiners`,
+/// `auxiliary` -> `auxiliaries`. A spelling table, not a guess; an
+/// unmodelled word (`stopword`) still pluralizes and will not match a set.
+fn plural_noun(noun: &str) -> String {
+    if let Some(stem) = noun.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        return format!("{stem}ies");
+    }
+    if noun.ends_with('s') || noun.ends_with("ch") || noun.ends_with("sh") || noun.ends_with('x') {
+        return format!("{noun}es");
+    }
+    format!("{noun}s")
+}
+
+/// A local class binding: `fn is_<noun>(token) { SET.contains(&token) }` with
+/// the doc "Returns `true` when the token is a/an <noun>", where `SET` is the
+/// noun's plural. The function's own name is the derived binding (a closed
+/// class is defined by its set), so no hand-written pack is needed. A doc noun
+/// that is not the function's noun, or a set not derived from it, refuses.
+fn local_class_doc(rest: &str, body: &str, name: &str) -> bool {
+    let Some(noun) = name.strip_prefix("is_") else {
+        return false;
+    };
+    if noun.is_empty()
+        || !noun
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+    {
+        return false;
+    }
+    let Some((set, _member)) = body_condition_facts(body).membership else {
+        return false;
+    };
+    let rest = rest.trim().trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("the token is ").unwrap_or(rest);
+    let doc_noun = rest
+        .strip_prefix("an ")
+        .or_else(|| rest.strip_prefix("a "))
+        .unwrap_or(rest)
+        .trim();
+    if doc_noun != noun {
+        return false;
+    }
+    plural_noun(noun).eq_ignore_ascii_case(set.trim())
+}
+
+/// The doc gate with the source at hand: a local-class sentence is judgeable
+/// by its function's name and set, which the doc alone cannot show.
+pub fn has_judgeable_doc_in(doc: &str, source: &str, name: &str) -> bool {
+    if has_judgeable_return_predicate(doc) {
+        return true;
+    }
+    let Some((rest, _)) = return_cue_rest(doc) else {
+        return false;
+    };
+    let Some((body, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    local_class_doc(&rest, &body, name)
+}
+
 /// A last-segment doc ("the last dot-separated segment of `X` starts with
 /// `Y`") states the `X.rsplit(SEP)…starts_with(Y)` body. Both sides are
 /// parsed, so a different receiver, separator, or literal refuses.
@@ -3375,6 +3437,14 @@ fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool 
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
+    // A local class binding: `is_<noun>` over its plural set. The function's
+    // name is the derived binding, so the doc's noun must be the function's.
+    if let Some((rest, _)) = return_cue_rest(doc)
+        && let Some((body, _)) = body_return_predicate(source, name)
+        && local_class_doc(&rest, &body, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
     // A value-mechanism sentence ("Returns the sum of `X`") is the value term
     // algebra's first slice; it is judged before the boolean cue path.
     if let Some(rest) = value_return_rest(doc)
@@ -7501,17 +7571,17 @@ mod tests {
     /// echo).
     #[test]
     fn a_set_membership_is_one_atom_in_words() {
-        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
+        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn mentions_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
         let doc = "Returns `true` when `PRONOUNS` contains the token.";
         assert!(
-            matches!(super::check(doc, source, "is_pronoun", "t"), super::Verdict::Satisfied),
+            matches!(super::check(doc, source, "mentions_pronoun", "t"), super::Verdict::Satisfied),
             "{:?}",
-            super::check(doc, source, "is_pronoun", "t")
+            super::check(doc, source, "mentions_pronoun", "t")
         );
-        assert!(!super::is_echo(doc, source, "is_pronoun"));
+        assert!(!super::is_echo(doc, source, "mentions_pronoun"));
         // The code-spelled doc is still the echo it was.
         let quoted = "Returns `true` when `PRONOUNS.contains(&token)`.";
-        assert!(super::is_echo(quoted, source, "is_pronoun"));
+        assert!(super::is_echo(quoted, source, "mentions_pronoun"));
     }
 
     /// A domain-pack binding lets the doc name the set in words: the prose
@@ -7520,7 +7590,7 @@ mod tests {
     /// member or the wrong symbol it still refuses.
     #[test]
     fn a_bound_prose_term_proves_a_membership_without_quoting_the_body() {
-        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
+        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn mentions_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
         let doc = "Returns `true` when the token is a pronoun.";
         let bindings = [crate::domain_pack::Binding {
             prose: "pronoun".to_string(),
@@ -7537,22 +7607,22 @@ mod tests {
         .expect("the pack compiles");
         assert!(
             matches!(
-                super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&pack)),
+                super::check_in_file_with_pack(doc, source, "mentions_pronoun", "t", Some(&pack)),
                 super::Verdict::Satisfied
             ),
             "{:?}",
-            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&pack))
+            super::check_in_file_with_pack(doc, source, "mentions_pronoun", "t", Some(&pack))
         );
-        assert!(!super::is_echo(doc, source, "is_pronoun"));
+        assert!(!super::is_echo(doc, source, "mentions_pronoun"));
         // No pack: the worded doc has no mapped atom and refuses as before.
         assert!(matches!(
-            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", None),
+            super::check_in_file_with_pack(doc, source, "mentions_pronoun", "t", None),
             super::Verdict::Refused(_)
         ));
         // Wrong member: the doc talks about a different parameter.
         let wrong_member = "Returns `true` when the word is a pronoun.";
         assert!(matches!(
-            super::check_in_file_with_pack(wrong_member, source, "is_pronoun", "t", Some(&pack)),
+            super::check_in_file_with_pack(wrong_member, source, "mentions_pronoun", "t", Some(&pack)),
             super::Verdict::Refused(_)
         ));
         // Wrong symbol: the pack binds the prose term elsewhere.
@@ -7570,7 +7640,7 @@ mod tests {
         )
         .expect("the wrong pack compiles");
         assert!(matches!(
-            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&wrong_pack)),
+            super::check_in_file_with_pack(doc, source, "mentions_pronoun", "t", Some(&wrong_pack)),
             super::Verdict::Refused(_)
         ));
     }
@@ -8322,6 +8392,50 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A local class binding: `is_determiner` over `DETERMINERS` proves "the
+    /// token is a determiner"; a different doc noun, a set not derived from
+    /// the noun, and a name/set mismatch refuse. `auxiliary` exercises the
+    /// `y -> ies` plural.
+    #[test]
+    fn a_local_class_binding_proves_and_a_mismatch_refuses() {
+        let source = "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
+        let doc = "Returns `true` when the token is a determiner.";
+        assert!(super::has_judgeable_doc_in(doc, source, "is_determiner"));
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_determiner", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_determiner"));
+        let auxiliary = "pub fn is_auxiliary(token: &str) -> bool {\n    AUXILIARIES.contains(&token)\n}\n";
+        assert!(matches!(
+            super::check_in_file_with_pack(
+                "Returns `true` when the token is an auxiliary.",
+                auxiliary,
+                "is_auxiliary",
+                "t",
+                None
+            ),
+            super::Verdict::Satisfied
+        ));
+        for (wrong_doc, wrong_src, name) in [
+            ("Returns `true` when the token is a pronoun.", source, "is_determiner"),
+            (
+                doc,
+                "pub fn is_determiner(token: &str) -> bool {\n    STOPWORDS.contains(&token)\n}\n",
+                "is_determiner",
+            ),
+            (doc, source, "is_interrogative"),
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong_doc, wrong_src, name, "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong_doc} / {name}"
+            );
+        }
     }
 
     /// A field sum: `X.iter().map(|b| b.<field>).sum()` is "the sum of the
