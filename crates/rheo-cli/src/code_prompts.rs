@@ -272,11 +272,7 @@ fn narrow_report(
 
 /// One body has one verdict, not a census: the counts in `print_check` are the
 /// file's, and borrowing them for a selection would misattribute them.
-fn print_check_named(
-    label: &str,
-    report: &rheo_host::update::CheckReport,
-    contract: Option<&str>,
-) {
+fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contract: Option<&str>) {
     if !report.exact.is_empty() {
         println!("{label}: exact");
     }
@@ -334,8 +330,8 @@ fn check_named_envelope(
         },
         rows,
     );
-    let contract_failed = contract
-        .is_some_and(|line| line.starts_with("violated") || line.starts_with("refused"));
+    let contract_failed =
+        contract.is_some_and(|line| line.starts_with("violated") || line.starts_with("refused"));
     if !report.refused.is_empty() {
         envelope = envelope.with_status(rheo_effect::Status::Refused);
         envelope.reason_code = "refused_bodies".to_string();
@@ -1169,7 +1165,10 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
         let mut skipped = 0usize;
         let mut ranked: Vec<&rheo_host::update::OptimizeEdit> = Vec::new();
         for edit in &report.edits {
-            if pack.as_ref().is_some_and(|pack| pack.skips_body(&edit.before)) {
+            if pack
+                .as_ref()
+                .is_some_and(|pack| pack.skips_body(&edit.before))
+            {
                 skipped += 1;
                 continue;
             }
@@ -1191,9 +1190,7 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
         );
         let source = fs::read_to_string(file).unwrap_or_default();
         if skipped > 0 {
-            println!(
-                "  {skipped} proposal(s) skipped: recorded losers in law-pack.txt"
-            );
+            println!("  {skipped} proposal(s) skipped: recorded losers in law-pack.txt");
         }
         for edit in ranked {
             let note = if report.law_proven.iter().any(|n| n == &edit.name) {
@@ -1265,6 +1262,21 @@ fn optimize_code_file(
         } else {
             rheo_host::update::optimize_py(file)
         };
+    }
+    // A same-file identical-body pair is a duplicate the census reported and
+    // this pass can prove: delete the copy, rename its call sites, and gate
+    // the write by the crate suite. A red suite restores the file.
+    if !preview {
+        match rheo_host::update::dedupe_identical_file(file) {
+            Ok(Some(dedupe)) => println!(
+                "  {}: identical pair cut ({} -> {})",
+                file.display(),
+                dedupe.removed.join(", "),
+                dedupe.kept
+            ),
+            Ok(None) => {}
+            Err(reason) => eprintln!("  {}: {reason}", file.display()),
+        }
     }
     // Rust: one context per crate. The crate's classes and test text are
     // scanned once, not once per file and once per function.
@@ -2052,12 +2064,21 @@ fn is_cli_request(request: &str) -> bool {
 fn parse_update_function(prompt: &str) -> Option<(String, String, String)> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_lowercase();
-    let rest = ["update function ", "change function ", "modify function ", "update the function ", "change the function ", "modify the function "]
-        .iter()
-        .find_map(|prefix| lower.strip_prefix(prefix))?;
+    let rest = [
+        "update function ",
+        "change function ",
+        "modify function ",
+        "update the function ",
+        "change the function ",
+        "modify the function ",
+    ]
+    .iter()
+    .find_map(|prefix| lower.strip_prefix(prefix))?;
     let request = &trimmed[trimmed.len() - rest.len()..];
     let mut tokens = request.split_whitespace();
-    let name = tokens.next()?.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    let name = tokens
+        .next()?
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
     if name.is_empty() || tokens.next() != Some("in") {
         return None;
     }
@@ -2093,7 +2114,9 @@ pub(crate) fn maybe_update_function(
     };
     let common = crate::route::parse_common(args)?;
     let yes = common.as_ref().is_some_and(|common| common.yes)
-        || args.iter().any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
+        || args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
     if !yes {
         println!("plan: update function {name} in {file} to {mechanism}");
         println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
@@ -2136,14 +2159,13 @@ pub(crate) fn maybe_update_function(
         let prompt = format!("add a function named {name}{tail} that {mechanism}");
         rheo_host::update::apply_update_ts(&root, &file, &prompt)?
     } else {
-        rheo_host::update::apply_update(
-            &root,
-            &file,
-            prompt,
-            rheo_host::update::Mode::Refactor,
-        )?
+        rheo_host::update::apply_update(&root, &file, prompt, rheo_host::update::Mode::Refactor)?
     };
-    println!("updated `{}`; backup {}", applied.name, applied.backup.display());
+    println!(
+        "updated `{}`; backup {}",
+        applied.name,
+        applied.backup.display()
+    );
     if let (Ok(before), Ok(after)) = (
         fs::read_to_string(&applied.backup),
         fs::read_to_string(root.join(&file)),
@@ -2164,25 +2186,13 @@ fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, Option<String>
     let trimmed = prompt.trim();
     let lower = trimmed.to_ascii_lowercase();
     let (direction, rest) = if let Some(rest) = lower.strip_prefix("fix drift comments ") {
-        (
-            Some(true),
-            &trimmed[trimmed.len() - rest.len()..],
-        )
+        (Some(true), &trimmed[trimmed.len() - rest.len()..])
     } else if let Some(rest) = lower.strip_prefix("fix drift comment ") {
-        (
-            Some(true),
-            &trimmed[trimmed.len() - rest.len()..],
-        )
+        (Some(true), &trimmed[trimmed.len() - rest.len()..])
     } else if let Some(rest) = lower.strip_prefix("fix drift codes ") {
-        (
-            Some(false),
-            &trimmed[trimmed.len() - rest.len()..],
-        )
+        (Some(false), &trimmed[trimmed.len() - rest.len()..])
     } else if let Some(rest) = lower.strip_prefix("fix drift code ") {
-        (
-            Some(false),
-            &trimmed[trimmed.len() - rest.len()..],
-        )
+        (Some(false), &trimmed[trimmed.len() - rest.len()..])
     } else if let Some(rest) = lower.strip_prefix("fix drift ") {
         (None, &trimmed[trimmed.len() - rest.len()..])
     } else {
@@ -2227,16 +2237,15 @@ fn print_drift_tip(file: &str, name: Option<&str>) {
 /// file's drifted descriptors are the target. The proposed diff always
 /// prints — preview and apply alike — and applying needs a direction word
 /// plus `--yes`, through the same gates as every other write.
-pub(crate) fn maybe_fix_drift(
-    args: &[String],
-    prompt: &str,
-) -> Result<Option<ExitCode>, String> {
+pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<ExitCode>, String> {
     let Some((direction, file, name)) = parse_fix_drift(prompt) else {
         return Ok(None);
     };
     let common = crate::route::parse_common(args)?;
     let yes = common.as_ref().is_some_and(|common| common.yes)
-        || args.iter().any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
+        || args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--yes" | "-y" | "--write"));
     let root = common
         .and_then(|common| common.root)
         .unwrap_or_else(|| PathBuf::from("."));
@@ -2266,9 +2275,7 @@ pub(crate) fn maybe_fix_drift(
         println!("plan: fix drift code {file}:{name}");
         print!("{diff}");
         if !yes {
-            println!(
-                "preview only; re-run with --yes to apply (guarded by the crate's tests)"
-            );
+            println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
             return Ok(Some(ExitCode::SUCCESS));
         }
         let applied = rheo_host::docdrift::apply_code_fix(&path, name)?;
@@ -2375,10 +2382,7 @@ pub(crate) fn maybe_fix_drift(
                     "choose a direction: re-run with `fix drift comments {file}` or `fix drift code {file}` plus --yes"
                 ));
             }
-            println!(
-                "plan: fix drift {file} ({} drifted functions)",
-                names.len()
-            );
+            println!("plan: fix drift {file} ({} drifted functions)", names.len());
             for name in &names {
                 match rheo_host::docdrift::suggestion_for(&path, name) {
                     Some((rheo_host::docdrift::FixDirection::Comment, evidence)) => {
@@ -2938,10 +2942,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                             .windows(2)
                             .find(|pair| pair[0] == "--root")
                             .map(|pair| pair[1].as_str())
-                            .or_else(|| {
-                                args.iter()
-                                    .find_map(|arg| arg.strip_prefix("--root="))
-                            });
+                            .or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--root=")));
                         match root {
                             Some(root) if !Path::new(path).is_absolute() => {
                                 resolve_target(&format!("{root}/{path}")).map_err(|_| error)

@@ -3530,7 +3530,137 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     }
 }
 
-/// The crate directory of a Rust file.
+/// A duplicate cut: the copies removed and the name retained.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DedupeReport {
+    pub removed: Vec<String>,
+    pub kept: String,
+    pub backup: Option<PathBuf>,
+}
+
+/// Cut identical-body free-function copies in one file: delete the copy
+/// (doc comment included), rename its call sites to the retained name, and
+/// gate the write by the crate suite. A new failing test restores the file.
+///
+/// Only the shape the engine can prove is cut: a same-file free function with
+/// an identical signature (name excluded) and body. A method on another
+/// `impl` binds a different type and is refused by `identical_pairs`.
+pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let pairs = rheo_reason::code_source::identical_pairs(&source);
+    if pairs.is_empty() {
+        return Ok(None);
+    }
+    // The copy's doc comment and attributes belong to it.
+    let mut spans: Vec<(usize, usize, String, String)> = pairs
+        .iter()
+        .map(|pair| {
+            let start = item_start(&source, pair.start);
+            (start, pair.end, pair.copy.clone(), pair.kept.clone())
+        })
+        .collect();
+    spans.sort_by_key(|(start, _, _, _)| *start);
+    let mut spliced = source.clone();
+    for (start, end, _, _) in spans.iter().rev() {
+        let mut end = *end;
+        if spliced[end..].starts_with('\n') {
+            end += 1;
+        }
+        spliced.replace_range(*start..end, "");
+    }
+    // The call sites are crate-wide: a caller in another module names the
+    // removed function too, so every file in the crate is renamed.
+    let dir = crate_dir(file)?;
+    let mut texts: Vec<(PathBuf, String)> = Vec::new();
+    for path in rust_files_under(dir) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        texts.push((path, text));
+    }
+    let mut renamed: Vec<(PathBuf, String)> = Vec::new();
+    for (path, text) in &texts {
+        let mut next = if path == file { spliced.clone() } else { text.clone() };
+        for (_, _, copy, kept) in &spans {
+            if copy != kept {
+                next = next.replace(&format!("{copy}("), &format!("{kept}("));
+            }
+        }
+        if next != *text {
+            renamed.push((path.clone(), next));
+        }
+    }
+    if renamed.is_empty() {
+        return Ok(None);
+    }
+    for (path, text) in &renamed {
+        std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    let restore = |texts: &[(PathBuf, String)]| {
+        for (path, text) in texts {
+            let _ = std::fs::write(path, text);
+        }
+    };
+    match cargo_test_failures(file) {
+        Ok(failures) if failures.is_empty() => {}
+        Ok(failures) => {
+            restore(&texts);
+            let baseline = cargo_test_failures(file).unwrap_or_default();
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if !new_failures.is_empty() {
+                restore(&texts);
+                return Err(format!(
+                    "dedupe reverted: new failing tests: {}",
+                    new_failures.join(", ")
+                ));
+            }
+            // Restore the rename, not the baseline: the tests that still fail
+            // are the crate's, not this cut's.
+            for (path, text) in &renamed {
+                let _ = std::fs::write(path, text);
+            }
+        }
+        Err(reason) => {
+            restore(&texts);
+            return Err(format!("dedupe reverted: {reason}"));
+        }
+    }
+    Ok(Some(DedupeReport {
+        removed: spans.iter().map(|(_, _, copy, _)| copy.clone()).collect(),
+        kept: spans[0].3.clone(),
+        backup: None,
+    }))
+}
+
+/// The `.rs` files under a crate directory, `target` excluded.
+fn rust_files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name == "target") {
+                    continue;
+                }
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// The crate directory of a Rust file./// The crate directory of a Rust file.
 fn crate_dir(file: &Path) -> Result<&Path, String> {
     let mut dir = file.parent().ok_or("the file has no directory")?;
     loop {
