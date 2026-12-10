@@ -23,3 +23,4 @@ suboptimal	run_bot_provenance_counts	/home/jdunlap/github/jadbox/implicate_order
 canonical	count_kinds_fused	crates/rheo-host/src/docdrift.rs	proved	condition	1	1	docdrift.rs count_kinds fused one pass; 132 host tests green	-	canonical
 canonical	is_pronoun	crates/rheo-read/src/closure.rs	proved	condition	1	1	closure.rs:28 membership proof with caller and test	-	canonical
 canonical	read_document	crates/rheo-read/src/query/prose.rs	proved	condition	1	1	query/prose.rs read_document judged in the 1,417-row partition	-	canonical
+suboptimal	motor_chain_edge_counts	/home/jdunlap/github/jadbox/implicate_order/dzog3d/crates/rheo-solver/src/bin/motor_chain.rs	proved	condition	1	1	motor_chain.rs:797 two filtered edge counts in one println; let-bound fusion proven on count_kinds shape	one_loop_counts	suboptimal

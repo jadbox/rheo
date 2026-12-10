@@ -57,6 +57,7 @@ FUNCTIONS = {
     "d01": "saves_checks",
     "b06": "is_function_word",
     "b07": "bridge_relation",
+    "e01": "is_hypothesis",
 }
 
 

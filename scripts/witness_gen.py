@@ -138,6 +138,14 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
             set_name = re.search(r"(\w+)\.contains\(&", callee_body).group(1)
             callee_sets[callee] = sets[set_name]
         return "set_disjunction", {"callee_sets": callee_sets, "sets": sets}
+    found = re.search(r"matches!\(self, (.+)\)", body)
+    if found:
+        matched = re.findall(r"Self::(\w+)", found.group(1))
+        enum_at = source.find("pub enum Tier")
+        if enum_at >= 0 and matched:
+            block = source[enum_at : source.find("}", enum_at)]
+            variants = re.findall(r"^\s{4}(\w+)(?:\s*=|,)", block, re.MULTILINE)
+            return "variant_match", {"matched": matched, "variants": variants}
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
         const_found = re.search(
@@ -427,6 +435,28 @@ def emit_set_disjunction(fn_name: str, call: str, callee_sets: dict, all_sets: d
     )
 
 
+def emit_variant_match(fn_name: str, enum_name: str, matched: list, variants: list) -> str:
+    rows = []
+    for variant in variants:
+        want = variant in matched
+        rows.append(f"        (Tier::{variant}, {str(want).lower()}),")
+    pattern = " | ".join(f"Tier::{v}" for v in matched)
+    return (
+        HEADER
+        + f"//! Generated variant-match witness for `Tier::{fn_name}`: only\n"
+        + f"//! `{pattern}` is true.\n\n"
+        + "use rheo_reason::complex::Tier;\n\n"
+        + "#[test]\n"
+        + f"fn tier_{fn_name}_matches_the_variants() {{\n"
+        + "    for (value, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!(value.{fn_name}(), want, "{{value:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -521,6 +551,12 @@ TARGETS = [
         "rheo_reason::spec::bridge_relation(input)",
         "crates/rheo-reason/tests/bridge_relation_witness.rs",
     ),
+    (
+        "crates/rheo-reason/src/complex.rs",
+        "is_hypothesis",
+        None,
+        "crates/rheo-reason/tests/tier_hypothesis_witness.rs",
+    ),
 ]
 
 
@@ -551,6 +587,10 @@ def main() -> None:
         elif shape == "set_disjunction":
             text = emit_set_disjunction(
                 fn_name, call, params["callee_sets"], params["sets"]
+            )
+        elif shape == "variant_match":
+            text = emit_variant_match(
+                fn_name, "Tier", params["matched"], params["variants"]
             )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])

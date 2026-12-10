@@ -278,6 +278,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test bridge_relation_witness",
         "repair",
     ),
+    (
+        "e01",
+        "crates/rheo-reason/src/complex.rs",
+        "matches!(self, Self::Hypothesized | Self::Hypothetical)",
+        "matches!(self, Self::Hypothesized | Self::Observed)",
+        "cargo test -q -p rheo-reason --test tier_hypothesis_witness",
+        "trap",
+    ),
 
 ]
 
