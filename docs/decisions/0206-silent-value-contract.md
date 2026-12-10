@@ -308,6 +308,33 @@ That is the honest "fulfil a missing doc" capability: sound, cited, and small,
 because a doc contract needs a boolean condition, and the tree mostly returns
 values. The value/effect laws remain the lever; the writer is not.
 
+## The value-gap shapes (measured, 2026-12-10)
+
+The 612 `not_option_bool_or_result` rows by returned shape:
+
+```
+aggregate 20 · call 136 · chain 78 · tuple 27 · field 3
+conditional 2 · literal 1 · other 345
+multi-statement bodies 506 of 612
+```
+
+The four landed terms (`sum`, `len`/count, map-values sum, field sum) are the
+sound **aggregate** subset. The rest are refused **for now**:
+
+- **field (3):** getters; a doc naming the field ("Returns the status.") is a
+  worded restatement of the body, which `is_echo` cannot catch. Admitting it
+  would be a false lift.
+- **tuple (27):** each part needs a noun-to-place binding; the workspace
+  declares none.
+- **conditional (2):** a value conditional needs a per-arm value term; the
+  contract fragment's condition is boolean.
+- **let-bound / sequence (506 multi-statement, 345 other):** the real lever, but
+  the scan found **0** production functions whose tail is a chain bound by a
+  simple `let`, so there is no positive pair to land.
+
+The next real lever is the value identity — a term for a sequence tail or a
+tuple with a declared binding — not a fifth phrase.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
