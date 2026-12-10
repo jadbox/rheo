@@ -180,6 +180,28 @@ skipped) is the measured frontier, not a law.
 
 ## The empty-pair search (2026-12-10)
 
+### Product-scale re-search (2026-12-10)
+
+The same search was run over the **49 value-worded docs** among the 610
+`not_option_bool_or_result` rows (docs whose prose contains a return word).
+None names the symbol its body returns:
+
+```
+percentile          "Empty samples return 0."            tail samples[index].as_nanos() as u64
+replace_word_ci     "Returns `(rewritten, count)`."      tail (out, count)
+with_states         "Returns the lexicon, so a caller…"  tail self
+panics_when_negative "Returns the doubled count."        tail count(x) * 2
+query_ranked        "Returns `(relpath, score)` …"       tail scored
+```
+
+Each states a **value description or an expression**, not a noun that names the
+returned symbol. A pack-bound value law therefore has **0 real pairs** in this
+workspace, even at product scale: the binding would have to be authored by a
+human who knows the intent (the domain pack's role), and no such pack exists.
+The next lever is the **value term algebra** (a term for `count(x) * 2`,
+`(out, count)`, `self`), not a glossary. The pack-bound law remains the
+bounded positive control.
+
 The value-contract falsifier was searched for in this workspace, not assumed
 absent. Every `Binding` literal (prose -> symbol) was enumerated:
 

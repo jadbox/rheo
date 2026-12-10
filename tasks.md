@@ -87,7 +87,12 @@ mis-read as a condition, one of them unprovable). The **pack-bound value law**
 (`bound_value_proof`) is a bounded landing: a doc `returns the <prose>` proves
 when the pack declares `<prose> -> <symbol>` and the body's tail is exactly the
 bound call; a compound noun, a suffix, a tuple, a wrong symbol, or no pack
-refuses. The workspace declares **0 value bindings**, so the ledger is unchanged
+refuses. A product-scale re-search of the **49 value-worded docs** found **0** whose prose
+names the symbol its body returns: they state a value description or an
+expression (`Returns the doubled count` / `count(x) * 2`, `Returns `(rewritten,
+count)`` / `(out, count)`, `Returns the lexicon` / `self`). The binding would be
+human-authored domain data, and no pack exists; the next lever is the value term
+algebra, not a glossary. The workspace declares **0 value bindings**, so the ledger is unchanged
 (`part-70`, clean: 62 · 20 · 43 · 0 · 12 · 1,176 · 1,313; the variant-set atom converted `contradicts` and the `?` slice moved no row). The Result-condition
 reader is **landed for the guard-exit class**: `derived_contract` reads **87**
 Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
