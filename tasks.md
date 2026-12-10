@@ -189,6 +189,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   Keep only those whose test is **red on the parent**; a compile failure is excluded (the
   fix must be behavioral, not a new API). Gate: N rows, each with the parent hash, the
   test, and the red evidence. Falsifier: a candidate whose test passes on the parent.
+  *Landed 2026-12-09:* `scripts/repair_bench.py` — worktree at the parent, the child's test
+  is the oracle, red required, the source diff applied, green required, a receipt; a
+  green-before candidate is refused `not-a-repair`. First instance `6b31b9fc` on parent
+  `fb34d3d3`: red (`a_public_name_is_api_and_is_not_renamed -- FAILED`), green (`ok. 4
+  passed`); disabling the guard fails again (the test is a real oracle); the trap refuses.
+  Repair universe: **630 tested · 91 tested with a contract of 1,417 fn**. The harness
+  scores the *historical* fix, not a synthesized one — the engine's search is P12.2.
 - [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
   run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
   the test, never the engine's derived contract. Falsifier: a green test that was already
