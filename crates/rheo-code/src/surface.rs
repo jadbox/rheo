@@ -319,9 +319,13 @@ pub struct TsRoute {
     pub stem: String,
     /// The status the handler promises: an exact code, or `2xx`.
     pub expectation: String,
-    /// The handler performs an external effect (`fetch`), so a witness must
-    /// stub it.
-    pub external: bool,
+    /// A `fetch` effect the witness stubs through `globalThis.fetch`.
+    pub fetch: bool,
+    /// A clock effect the witness freezes with fake timers.
+    pub clock: bool,
+    /// An effect with no generic stub (`filesystem`, `database`): the witness
+    /// is refused, not faked.
+    pub refuse: Option<String>,
     pub cite: String,
 }
 
@@ -402,7 +406,30 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
         } else {
             line
         };
-        let external = window.contains("fetch(");
+        let lower = window.to_ascii_lowercase();
+        let refuse = if lower.contains("readfile")
+            || lower.contains("writefile")
+            || lower.contains("readdir")
+            || lower.contains("mkdir")
+            || lower.contains("unlink")
+            || lower.contains("existssync")
+            || lower.contains("node:fs")
+        {
+            Some("filesystem".to_string())
+        } else if lower.contains("db.")
+            || lower.contains("prisma.")
+            || lower.contains("knex(")
+            || lower.contains("pool.query")
+            || lower.contains("mongoose")
+        {
+            Some("database".to_string())
+        } else {
+            None
+        };
+        let fetch = window.contains("fetch(");
+        let clock = window.contains("Date.now(")
+            || window.contains("new Date(")
+            || window.contains("performance.now(");
         let auth = auth_prefixes
             .iter()
             .any(|auth| full.starts_with(auth.as_str()));
@@ -437,7 +464,9 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             app: app.clone(),
             stem: stem.clone(),
             expectation,
-            external,
+            fetch,
+            clock,
+            refuse,
             cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
         });
     }

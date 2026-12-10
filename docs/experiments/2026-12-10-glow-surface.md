@@ -439,6 +439,41 @@ The covering surface test is the gate. The crate's full suite still has **2
 pre-existing `write_gate` failures** unrelated to this repair; they are named,
 not hidden.
 
+## Tenth stage: effects beyond fetch
+
+The TypeScript witness classifies the handler's effect and responds honestly:
+
+| effect | witness |
+|---|---|
+| `fetch` | `globalThis.fetch` stubbed to a 200 `Response` |
+| clock (`Date.now`, `new Date`, `performance.now`) | `vi.useFakeTimers()` + `setSystemTime(0)` |
+| filesystem (`readFile`, `writeFile`, `node:fs`, ...) | **refused** by name; no fake witness |
+| database (`db.`, `prisma.`, `knex(`, `pool.query`, ...) | **refused** by name; no fake witness |
+| none | plain request, status promise |
+
+On the effects fixture:
+
+```
+GET /clock  -> app [clock]
+GET /files  -> app [filesystem refused]
+GET /db     -> app [database refused]
+repaired 1 ts route witness(es) ...
+refused: route GET /files has filesystem effect; no generic stub
+refused: route GET /db has database effect; no generic stub
+(exit 1)
+```
+
+The clock witness uses fake timers; the fs/db routes are kept as named
+refusals, not silently passed. The real Hono app still runs `--perfect` with
+the `fetch` route stubbed and **16 tests passed**.
+
+The Rust green-full-suite crate is **not** available in this workspace: the
+`rheo-cli` suite has pre-existing `write_gate` failures at HEAD and at
+`e0627154`, `3655387c` does not resolve the current `rheo-algebra` path, and the
+contract-repair copy of `regex-automata` is incomplete for a full build. This
+is a corpus/baseline blocker, not a tool refusal. The covering surface test
+receipt remains green.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

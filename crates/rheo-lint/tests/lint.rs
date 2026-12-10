@@ -214,3 +214,24 @@ fn ts_route_repair_writes_a_vitest_witness() {
     assert!(witness.contains("toBe(500)"), "{witness}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_clock_is_frozen_and_a_filesystem_effect_is_refused() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-effects-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in ["index.ts", "index.test.ts"] {
+        std::fs::copy(format!("tests/fixtures/ts-effects/{name}"), dir.join(name))
+            .expect("fixture");
+    }
+    let (code, out, err) = run(&["--ts-routes", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(err.contains("filesystem effect"), "{err}");
+    assert!(err.contains("database effect"), "{err}");
+    let witness = std::fs::read_to_string(dir.join("route_witness.test.ts")).expect("witness");
+    assert!(witness.contains("vi.useFakeTimers()"), "{witness}");
+    assert!(witness.contains("/clock"), "{witness}");
+    assert!(!witness.contains("test('GET /files'"), "{witness}");
+    assert!(!witness.contains("test('GET /db'"), "{witness}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

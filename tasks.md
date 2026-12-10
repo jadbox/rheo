@@ -334,6 +334,16 @@ methods and mounted roots (`/book`, not `/book/`) are now correct. A clean `rheo
 HEAD: **3 hidden commands** → help + test ratchet, `cargo test --test surface` **1 passed**. The
 crate's full suite has 2 pre-existing `write_gate` failures, named.
 
+**Effects beyond fetch (`part-105`).** The TS route witness classifies the handler effect: `fetch`
+is stubbed; a clock (`Date.now`, `new Date`, `performance.now`) is frozen with
+`vi.useFakeTimers()`/`setSystemTime(0)`; filesystem and database effects are **refused by name**,
+never faked. The effects fixture shows `/clock -> [clock]`, `/files -> [filesystem refused]`,
+`/db -> [database refused]`, one clock witness written, exit 1. The real Hono app still `--perfect`
+green (15 witnesses, 16 tests). **The real Rust crate with a green full suite is blocked:** the
+`rheo-cli` suite has pre-existing `write_gate` failures at HEAD and `e0627154`; `3655387c` does not
+resolve the current `rheo-algebra` path; the `regex-automata` contract-repair copy is incomplete for
+a full build. The covering surface test remains green.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
