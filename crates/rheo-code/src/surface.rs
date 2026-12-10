@@ -15,7 +15,7 @@
 //! hidden command.
 
 use regex::Regex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 /// One interaction the surface declares: a promise to the environment.
@@ -169,6 +169,127 @@ pub fn go_flag_names(source: &str) -> BTreeSet<String> {
         names.insert(captures[1].to_string());
     }
     names
+}
+
+/// A config key whose written default and runtime default disagree. The first
+/// run writes the document; later runs read it, so a mismatch flips behavior.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigDisagreement {
+    pub key: String,
+    pub document: String,
+    pub runtime: String,
+    pub document_cite: String,
+    pub runtime_cite: String,
+}
+
+fn normalize_default(value: &str) -> String {
+    value.trim().trim_matches('"').to_ascii_lowercase()
+}
+
+/// Go: a `const defaultConfig = `...`` document and the `viper.SetDefault`
+/// calls in the same source. A key present in both with different values is a
+/// disagreement. A runtime identifier is resolved from a simple `const`.
+pub struct ConfigDefault {
+    pub key: String,
+    pub value: String,
+    pub cite: String,
+}
+
+/// The written default document (`const defaultConfig = `...``).
+pub fn go_config_document(path: &str, source: &str) -> Vec<ConfigDefault> {
+    let Some(start) = source.find("const defaultConfig = `") else {
+        return Vec::new();
+    };
+    let body_start = start + "const defaultConfig = `".len();
+    let Some(end) = source[body_start..].find('`') else {
+        return Vec::new();
+    };
+    let body = &source[body_start..body_start + end];
+    let body_line = source[..body_start].matches('\n').count() + 1;
+    let mut out = Vec::new();
+    for (offset, line) in body.lines().enumerate() {
+        let text = line.trim();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = text.split_once(':') else {
+            continue;
+        };
+        out.push(ConfigDefault {
+            key: key.trim().to_string(),
+            value: normalize_default(value),
+            cite: format!("{path}:{}", body_line + offset),
+        });
+    }
+    out
+}
+
+/// The runtime defaults (`viper.SetDefault`), resolving a simple `const`.
+pub fn go_config_runtime(path: &str, source: &str) -> Vec<ConfigDefault> {
+    let mut constants: BTreeMap<String, String> = BTreeMap::new();
+    if let Ok(re) = Regex::new(r"(?m)^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^\n]+)") {
+        for captures in re.captures_iter(source) {
+            constants.insert(captures[1].to_string(), normalize_default(&captures[2]));
+        }
+    }
+    let Ok(re) = Regex::new(r#"SetDefault\(\s*"([^"]+)"\s*,\s*([^)]+)\)"#) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for captures in re.captures_iter(source) {
+        let raw = captures[2].trim();
+        let value = if matches!(raw, "true" | "false") {
+            normalize_default(raw)
+        } else if raw.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+            match constants.get(raw) {
+                Some(value) => value.clone(),
+                None => continue,
+            }
+        } else {
+            normalize_default(raw)
+        };
+        let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+        out.push(ConfigDefault {
+            key: captures[1].to_string(),
+            value,
+            cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+        });
+    }
+    out
+}
+
+/// Join the document and runtime defaults by key; a differing value is a
+/// disagreement. The document is the written promise; the runtime default is
+/// what the first run uses.
+pub fn config_disagreements(
+    document: &[ConfigDefault],
+    runtime: &[ConfigDefault],
+) -> Vec<ConfigDisagreement> {
+    let mut out = Vec::new();
+    for doc in document {
+        let Some(run) = runtime.iter().find(|run| run.key == doc.key) else {
+            continue;
+        };
+        if run.value == doc.value {
+            continue;
+        }
+        out.push(ConfigDisagreement {
+            key: doc.key.clone(),
+            document: doc.value.clone(),
+            runtime: run.value.clone(),
+            document_cite: doc.cite.clone(),
+            runtime_cite: run.cite.clone(),
+        });
+    }
+    out
+}
+
+/// The one-file convenience: a document and runtime in one source.
+pub fn go_config_disagreements(path: &str, source: &str) -> Vec<ConfigDisagreement> {
+    config_disagreements(
+        &go_config_document(path, source),
+        &go_config_runtime(path, source),
+    )
 }
 
 /// A private Go function whose whole body forwards its parameters to one
@@ -560,6 +681,26 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
                 .iter()
                 .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old"))
         );
+    }
+
+    #[test]
+    fn a_config_default_and_a_runtime_default_must_agree() {
+        let source = r#"
+const defaultConfig = `# show all files
+all: false
+width: 80
+`
+
+func init() {
+    viper.SetDefault("all", true)
+    viper.SetDefault("width", 80)
+}
+"#;
+        let disagreements = go_config_disagreements("main.go", source);
+        assert_eq!(disagreements.len(), 1);
+        assert_eq!(disagreements[0].key, "all");
+        assert_eq!(disagreements[0].document, "false");
+        assert_eq!(disagreements[0].runtime, "true");
     }
 
     #[test]

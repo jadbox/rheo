@@ -286,6 +286,16 @@ one-line forwarder chain — the Rust `reduce_forwarders` law projected onto Go.
 overcomplex chain, not a typical repository. The tool now **repairs** (inert binding, missing
 witness), **optimizes** (forwarder chain), and **generates** (witness test).
 
+**The coherence law and the perfection receipt (`part-100`).** `rheo-lint --coherence` compares
+the written default document (`defaultConfig`) with the runtime defaults (`viper.SetDefault`). On the
+original `glow` it finds `all` (**false** in the document, **true** at runtime) and `width` (**80**
+vs **0**): the first run writes the document, later runs read it, so the TUI's file filter and wrap
+width flip. Two behavioral repairs, each red→green: `defaultAll=false`
+(`TestDefaultConfigAgreesWithTheRuntimeAllDefault`) and `defaultWidth=80`
+(`TestDefaultConfigAgreesWithTheRuntimeWidthDefault`); full suite green. **Perfection receipt** on the
+repaired fresh clone: bindings **0**, organs **0**, coherence **0**, forwarders **0**, `go test ./...`
+green. The claim is bounded to these laws: it is a receipt, not general perfection.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

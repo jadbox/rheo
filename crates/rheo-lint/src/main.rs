@@ -73,11 +73,12 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
              --optimize collapses a private forwarder chain; --write applies it.\n\
+             --coherence reports a config key whose document and runtime defaults disagree.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
         return ExitCode::SUCCESS;
@@ -89,6 +90,7 @@ fn main() -> ExitCode {
     let repair = args.iter().any(|arg| arg == "--repair");
     let optimize = args.iter().any(|arg| arg == "--optimize");
     let write = args.iter().any(|arg| arg == "--write");
+    let coherence = args.iter().any(|arg| arg == "--coherence");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -97,10 +99,11 @@ fn main() -> ExitCode {
             && arg != "--repair"
             && arg != "--optimize"
             && arg != "--write"
+            && arg != "--coherence"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
-            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] <dir>"
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] <dir>"
         );
         return ExitCode::from(2);
     };
@@ -119,6 +122,67 @@ fn main() -> ExitCode {
         });
     }
     files.sort();
+
+    if coherence {
+        let mut by_dir: BTreeMap<
+            PathBuf,
+            (
+                Vec<rheo_code::surface::ConfigDefault>,
+                Vec<rheo_code::surface::ConfigDefault>,
+            ),
+        > = BTreeMap::new();
+        for file in &all_files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.ends_with("_test.go") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let path = file.display().to_string();
+            let entry = by_dir.entry(dir).or_default();
+            entry
+                .0
+                .extend(rheo_code::surface::go_config_document(&path, &text));
+            entry
+                .1
+                .extend(rheo_code::surface::go_config_runtime(&path, &text));
+        }
+        let mut findings = Vec::new();
+        for (_, (document, runtime)) in &by_dir {
+            findings.extend(rheo_code::surface::config_disagreements(document, runtime));
+        }
+        findings.sort_by(|a, b| a.document_cite.cmp(&b.document_cite));
+        if json {
+            let rows: Vec<serde_json::Value> = findings
+                .iter()
+                .map(|f| {
+                    serde_json::json!({
+                        "law": "config-disagreement",
+                        "key": f.key,
+                        "document": f.document,
+                        "runtime": f.runtime,
+                        "document_cite": f.document_cite,
+                        "runtime_cite": f.runtime_cite,
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::json!({ "findings": rows }));
+        } else {
+            for f in &findings {
+                println!(
+                    "config-disagreement: `{}` is `{}` in the document ({}) but `{}` at runtime ({})",
+                    f.key, f.document, f.document_cite, f.runtime, f.runtime_cite
+                );
+            }
+        }
+        return if findings.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
 
     if optimize {
         let mut by_dir: BTreeMap<PathBuf, Vec<(PathBuf, String)>> = BTreeMap::new();

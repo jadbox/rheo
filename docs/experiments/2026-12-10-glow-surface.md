@@ -207,6 +207,51 @@ lines. A preview over `hugo` (160,134 lines) and `goreleaser` (37,295) found
 **0** forwarders: maintained Go is canonical, and the measured win is on an
 overcomplex chain, not a typical repository.
 
+## Fifth stage: config coherence and the two behavioral repairs
+
+The first `all` contradiction was found by the whole's coherence: the written
+default document says `all: false`, the comment says "show all files", and the
+runtime default is `true`. The first run writes the document; every later run
+reads it, so the TUI's file filter flips between runs. The repair names the
+runtime default and aligns it with the document; the test parses the document
+and compares it to the runtime default.
+
+`--coherence` now makes that inference a law. On the original clone:
+
+```
+config-disagreement: `width` is `80` in the document (config_cmd.go:23) but `0` at runtime (main.go:494)
+config-disagreement: `all` is `false` in the document (config_cmd.go:25) but `true` at runtime (main.go:495)
+```
+
+Two repairs, each red→green:
+
+| key | document | runtime before | runtime after | test |
+|---|---:|---:|---:|---|
+| `all` | false | true | false | `TestDefaultConfigAgreesWithTheRuntimeAllDefault` |
+| `width` | 80 | 0 | 80 | `TestDefaultConfigAgreesWithTheRuntimeWidthDefault` |
+
+The document is the user-facing promise; the runtime default must match it. The
+first test was red at `defaultConfig all=false, runtime default=true`; the
+second at `defaultConfig width=80, runtime default=0`. Both are green after the
+constant is named and aligned, and the full suite stays green.
+
+## The perfection receipt
+
+On the fresh `glow-autonomy` clone after the repairs and the generated witness:
+
+```
+rheo-lint                    0 findings
+rheo-lint --organs           0 findings
+rheo-lint --coherence        0 findings
+rheo-lint --optimize         0 forwarders
+go test ./...                ok (glow, ui, utils)
+```
+
+This is the first held-out project that passes every implemented law at once:
+no inert binding, no unwitnessed command, no config contradiction, no redundant
+forwarder, and a green suite. The claim is bounded to these laws; it is a
+receipt, not a proof of general perfection.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

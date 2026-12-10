@@ -115,3 +115,12 @@ fn optimize_write_collapses_the_chain_to_the_surface() {
     assert!(fixed.lines().count() < source.lines().count(), "{fixed}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_config_document_that_disagrees_with_the_runtime_default_is_a_finding() {
+    let (code, out, _) = run(&["--coherence", "tests/fixtures/config"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("`all`"), "{out}");
+    assert!(out.contains("false"), "{out}");
+    assert!(out.contains("true"), "{out}");
+}
