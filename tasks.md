@@ -256,7 +256,7 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
   corpus rates over 32 red faults: **exact 19, refused 13, false-repair 0**. The discernment
-  corpus is **17 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
+  corpus is **18 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
   (`suboptimal`), a `violated` guard (`contradicted`), all seven **live** clifford safety
   findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:
   contradicted 4/269), and the **live suboptimal** dzog3d `run_bot` provenance counts
@@ -272,7 +272,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
   feature-level essential-operation cut. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
-- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09, two scales).** Pinned Rust Reference: expressions **70 / 1 / 69 roots / UDR 0.0 / checked** with receipt `c_81 -> c_82` (:267); boolean **19 / 0**, sound. Authored closed taxonomy (claim-combined): **265 admitted / 111 entailed / 154 roots / UDR 0.0 / checked, 111 removed**, sound, receipts quoting both premises (dog/mammal/animal). Real fetched page (Koragraph type hierarchies): **75 / 1 / UDR 0.0 / checked**, receipt `A dog is a mammal.` + `a mammal is an animal` -> `a dog is an animal too.` The mechanism is exact at UDR = 0 at both scales; coverage follows how much closure the spec states. Next: a real API hierarchy stating its chains at scale.
+- [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09, two scales).** Pinned Rust Reference: expressions **70 / 1 / 69 roots / UDR 0.0 / checked** with receipt `c_81 -> c_82` (:267); boolean **19 / 0**, sound. Authored closed taxonomy (claim-combined): **265 admitted / 111 entailed / 154 roots / UDR 0.0 / checked, 111 removed**, sound, receipts quoting both premises (dog/mammal/animal). Real fetched page (Koragraph type hierarchies): **75 / 1 / UDR 0.0 / checked**, receipt `A dog is a mammal.` + `a mammal is an animal` -> `a dog is an animal too.` The mechanism is exact at UDR = 0 at both scales; coverage follows how much closure the spec states.
+  *Large real-spec trial 2026-12-09:* the whitepaper itself — **1480 admitted / 2 entailed /
+  1478 roots / UDR 0.0 / checked**, sound (1466 -> 1466, 0 diffs); both derivations are
+  `sentence-conclusion` pairs on one therefore-sentence, removed 0. Natural design prose
+  states facts, rarely conclusions: coverage follows stated closure at every scale. Next: a real API hierarchy stating its chains at scale.
 
 ## Next, in order (2026-12-09)
 
