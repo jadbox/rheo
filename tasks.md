@@ -402,6 +402,14 @@ genuine stale-lookup outlier exists to repair. The glow pinned law and the `Get/
 pass. Open: a different real project with a genuine stale lookup and green suite, and an induced
 shape on a non-Go project.
 
+**The TypeScript route shape (`part-112`).** The non-Go induced shape is the route/test pair. On the
+real `honojs/examples/basic` app the existing test covers only `/`; the induced shape is
+`get#0 -> request#0` with **1 healthy and 15 outlier routes**. The route organ generates the 15
+witnesses; the re-scan is **16 healthy, 0 outliers**; the project's own `npm test` is **16 passed / 2
+files**. A parameterized path is observed by its prefix. The Go stale lookup is still not found:
+`go-task/task` lookups are all defined (precision), and `goreleaser`'s `language` is `fang` data, not a
+call-site definition. The different-project Go red→green remains corpus-blocked.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

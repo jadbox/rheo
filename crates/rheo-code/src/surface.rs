@@ -653,6 +653,30 @@ impl TsRoute {
     }
 }
 
+/// The path literal of a test request (`app.request('http://localhost/x')`,
+/// `fetch('/x')`). The route induction learns the reference/definition pair
+/// from these, not from a hard-coded route name.
+pub fn ts_requests(source: &str) -> Vec<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r#"(?:request|fetch)\(\s*['"]([^'"]+)['"]"#).expect("ts request regex")
+    });
+    re.captures_iter(source)
+        .map(|captures| captures[1].to_string())
+        .collect()
+}
+
+/// Whether a request literal observes a route. A parameterized path
+/// (`/entry/:id`) is matched by its prefix; a literal path by itself.
+pub fn ts_request_observes(route: &TsRoute, request: &str) -> bool {
+    let full = route.full_path();
+    let prefix = full
+        .find([':', '*'])
+        .map(|at| full[..at].to_string())
+        .unwrap_or(full);
+    request.contains(&prefix)
+}
+
 /// A TypeScript route is witnessed when a test names its path. The path is the
 /// promise; the handler is the realization.
 pub fn unwitnessed_ts_routes(routes: &[TsRoute], tests: &[String]) -> Vec<TsRoute> {

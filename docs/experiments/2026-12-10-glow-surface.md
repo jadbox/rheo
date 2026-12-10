@@ -674,6 +674,37 @@ whose flag was removed or renamed) and a green suite; and an induced call-site
 shape on a non-Go project. Task has no stale lookup; `goreleaser`'s `language`
 is data-defined by `fang`, not a call-site definition.
 
+## Seventeenth stage: the TypeScript route shape, and the stale-lookup search
+
+The non-Go induced shape is the route/test pair. On a fresh
+`honojs/examples/basic` (its existing test covers `/` only):
+
+```
+inferred ts shape: reference get#0 -> definitions request#0 (1 healthy)
+outlier: GET /hello ... (15 routes)
+```
+
+The route organ repairs the outliers, and the induced shape re-reads the
+generated requests:
+
+```
+--ts-routes --repair    15 route witnesses
+--ts-infer-shape        reference get#0 -> definitions request#0 (16 healthy); exit 0
+npm test                2 files, 16 tests passed
+```
+
+The shape is a **call-site relation** (`app.get` vs `app.request`) learned
+from the healthy pair; a parameterized path (`/entry/:id`) is observed by its
+prefix. It is a real TS project with its own vitest suite; the repair is the
+generated witness, not a hard-coded test.
+
+**The Go stale lookup is still not found.** `go-task/task`'s lookups are all
+defined (precision), and `goreleaser`'s `language` is data-defined by `fang`,
+not a call-site definition. No real Go CLI in the scanned corpus has a removed
+or renamed flag lookup with a green suite. The different-project genuine-outlier
+red→green remains open on both sides: Go needs a corpus with a stale lookup;
+TypeScript now has the induced route shape and a real green suite.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

@@ -305,3 +305,22 @@ fn the_extractor_shape_is_induced_from_a_new_idiom() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_ts_route_shape_is_induced_and_repaired() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-shape-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in ["index.ts", "index.test.ts"] {
+        std::fs::copy(format!("tests/fixtures/ts-routes/{name}"), dir.join(name)).expect("fixture");
+    }
+    let (code, out, _) = run(&["--ts-infer-shape", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("reference get#0"), "{out}");
+    assert!(out.contains("outlier: GET /hello"), "{out}");
+    let (code, _, err) = run(&["--ts-routes", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, _) = run(&["--ts-infer-shape", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

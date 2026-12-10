@@ -125,7 +125,7 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -135,6 +135,8 @@ fn main() -> ExitCode {
              --rust-cli [--repair] <file>: document a hidden Rust CLI command.\n\
              --ts-routes [--repair] <dir>: witness a TypeScript route with vitest.\n\
              --infer-bindings [--fix|--declare] <dir>: generalize healthy bindings; remove or declare the outlier.\n\
+             --infer-shape [--declare|--fix] <dir>: induce a Go call-site shape; [--shape=Lookup#0] pins it.\n\
+             --ts-infer-shape <dir>: induce the TypeScript route/test shape.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -160,6 +162,7 @@ fn main() -> ExitCode {
         .iter()
         .find_map(|arg| arg.strip_prefix("--shape=").map(str::to_string));
     let calls = args.iter().any(|arg| arg == "--calls");
+    let ts_infer_shape = args.iter().any(|arg| arg == "--ts-infer-shape");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -178,6 +181,7 @@ fn main() -> ExitCode {
             && arg != "--infer-shape"
             && arg != "--declare"
             && arg != "--calls"
+            && arg != "--ts-infer-shape"
             && !arg.starts_with("--shape=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
@@ -397,6 +401,74 @@ fn main() -> ExitCode {
             }
         }
         return ExitCode::SUCCESS;
+    }
+
+    if ts_infer_shape {
+        let mut files = Vec::new();
+        walk_ts(&root, &mut files);
+        let mut by_root: BTreeMap<PathBuf, (Vec<rheo_code::surface::TsRoute>, Vec<String>)> =
+            BTreeMap::new();
+        for file in &files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let mut dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            loop {
+                if dir.join("package.json").is_file() {
+                    break;
+                }
+                if !dir.pop() {
+                    break;
+                }
+            }
+            let entry = by_root.entry(dir).or_default();
+            if name.contains(".test.") || name.contains(".spec.") {
+                entry.1.extend(rheo_code::surface::ts_requests(&text));
+            } else {
+                entry.0.extend(rheo_code::surface::ts_routes(
+                    &file.display().to_string(),
+                    &text,
+                ));
+            }
+        }
+        let mut outliers = 0usize;
+        for (_, (routes, requests)) in &by_root {
+            if routes.is_empty() {
+                continue;
+            }
+            let healthy = routes
+                .iter()
+                .filter(|route| {
+                    requests
+                        .iter()
+                        .any(|request| rheo_code::surface::ts_request_observes(route, request))
+                })
+                .count();
+            println!(
+                "inferred ts shape: reference get#0 -> definitions request#0 ({healthy} healthy)"
+            );
+            for route in routes {
+                if requests
+                    .iter()
+                    .any(|request| rheo_code::surface::ts_request_observes(route, request))
+                {
+                    continue;
+                }
+                println!(
+                    "outlier: {} {} ({})",
+                    route.method,
+                    route.full_path(),
+                    route.cite
+                );
+                outliers += 1;
+            }
+        }
+        return if outliers == 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
     }
 
     if infer_shape {
