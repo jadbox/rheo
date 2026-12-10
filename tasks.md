@@ -197,6 +197,15 @@ undocumented membrane. The usage census printed **3,244** because the no-doc nod
 only (the previously measured 1,625 with the surface node; the lexical fallback is a labelled
 non-witness). This is the membrane law's first honest denominator.
 
+**`part-92`: one row moved, and the exact census is 390, not 1,625.** `contains_word_ci` moves
+**independent -> judged** (naming test, mutant `count >= 0` killed; production callers in `ops.rs`).
+Ledger: `judged 72 · independent 7 · echo 37 · contradicted 0 · refused 11 · silent 1,871 · 1,998
+rows`; `unjudged-proved 7` (2 have callers and no naming test, 5 lack a caller). **Correction:** the
+earlier 1,614/1,625 usage figures were **lexical callers on doc nodes**, not exact references; the
+exact-only census is **390** (condition 233, value 45, discard 19, unwrap 0, other 93). The exact
+witness set is smaller than the earlier record claimed, and the 390 is the honest denominator for
+the intention projection.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase
