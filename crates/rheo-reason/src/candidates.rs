@@ -79,7 +79,32 @@ pub fn normalize(text: &str) -> String {
     // A hyphen at a line end is a line-break hyphenation, not a word boundary:
     // `holo-\nmovement` is the word `holomovement`.
     let text = text.replace("-\r\n", "").replace("-\n", "");
-    let text = text.as_str();
+    // A line wrap already flattened to `- ` is the same wrap: `auto- morphism`
+    // is one word. A suspended hyphen (`high- and low-level`) is followed by a
+    // coordinator and keeps its boundary.
+    let mut joined = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '-' {
+            let mut after_space = chars.clone();
+            let mut spaced = false;
+            while after_space.peek().is_some_and(|next| next.is_whitespace()) {
+                after_space.next();
+                spaced = true;
+            }
+            let next = after_space.peek().copied();
+            let rest: String = after_space.clone().take(4).collect();
+            if spaced
+                && next.is_some_and(|next| next.is_lowercase())
+                && !(rest.starts_with("and ") || rest.starts_with("or "))
+            {
+                chars = after_space;
+                continue;
+            }
+        }
+        joined.push(ch);
+    }
+    let text = joined.as_str();
     let mut out = String::with_capacity(text.len());
     let mut space = true;
     for ch in text.chars() {
@@ -103,6 +128,18 @@ pub fn normalize(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_wrapped_hyphen_is_one_word() {
+        assert_eq!(super::normalize("inner auto- morphism"), "inner automorphism");
+        assert_eq!(super::normalize("auto-\nmorphism"), "automorphism");
+        assert_eq!(
+            super::normalize("high- and low-level"),
+            "high and low level",
+            "a suspended hyphen keeps its boundary"
+        );
+        assert_eq!(super::normalize("well-known"), "well known");
+    }
+
     use super::*;
 
     fn candidate() -> Candidate {

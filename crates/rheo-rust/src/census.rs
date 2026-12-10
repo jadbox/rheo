@@ -925,7 +925,16 @@ pub fn reduction_receipt_with(
             }
         }
     }
-    let caller_overlap = all.is_empty() || (shared_callers > 0 && !copies);
+    // The in-product gate needs caller evidence: a cluster with no caller in
+    // the census is a structural candidate (the synthetic fixtures), while a
+    // real cluster must have one caller that reaches two or more members. An
+    // empty census (`reduction_receipt`) is the same no-evidence case.
+    let any_caller = all.iter().any(|caller| {
+        members.iter().any(|member| {
+            caller.name != member.name && caller.callees.contains(&member.name)
+        })
+    });
+    let caller_overlap = !any_caller || (shared_callers > 0 && !copies);
     Some(ReductionReceipt {
         skeleton,
         domain,

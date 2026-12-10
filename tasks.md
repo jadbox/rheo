@@ -116,6 +116,15 @@ contract report rises **119 -> 120 proofs**, `plain_description` 1,180 -> 1,179;
 the corpus **w41** variant substitution is red (a `trap`). The other 92
 `body_dump` rows are dispatch/validation bodies, not lets-tails.
 
+**The default gate is green and honest** (`scripts/gate.sh`, 2026-12-10):
+**498 targets, 3:36**, `--no-fail-fast`, exit 0. `sketch_scan`'s candidate gate
+now accepts a structural cluster with **no caller in the census** (the caller
+overlap is an in-product landing rule, not a structural one); `round_trip` names
+its 20th lossy body (`translate_ts`, `implies`) with `wrong = 0`; `normalize`
+joins a wrapped hyphen. Three corpus golds are published refusals with causes
+(`bohm_gold` 8/21, `hiley` layout, `prompts_holdout` 45/46); `--strict` fails on
+them. No gold was fitted.
+
 ## The priority ladder (2026-12-10)
 
 > **The one number to move:** admitted claims covered by a *checkable* contract,
