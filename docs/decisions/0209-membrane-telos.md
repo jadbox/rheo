@@ -68,6 +68,18 @@ a derived one; never count code scheduled for deletion; never fold away the
 witness. The care is in what the system refuses to damage, not in what it
 claims.
 
+## The denominator law (landed)
+
+`located_in_with(path, text, include_undocumented)` is the same locator with
+the doc-less public functions included; `operation_graph` runs it over every
+crate text and adds each doc-less public function as a **silent** node. No
+second parser: the locator already parses every `pub fn` and skipped only the
+absent doc. The fixture test now asserts the new denominator (five named rows,
+one attested), and `part-90` had already shown the surface can judge an
+undocumented row (`complex::len`). The full denominator is the next ledger
+line; the row count grows while `judged` does not, which is the honest
+direction: the ledger must see every membrane before it can claim coverage.
+
 ## Falsifiers
 
 - An interior edit that breaks the membrane without an oracle.

@@ -1071,6 +1071,24 @@ pub fn operation_graph(
             node.doc_cites.push(located.doc_cite);
         }
     }
+    // Every public function is a membrane, documented or not: a doc-less
+    // public function is a silent row, not an absence. The one locator
+    // enumerates it (no second parser).
+    for (file, text) in crate_texts(root) {
+        for located in rheo_read::contracts::located_in_with(&file, &text, true) {
+            if !located.doc.is_empty() {
+                continue;
+            }
+            let id = format!("{}::{}", file.display(), located.name);
+            nodes.entry(id.clone()).or_insert_with(|| OperationNode {
+                id: id.clone(),
+                file: file.display().to_string(),
+                name: located.name.clone(),
+                public: true,
+                ..Default::default()
+            });
+        }
+    }
     let mut crate_indexes: BTreeMap<PathBuf, BTreeMap<String, (usize, Vec<PathBuf>)>> =
         BTreeMap::new();
     // The crate's files, read once per crate: the graph is O(operations) over
@@ -4469,9 +4487,19 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         ];
         let graph = operation_graph(&report, &dir, &answers);
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(graph.operations.len(), 1, "{graph:?}");
-        let node = &graph.operations[0];
-        assert!(node.id.ends_with("::ready"), "{node:?}");
+        // The denominator is every public function: the doc-less `caller`,
+        // `unique_helper`, and `ambiguous_helper` are silent rows, not
+        // absences. The attested operation is found by identity, not index.
+        assert!(graph.operations.len() > 1, "{graph:?}");
+        assert!(
+            graph.operations.iter().any(|node| node.id.ends_with("::caller")),
+            "a doc-less public function is a row: {graph:?}"
+        );
+        let node = graph
+            .operations
+            .iter()
+            .find(|node| node.id.ends_with("::ready"))
+            .expect("the attested operation");
         assert_eq!(node.doc_cites.len(), 1, "{node:?}");
         assert_eq!(
             node.causes.get("extract_fragment_main"),
@@ -4523,8 +4551,12 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             1,
             "{node:?}"
         );
-        assert_eq!(graph.with_callees(), 1, "{graph:?}");
-        assert_eq!(graph.fn_operations(), 1, "{graph:?}");
+        // The denominator law adds the doc-less public nodes: `caller` has a
+        // callee too, and the fixture has five named rows (two
+        // `ambiguous_helper`s in separate files, one `unique_helper`, `caller`,
+        // `ready`) while only `ready` is attested.
+        assert_eq!(graph.with_callees(), 2, "{graph:?}");
+        assert_eq!(graph.fn_operations(), 5, "{graph:?}");
         assert_eq!(graph.module_operations(), 0, "{graph:?}");
         assert!(!node.tests.is_empty(), "{node:?}");
         assert!(!node.guards.is_empty(), "{node:?}");

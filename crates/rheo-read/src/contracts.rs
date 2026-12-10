@@ -251,6 +251,17 @@ pub fn locate(dir: &Path) -> Vec<LocatedFunction> {
 }
 
 pub fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
+    located_in_with(path, text, false)
+}
+
+/// The same locator, optionally including a public function with **no doc
+/// block**. The graph's denominator is every public membrane, not only the
+/// documented ones; a doc-less function is a silent row, not an absence.
+pub fn located_in_with(
+    path: &Path,
+    text: &str,
+    include_undocumented: bool,
+) -> Vec<LocatedFunction> {
     let mut out = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
     for (index, line) in lines.iter().enumerate() {
@@ -295,7 +306,7 @@ pub fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
                 break;
             }
         }
-        if doc_lines.is_empty() {
+        if doc_lines.is_empty() && !include_undocumented {
             continue;
         }
         doc_lines.reverse();
@@ -304,7 +315,11 @@ pub fn located_in(path: &Path, text: &str) -> Vec<LocatedFunction> {
             path: path.to_path_buf(),
             name: name.to_string(),
             doc,
-            doc_cite: format!("{}:{}", path.display(), doc_line + 1),
+            doc_cite: if doc_lines.is_empty() {
+                format!("{}:{}", path.display(), index + 1)
+            } else {
+                format!("{}:{}", path.display(), doc_line + 1)
+            },
             fn_cite: format!("{}:{}", path.display(), index + 1),
             doc_start_line: doc_line,
             doc_end_line,
