@@ -20,7 +20,7 @@ pub fn function_names(source: &str) -> Vec<String> {
 /// then resolve: a name that occurs more than once is qualified by its owner
 /// (`Item.label`), because a bare duplicate silently drops a body. A name
 /// that occurs once stays bare (`get`), not `Store.get`.
-fn function_entries(source: &str) -> Vec<(String, usize)> {
+pub fn function_entries(source: &str) -> Vec<(String, usize)> {
     let code = crate::test_contract::code_only(source);
     let owners = owner_blocks(source);
     let mut found: Vec<(String, usize)> = Vec::new();
@@ -334,6 +334,101 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
         .find(|(printed, _)| printed == name)?
         .1;
     cut_function(source, at)
+}
+
+/// The scalar writer shape: `fn name(bytes: &mut Vec<u8>, value: T)` whose
+/// body is exactly `bytes.extend_from_slice(&value.to_le_bytes());`. Four such
+/// functions differ only in `T`; one macro emits them and the duplicate bodies
+/// disappear from the source.
+pub struct ScalarWriters {
+    /// The emitted macro block and invocations, ready to replace the functions.
+    pub block: String,
+    /// The function names the block defines.
+    pub names: Vec<String>,
+    /// The byte spans of the originals, in order.
+    pub spans: Vec<(usize, usize)>,
+}
+
+/// The item's start: the `fn` line, walked back over its doc comment and
+/// attributes so removing the item removes its documentation too.
+fn item_start(source: &str, at: usize) -> usize {
+    let mut start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    loop {
+        let Some(previous) = start.checked_sub(1) else {
+            return start;
+        };
+        let line_start = source[..previous].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let line = source[line_start..previous].trim_start();
+        if line.starts_with("///") || line.starts_with("//!") || line.starts_with("#[") || line.starts_with("#![") {
+            start = line_start;
+        } else {
+            return start;
+        }
+    }
+}
+
+/// Whether a slice is the scalar-writer body over `bytes` and `value`.
+fn scalar_writer_body(slice: &str) -> bool {
+    let Some(open) = slice.find('{') else {
+        return false;
+    };
+    let body = slice[open + 1..]
+        .trim_end_matches('}')
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    body == "bytes.extend_from_slice(&value.to_le_bytes());"
+}
+
+/// The scalar type a parameter declares, if it is a fixed-width scalar.
+fn scalar_type(slice: &str) -> Option<String> {
+    let header = slice.split_once('{')?.0;
+    let params = header.split_once('(')?.1.split_once(')')?.0;
+    let (bytes, value) = params.split_once(',')?;
+    if bytes.split_whitespace().collect::<Vec<_>>().join(" ") != "bytes: &mut Vec<u8>" {
+        return None;
+    }
+    let ty = value.trim().strip_prefix("value:").map(str::trim)?;
+    const SCALARS: [&str; 14] = [
+        "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f32", "f64",
+        "usize", "isize",
+    ];
+    SCALARS.contains(&ty).then(|| ty.to_string())
+}
+
+/// The scalar-writer group in one file, as one macro plus its invocations.
+pub fn scalar_writers(source: &str) -> Option<ScalarWriters> {
+    if source.contains("macro_rules! write_le") {
+        return None;
+    }
+    let mut members: Vec<(String, String, usize, usize)> = Vec::new(); // name, type, start, end
+    for (printed, at) in function_entries(source) {
+        let Some(slice) = function_slice(source, &printed) else {
+            continue;
+        };
+        if !scalar_writer_body(slice) {
+            continue;
+        }
+        let Some(ty) = scalar_type(slice) else {
+            continue;
+        };
+        members.push((printed, ty, item_start(source, at), at + slice.len()));
+    }
+    if members.len() < 2 {
+        return None;
+    }
+    members.sort_by_key(|(_, _, start, _)| *start);
+    let mut block = String::from(
+        "macro_rules! write_le {\n    ($name:ident, $ty:ty) => {\n        fn $name(bytes: &mut Vec<u8>, value: $ty) {\n            bytes.extend_from_slice(&value.to_le_bytes());\n        }\n    };\n}\n",
+    );
+    for (name, ty, _, _) in &members {
+        block.push_str(&format!("write_le!({name}, {ty});\n"));
+    }
+    Some(ScalarWriters {
+        block,
+        names: members.iter().map(|(name, _, _, _)| name.clone()).collect(),
+        spans: members.iter().map(|(_, _, start, end)| (*start, *end)).collect(),
+    })
 }
 
 /// One identical-body pair in one file: the kept definition and the copy.

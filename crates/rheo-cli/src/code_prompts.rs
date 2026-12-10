@@ -1267,6 +1267,15 @@ fn optimize_code_file(
     // this pass can prove: delete the copy, rename its call sites, and gate
     // the write by the crate suite. A red suite restores the file.
     if !preview {
+        match rheo_host::update::collapse_scalar_writers(file) {
+            Ok(Some(group)) => println!(
+                "  {}: scalar writers collapsed ({})",
+                file.display(),
+                group.names.join(", ")
+            ),
+            Ok(None) => {}
+            Err(reason) => eprintln!("  {}: {reason}", file.display()),
+        }
         match rheo_host::update::dedupe_identical_file(file) {
             Ok(Some(dedupe)) => println!(
                 "  {}: identical pair cut ({} -> {})",

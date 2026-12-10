@@ -3530,6 +3530,72 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     }
 }
 
+/// The scalar-writer collapse: the functions the macro replaced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScalarWriterReport {
+    pub names: Vec<String>,
+}
+
+/// Replace a group of byte-identical scalar writers (`value.to_le_bytes()`)
+/// with one macro and its invocations, and gate the write by the crate suite.
+/// This is the typed-delegate shape: the bodies differ only in the parameter
+/// type, so one macro emits every spelling.
+pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let Some(group) = rheo_reason::code_source::scalar_writers(&source) else {
+        return Ok(None);
+    };
+    let insert_at = group.spans.iter().map(|(start, _)| *start).min().unwrap_or(0);
+    let mut spliced = source.clone();
+    for (start, end) in group.spans.iter().rev() {
+        let mut end = *end;
+        if spliced[end..].starts_with('\n') {
+            end += 1;
+        }
+        spliced.replace_range(*start..end, "");
+    }
+    spliced.insert_str(insert_at.min(spliced.len()), &group.block);
+    if spliced == source {
+        return Ok(None);
+    }
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match cargo_test_failures(file) {
+        Ok(failures) if failures.is_empty() => Ok(Some(ScalarWriterReport {
+            names: group.names,
+        })),
+        Ok(failures) => {
+            std::fs::write(file, &source)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let baseline = cargo_test_failures(file).unwrap_or_default();
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if new_failures.is_empty() {
+                for (path, text) in [(file, &spliced)] {
+                    let _ = std::fs::write(path, text);
+                }
+                return Ok(Some(ScalarWriterReport {
+                    names: group.names,
+                }));
+            }
+            let _ = std::fs::copy(&backup, file);
+            Err(format!(
+                "scalar writers reverted: new failing tests: {}",
+                new_failures.join(", ")
+            ))
+        }
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("scalar writers reverted: {reason}"))
+        }
+    }
+}
+
 /// A duplicate cut: the copies removed and the name retained.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DedupeReport {
