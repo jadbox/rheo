@@ -1661,6 +1661,16 @@ state guard keeps its form through `Block`. All eight are closed structurally, a
 declaration; `const` is the default for a bare pattern. No mechanism cue is
 missing.
 
+## Scoped tests (the edit loop)
+
+`scripts/test_scope.sh [base]` runs only what a change can reach: a crate's lib
+tests for a `src/` change, and the exact target for a changed `tests/<stem>.rs`.
+The hiley change measured **11.5 s** scoped versus **3:46** for the full
+498-target gate. A reader `src/` change that alters sentences or ranking also
+needs the corpus tests it can reach, named by the author; the full gate
+(`scripts/test_scope.sh --full`) is for a cross-crate refactor or a release,
+and it stays the honest denominator.
+
 ## Known reds (published)
 
 The default gate (`scripts/gate.sh`) is green over **498 targets in ~3:36**
