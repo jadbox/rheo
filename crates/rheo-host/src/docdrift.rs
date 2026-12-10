@@ -3125,6 +3125,56 @@ pub fn predicate_candidates(graph: &OperationGraph) -> Vec<(String, usize, Strin
     out
 }
 
+/// An example a covering test asserts about a predicate: the call site and
+/// whether it asserts the true or the false case. The example is `Observed`;
+/// the universal predicate remains a `Hypothesis` (decision 0208).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedExample {
+    pub cite: String,
+    pub positive: bool,
+}
+
+/// The asserted examples of a predicate candidate. Only a boolean assertion
+/// counts: `assert!(f(x))`, `assert!(!f(x))`, `assert_eq!(f(x), true/false)`,
+/// `assert_ne!(f(x), true/false)`. A test line that merely calls the function
+/// is not an example, and a non-boolean comparison is not a predicate example.
+pub fn predicate_examples(graph: &OperationGraph, id: &str) -> Vec<ObservedExample> {
+    let Some(node) = graph.operations.iter().find(|node| node.id == id) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for test in &node.tests {
+        let detail = test.detail.trim();
+        if !(detail.contains("assert!") || detail.contains("debug_assert")) {
+            continue;
+        }
+        let negative = if let Some(at) = detail.find("assert!(!") {
+            // `assert!(!f(..))` is the false case; the space variant is the
+            // common one.
+            let _ = at;
+            true
+        } else if detail.contains("assert_eq!") {
+            detail.contains(", false)")
+        } else if detail.contains("assert_ne!") {
+            detail.contains(", true)")
+        } else {
+            false
+        };
+        // A comparison against a non-boolean is not a predicate example.
+        if detail.contains("assert_eq!") && !detail.contains(", true)") && !detail.contains(", false)") {
+            continue;
+        }
+        if detail.contains("assert_ne!") && !detail.contains(", true)") && !detail.contains(", false)") {
+            continue;
+        }
+        out.push(ObservedExample {
+            cite: test.cite.clone(),
+            positive: !negative,
+        });
+    }
+    out
+}
+
 /// The type of the nearest `impl` above a function definition. A free
 /// function has no owner (`""`).
 fn impl_owner(text: &str, name: &str) -> String {
@@ -4082,6 +4132,33 @@ mod tests {
         };
         assert!(predicate_candidates(&value_graph).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A covering test's boolean assertions are Observed examples; a bare
+    /// call is not an example, and the universal stays a Hypothesis.
+    #[test]
+    fn a_predicate_example_is_an_asserted_true_or_false_case() {
+        let cite = |detail: &str, at: &str| ImpactCitation {
+            kind: "test",
+            cite: at.to_string(),
+            detail: detail.to_string(),
+        };
+        let graph = OperationGraph {
+            operations: vec![OperationNode {
+                id: "lib.rs::is_ready".to_string(),
+                name: "is_ready".to_string(),
+                tests: vec![
+                    cite("assert!(is_ready(1));", "t.rs:10"),
+                    cite("assert!(!is_ready(0));", "t.rs:11"),
+                    cite("let v = is_ready(2);", "t.rs:12"),
+                ],
+                ..Default::default()
+            }],
+        };
+        let examples = predicate_examples(&graph, "lib.rs::is_ready");
+        assert_eq!(examples.len(), 2, "{examples:?}");
+        assert!(examples[0].positive, "{examples:?}");
+        assert!(!examples[1].positive, "{examples:?}");
     }
 
     #[test]

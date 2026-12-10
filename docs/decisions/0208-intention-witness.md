@@ -81,6 +81,12 @@ The negative cases are law, not a bug: a value or discard caller is not a
 predicate usage; a function with a checkable doc is already judged or refused,
 not a candidate; a body that is not a single predicate refuses.
 
+The **example witness** is landed: `predicate_examples(graph, id)` reads the
+covering test's boolean assertion lines and returns the asserted true/false
+cases with their citations. A bare call or a non-boolean comparison is not an
+example. The examples are `Observed`; the universal condition stays a
+`Hypothesis`.
+
 ## A test is authoritative for its examples, not for a universal
 
 A covering test asserts particular cases (`assert!(is_ready(1))`,

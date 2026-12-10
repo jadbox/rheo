@@ -828,8 +828,10 @@ fn report(dir: &Path) -> Result<(), String> {
                     candidates.len()
                 );
                 for (id, uses, condition) in candidates.iter().take(5) {
+                    let examples = rheo_host::docdrift::predicate_examples(&graph, id);
                     println!(
-                        "    candidate {id} \u{b7} {uses} condition uses \u{b7} returns `true` when {condition}"
+                        "    candidate {id} \u{b7} {uses} condition uses \u{b7} {} observed examples \u{b7} returns `true` when {condition}",
+                        examples.len()
                     );
                 }
             }
