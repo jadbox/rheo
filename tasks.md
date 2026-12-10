@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Flattened conjunct matchers 2026-12-10:* recursive conjunct flattening plus
+  negated-contains, call-holds, and mixed-method literal matchers in the
+  expanded-conjunction path. Converts `is_retry`, `is_task_list`,
+  `is_marks_ts`. Measured: **judged 33 -> 34**, **independent 65 -> 68**,
+  contradicted 0. Boundaries: `is_marks` (OR-of-ANDs grammar),
+  `is_neighbour_count` (paren-in-arg span identity).
   *Derived-bool let-elimination 2026-12-10:* simple lets expand into the tail
   (span-captured, string-safe, parenthesized); conjuncts match doc clauses via
   literal-disjunction/cue/membership shapes. Converts `is_counting`,

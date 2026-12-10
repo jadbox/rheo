@@ -81,7 +81,7 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
 /// A persistent task list: a command-line store with add/list/done/pending,
 /// a text state file, and a stdin title. The state and branching are generated
 /// modules, not the caller's glue.
-/// Returns `true` when `unit && cli && persist && !lower.contains("word") && !lower.contains("line count")`.
+/// Returns `true` when `request.to_lowercase().replace("to-do", "todo")` contains `"task"` or `"todo"`; `request.to_lowercase().replace("to-do", "todo")` contains `"cli"` or `"command line"` or `"list"`; `request.to_lowercase().replace("to-do", "todo")` contains any cue from `["file", "save", "store", "persist"]`; `request.to_lowercase().replace("to-do", "todo")` does not contain `"word"`; `request.to_lowercase().replace("to-do", "todo")` does not contain `"line count"`.
 pub fn is_task_list(request: &str) -> bool {
     let lower = request.to_lowercase().replace("to-do", "todo");
     let unit = lower.contains("task") || lower.contains("todo");
@@ -290,7 +290,7 @@ fn geometry_runs(columns: usize, rows: usize, run: usize) -> Vec<Vec<usize>> {
 }
 
 /// Whether the request asks for the marks game in TypeScript.
-/// Returns `true` when `is_marks(request) && (lower.contains("typescript") || lower.contains(" ts ") || lower.ends_with(" ts"))`.
+/// Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `"typescript"` or `" ts "` or ends with `" ts"`.
 pub fn is_marks_ts(request: &str) -> bool {
     let lower = request.to_lowercase();
     is_marks(request)
@@ -1310,7 +1310,7 @@ mod marks_variant_tests {
 
 /// Whether the request asks for a connect-and-retry program: a connection to a
 /// server plus a retry law. No grid is implied.
-/// Returns `true` when `connects && retries`.
+/// Returns `true` when `request.to_lowercase()` contains `"connect"`; `request.to_lowercase()` contains `"server"` or `"tcp"` or `"socket"`; `request.to_lowercase()` contains `"retry"` or `"retries"`.
 pub fn is_retry(request: &str) -> bool {
     let lower = request.to_lowercase();
     let connects = lower.contains("connect")

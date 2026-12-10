@@ -2641,7 +2641,7 @@ fn let_expanded_conjunction_doc(rest: &str, body: &str, source: &str, name: &str
     if expanded == body {
         return false;
     }
-    let conjuncts = split_conjuncts(&expanded);
+    let conjuncts = flatten_conjuncts(split_conjuncts(&expanded));
     if conjuncts.len() < 2 {
         return false;
     }
@@ -2652,8 +2652,11 @@ fn let_expanded_conjunction_doc(rest: &str, body: &str, source: &str, name: &str
     let matches_conjunct = |clause: &str, conjunct: &str| {
         let conjunct = strip_outer_parens(conjunct);
         literal_disjunction_doc(clause, conjunct, source, name)
+            || mixed_literal_doc(clause, conjunct, source, name)
             || cue_list_doc(clause, conjunct, source, name)
             || membership_doc(clause, conjunct, source, name)
+            || negated_contains_doc(clause, conjunct, source, name)
+            || call_holds_doc(clause, conjunct)
     };
     let mut used = vec![false; clauses.len()];
     for conjunct in &conjuncts {
@@ -2670,6 +2673,140 @@ fn let_expanded_conjunction_doc(rest: &str, body: &str, source: &str, name: &str
         }
     }
     true
+}
+
+/// A negated literal test conjunct: `!RECV.contains(LIT)` proves
+/// "`RECV` does not contain `LIT`" (receiver by let RHS as usual).
+fn negated_contains_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> bool {
+    let stripped = strip_outer_parens(conjunct.trim());
+    let Some(rest) = stripped.strip_prefix('!') else {
+        return false;
+    };
+    let rest = strip_outer_parens(rest.trim());
+    let Some((recv, phrase, literals)) = literal_disjunction_shape(rest) else {
+        return false;
+    };
+    if literals.len() != 1 {
+        return false;
+    }
+    let negated_phrase = match phrase {
+        "contains" => "does not contain",
+        "starts with" => "does not start with",
+        _ => "does not end with",
+    };
+    if !clause.contains(negated_phrase) {
+        return false;
+    }
+    let spans = fenced_spans(clause);
+    if spans.len() != 2 {
+        return false;
+    }
+    let recv = strip_outer_parens(&recv);
+    (collapse_space(&spans[0]) == collapse_space(recv)
+        || let_rhs_in(source, name, recv)
+            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs)))
+        && collapse_space(&spans[1]) == collapse_space(&literals[0])
+}
+
+/// A bare call conjunct (`is_marks(request)`) proves "`CALL` holds":
+/// one span, exact call text.
+fn call_holds_doc(clause: &str, conjunct: &str) -> bool {
+    let conjunct = strip_outer_parens(conjunct.trim());
+    if split_top_disjuncts(conjunct).len() != 1 || split_conjuncts(conjunct).len() != 1 {
+        return false;
+    }
+    let Some(open) = conjunct.find('(') else {
+        return false;
+    };
+    if !conjunct.ends_with(')') {
+        return false;
+    }
+    let head = &conjunct[..open];
+    if head.is_empty()
+        || head.contains(|ch: char| {
+            !(ch.is_ascii_alphanumeric() || ch == '_' || ch == ':' || ch == '.')
+        })
+    {
+        return false;
+    }
+    if !clause.contains("holds") {
+        return false;
+    }
+    let spans = fenced_spans(clause);
+    spans.len() == 1 && collapse_space(&spans[0]) == collapse_space(conjunct)
+}
+
+/// A disjunction of literal tests with mixed methods on one receiver:
+/// each literal's own method phrase must appear in the clause.
+fn mixed_literal_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> bool {
+    let conjunct = strip_outer_parens(conjunct.trim());
+    let parts = split_top_disjuncts(conjunct);
+    if parts.len() < 2 {
+        return false;
+    }
+    let mut receiver: Option<String> = None;
+    let mut literals: Vec<String> = Vec::new();
+    for part in &parts {
+        let mut matched = false;
+        for (method, word) in [
+            ("contains", "contains"),
+            ("starts_with", "starts with"),
+            ("ends_with", "ends with"),
+        ] {
+            let needle = format!(".{method}(");
+            if let Some((recv, arg)) = part.split_once(&needle) {
+                let Some(arg) = arg.strip_suffix(')') else {
+                    return false;
+                };
+                if receiver.is_none() {
+                    receiver = Some(recv.trim().to_string());
+                }
+                if receiver.as_deref() != Some(recv.trim()) || !clause.contains(word) {
+                    return false;
+                }
+                literals.push(arg.trim().to_string());
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
+    let Some(recv) = receiver else {
+        return false;
+    };
+    if !clause.contains(" or ") {
+        return false;
+    }
+    let spans = fenced_spans(clause);
+    if spans.len() != literals.len() + 1 {
+        return false;
+    }
+    let recv = strip_outer_parens(&recv);
+    (collapse_space(&spans[0]) == collapse_space(recv)
+        || let_rhs_in(source, name, recv)
+            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs)))
+        && spans[1..]
+            .iter()
+            .zip(literals.iter())
+            .all(|(span, lit)| collapse_space(span) == collapse_space(lit))
+}
+
+/// Flatten nested conjunctions: `(A && (B || C)) && D` reads as the three
+/// conjuncts `A`, `(B || C)`, `D` (outer parens stripped level by level).
+fn flatten_conjuncts(conjuncts: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for conjunct in conjuncts {
+        let stripped = strip_outer_parens(&conjunct).to_string();
+        let subs = split_conjuncts(&stripped);
+        if subs.len() > 1 {
+            out.extend(flatten_conjuncts(subs));
+        } else {
+            out.push(stripped);
+        }
+    }
+    out
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
@@ -6907,6 +7044,30 @@ mod tests {
         let doc = format!("Returns `true` when `{chain}` contains `\"word\"` or `\"token\"`; `{chain}` contains `\"count\"`; `{chain}` contains any cue from `[\"file\", \"stdin\"]`.");
         assert!(matches!(
             super::check_in_file_with_pack(&doc, source, "is_word_count", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// Flattened conjuncts, negated contains, and a call conjunct each
+    /// match their clause; dropping the negated conjunct refuses.
+    #[test]
+    fn a_flattened_expanded_conjunction_proves_and_a_missing_negated_refuses() {
+        let source = "pub fn is_retry(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    let connects = lower.contains(\"connect\") && (lower.contains(\"server\") || lower.contains(\"tcp\"));\n    let retries = lower.contains(\"retry\") || lower.contains(\"retries\");\n    connects && retries && !lower.contains(\"word\")\n}\n";
+        let doc = "Returns `true` when `request.to_lowercase()` contains `\"connect\"`; `request.to_lowercase()` contains `\"server\"` or `\"tcp\"`; `request.to_lowercase()` contains `\"retry\"` or `\"retries\"`; `request.to_lowercase()` does not contain `\"word\"`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_retry", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let missing = "Returns `true` when `request.to_lowercase()` contains `\"connect\"`; `request.to_lowercase()` contains `\"server\"` or `\"tcp\"`; `request.to_lowercase()` contains `\"retry\"` or `\"retries\"`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(missing, source, "is_retry", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // A bare call conjunct proves by name (`holds`).
+        let source = "pub fn is_marks_ts(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    is_marks(request) && (lower.contains(\"typescript\") || lower.ends_with(\" ts\"))\n}\n";
+        let doc = "Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None),
             super::Verdict::Satisfied
         ));
     }
