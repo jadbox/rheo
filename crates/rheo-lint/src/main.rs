@@ -141,6 +141,7 @@ fn main() -> ExitCode {
     let ts_routes = args.iter().any(|arg| arg == "--ts-routes");
     let rust_contracts = args.iter().any(|arg| arg == "--rust-contracts");
     let infer = args.iter().any(|arg| arg == "--infer-bindings");
+    let infer_shape = args.iter().any(|arg| arg == "--infer-shape");
     let declare = args.iter().any(|arg| arg == "--declare");
     args.retain(|arg| {
         arg != "--json"
@@ -157,6 +158,7 @@ fn main() -> ExitCode {
             && arg != "--ts-routes"
             && arg != "--rust-contracts"
             && arg != "--infer-bindings"
+            && arg != "--infer-shape"
             && arg != "--declare"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
@@ -351,6 +353,274 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
         return ExitCode::SUCCESS;
+    }
+
+    if infer_shape {
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut by_dir: BTreeMap<PathBuf, Vec<(PathBuf, String)>> = BTreeMap::new();
+        for file in &files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.ends_with("_test.go") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            by_dir.entry(dir).or_default().push((file.clone(), text));
+        }
+        let mut outliers: Vec<rheo_code::surface::CallSite> = Vec::new();
+        for (_, sources) in &by_dir {
+            let mut definitions: BTreeMap<(String, usize), Vec<rheo_code::surface::CallSite>> =
+                BTreeMap::new();
+            let mut references: BTreeMap<(String, usize), Vec<rheo_code::surface::CallSite>> =
+                BTreeMap::new();
+            for (file, text) in sources {
+                for site in rheo_code::surface::go_call_sites(&file.display().to_string(), text) {
+                    let Some((position, _)) = &site.literal else {
+                        continue;
+                    };
+                    if site.address {
+                        definitions
+                            .entry((site.name.clone(), *position))
+                            .or_default()
+                            .push(site);
+                    } else {
+                        references
+                            .entry((site.name.clone(), *position))
+                            .or_default()
+                            .push(site);
+                    }
+                }
+            }
+            let defined: std::collections::BTreeSet<String> = definitions
+                .values()
+                .flatten()
+                .filter_map(|site| site.literal.as_ref().map(|(_, lit)| lit.clone()))
+                .collect();
+            let mut best: Option<((String, usize), Vec<&rheo_code::surface::CallSite>)> = None;
+            for (key, sites) in &references {
+                let healthy = sites
+                    .iter()
+                    .filter(|site| {
+                        site.literal
+                            .as_ref()
+                            .is_some_and(|(_, lit)| defined.contains(lit))
+                    })
+                    .count();
+                if healthy == 0 {
+                    continue;
+                }
+                let args = sites.first().map(|site| site.args.len()).unwrap_or(0);
+                let better = match &best {
+                    None => true,
+                    Some((_, best_sites)) => {
+                        let best_healthy = best_sites
+                            .iter()
+                            .filter(|site| {
+                                site.literal
+                                    .as_ref()
+                                    .is_some_and(|(_, lit)| defined.contains(lit))
+                            })
+                            .count();
+                        healthy > best_healthy
+                            || (healthy == best_healthy
+                                && args < best_sites.first().map(|s| s.args.len()).unwrap_or(0))
+                    }
+                };
+                if better {
+                    best = Some((key.clone(), sites.iter().collect()));
+                }
+            }
+            let Some(((reference, position), sites)) = best else {
+                continue;
+            };
+            let healthy = sites
+                .iter()
+                .filter(|site| {
+                    site.literal
+                        .as_ref()
+                        .is_some_and(|(_, lit)| defined.contains(lit))
+                })
+                .count();
+            if healthy < 2 {
+                continue;
+            }
+            let definition_names: Vec<String> = definitions
+                .keys()
+                .map(|(name, pos)| format!("{name}#{pos}"))
+                .collect();
+            println!(
+                "inferred shape: reference {reference}#{position} -> definitions {} ({} healthy)",
+                definition_names.join(", "),
+                sites
+                    .iter()
+                    .filter(|site| site
+                        .literal
+                        .as_ref()
+                        .is_some_and(|(_, lit)| defined.contains(lit)))
+                    .count()
+            );
+            for site in &sites {
+                let Some((_, lit)) = &site.literal else {
+                    continue;
+                };
+                if !defined.contains(lit) {
+                    println!("outlier: {reference}#{position} {:?} ({})", lit, site.cite);
+                    outliers.push((*site).clone());
+                }
+            }
+        }
+        if declare && !outliers.is_empty() {
+            let mut repaired = 0usize;
+            for site in &outliers {
+                let Some((path, line)) = site.cite.rsplit_once(':') else {
+                    continue;
+                };
+                let Ok(number) = line.parse::<usize>() else {
+                    continue;
+                };
+                let path = PathBuf::from(path);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                if number == 0 || number > lines.len() {
+                    continue;
+                }
+                // The best definition template is the largest definition group.
+                let mut best_template: Option<rheo_code::surface::CallSite> = None;
+                for (file, source) in by_dir.values().flatten() {
+                    for candidate in
+                        rheo_code::surface::go_call_sites(&file.display().to_string(), source)
+                    {
+                        if candidate.address && candidate.literal.is_some() {
+                            let better = best_template
+                                .as_ref()
+                                .is_none_or(|current| candidate.args.len() > current.args.len());
+                            if better {
+                                best_template = Some(candidate);
+                            }
+                        }
+                    }
+                }
+                let Some(template) = best_template else {
+                    continue;
+                };
+                let Some((lit_pos, _)) = &template.literal else {
+                    continue;
+                };
+                let mut args = template.args.clone();
+                let arg_count = args.len();
+                for (index, arg) in args.iter_mut().enumerate() {
+                    if index == *lit_pos {
+                        *arg = format!(
+                            "{:?}",
+                            site.literal
+                                .as_ref()
+                                .map(|(_, lit)| lit.clone())
+                                .unwrap_or_default()
+                        );
+                    } else if arg.trim_start().starts_with('&') {
+                        let name = site
+                            .literal
+                            .as_ref()
+                            .map(|(_, lit)| lit.as_str())
+                            .unwrap_or("value");
+                        *arg = format!("&{name}");
+                    } else if arg.trim_start().starts_with('"')
+                        && arg.trim_matches('"').chars().count() <= 2
+                    {
+                        *arg = "\"\"".to_string();
+                    } else if index + 1 == arg_count && arg.contains('"') {
+                        *arg = "\"generated from the induced shape\"".to_string();
+                    }
+                }
+                let default = args
+                    .iter()
+                    .skip(*lit_pos + 1)
+                    .find(|arg| {
+                        let short_string =
+                            arg.starts_with('"') && arg.trim_matches('"').chars().count() <= 2;
+                        !short_string
+                            && (arg == &"true"
+                                || arg == &"false"
+                                || arg.chars().all(|ch| ch.is_ascii_digit())
+                                || arg.starts_with('"'))
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| "false".to_string());
+                let kind = if default == "true" || default == "false" {
+                    "bool"
+                } else if default.chars().all(|ch| ch.is_ascii_digit()) {
+                    "int"
+                } else {
+                    "string"
+                };
+                let name = site
+                    .literal
+                    .as_ref()
+                    .map(|(_, lit)| lit.as_str())
+                    .unwrap_or("value");
+                let definition = format!(
+                    "\t{}{}({})",
+                    template.receiver,
+                    template.name,
+                    args.join(", ")
+                );
+                lines.insert(number - 1, definition);
+                if let Some(init) = lines
+                    .iter()
+                    .position(|line| line.trim_start().starts_with("func init()"))
+                {
+                    lines.insert(init, format!("var {name} {kind}"));
+                }
+                let mut out = lines.join("\n");
+                if text.ends_with('\n') {
+                    out.push('\n');
+                }
+                if std::fs::write(&path, out).is_ok() {
+                    repaired += 1;
+                }
+            }
+            eprintln!("{repaired} declaration(s) synthesized from the induced shape");
+            return ExitCode::SUCCESS;
+        }
+        if fix && !outliers.is_empty() {
+            let mut repaired = 0usize;
+            for site in &outliers {
+                let Some((path, line)) = site.cite.rsplit_once(':') else {
+                    continue;
+                };
+                let Ok(number) = line.parse::<usize>() else {
+                    continue;
+                };
+                let path = PathBuf::from(path);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                if number == 0 || number > lines.len() {
+                    continue;
+                }
+                lines.remove(number - 1);
+                let mut out = lines.join("\n");
+                if text.ends_with('\n') {
+                    out.push('\n');
+                }
+                if std::fs::write(&path, out).is_ok() {
+                    repaired += 1;
+                }
+            }
+            eprintln!("{repaired} outlier line(s) removed");
+            return ExitCode::SUCCESS;
+        }
+        return if outliers.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
     }
 
     if infer {

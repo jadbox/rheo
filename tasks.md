@@ -361,6 +361,17 @@ on the full suite. Tests: `rheo-lint` 17, `rheo-code` surface 10.
 full `go test ./...` is green. The schema is the program's own form, not a hard-coded table;
 `--fix` is the cut alternative. Tests: `rheo-lint` 18.
 
+**The extractor shape is induced from the call sites (`part-108`).** A generic call-site parser records
+name, raw args, the first string literal and position, address-of, receiver, and citation. On a fresh
+`glow` clone, without naming Viper, the healthy pairs induce
+**`Lookup#0 -> BoolVarP#1, IntVar#1, StringVar#1, StringVarP#1, UintVarP#1`** (10 healthy); the
+outlier is `Lookup#0 "debug"`. `--declare` synthesizes the definition from the induced template
+(`var debug bool`; `BoolVarP(&debug, "debug", "", false, "generated from the induced shape")`); the
+re-scan is 11 healthy / 0 outliers, and the full `go test ./...` is green. A fixture with a new idiom
+(`config.Get` + `config.Set`) induces `Get#0 -> Set#1` and repairs `missing`; the tool was never told
+`Get`/`Set`. A lower-support false candidate (`Count#1 -> Fprint#1/Fprintf#1`) has no outlier; the
+address+literal definition heuristic is the named boundary. Tests: `rheo-lint` 19.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

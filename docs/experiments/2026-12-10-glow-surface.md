@@ -550,6 +550,45 @@ The `--fix` alternative removes the binding; `--declare` keeps the surface and
 adds the missing organ part. The schema itself is the program's own form: it was
 not written into the tool.
 
+## Thirteenth stage: the shape itself, induced from the call sites
+
+The extractor is no longer named. A call-site parser records each call's name,
+raw arguments, first string literal and its position, whether an argument is an
+address-of, its receiver, and its citation. Healthy pairs induce the shape.
+
+On a fresh `glow` clone, without naming Viper:
+
+```
+inferred shape: reference Lookup#0 -> definitions
+  BoolVarP#1, IntVar#1, StringVar#1, StringVarP#1, UintVarP#1 (10 healthy)
+outlier: Lookup#0 "debug" (main.go:486)
+```
+
+The reference `Lookup#0` and the definition positions were learned from the
+program; the tool was not told `BindPFlag` or `Lookup`. The repair is
+synthesized from the induced definition template:
+
+```go
+var debug bool
+rootCmd.Flags().BoolVarP(&debug, "debug", "", false, "generated from the induced shape")
+```
+
+The re-scan is 11 healthy and 0 outliers; the project's full suite is green:
+
+```
+go test ./...   ok (glow, ui, utils)
+```
+
+A new idiom is learned the same way: the fixture `config.Get("alpha")` +
+`config.Set(&alpha, "alpha", false)` induces `reference Get#0 -> definitions
+Set#1`, finds `missing`, and synthesizes `config.Set(&missing, "missing", ...)`.
+The tool has never been told `Get` or `Set`.
+
+A lower-support candidate (`Count#1 -> Fprint#1, Fprintf#1`, 5 healthy) is also
+printed and has no outlier; it is a false candidate of the address+literal
+definition heuristic. The top family is the law; the heuristic's false
+candidates are a named boundary.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

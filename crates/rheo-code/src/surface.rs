@@ -307,6 +307,174 @@ pub fn unwitnessed_routes(routes: &[GoRoute], tests: &[String]) -> Vec<GoRoute> 
         .collect()
 }
 
+/// One call site: name, raw arguments, the first string literal and its
+/// position, whether an argument is an address-of, and the receiver text.
+/// The shape of a binding is induced from these, not named in the tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallSite {
+    pub name: String,
+    pub args: Vec<String>,
+    pub literal: Option<(usize, String)>,
+    pub address: bool,
+    pub receiver: String,
+    pub cite: String,
+}
+
+fn first_string(arg: &str) -> Option<String> {
+    let start = arg.find('"')?;
+    let mut out = String::new();
+    let mut escaped = false;
+    for ch in arg[start + 1..].chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            return Some(out);
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+fn matching_paren(source: &str, open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (offset, ch) in source[open..].char_indices() {
+        if let Some(open_quote) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open_quote {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '`' => quote = Some(ch),
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Go call sites with their literal and address shape. A receiver is the text
+/// between the line start and the call name (`rootCmd.Flags().`).
+pub fn go_call_sites(path: &str, source: &str) -> Vec<CallSite> {
+    let mut out = Vec::new();
+    for (open, _) in source.match_indices('(') {
+        let mut start = open;
+        while start > 0 {
+            let ch = source.as_bytes()[start - 1] as char;
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                start -= 1;
+            } else {
+                break;
+            }
+        }
+        if start == open {
+            continue;
+        }
+        let name = &source[start..open];
+        if matches!(
+            name,
+            "if" | "for"
+                | "func"
+                | "switch"
+                | "select"
+                | "return"
+                | "go"
+                | "defer"
+                | "make"
+                | "new"
+                | "append"
+                | "len"
+                | "cap"
+                | "copy"
+                | "delete"
+                | "panic"
+                | "print"
+                | "println"
+        ) {
+            continue;
+        }
+        let Some(close) = matching_paren(source, open) else {
+            continue;
+        };
+        let inner = &source[open + 1..close];
+        let mut args = Vec::new();
+        let mut depth = 0i32;
+        let mut current = String::new();
+        let mut quote: Option<char> = None;
+        let mut escaped = false;
+        for ch in inner.chars() {
+            if let Some(open_quote) = quote {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == open_quote {
+                    quote = None;
+                }
+                current.push(ch);
+                continue;
+            }
+            match ch {
+                '"' | '`' => {
+                    quote = Some(ch);
+                    current.push(ch);
+                }
+                '(' | '[' | '{' => {
+                    depth += 1;
+                    current.push(ch);
+                }
+                ')' | ']' | '}' => {
+                    depth -= 1;
+                    current.push(ch);
+                }
+                ',' if depth == 0 => {
+                    args.push(current.trim().to_string());
+                    current.clear();
+                }
+                _ => current.push(ch),
+            }
+        }
+        if !current.trim().is_empty() || !args.is_empty() {
+            args.push(current.trim().to_string());
+        }
+        if args.is_empty() {
+            continue;
+        }
+        let literal = args
+            .iter()
+            .enumerate()
+            .find_map(|(index, arg)| first_string(arg).map(|value| (index, value)));
+        let address = args.iter().any(|arg| arg.trim_start().starts_with('&'));
+        let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
+        let receiver = source[line_start..start].trim().to_string();
+        out.push(CallSite {
+            name: name.to_string(),
+            args,
+            literal,
+            address,
+            receiver,
+            cite: format!("{path}:{}", source[..start].matches('\n').count() + 1),
+        });
+    }
+    out
+}
+
 /// A TypeScript route organ: method, path, mount prefix, app variable, source
 /// stem. The Hono/Express shape is `app.get("/path", handler)` plus
 /// `app.route("/prefix", sub)`.

@@ -281,3 +281,27 @@ fn the_binding_law_is_inferred_from_the_healthy_instances() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_extractor_shape_is_induced_from_a_new_idiom() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-shape-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::copy("tests/fixtures/shape/main.go", dir.join("main.go")).expect("fixture");
+    let (code, out, _) = run(&["--infer-shape", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("reference Get#0"), "{out}");
+    assert!(out.contains("Set#1"), "{out}");
+    assert!(out.contains("outlier: Get#0 \"missing\""), "{out}");
+    let (code, _, err) = run(&["--infer-shape", "--declare", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let fixed = std::fs::read_to_string(dir.join("main.go")).expect("fixed");
+    assert!(
+        fixed.contains("config.Set(&missing, \"missing\", \"\")")
+            || fixed.contains("config.Set(&missing, \"missing\", false)"),
+        "{fixed}"
+    );
+    let (code, out, _) = run(&["--infer-shape", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
