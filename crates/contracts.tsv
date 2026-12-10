@@ -1,0 +1,3 @@
+# The explicit contract surface: authored sentences checked against the body.
+# target<TAB>sentence
+rheo-reason/src/complex.rs:len	Returns the count of `self.facts`.

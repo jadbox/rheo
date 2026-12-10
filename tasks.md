@@ -166,6 +166,16 @@ bool contracts are discarded at a call site (review items, not findings). Predic
 echo (a drift-pin). **0 of 4** candidates has a worded-threshold body, so no authored surface row is
 provable non-echo from this list; the surface's first real row waits for a threshold body.
 
+**Measured line (`part-88`, rebuilt binary, LSP exact callers 117):** `70 judged / 8 independent /
+37 echo / 0 contradicted / 11 refused / 1,197 silent / 1,323 rows`; contracts proven **115**,
+pairs **0**, refused 11; census **1,614** exact uses (condition **403**, value **603**, discard
+**90**, unwrap **4**, other **514**); **4** predicate candidates; the first real surface row
+**proves**: `rheo-reason/src/complex.rs:len` -> `Returns the count of `self.facts`.` (`surface 1
+rows · 1 proved · 0 refused`, non-echo; a value identity, so a restatement caveat stands and the
+ledger does not ingest it yet). The run also prints **unjudged-proved 8** — 3 have exact callers
+and no naming test, 5 lack a caller; that is the measured gap from "proved" to "judged", and it
+is a test/caller gap, not a contract gap.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase
