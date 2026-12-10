@@ -1231,6 +1231,34 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
             .trim_matches('"');
         (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
     });
+    // `MAP.contains_key(&normalize(x))` is the same membership over a map
+    // key: the member is the normalized argument's identity.
+    let membership = membership.or_else(|| {
+        expr.split_once(".contains_key(").and_then(|(set, rest)| {
+            let set = set
+                .trim()
+                .rsplit(|ch: char| ch == ' ' || ch == '(' || ch == '!')
+                .next()
+                .unwrap_or(set)
+                .trim()
+                .rsplit('.')
+                .next()
+                .unwrap_or(set)
+                .trim();
+            let member = rest
+                .trim_end_matches(')')
+                .trim()
+                .trim_start_matches('&')
+                .trim_start_matches("mut ")
+                .trim()
+                .trim_matches('"');
+            let member = match member.rfind("normalize(") {
+                Some(at) => member[at + "normalize(".len()..].trim_end_matches(')').trim(),
+                None => member,
+            };
+            (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
+        })
+    });
     let quantifier = if expr.contains("||") || expr.contains(".any()") {
         Quantifier::Any
     } else if expr.contains("&&") || expr.contains(".all()") {
@@ -4964,6 +4992,28 @@ mod tests {
         let partial = "Returns `true` when the token is an interrogative or a determiner.";
         assert!(!matches!(
             super::check_in_file_with_pack(partial, source, "is_function_word", "t", Some(&pack)),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A map `contains_key` is the same membership over a key: the doc names
+    /// the normalized surface, the body normalizes the argument — one member.
+    #[test]
+    fn a_contains_key_membership_proves_from_a_worded_doc() {
+        let source = "pub fn declares(&self, surface: &str) -> bool {\n    self.canonical.contains_key(&crate::index::normalize(surface))\n}\n";
+        let doc = "Returns `true` when `canonical` contains the surface.";
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(doc, source, "declares", "t", None),
+                super::Verdict::Satisfied
+            ),
+            "{:?}",
+            super::check_in_file_with_pack(doc, source, "declares", "t", None)
+        );
+        assert!(!super::is_echo(doc, source, "declares"));
+        let wrong = "Returns `true` when `canonical` contains the adjective.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "declares", "t", None),
             super::Verdict::Satisfied
         ));
     }

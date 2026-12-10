@@ -113,7 +113,7 @@ impl States {
 
     /// Whether the adjective is a declared state. Only declared states feed the
     /// contradiction law; every other adjective is a colour or a compound noun.
-    /// Returns `true` when `self.canonical.contains_key(&crate::index::normalize(surface))`.
+    /// Returns `true` when `canonical` contains the surface.
     pub fn declares(&self, surface: &str) -> bool {
         self.canonical
             .contains_key(&crate::index::normalize(surface))

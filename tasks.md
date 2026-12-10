@@ -296,6 +296,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   both sides; membership facts now engage the locator. `is_scan_clause` converted at
   checker level (private fn — no partition row); rheo-reason partition unchanged
   (independent 12, refused 7) with zero false proofs; lib 698 green.
+  *contains_key membership 2026-12-09:* body membership parses
+  `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
+  `declares` converts echo -> condition proof at the locator. Its partition row
+  still reads silent — the graph/contract join misses it across duplicate
+  relative/absolute nodes (named open join bug, not a proof gap).
   *Presence conversions 2026-12-09:* three echo/silent docs rewritten to worded presence
   (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
   plugin-lsp partition gains `typescript_server_available` as independent. The remaining
