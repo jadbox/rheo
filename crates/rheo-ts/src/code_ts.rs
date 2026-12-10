@@ -6626,7 +6626,7 @@ pub fn call_site(source: &str, name: &str) -> Option<CallSite> {
 }
 
 /// Whether a name names a callable bound at a call rather than a declaration.
-/// Returns `true` when `call_site(source, name).is_some()`.
+/// Returns `true` when `call_site(source, name)` is present.
 pub fn is_callable(source: &str, name: &str) -> bool {
     call_site(source, name).is_some()
 }

@@ -23,6 +23,7 @@ pub use client::{Budget, CodeAction, FUNCTION, METHOD, Session, Symbol, kind_nam
 
 /// Whether a usable TypeScript server exists (a classic `tsserver.js`):
 /// TypeScript 7 ships none, so a caller must skip rather than fail.
+/// Returns `true` when `profile::tsserver_path(root)` is present.
 pub fn typescript_server_available(root: &Path) -> bool {
     profile::tsserver_path(root).is_some()
 }

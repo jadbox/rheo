@@ -282,6 +282,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   worded docs for the four closure predicates. Measured on `crates/rheo-read`:
   independent **4 -> 8**, silent 174 -> 170 (before/after in log). Discernment holds
   22/22; fault corpus unchanged at 0 false repairs.
+  *Presence conversions 2026-12-09:* three echo/silent docs rewritten to worded presence
+  (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
+  plugin-lsp partition gains `typescript_server_available` as independent. The remaining
+  echo population (echo_probe list) converts the same way, each measured before/after.
   *Guide-paragraph wiring 2026-12-09:* `report_with_pack_and_guide` — a guide sentence
   naming the function with a bound term stands as its doc **only if it proves** (checked
   before adoption, cited `guide:<line>`); CLI passes joined guide texts at both report
