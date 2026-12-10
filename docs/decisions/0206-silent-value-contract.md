@@ -149,12 +149,16 @@ They cannot be regenerated, and the proof gate added to `derived_doc_insertions`
 prevents new ones. They stay `refused` — a contract the engine will not read —
 rather than deleting the warning.
 
-One reader defect surfaced: `request`'s Option body has a `?` presence plus a
-`return None` guard, but `guard_form` requires the condition to start with `!(`
-and so rejects a `?`-presence condition. Relaxing it would let the reader
-*state* the condition, but the sentence would still be an echo (the `any` guard
-has no worded atom), so the row would not move; it is a named candidate, not a
-silent fix.
+The `?`-presence reader defect is **fixed** (2026-12-10): `guard_form` now
+accepts a condition that starts with `EXPR.is_some()`/`EXPR.is_ok()` while still
+refusing a tail value containing `Some(`/`Ok(`. A two-atom fixture
+(`let x = values.first()?;` + `if name.is_empty() { return None }`) proves; a
+`Some(expr)` tail and a wrong presence refuse. Reach: `derived_contract` **152**
+(option 4), `value_is_not_a_condition` 80 -> 79; the contract report is
+unchanged (120 proofs), because `request`'s guard is an `any` over a cue list
+whose worded form is the cue-list organ, not the conjunction writer, so its
+stale line still refuses.`
+
 
 ### Description → effect
 

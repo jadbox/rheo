@@ -5188,9 +5188,14 @@ pub fn derived_contract_cause(
         }
         // The conjunction must *start* as a negated guard; `Some(format!("…"))`
         // also contains `!(` (the macro), which is a value, not a condition.
-        let guard_form = condition.starts_with("!(")
-            && !condition.contains("Some(")
-            && !condition.contains("Ok(");
+        // A presence conjunction may start with a `?` part (`EXPR.is_some()`
+        // or `EXPR.is_ok()`) instead of a negated guard; the tail value is
+        // still refused by the `Some(`/`Ok(` check. Measured: `form::request`
+        // states a `?` presence before its `return None` guard.
+        let presence = condition.contains(".is_some()") || condition.contains(".is_ok()");
+        let guard_form = !condition.contains("Some(")
+            && !condition.contains("Ok(")
+            && (condition.starts_with("!(") || presence);
         if kind == "option" && !guard_form {
             return Err("value_is_not_a_condition");
         }
@@ -8129,6 +8134,33 @@ mod tests {
         let wrong = "Returns `true` when `self.other.get()` is present or the value of `self.shared.get()` is ok.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// An Option `?` presence is a condition: `let x = EXPR?;` contributes
+    /// `EXPR.is_some()`, and a `return None` guard adds its negation. A
+    /// `Some(expr)` tail with no guard is a value, not a condition; a wrong
+    /// presence refuses.
+    #[test]
+    fn an_option_question_presence_is_a_condition() {
+        let source = "pub fn find(values: &[i32], name: &str) -> Option<i32> {\n    let first = values.first()?;\n    if name.is_empty() {\n        return None;\n    }\n    Some(*first)\n}\n";
+        let contract = super::derived_contract(source, "find").expect("a ? presence condition");
+        let sentence = super::derived_sentence(&contract);
+        assert!(sentence.contains("is present"), "{sentence}");
+        assert!(!super::is_echo(&sentence, source, "find"));
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(&sentence, source, "find", "t", None),
+                super::Verdict::Satisfied
+            ),
+            "{sentence}"
+        );
+        let tail = "pub fn find(values: &[i32]) -> Option<i32> {\n    Some(values[0])\n}\n";
+        assert!(super::derived_contract(tail, "find").is_none());
+        let wrong = "Returns the value when `values` is present; it is not the case that `name` is empty. Otherwise `None`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
     }
