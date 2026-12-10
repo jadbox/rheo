@@ -44,6 +44,28 @@ A gate is a test with a recorded number. The current count is maintained in
 [`tasks.md`](../tasks.md) §Evidence log; this plan records gates, not a second
 ledger.
 
+## Iteration profile (2026-12-10, warm, lld)
+
+Measured on this workstation; a scan running in parallel inflates these by a
+few seconds.
+
+| phase | time |
+|---|---|
+| scoped `rheo-reason --lib` compile+link after one source touch | **2.6 s** |
+| scoped run (747 tests) | **4.3 s** |
+| no-op warm compile | 0.03 s |
+| `cargo build -p rheo-cli` | 1.9 s |
+| workspace test build/link (456 targets) | **24.7 s** |
+| full gate, total | ~3:46 (run ~3:20 sequential) |
+| `scripts/test_parallel.py` (build + parallel run) | **~43 s** |
+| `target/` | 27 G (incremental 5.2 G) |
+
+Policy: the **scoped loop** (~7 s) is the edit loop; `test_parallel.py` (~43 s)
+is the whole-tree check; the full gate is for cross-crate refactors and
+releases. The `report` scan (~4 min) is a separate bottleneck (LSP references
+per contract node), not a test; treat a scan as a scheduled measurement, not an
+edit-loop step.
+
 ## Prompt bank (hard cases)
 
 [`docs/prompt-bank.tsv`](./prompt-bank.tsv) holds prompts that stress code
