@@ -73,7 +73,7 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
     // The public implementations the references are compared with. The real
     // `mean_iou` has no in-tree production caller either; visibility is the
     // discriminator, not a caller.
-    for name in ["fast", "mean_iou"] {
+    for name in ["fast", "mean_iou", "argmin"] {
         nodes.push(OperationNode {
             name: name.to_string(),
             file: "b.rs".to_string(),
@@ -106,6 +106,6 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         }
     }
     let precision = right as f64 / rows.len() as f64;
-    assert_eq!(rows.len(), 20, "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions");
+    assert_eq!(rows.len(), 21, "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions");
     assert_eq!(precision, 1.0, "{wrong:?}");
 }
