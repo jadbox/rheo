@@ -68,6 +68,19 @@ census** (condition/value/discard/unwrap over exact callers) and a
 not a finding; it is an intention that disagrees with one witness and needs the
 scope's oracle.
 
+## The first projection (landed)
+
+`docdrift::predicate_candidates(graph)` returns the functions that are:
+a job label (no checkable doc), every **exact** caller a `Condition`, and the
+body a derived `predicate`. The inferred sentence is `Returns true when
+<body condition>.` — a `Hypothesis` with the caller citations and the body
+condition. It is printed by `report` and is never admitted as `judged`,
+never written into the source, and never used to cut a doc.
+
+The negative cases are law, not a bug: a value or discard caller is not a
+predicate usage; a function with a checkable doc is already judged or refused,
+not a candidate; a body that is not a single predicate refuses.
+
 ## Falsifiers
 
 - A usage class inferred from a name match instead of the exact reference is
