@@ -412,6 +412,93 @@ fn definition_line(text: &str, name: &str) -> Option<usize> {
     Some(text[..at].matches('\n').count() + 1)
 }
 
+/// One row of the explicit contract surface: the function's target, the
+/// authored sentence, and the checker's verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SurfaceVerdict {
+    Proved,
+    Violated { law: &'static str },
+    Refused(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurfaceRow {
+    pub target: String,
+    pub sentence: String,
+    pub verdict: SurfaceVerdict,
+}
+
+/// Check an authored `contracts.tsv` sidecar: one row per function, the second
+/// witness **authored** rather than derived from the body. The docstring is
+/// never rewritten; a function whose doc is a job label can carry a checkable
+/// sentence here. A missing surface, file, or function is a named refusal,
+/// never a silent skip. The returned rows are the denominator.
+pub fn check_surface(dir: &Path, surface: &Path) -> Vec<SurfaceRow> {
+    let Ok(text) = std::fs::read_to_string(surface) else {
+        return vec![SurfaceRow {
+            target: surface.display().to_string(),
+            sentence: String::new(),
+            verdict: SurfaceVerdict::Refused(format!(
+                "no surface file at {}",
+                surface.display()
+            )),
+        }];
+    };
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((target, sentence)) = line.split_once('\t') else {
+            rows.push(SurfaceRow {
+                target: line.to_string(),
+                sentence: String::new(),
+                verdict: SurfaceVerdict::Refused(
+                    "a surface row is `path:fn<TAB>sentence`".to_string(),
+                ),
+            });
+            continue;
+        };
+        let Some((rel, name)) = target.rsplit_once(':') else {
+            rows.push(SurfaceRow {
+                target: target.to_string(),
+                sentence: sentence.to_string(),
+                verdict: SurfaceVerdict::Refused("the target is `path:fn`".to_string()),
+            });
+            continue;
+        };
+        let path = dir.join(rel);
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            rows.push(SurfaceRow {
+                target: target.to_string(),
+                sentence: sentence.to_string(),
+                verdict: SurfaceVerdict::Refused(format!("no file at {}", path.display())),
+            });
+            continue;
+        };
+        let verdict = match rheo_reason::contract::check_in_file_with_pack(
+            sentence,
+            &source,
+            name,
+            &format!("{}:1", path.display()),
+            None,
+        ) {
+            rheo_reason::contract::Verdict::Satisfied => SurfaceVerdict::Proved,
+            rheo_reason::contract::Verdict::Violated { law, .. } => {
+                SurfaceVerdict::Violated { law }
+            }
+            rheo_reason::contract::Verdict::Refused(reason) => SurfaceVerdict::Refused(reason),
+        };
+        rows.push(SurfaceRow {
+            target: target.to_string(),
+            sentence: sentence.to_string(),
+            verdict,
+        });
+    }
+    rows
+}
+
 fn scan(path: &Path, report: &mut ContractReport) {
     scan_with_pack(path, report, None, None);
 }

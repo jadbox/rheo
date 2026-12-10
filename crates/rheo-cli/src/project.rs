@@ -1044,6 +1044,31 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    // The explicit contract surface: an authored `contracts.tsv` at the
+    // project root. Each row is an authored second witness checked against
+    // the body; the function's docstring is never rewritten.
+    let surface_path = dir.join("contracts.tsv");
+    if surface_path.is_file() {
+        let rows = rheo_read::contracts::check_surface(dir, &surface_path);
+        let proved = rows
+            .iter()
+            .filter(|row| row.verdict == rheo_read::contracts::SurfaceVerdict::Proved)
+            .count();
+        println!(
+            "  surface {} rows \u{b7} {proved} proved \u{b7} {} refused",
+            rows.len(),
+            rows.len() - proved
+        );
+        for row in rows.iter().filter(|row| row.verdict == rheo_read::contracts::SurfaceVerdict::Proved).take(5) {
+            println!("    proved: {} \u{b7} {}", row.target, row.sentence);
+        }
+        for row in rows.iter().filter_map(|row| match &row.verdict {
+            rheo_read::contracts::SurfaceVerdict::Refused(reason) => Some((&row.target, reason)),
+            _ => None,
+        }).take(5) {
+            println!("    refused: {} \u{b7} {}", row.0, row.1);
+        }
+    }
     // Doc drift (P5.2b prose path): descriptor and file-top comments are
     // claims; the explained body must state the same laws.
     if !drift.proofs.is_empty() || !drift.findings.is_empty() || !drift.refusals.is_empty() {

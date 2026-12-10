@@ -156,6 +156,16 @@ reserves `# Errors` for `Result` and `# Safety` for `unsafe`), not logic bugs �
 but a maintainer may call them intentional. No logic contradiction was found. The honest claim is
 generality at the doc/body layer, not bug-finding.
 
+**Explicit contract surface (2026-12-10).** `rheo-read::contracts::check_surface(dir,
+contracts.tsv)` reads an **authored** second witness per function (`path:fn<TAB>sentence`) and
+checks it with the one checker; the docstring is never rewritten. A row is `Proved`, `Violated`,
+or a named `Refused` (no file, no function, malformed row). Demonstrated end to end on a job-label
+function: `surface 3 rows · 1 proved · 2 refused` (the authored conjunction sentence proves; the
+wrong conjunction and a missing target refuse). The `report` command prints the surface when
+`contracts.tsv` exists at the project root. This is a capability, not a coverage number: the
+denominator is the surface's rows, and the tree publishes 0 rows until a contract is authored.
+Test: `crates/rheo-read/tests/contract_surface.rs` (3 rows, 2 tests).
+
 **Document receipt (2026-12-10, `rheo-read --compact --text docs/whitepaper.md`):** the derived
 cut loop runs on a real document and **refuses it**. 2,158 sentences; `sentence-conclusion`
 entailments **2** (one reciprocal pair `c_1906 <-> c_1907`, from the schema example
