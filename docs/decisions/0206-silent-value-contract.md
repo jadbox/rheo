@@ -476,6 +476,14 @@ lexicon, not a call graph. The effect class stays refused; the reopening
 trigger is a closed doc-noun→target-path lexicon with test-module exclusion,
 measured at 0 false proofs on a held-out sample, not another summary.
 
+**Strict re-measurement (test modules excluded, generic nouns rejected):**
+**5** name matches, all plausible on hand review — `join_files` (document,
+constants), `apply_to_path` (`plan.path`), `knowledge::save` (the manifest),
+`load_cached`/`load_default` (a `load` callee). 5 of 1,195 is **0.4%**, not a
+class reopening. The honest outcome is to stop building the summary; the
+delegated docs need the semantic lexicon, and that is a translator project,
+not an effect primitive.
+
 ## The value sentence writer: 22 undocumented value bodies, proved before written
 
 Measured on `./crates` (2026-12-10): **26** production functions have a body whose
