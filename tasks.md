@@ -178,6 +178,26 @@ measured set), more duplicate shapes (four landed, semantic groups refused), a �
 target that privileges the doc mirror, and a fold chosen by line count without a feature
 are refused for lack of mass, for the wrong ground, or for the wrong oracle.
 
+## Priority 12 — The repair benchmark (the bridge to demonstration, 2026-12-09)
+
+> A capability is not a demonstration. The task needs an **external oracle**, a
+> **held-out corpus**, and a **refusal class**. The strongest available is
+> *repairing its own history*: revert a past fix, keep its test, make the test pass.
+
+- [ ] **P12.1 Mine the corpus.** Past commits that add a test and change a `src` body.
+  Measured over the last 120 / 160 commits: **41 candidates in `rheo-llm`, 5 in `dzog3d`**.
+  Keep only those whose test is **red on the parent**; a compile failure is excluded (the
+  fix must be behavioral, not a new API). Gate: N rows, each with the parent hash, the
+  test, and the red evidence. Falsifier: a candidate whose test passes on the parent.
+- [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
+  run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
+  the test, never the engine's derived contract. Falsifier: a green test that was already
+  green, or a repair with no oracle.
+- [ ] **P12.3 The score.** On the held-out N: repair rate at **0 regressions**, false-repair
+  rate (mutant-killed), refusal correctness on the traps (oracle, frozen, planned deletion,
+  no test). Baseline: `cargo fix` and the tests alone. Falsifier: a demo scored on authored
+  fixtures, or a claim without the traps.
+
 ## Next, in order (2026-12-09)
 
 Order is priority; each item is a gate, not a feature. **Priority 11 (above) is the top of
