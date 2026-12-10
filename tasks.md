@@ -107,14 +107,17 @@ falls out of the partition.
   private-file scan, and the four-kind corpus at **22 rows, precision 1.00**. Seven-class
   partition printed by `report`; `RHEO_PARTITION=1` lists every row. Remaining: every row's role
   printed beside its optimum on the real tree.
-- [ ] **P11.6 The witness leg — the recommended next slice.** Last LSP run: **36 proved rows are
-  unjudged; 17 have an exact caller and no naming test.** The doc proof is already two-sided and
-  non-echo, so the missing artifact is the witness. Slice: one discriminating test per row, each
-  proven live by a **mutant kill** (revert the body, the test must go red; a compile-only or
-  vacuous test is refused by name). Gate: doc + body + caller + test citations on one row,
-  partition `independent → judged`, contradicted 0. Falsifier: a test that passes before and
-  after a revert, or a row "judged" with no witness. Rows needing corpus scaffolding (wordnet,
-  a temp crate) may stay independent and are named.
+- [ ] **P11.6 The witness leg — 15 of 17 rows moved (in progress).** Measured: 17 proved rows
+  had an exact caller and no naming test. Fifteen now have a discriminating test in the owning
+  crate (assemble ×5, reader question shapes ×2, engine predicates ×2, `is_fitted`,
+  `is_generation`, `is_searchable`, `install`, `claims`, `is_callable`), each proven live by a
+  **mutant kill** (7 mutants reverted the body and the test went red; a compile-only mutant is
+  not a behavioural one and was replaced). `examples/unjudged` lists the remainder: **2**.
+  Remaining boundaries, named: `states::complementary` — the LSP symbol lookup picks the
+  **field** `complementary` before the method of the same name, so the caller edges it finds are
+  the field's reads; `query::alias_token` — needs an `IndexReport` built from a roster fixture.
+  Gate still open: the partition figure for this slice is measured next; falsifier unchanged (a
+  test that passes before and after a revert).
 
 **Order.** P11.6 first (17 measured rows, no new organ, the witness leg of perfection). P11.2
 conversions second (one per organ, refusal-tested). P11.1's batching is a cost lever, not a
