@@ -5279,7 +5279,7 @@ fn close_for(header: &str) -> &'static str {
 /// Whether the function in `slice` is an arrow whose body is an expression
 /// (`(x) => expr`) rather than a block (`(x) => { … }`). The header alone
 /// cannot say: both end at the arrow.
-/// Returns `true` when `slice.contains("=>") && body_open(slice).is_none()`.
+/// Returns `true` when `slice` contains "=>"; `body_open(slice)` is absent.
 pub fn arrow_expression(slice: &str) -> bool {
     slice.contains("=>") && body_open(slice).is_none()
 }
