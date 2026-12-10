@@ -302,7 +302,7 @@ pub fn conflict(text: &str, assertion: &SoftAssertion) -> Option<DeclaredConflic
 
 /// True when the source already states the assertion, its negation, or a
 /// conflict. A soft fact never overrides an existing bank statement.
-/// Returns `true` when `conflict(text, assertion).is_some()`.
+/// Returns `true` when `conflict(text, assertion)` is present.
 pub fn known_or_conflict(text: &str, assertion: &SoftAssertion) -> bool {
     conflict(text, assertion).is_some()
 }

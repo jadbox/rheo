@@ -702,7 +702,7 @@ pub fn question_term(question: &str) -> Option<String> {
 
 /// Whether the question is a yes/no question. A scope must not prefix a
 /// definition, entity, or passage answer with `yes:`.
-/// Returns `true` when `matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)`.
+/// Returns `true` when `classify(&question.trim().to_lowercase(), &tokenize(&question.trim().to_lowercase()))` is `Shape::YesNo`.
 pub fn is_yes_no_question(question: &str) -> bool {
     let lower = question.trim().to_lowercase();
     matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)

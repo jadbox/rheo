@@ -183,13 +183,13 @@ pub fn adapter_for(path: &Path) -> Option<Adapter> {
 /// Whether the engine has a code adapter for this path. The CLI walks with
 /// this predicate, so a new language is one arm here, not another list. It
 /// agrees with `adapter_for(path).language.is_some()`.
-/// Returns `true` when `adapter_for(path).is_some_and(|adapter| adapter.language.is_some())`.
+/// Returns `true` when `adapter_for(path)` is present and its `language` is present.
 pub fn is_code_path(path: &Path) -> bool {
     adapter_for(path).is_some_and(|adapter| adapter.language.is_some())
 }
 
 /// Whether the engine reads this path as prose.
-/// Returns `true` when `matches!( path.extension().and_then(|ext| ext.to_str()), Some("md" | "markdown" | "txt") )`.
+/// Returns `true` when `path.extension().and_then(|ext| ext.to_str())` is `Some("md" | "markdown" | "txt")`.
 pub fn is_prose_path(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|ext| ext.to_str()),

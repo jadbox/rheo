@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Match-on-call + is_some_and-field organs 2026-12-10:* `matches!(CALL, PATTERN)`
+  proves "`CALL` is `PATTERN`" (let arguments stated by RHS); `CALL.is_some_and`
+  field presence/equality proves "`CALL` is present and its `FIELD` …".
+  Converts `is_yes_no_question`, `recognizes`, `is_prose_path`, `is_code_path`,
+  `is_state`, `known_or_conflict`. Measured: **judged 21 -> 24**,
+  **independent 43 -> 49**, contradicted 0, lib 710 green.
   *Cue-list organ 2026-12-10:* `LIST.iter().any(|cue| RECV.contains(cue))`
   (+ starts/ends_with, one delegation hop with parameter substitution)
   proves "`RECV` contains any cue from `LIST`". Converts six echoes

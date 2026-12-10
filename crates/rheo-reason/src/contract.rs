@@ -1911,6 +1911,180 @@ fn cue_list_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
             .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs))
 }
 
+/// `matches!(CALL, PATTERN)` (optionally negated) as `(call, pattern,
+/// negated)`: the call/pattern split is the last top-level comma.
+fn match_call_shape(body: &str) -> Option<(String, String, bool)> {
+    let body = body.trim();
+    let (negated, core) = match body.strip_prefix('!') {
+        Some(rest) if !rest.starts_with('=') => (true, rest.trim()),
+        _ => (false, body),
+    };
+    let inner = core.strip_prefix("matches!(")?.strip_suffix(')')?;
+    let mut depth = 0i32;
+    let mut split_at = None;
+    for (at, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => split_at = Some(at),
+            _ => {}
+        }
+    }
+    let at = split_at?;
+    let call = inner[..at].trim();
+    let pattern = inner[at + 1..].trim();
+    if call.is_empty() || pattern.is_empty() {
+        return None;
+    }
+    Some((call.to_string(), pattern.to_string(), negated))
+}
+
+/// Every simple `let NAME = RHS;` binding in `name`'s body, in source
+/// order: single-line RHS, plain identifier name.
+fn simple_let_bindings(source: &str, name: &str) -> Vec<(String, String)> {
+    let Some(at) = definition_offset(source, name) else {
+        return Vec::new();
+    };
+    let Some(open) = source[at..].find('{').map(|off| at + off) else {
+        return Vec::new();
+    };
+    let Some(close) = matching_brace_ignoring_comments(source, open) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in source[open..close].lines() {
+        let t = line.trim();
+        let Some(rest) = t.strip_prefix("let ") else {
+            continue;
+        };
+        let Some((raw_name, rhs)) = rest.split_once('=') else {
+            continue;
+        };
+        let binding = raw_name.trim().trim_start_matches("mut ").trim();
+        if binding.is_empty()
+            || binding.starts_with(|ch: char| ch.is_ascii_digit())
+            || !binding
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            continue;
+        }
+        let rhs = rhs.trim().trim_end_matches(';').trim();
+        if rhs.is_empty() || rhs.contains("else") {
+            continue;
+        }
+        out.push((binding.to_string(), rhs.to_string()));
+    }
+    out
+}
+
+/// The match-on-call doc: "`CALL` is `PATTERN`" (or "is not" for a negated
+/// match). The call span may state let-bound arguments by their RHS
+/// expressions — every simple let in the body is substituted. Exact span
+/// identity for both sides; anything else refuses.
+fn match_call_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((call, pattern, negated)) = match_call_shape(body) else {
+        return false;
+    };
+    let phrase_ok = if negated {
+        rest.contains("is not")
+    } else {
+        rest.contains(" is ")
+    };
+    if !phrase_ok {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || collapse_space(&spans[1]) != collapse_space(&pattern) {
+        return false;
+    }
+    if collapse_space(&spans[0]) == collapse_space(&call) {
+        return true;
+    }
+    let mut substituted = call.clone();
+    for (binding, rhs) in simple_let_bindings(source, name) {
+        substituted = substitute_ident(&substituted, &binding, &rhs);
+    }
+    collapse_space(&spans[0]) == collapse_space(&substituted)
+}
+
+/// `CALL.is_some_and(|v| v.FIELD.is_some())` as `(call, field, None)`, or
+/// `CALL.is_some_and(|v| v.FIELD == VALUE)` as `(call, field, Some(value))`.
+fn is_some_and_field_shape(body: &str) -> Option<(String, String, Option<String>)> {
+    let (call, rest) = body.trim().split_once(".is_some_and(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let binder = params.trim().trim_start_matches('&').trim();
+    if binder.is_empty()
+        || binder.starts_with(|ch: char| ch.is_ascii_digit())
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let cond = cond.trim();
+    let simple_ident = |text: &str| {
+        !text.is_empty()
+            && !text.starts_with(|ch: char| ch.is_ascii_digit())
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    };
+    if let Some(field) = cond
+        .strip_prefix(binder)?
+        .strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(".is_some()"))
+        .map(str::trim)
+    {
+        if !simple_ident(field) {
+            return None;
+        }
+        return Some((call.trim().to_string(), field.to_string(), None));
+    }
+    let (lhs, rhs) = cond.split_once("==")?;
+    let field = lhs.trim().strip_prefix(binder)?.strip_prefix('.')?.trim();
+    if !simple_ident(field) {
+        return None;
+    }
+    let value = rhs.trim();
+    if value.is_empty() {
+        return None;
+    }
+    Some((
+        call.trim().to_string(),
+        field.to_string(),
+        Some(value.to_string()),
+    ))
+}
+
+/// The is_some_and-field doc: "`CALL` is present and its `FIELD` is
+/// present", or "`CALL` is present and its FIELD is `VALUE`". The call
+/// span is exact; the second span is the field (presence) or the value
+/// (equality, with the field named as a word in the prose).
+fn is_some_and_field_doc(rest: &str, body: &str) -> bool {
+    let Some((call, field, value)) = is_some_and_field_shape(body) else {
+        return false;
+    };
+    if !rest.contains("present") {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || collapse_space(&spans[0]) != collapse_space(&call) {
+        return false;
+    }
+    match &value {
+        None => collapse_space(&spans[1]) == field,
+        Some(value) => {
+            collapse_space(&spans[1]) == collapse_space(value)
+                && rest
+                    .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                    .any(|word| word == field)
+        }
+    }
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -1976,6 +2150,23 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && cue_list_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A match-on-call doc ("`CALL` is `PATTERN`") is the
+    // `matches!(CALL, PATTERN)` body, with let-bound call arguments
+    // stated by their RHS. Exact span identity, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && match_call_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // An is_some_and-field doc ("`CALL` is present and its `FIELD` …") is
+    // the `CALL.is_some_and(|v| v.FIELD …)` body. Exact, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && is_some_and_field_doc(&rest, &body_text)
     {
         return Some(Verdict::Satisfied);
     }
@@ -5876,6 +6067,67 @@ mod tests {
         let wrong_arg = "Returns `true` when `question.to_uppercase()` contains any cue from `[\"differential\"]`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_arg, source, "is_profile_match_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A match-on-call body proves "`CALL` is `PATTERN`" (negated: "is
+    /// not"), with let-bound call arguments stated by their RHS. A wrong
+    /// pattern or call refuses.
+    #[test]
+    fn a_match_on_call_doc_proves_with_let_substitution() {
+        let source = "pub fn is_yes_no_question(question: &str) -> bool {\n    let lower = question.trim().to_lowercase();\n    matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)\n}\n";
+        let doc = "Returns `true` when `classify(&question.trim().to_lowercase(), &tokenize(&question.trim().to_lowercase()))` is `Shape::YesNo`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_yes_no_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_yes_no_question"));
+        let wrong_pattern = "Returns `true` when `classify(&question.trim().to_lowercase(), &tokenize(&question.trim().to_lowercase()))` is `Shape::Definition`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_pattern, source, "is_yes_no_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let source = "pub fn recognizes(question: &str) -> bool {\n    !matches!(classify(question), Request::NotMine)\n}\n";
+        let doc = "Returns `true` when `classify(question)` is not `Request::NotMine`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "recognizes", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // The positive form against a negated body refuses.
+        let positive = "Returns `true` when `classify(question)` is `Request::NotMine`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(positive, source, "recognizes", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// An is_some_and-field body proves "`CALL` is present and its
+    /// `FIELD` is present" / "its FIELD is `VALUE`". A wrong field or
+    /// value refuses.
+    #[test]
+    fn an_is_some_and_field_doc_proves_presence_and_equality() {
+        let source = "pub fn is_code_path(path: &Path) -> bool {\n    adapter_for(path).is_some_and(|adapter| adapter.language.is_some())\n}\n";
+        let doc = "Returns `true` when `adapter_for(path)` is present and its `language` is present.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_code_path", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_code_path"));
+        let wrong_field = "Returns `true` when `adapter_for(path)` is present and its `dialect` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_field, source, "is_code_path", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let source = "pub fn is_state(&self, kind: &str) -> bool {\n    self.lookup(kind).is_some_and(|definition| definition.class == RenderClass::State)\n}\n";
+        let doc = "Returns `true` when `self.lookup(kind)` is present and its class is `RenderClass::State`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_state", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_value = "Returns `true` when `self.lookup(kind)` is present and its class is `RenderClass::Event`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_value, source, "is_state", "t", None),
             super::Verdict::Satisfied
         ));
     }

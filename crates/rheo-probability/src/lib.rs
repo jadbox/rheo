@@ -107,7 +107,7 @@ pub fn answer(question: &str) -> Outcome {
 
 /// Whether this prompt is a probability or roll request, without counting.
 /// The host uses this to carry a session seed into the next roll.
-/// Returns `true` when `!matches!(classify(question), Request::NotMine)`.
+/// Returns `true` when `classify(question)` is not `Request::NotMine`.
 pub fn recognizes(question: &str) -> bool {
     !matches!(classify(question), Request::NotMine)
 }
