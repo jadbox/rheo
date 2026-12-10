@@ -26,3 +26,4 @@ canonical	read_document	crates/rheo-read/src/query/prose.rs	proved	condition	1	1
 suboptimal	motor_chain_edge_counts	/home/jdunlap/github/jadbox/implicate_order/dzog3d/crates/rheo-solver/src/bin/motor_chain.rs	proved	condition	1	1	motor_chain.rs:797 two filtered edge counts in one println; let-bound fusion proven on count_kinds shape	one_loop_counts	suboptimal
 canonical	mean_iou	/home/jdunlap/github/jadbox/implicate_order/dzog3d/crates/rheo-metrics/src/lib.rs	proved	condition	1	1	lib.rs:164 one-pass histogram; grid test :1712 against the reference	-	canonical
 oracle	sort_then_first	crates/rheo-reason/src/oracle.rs	none	none	0	1	assert_eq!(sort_then_first(&items), argmin(&items));	-	oracle-refused
+canonical	provenance_totals	/home/jdunlap/github/jadbox/implicate_order/dzog3d/crates/dzog-play/src/demo3d/mod.rs	proved	condition	1	1	mod.rs:4834 fused one-loop helper; naming test :5547; landed 6d68ba0	-	canonical
