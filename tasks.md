@@ -300,6 +300,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Iter-any membership 2026-12-10:* `COLL.iter().any(|v| v == &x)` normalizes to
+  `COLL.contains(x)` in the conjunction reader (compound closures refuse).
+  Converts exclusive `contains` and `contains_word_ci` echo -> condition.
+  Measured: **judged 12 -> 14**, **independent 31 -> 33**, echo 92 -> 90 on the
+  1,311-row partition (LSP run); lib 703 green, discernment 22/22.
   *Dotted/pathed comparison bounds 2026-12-09:* `bound_segment` reduces a bound
   to its last `.`/`::` segment on both sides (trailing period trimmed — the
   reversed-bound test caught a vacuous empty-segment agreement). Converts

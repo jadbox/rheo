@@ -3597,9 +3597,48 @@ fn atom_canonical(text: &str) -> Option<String> {
     None
 }
 
+/// `COLL.iter().any(|v| v == &x)` (either operand order, `&` optional on
+/// either side) as the membership atom `COLL.contains(x)`, or `None` for
+/// any other closure body — a compound predicate is not a membership.
+fn iter_any_membership(atom: &str) -> Option<String> {
+    let (receiver, rest) = atom.split_once(".iter().any(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let param = params.trim().trim_start_matches('&').trim();
+    let simple = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+    };
+    if !simple(receiver) || !simple(param) {
+        return None;
+    }
+    let (left, right) = cond.split_once("==")?;
+    let sides = [left.trim(), right.trim()];
+    let is_param = |side: &str| side.trim_start_matches('&').trim() == param;
+    if !sides.iter().any(|side| is_param(side)) {
+        return None;
+    }
+    let arg = sides.iter().find(|side| !is_param(side))?;
+    let arg = arg.trim_start_matches('&').trim();
+    if !simple(arg) {
+        return None;
+    }
+    Some(format!("{receiver}.contains({arg})"))
+}
+
 /// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
 fn normalize_atom(atom: &str) -> String {
     let atom = atom.trim();
+    // `COLL.iter().any(|v| v == &x)` is the membership spelling for a
+    // collection whose element comparison the body spells out: one
+    // distinction with `COLL.contains(x)`, so the conjunction compares
+    // identities, not spellings.
+    if let Some(membership) = iter_any_membership(atom) {
+        return membership;
+    }
     if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
         if let Some(receiver) = inner.trim().strip_suffix(".is_none()") {
             return format!("{}.is_some()", receiver.trim());
@@ -5199,6 +5238,33 @@ mod tests {
                 Verdict::Satisfied
             ),
             "{changed}"
+        );
+    }
+
+    /// `COLL.iter().any(|v| v == &x)` is the membership spelling the body
+    /// uses for a collection of owned values: the worded conjunction
+    /// `values contains x` is the same atom. A different member refuses.
+    #[test]
+    fn an_iter_any_equality_is_a_membership_atom() {
+        let source = "pub fn contains(&self, left: &str, right: &str) -> bool {\n    left != right && self.values.iter().any(|value| value == &left) && self.values.iter().any(|value| value == &right)\n}\n";
+        let doc = "Returns `true` when `left` is not equal to `right`; `self.values` contains `left`; `self.values` contains `right`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "contains", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "contains"));
+        let wrong = "Returns `true` when `left` is not equal to `right`; `self.values` contains `left`; `self.values` contains `middle`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "contains", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // A compound closure body is not a membership.
+        assert_eq!(
+            super::conjunctive_agrees(
+                "`values` contains `left`; `left` is not equal to `right`",
+                "values.iter().any(|value| value == &left && value.len() > 1) && left != right"
+            ),
+            Some(false)
         );
     }
 

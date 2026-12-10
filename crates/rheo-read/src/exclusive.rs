@@ -21,7 +21,7 @@ pub struct ExclusiveGroup {
 
 impl ExclusiveGroup {
     /// Whether two values are distinct members of this group.
-    /// Returns `true` when `left != right && self.values.iter().any(|value| value == &left) && self.values.iter().any(|value| value == &right)`.
+    /// Returns `true` when `left` is not equal to `right`; `self.values` contains `left`; `self.values` contains `right`.
     pub fn contains(&self, left: &str, right: &str) -> bool {
         let left = key(left);
         let right = key(right);

@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use rheo_effect::is_word_char;
 
 /// Case-insensitive word-boundary search.
-/// Returns `true` when `count > 0`.
+/// Returns `true` when `count` is greater than 0.
 pub fn contains_word_ci(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return false;
