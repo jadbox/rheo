@@ -510,6 +510,13 @@ gone. The `minutes` group is a **real** duplicate (`mail.ts:588`, `push.ts:43`),
 the reasoner. The Go census reads **167 accepted, 0 operations** on glow (was 0); the 3 documented flags are
 still falsely missing (the CLI implementation reader is the next law).
 
+**The Go CLI surface resolves (`part-123`).** The host surface read Rust sources only. It now reads `.go` and
+resolves a documented `--flag` to `Flags().BoolVarP/IntVar` (the first string after the call), `Lookup("flag")`,
+and the built-in `help` for cobra/pflag. On the fresh glow clone: **167 bodies, 3 documented / 3 implemented /
+0 missing** (was 0 implemented, 3 missing). Test `crates/rheo-host/tests/surface.rs` pins it. Held-out rerun:
+TS 512 bodies / 26 ops / 5 duplicate groups; Go 167 bodies / 0 ops; the `daysBetween` cut is green; the
+remaining refusals are a Go operation reader and a proof-carrying >25% code cut.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

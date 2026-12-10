@@ -119,11 +119,93 @@ fn sources_of(dir: &Path) -> String {
     out
 }
 
+/// The Go flag declarations under `dir`: the first string after a
+/// `Flags()` call (`BoolVarP(&v, "images", …)`), every `Lookup("flag")`, and
+/// the built-in `help` when the CLI uses cobra or pflag.
+fn go_flags_of(dir: &Path) -> BTreeMap<String, usize> {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut files = Vec::new();
+    source_files(&root, &mut files);
+    let mut out: BTreeMap<String, usize> = BTreeMap::new();
+    for path in files {
+        if path.extension().and_then(|ext| ext.to_str()) != Some("go") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if text.contains("cobra.") || text.contains("pflag.") {
+            *out.entry("help".to_string()).or_default() += 1;
+        }
+        for name in go_flag_names(&text) {
+            *out.entry(name).or_default() += 1;
+        }
+    }
+    out
+}
+
+fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if rheo_reason::adapter::skipped_dir(name)
+                || matches!(name, "node_modules" | "dist" | "build" | "testdata")
+            {
+                continue;
+            }
+            source_files(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("go")
+            && !name.ends_with("_test.go")
+        {
+            out.push(path);
+        }
+    }
+}
+
+fn go_flag_names(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices("Flags()") {
+        let rest = &text[at + "Flags()".len()..];
+        if let Some(open) = rest.find('(')
+            && let Some(name) = first_string(&rest[open + 1..])
+        {
+            out.push(name);
+        }
+    }
+    for (at, _) in text.match_indices("Lookup(") {
+        if let Some(name) = first_string(&text[at + "Lookup(".len()..]) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn first_string(text: &str) -> Option<String> {
+    let start = text.find('"')?;
+    let rest = &text[start + 1..];
+    let end = rest.find('"')?;
+    let name = &rest[..end];
+    (!name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')))
+    .then(|| name.to_string())
+}
+
 /// The documented surface of the guides at/above `dir`, resolved
 /// against the crate sources beneath it.
 pub fn surface(dir: &Path) -> CliSurface {
     let guides = guides_of(dir);
     let sources = sources_of(dir);
+    let go_flags = go_flags_of(dir);
     let mut flags: BTreeMap<String, usize> = BTreeMap::new();
     let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
     let mut guide_names = Vec::new();
@@ -173,7 +255,8 @@ pub fn surface(dir: &Path) -> CliSurface {
     };
     for flag in flags.keys() {
         surface.flags_documented += 1;
-        if sources.contains(flag.as_str()) {
+        let name = flag.trim_start_matches("--");
+        if sources.contains(flag.as_str()) || go_flags.contains_key(name) {
             surface.flags_implemented += 1;
         } else {
             surface.flags_missing.push(flag.clone());

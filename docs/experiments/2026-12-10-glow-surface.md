@@ -1286,6 +1286,45 @@ The ledger after this stage:
 | duplicate | 5 groups; the daysBetween trio cut | none |
 | refused | reasoner quote-group cut | Go operations |
 
+## Twenty-eighth stage: the Go CLI surface resolves
+
+The surface ledger read only Rust sources, so every Go flag was missing. The
+host now reads `.go` and resolves a documented `--flag` to its declaration:
+
+- `Flags().BoolVarP(&images, "images", …)`, `IntVar(&imageMaxRows,
+  "image-max-rows", …)`: the first string after the `Flags()` call;
+- `viper.BindPFlag("key", … Flags().Lookup("flag"))`: the `Lookup` literal;
+- `--help` when the CLI uses `cobra.` or `pflag.` (a built-in).
+
+On the fresh `glow` clone the false contradiction is gone:
+
+```
+bodies: 167 accepted, 0 operations (0.00%), 0 distinct
+cli surface 3 documented · 3 implemented · 0 missing (0.00%)
+```
+
+The native test `crates/rheo-host/tests/surface.rs` pins it: a Go fixture with
+`BoolVarP`/`IntVar`/`cobra` resolves 3/3 and no missing flag.
+
+The held-out six-step rerun:
+
+| class | TS etymology | Go glow |
+|---|---|---|
+| coherent | 512 bodies, 26 ops, 5 duplicate groups | 167 bodies, 3/3 flags |
+| gap | guide none, 0 entry points | 0 operations |
+| hidden | none | none |
+| contradicted | none | none (the 3 flags resolve) |
+| inert | none | none |
+| duplicate | 5; `daysBetween` cut, `minutes` real | none |
+| refused | the >25% proved cut; the reasoner quote cut | Go operations; the >25% cut |
+
+The two remaining refusals are the named next laws:
+
+1. **A Go operation reader**: the census counts 167 bodies but classifies none;
+   the engine has no Go lowering. A text heuristic is a guess, so it is refused.
+2. **A proof-carrying >25% code cut**: the `--core` projection is a labelled
+   lossy spec (68.9% on `db.ts`), not a cut ledger with per-cut proofs.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
