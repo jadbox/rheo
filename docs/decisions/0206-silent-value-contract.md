@@ -174,6 +174,14 @@ a doc, not the function's contract (measured on `prose.rs`'s sentence writers).
 Positive control: `pub fn total(values: &[i64]) -> i64 { values.iter().sum() }`
 proves "Returns the sum of `values`", non-echo.
 
+The term is an **order**, not a spelling, in Bohm's sense (*The Undivided
+Universe* §15.6: order is "similar differences and different similarities", and
+an "order of orders" forms a structure at its points of contact). `(sum,
+collection)` is a similar difference over a collection; the next slices are
+compositions (`map ∘ sum`, `filter ∘ sum`) and products (a tuple of terms),
+each with a projection to words and an inverse to the body. The ledger
+publishes the explicate spelling; the term keeps the implicate operation.
+
 **First real conversion:** `rheo-probability::Roll::total` gains the line
 "Returns the sum of `self.faces`." and proves with two citations
 (`roll.rs:26` doc, `:28` body); it has callers (`roll.rs`, `plugin.rs`,
