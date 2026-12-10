@@ -1410,12 +1410,48 @@ fn declaration_for(path: &Path) -> String {
     }
 }
 
+/// Compile the crate that received a constructed file. A new module is only
+/// a feature if the crate still compiles with it; the check is the create
+/// path's gate, the counterpart of the edit path's `cargo check`.
+fn check_new_module(path: &Path) -> Result<(), String> {
+    let Some(src) = path.parent() else {
+        return Ok(());
+    };
+    let Some(crate_dir) = src.parent() else {
+        return Ok(());
+    };
+    if !crate_dir.join("Cargo.toml").is_file() {
+        return Ok(());
+    }
+    let output = std::process::Command::new("cargo")
+        .arg("check")
+        .arg("--tests")
+        .arg("--quiet")
+        .current_dir(crate_dir)
+        .output()
+        .map_err(|error| format!("cargo check: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let first = stderr
+        .lines()
+        .find(|line| line.trim_start().starts_with("error"))
+        .unwrap_or("the crate does not compile")
+        .trim()
+        .to_string();
+    Err(format!(
+        "the crate does not compile with {}: {first}",
+        path.display()
+    ))
+}
+
 /// Declare a freshly written module in its crate root. A new `src/foo.rs` is
 /// unreachable until `mod foo;` exists, so a construct that writes a file the
 /// crate never names would be a feature the program cannot call. Returns the
 /// root file it edited, or `None` when the file is already a crate root, lives
 /// outside a `src` directory, or is already declared.
-fn wire_new_module(path: &Path, source: &str) -> Option<PathBuf> {
+fn wire_new_module(path: &Path, source: &str) -> Option<(PathBuf, String)> {
     let stem = path.file_stem()?.to_str()?.to_string();
     if stem == "lib" || stem == "main" {
         return None;
@@ -1468,7 +1504,7 @@ fn wire_new_module(path: &Path, source: &str) -> Option<PathBuf> {
     next.push_str(&declaration);
     next.push('\n');
     std::fs::write(&root, next).ok()?;
-    Some(root)
+    Some((root, text))
 }
 
 /// Whether a runner's output reports no test at all. Cargo prints one
@@ -1618,8 +1654,18 @@ fn write_construct(
     }
     let diff = rheo_host::docdrift::unified_diff(&path, "", source);
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
-    let detail = match wire_new_module(&path, source) {
-        Some(root) => format!(
+    let wired = wire_new_module(&path, source);
+    if let Err(reason) = check_new_module(&path) {
+        // A construct that does not compile is not a feature: remove it and
+        // restore the root it had before the declaration.
+        if let Some((root, before)) = &wired {
+            let _ = std::fs::write(root, before);
+        }
+        let _ = std::fs::remove_file(&path);
+        return Err(reason);
+    }
+    let detail = match wired {
+        Some((root, _)) => format!(
             "wrote {} (declared `{}` in {})",
             path.display(),
             declaration_for(&path),
@@ -2806,6 +2852,36 @@ mod verify_root_tests {
             .expect("request");
         request.root = Some(root.to_path_buf());
         request
+    }
+
+    /// A construct that does not compile with its crate is refused and leaves
+    /// nothing behind: the create path's gate.
+    #[test]
+    fn a_construct_that_does_not_compile_is_reverted() {
+        let manifest = rheo_host::test_support::cargo_toml("gate");
+        let dir = rheo_host::test_support::temp_crate(
+            "gate",
+            &[
+                ("Cargo.toml", manifest.as_str()),
+                ("src/lib.rs", "//! crate root\n"),
+            ],
+        );
+        let before = std::fs::read_to_string(dir.join("src/lib.rs")).expect("root");
+        let error = super::write_construct(
+            &dir,
+            "rs",
+            "broken",
+            "pub fn broken( -> i64 {\n",
+            "returns `1`.",
+            None,
+            false,
+        )
+        .expect_err("a broken construct must refuse");
+        assert!(error.contains("does not compile"), "{error}");
+        assert!(!dir.join("src/broken.rs").exists(), "the file is removed");
+        let after = std::fs::read_to_string(dir.join("src/lib.rs")).expect("root");
+        assert_eq!(after, before, "the root declaration is restored");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A crate with a test-less lib and a passing integration suite is not an
