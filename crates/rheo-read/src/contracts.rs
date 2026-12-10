@@ -59,9 +59,19 @@ pub struct ContractReport {
 
 /// The violating pairs, refused checks, and proven pairs under dir.
 pub fn report(dir: &Path) -> ContractReport {
+    report_with_pack(dir, None)
+}
+
+/// `report` with a domain pack consulted where every existing path refuses:
+/// a doc that names a bound prose term can prove independently of quoting
+/// the body. `None` is exactly the old behaviour.
+pub fn report_with_pack(
+    dir: &Path,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+) -> ContractReport {
     let mut report = ContractReport::default();
     for file in rust_files(dir) {
-        scan(&file, &mut report);
+        scan_with_pack(&file, &mut report, pack);
     }
     report
         .findings
@@ -93,6 +103,19 @@ pub fn proofs(dir: &Path) -> Vec<ContractProof> {
 /// predicate or a Panics/Safety/Errors section engages; a boolean cue over
 /// a prose condition, a non-boolean conditional return, and a plain return
 /// description each disengage under their own cause.
+/// Whether a pack binding engages this doc: a bound prose term appears in
+/// it. Engagement only lets the checker run; the proof still needs the
+/// body's membership and the member named in the doc.
+fn pack_engages(doc: &str, pack: Option<&rheo_reason::domain_pack::DomainPack>) -> bool {
+    let Some(pack) = pack else {
+        return false;
+    };
+    let lower = doc.to_lowercase();
+    pack.bindings()
+        .iter()
+        .any(|(prose, _)| lower.contains(&prose.to_lowercase()))
+}
+
 fn engagement_cause(doc: &str) -> Option<&'static str> {
     let lower = doc.to_lowercase();
     if lower.contains("# panics")
@@ -351,6 +374,14 @@ fn definition_line(text: &str, name: &str) -> Option<usize> {
 }
 
 fn scan(path: &Path, report: &mut ContractReport) {
+    scan_with_pack(path, report, None);
+}
+
+fn scan_with_pack(
+    path: &Path,
+    report: &mut ContractReport,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
@@ -370,7 +401,7 @@ fn scan(path: &Path, report: &mut ContractReport) {
         // a refusal: engaging shapes the checker cannot judge would
         // publish "no section" refusals for docs that state no section
         // obligation at all.
-        if let Some(cause) = engagement_cause(&doc) {
+        if let Some(cause) = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack)) {
             *report.disengaged_causes.entry(cause).or_default() += 1;
             report.disengaged.push(ContractDisengagement {
                 doc: doc_span.clone(),
@@ -378,7 +409,8 @@ fn scan(path: &Path, report: &mut ContractReport) {
             });
             continue;
         }
-        let mut verdict = rheo_reason::contract::check_in_file(&doc, &text, name, &doc_span);
+        let mut verdict =
+            rheo_reason::contract::check_in_file_with_pack(&doc, &text, name, &doc_span, pack);
         // A thin delegator states nothing locally: `fn inverse(&self) -> Self
         // { self.inverse_checked::<false>().0 }`. When the body is exactly one
         // call, check the doc against that callee and cite the callee's line.
@@ -399,7 +431,9 @@ fn scan(path: &Path, report: &mut ContractReport) {
         if !matches!(verdict, rheo_reason::contract::Verdict::Satisfied)
             && let Some(callee) = sole_callee(&text, name)
             && matches!(
-                rheo_reason::contract::check_in_file(&doc, &text, &callee, &doc_span),
+                rheo_reason::contract::check_in_file_with_pack(
+                    &doc, &text, &callee, &doc_span, pack
+                ),
                 rheo_reason::contract::Verdict::Satisfied
             )
             && let Some(line) = definition_line(&text, &callee)
@@ -456,6 +490,36 @@ fn scan(path: &Path, report: &mut ContractReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bound_prose_doc_proves_only_with_its_pack() {
+        let dir = rheo_host::test_support::temp_crate(
+            "contracts-pack",
+            &[(
+                "src/lib.rs",
+                "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\n\n/// Returns \u{60}true\u{60} when the token is a pronoun.\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n",
+            )],
+        );
+        let bindings = [rheo_reason::domain_pack::Binding {
+            prose: "pronoun".to_string(),
+            symbol: "PRONOUNS".to_string(),
+            span: "pack:1".to_string(),
+        }];
+        let pack = rheo_reason::domain_pack::DomainPack::compile_parts(
+            "test",
+            &rheo_reason::domain_pack::PackParts {
+                bindings: &bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the pack compiles");
+        let without = report(&dir);
+        assert!(without.proofs.is_empty(), "{:?}", without.proofs);
+        let with = report_with_pack(&dir, Some(&pack));
+        assert_eq!(with.proofs.len(), 1, "{:?}", with.proofs);
+        assert_eq!(with.proofs[0].law, "condition", "{:?}", with.proofs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_doc_body_threshold_mismatch_is_a_two_span_finding() {

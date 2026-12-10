@@ -3677,6 +3677,72 @@ pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Ver
     workspace.check(&path, doc, name, doc_span)
 }
 
+/// A domain-pack proof: the doc names the set in words ("the token is a
+/// pronoun"), the pack binds that prose term to the code symbol (`PRONOUNS`),
+/// and the body is the membership test over that symbol. Two independent
+/// sides: the binding is domain data, never guessed from the body.
+fn bound_membership_proof(
+    doc: &str,
+    source: &str,
+    name: &str,
+    pack: &crate::domain_pack::DomainPack,
+) -> bool {
+    let Some((body_text, _)) = body_return_predicate(source, name) else {
+        return false;
+    };
+    let Some((set, member)) = body_condition_facts(&body_text).membership else {
+        return false;
+    };
+    let member = member
+        .trim_start_matches('&')
+        .trim_start_matches("mut ")
+        .trim();
+    if member.is_empty() {
+        return false;
+    }
+    let words = |text: &str| {
+        text.to_lowercase()
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-'))
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let doc_words = words(doc);
+    if !doc_words.iter().any(|word| word.starts_with("return")) {
+        return false;
+    }
+    if !doc_words.iter().any(|word| word.eq_ignore_ascii_case(member)) {
+        return false;
+    }
+    let doc_phrase = doc_words.join(" ");
+    pack.bindings().iter().any(|(prose, symbol)| {
+        symbol.eq_ignore_ascii_case(&set) && {
+            let phrase = words(prose).join(" ");
+            !phrase.is_empty() && doc_phrase.contains(&phrase)
+        }
+    })
+}
+
+/// `check_in_file` with an optional domain pack. The pack is consulted only
+/// where every existing path refuses, so a pack can convert a refusal into a
+/// proof but never mask a finding.
+pub fn check_in_file_with_pack(
+    doc: &str,
+    source: &str,
+    name: &str,
+    doc_span: &str,
+    pack: Option<&crate::domain_pack::DomainPack>,
+) -> Verdict {
+    let verdict = check_in_file(doc, source, name, doc_span);
+    if !matches!(verdict, Verdict::Refused(_)) {
+        return verdict;
+    }
+    match pack {
+        Some(pack) if bound_membership_proof(doc, source, name, pack) => Verdict::Satisfied,
+        _ => verdict,
+    }
+}
+
 /// Arithmetic is a conditional panic site: an integer `+`, `-`, `*`, `/` or a
 /// compound assignment panics when overflow checks are on. The check does not
 /// type-test, so the presence of arithmetic makes a `# Panics` claim `Unknown`,
@@ -4608,6 +4674,67 @@ mod tests {
         // The code-spelled doc is still the echo it was.
         let quoted = "Returns `true` when `PRONOUNS.contains(&token)`.";
         assert!(super::is_echo(quoted, source, "is_pronoun"));
+    }
+
+    /// A domain-pack binding lets the doc name the set in words: the prose
+    /// term is the pack's, the symbol is the body's, and neither side quotes
+    /// the other. Without the pack the same doc refuses; with the wrong
+    /// member or the wrong symbol it still refuses.
+    #[test]
+    fn a_bound_prose_term_proves_a_membership_without_quoting_the_body() {
+        let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn is_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
+        let doc = "Returns `true` when the token is a pronoun.";
+        let bindings = [crate::domain_pack::Binding {
+            prose: "pronoun".to_string(),
+            symbol: "PRONOUNS".to_string(),
+            span: "test:1".to_string(),
+        }];
+        let pack = crate::domain_pack::DomainPack::compile_parts(
+            "test",
+            &crate::domain_pack::PackParts {
+                bindings: &bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the pack compiles");
+        assert!(
+            matches!(
+                super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&pack)),
+                super::Verdict::Satisfied
+            ),
+            "{:?}",
+            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&pack))
+        );
+        assert!(!super::is_echo(doc, source, "is_pronoun"));
+        // No pack: the worded doc has no mapped atom and refuses as before.
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", None),
+            super::Verdict::Refused(_)
+        ));
+        // Wrong member: the doc talks about a different parameter.
+        let wrong_member = "Returns `true` when the word is a pronoun.";
+        assert!(matches!(
+            super::check_in_file_with_pack(wrong_member, source, "is_pronoun", "t", Some(&pack)),
+            super::Verdict::Refused(_)
+        ));
+        // Wrong symbol: the pack binds the prose term elsewhere.
+        let wrong_bindings = [crate::domain_pack::Binding {
+            prose: "pronoun".to_string(),
+            symbol: "DETERMINERS".to_string(),
+            span: "test:1".to_string(),
+        }];
+        let wrong_pack = crate::domain_pack::DomainPack::compile_parts(
+            "test",
+            &crate::domain_pack::PackParts {
+                bindings: &wrong_bindings,
+                ..Default::default()
+            },
+        )
+        .expect("the wrong pack compiles");
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&wrong_pack)),
+            super::Verdict::Refused(_)
+        ));
     }
 
     /// A `Result`/`Option` presence is the same worded atom as the body's

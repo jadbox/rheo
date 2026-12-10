@@ -276,6 +276,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   feature-level essential-operation cut. *Private scan recount:* precise detector —
   **crates 0/734, dzog3d 1/194** (the hand-labelled `mean_iou_reference` true positive).
 - [ ] **P12.4 Closed-spec prose trial (measured 2026-12-09, two scales).** Pinned Rust Reference: expressions **70 / 1 / 69 roots / UDR 0.0 / checked** with receipt `c_81 -> c_82` (:267); boolean **19 / 0**, sound. Authored closed taxonomy (claim-combined): **265 admitted / 111 entailed / 154 roots / UDR 0.0 / checked, 111 removed**, sound, receipts quoting both premises (dog/mammal/animal). Real fetched page (Koragraph type hierarchies): **75 / 1 / UDR 0.0 / checked**, receipt `A dog is a mammal.` + `a mammal is an animal` -> `a dog is an animal too.` The mechanism is exact at UDR = 0 at both scales; coverage follows how much closure the spec states.
+  *DomainPack wiring 2026-12-09:* `contract::check_in_file_with_pack` + locator
+  `report_with_pack`/`pack_engages`, CLI loading (`$RHEO_DOMAIN_PACK` else
+  `./domain-pack.txt`, empty disables). Committed pack `rheo-closure` (5 bindings) and
+  worded docs for the four closure predicates. Measured on `crates/rheo-read`:
+  independent **4 -> 8**, silent 174 -> 170 (before/after in log). Discernment holds
+  22/22; fault corpus unchanged at 0 false repairs.
   *Guide-misfit receipts 2026-12-09:* `telos::retired_dependency_misfits` — guide requirement
   lines vs code retirement lines, two citations, precision-gated (seeded positive + three
   negatives in unit tests). Live: dzog3d **1 misfit** (README.md:170 colmap vs

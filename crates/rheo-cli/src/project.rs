@@ -253,7 +253,8 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 })
                 .unwrap_or(false);
         if code {
-            let report = rheo_read::contracts::report(dir);
+            let pack = domain_pack()?;
+            let report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
             let unfolded = report
                 .proofs
                 .iter()
@@ -433,12 +434,35 @@ pub(crate) fn cross_json(
     })
 }
 
+/// The domain pack the contract scan consults: `$RHEO_DOMAIN_PACK`, else
+/// `./domain-pack.txt` when present. An empty env value disables it. A
+/// malformed pack is a named refusal, never a silent fallback.
+fn domain_pack() -> Result<Option<rheo_reason::domain_pack::DomainPack>, String> {
+    fn load(path: &str) -> Result<Option<rheo_reason::domain_pack::DomainPack>, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("domain pack {path}: {error}"))?;
+        rheo_reason::domain_pack::DomainPack::parse(&text)
+            .map(Some)
+            .map_err(|error| format!("domain pack {path}: {error}"))
+    }
+    match std::env::var("RHEO_DOMAIN_PACK") {
+        Ok(path) if path.is_empty() => Ok(None),
+        Ok(path) => load(&path),
+        Err(_) => match std::fs::read_to_string("domain-pack.txt") {
+            Ok(_) => load("domain-pack.txt"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("domain pack domain-pack.txt: {error}")),
+        },
+    }
+}
+
 /// The machine-readable project core: the cross-projection ledger, computed
 /// from the same checks, with no human preamble. This is the `report --json`
 /// surface; the ledger is a report, not a cut.
 fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let contract_report = rheo_read::contracts::report(dir);
+    let pack = domain_pack()?;
+    let contract_report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
     let arch = crate::arch::findings(dir);
     let tests = crate::arch::test_findings(dir);
     let hypotheses = crate::arch::hypotheses(dir);
@@ -603,7 +627,8 @@ fn report(dir: &Path) -> Result<(), String> {
     );
     // P6.3 denominators: one line per surface, up top, so calibration is
     // seen before detail. Computed once here; the sections below reuse.
-    let contract_report = rheo_read::contracts::report(dir);
+    let pack = domain_pack()?;
+    let contract_report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
     for finding in &contract_report.findings {
         let doc_guard = finding

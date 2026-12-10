@@ -5,18 +5,22 @@
 //! and every cue in this crate are English, so a second language is a lexicon
 //! bundle, not a word list.
 
+/// Returns `true` when the token is an interrogative.
 pub fn is_interrogative(token: &str) -> bool {
     INTERROGATIVES.contains(&token)
 }
 
+/// Returns `true` when the token is a determiner.
 pub fn is_determiner(token: &str) -> bool {
     DETERMINERS.contains(&token)
 }
 
+/// Returns `true` when the token is a preposition.
 pub fn is_preposition(token: &str) -> bool {
     PREPOSITIONS.contains(&token)
 }
 
+/// Returns `true` when the token is an auxiliary.
 pub fn is_auxiliary(token: &str) -> bool {
     AUXILIARIES.contains(&token)
 }

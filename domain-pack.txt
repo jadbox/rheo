@@ -1,0 +1,17 @@
+# domain-pack rheo-closure
+# hash 175d398297113c10
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+fact @src("closure.rs:61") binds(auxiliary, AUXILIARIES).
+fact @src("closure.rs:44") binds(determiner, DETERMINERS).
+fact @src("closure.rs:39") binds(interrogative, INTERROGATIVES).
+fact @src("closure.rs:57") binds(preposition, PREPOSITIONS).
+fact @src("closure.rs:53") binds(pronoun, PRONOUNS).
