@@ -46,3 +46,23 @@ fn b(x: i32) -> i32 { x + 2 }
 "#;
     assert!(identical_pairs(source).is_empty());
 }
+
+#[test]
+fn a_public_name_is_api_and_is_not_renamed() {
+    // The dzog3d `theme.rs` pair: both `pub fn`, identical bodies. The cut was
+    // −4 lines and renamed a public function used by tests and `main.rs`, so it
+    // is a contract change, not a duplicate.
+    let source = r#"
+pub fn bundle_camera(scene: &str) -> Option<i32> {
+    parse(scene)
+}
+
+pub fn parse_camera_public(scene: &str) -> Option<i32> {
+    parse(scene)
+}
+"#;
+    assert!(
+        identical_pairs(source).is_empty(),
+        "an external `pub` name is API"
+    );
+}

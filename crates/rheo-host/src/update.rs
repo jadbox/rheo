@@ -4779,12 +4779,95 @@ fn run_test_args(dir: &Path, args: &[&str], test_command: Option<&str>) -> Resul
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!(
+        let text = format!(
             "cargo test failed in {}:\n{}{}",
             dir.display(),
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
-        ))
+        );
+        // A timing test can fail once under load and pass alone; without this
+        // confirmation a flaky test silently cancels a sound rewrite (measured:
+        // dzog3d's `gpe::tests::field_step_cost_scales_to_1p5m_cells`, 550
+        // ns/cell under load vs 137.9 alone). Re-run each failing test alone
+        // once; only a failure that reproduces reverts the write, and the flake
+        // is reported, never hidden.
+        let failed = failing_tests(&text);
+        if !failed.is_empty() && failed.iter().all(|name| run_exact(dir, args, name).is_ok()) {
+            eprintln!(
+                "rheo: {} failing test(s) passed alone on retry (flaky): {}",
+                failed.len(),
+                failed.join(", ")
+            );
+            return Ok(());
+        }
+        Err(text)
+    }
+}
+
+/// The failing test names in a cargo run: `test <name> ... FAILED` (and the
+/// quiet form `<name> --- FAILED`), plus the final `failures:` block. A
+/// doctest name (`src/lib.rs - foo (line 3)`) is excluded: it belongs to a
+/// separate binary and cannot be re-run by `--exact` in the same scope.
+pub(crate) fn failing_tests(output: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut in_failures = false;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed == "failures:" {
+            in_failures = true;
+            continue;
+        }
+        if in_failures {
+            if trimmed.is_empty()
+                || trimmed.starts_with("test result")
+                || trimmed.starts_with("error:")
+                || trimmed.starts_with("----")
+            {
+                in_failures = false;
+            } else if !trimmed.contains(char::is_whitespace) {
+                names.push(trimmed.to_string());
+                continue;
+            }
+        }
+        let rest = trimmed.strip_prefix("test ").unwrap_or(trimmed);
+        let Some((name, verdict)) = rest
+            .rsplit_once(" ... ")
+            .or_else(|| rest.rsplit_once(" --- "))
+        else {
+            continue;
+        };
+        if verdict.trim() != "FAILED" {
+            continue;
+        }
+        let name = name.trim();
+        if name.is_empty() || name.contains(" - ") {
+            continue;
+        }
+        names.push(name.to_string());
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Re-run one test alone, in the same scope, to tell a flake from a defect.
+fn run_exact(dir: &Path, args: &[&str], name: &str) -> Result<(), String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.arg("test").arg("--quiet");
+    for arg in args {
+        command.arg(arg);
+    }
+    command.args(["--", "--test-threads=1", "--exact", name]);
+    let output = command
+        .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .map_err(|error| format!("cargo test: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{name}` failed alone"))
     }
 }
 
@@ -5728,5 +5811,88 @@ mod gate_probe_tests {
             &classes
         ));
         assert!(gate_refused_with_law_ts("const x = 1\nreturn x", &classes));
+    }
+}
+
+#[cfg(test)]
+mod flaky_gate_tests {
+    use super::{failing_tests, run_test_args};
+
+    #[test]
+    fn a_failing_test_is_named_and_a_doctest_is_not_retried() {
+        let output = "\
+running 2 tests
+test tests::field_step_cost_scales_to_1p5m_cells ... FAILED
+test tests::a_quiet_one ... ok
+
+failures:
+    tests::field_step_cost_scales_to_1p5m_cells
+---- src/lib.rs - foo (line 3) stdout ----
+test src/lib.rs - foo (line 3) ... FAILED
+";
+        assert_eq!(
+            failing_tests(output),
+            vec!["tests::field_step_cost_scales_to_1p5m_cells".to_string()]
+        );
+        assert!(failing_tests("error[E0308]: mismatched types").is_empty());
+    }
+
+    fn crate_with(body: &str, dir: &std::path::Path) {
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"rheo-flaky-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), body).unwrap();
+    }
+
+    /// A test that fails once and passes alone is a flake: the write gate must
+    /// not revert a sound rewrite because of it. The marker makes the failure
+    /// deterministic, so the retry is the only thing under test.
+    #[test]
+    fn a_failing_test_that_passes_alone_does_not_revert_the_write() {
+        let dir = std::env::temp_dir().join(format!("rheo-flaky-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate_with(
+            r#"
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fails_once() {
+        use std::io::Write;
+        let log = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/runs");
+        let run = std::fs::read_to_string(&log).map(|text| text.lines().count()).unwrap_or(0);
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap();
+        writeln!(file, "run").unwrap();
+        if run == 0 {
+            panic!("first run fails");
+        }
+    }
+}
+"#,
+            &dir,
+        );
+        let outcome = run_test_args(&dir, &["--lib"], None);
+        let runs = std::fs::read_to_string(dir.join("target/runs"))
+            .map(|text| text.lines().count())
+            .unwrap_or(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(outcome.is_ok(), "a flake must not cancel the write: {outcome:?}");
+        assert_eq!(runs, 2, "the failing test ran once, then alone once");
+    }
+
+    /// A failure that reproduces still reverts the write.
+    #[test]
+    fn a_reproducible_failure_still_reports() {
+        let dir = std::env::temp_dir().join(format!("rheo-red-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate_with(
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn always_fails() { panic!(\"red\"); }\n}\n",
+            &dir,
+        );
+        let outcome = run_test_args(&dir, &["--lib"], None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(outcome.is_err(), "a reproducible failure must revert");
     }
 }

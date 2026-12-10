@@ -451,6 +451,14 @@ pub fn identical_pairs(source: &str) -> Vec<IdenticalPair> {
     let mut seen: Vec<(String, String, String, usize)> = Vec::new(); // (header, body, printed, at)
     let mut out = Vec::new();
     for (printed, at) in entries {
+        // A public name is API, not a copy: removing it or renaming its call
+        // sites is a contract change, whatever the line delta. Measured: the
+        // dzog3d `theme.rs` pair (`bundle_camera -> parse_camera_public`, both
+        // `pub fn`) was −4 lines and a public rename. `pub(crate)`/`pub(super)`
+        // stay inside the crate, so the one-helper-by-path cut is allowed.
+        if external_public(source, at) {
+            continue;
+        }
         let Some(slice) = cut_function(source, at) else {
             continue;
         };
@@ -500,10 +508,18 @@ pub fn identical_pairs(source: &str) -> Vec<IdenticalPair> {
     out
 }
 
+/// Whether the function at `at` is declared externally `pub` (the public API).
+/// `pub(crate)`, `pub(super)`, and `pub(in …)` are crate-internal and may be
+/// renamed by a duplicate cut; a bare `pub` may not.
+fn external_public(source: &str, at: usize) -> bool {
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let prefix = source[line_start..at].trim();
+    prefix.split_whitespace().any(|word| word == "pub")
+}
+
 /// The item at a `fn` offset, through its closing brace. A trait signature
 /// ends at `;` and has no slice.
-fn cut_function(source: &str, at: usize) -> Option<&str> {
-    let mask = code_mask(source);
+fn cut_function(source: &str, at: usize) -> Option<&str> {    let mask = code_mask(source);
     let mut depth = 0i32;
     let mut open = None;
     for (offset, ch) in source[at..].char_indices() {
