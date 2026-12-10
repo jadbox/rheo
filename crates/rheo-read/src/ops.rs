@@ -1441,6 +1441,17 @@ fn parse_miss_cause(sentence: &str) -> CoverageCause {
 mod cause_tests {
     use super::*;
 
+    /// The word-boundary predicate the effect census uses: case-insensitive,
+    /// whole-word, and an empty needle is false. A break (substring match or
+    /// case-sensitive match) fails here; `ops` calls it in production.
+    #[test]
+    fn contains_word_ci_matches_whole_words_case_insensitively() {
+        assert!(contains_word_ci("We MUST act", "must"));
+        assert!(!contains_word_ci("mustard", "must"));
+        assert!(!contains_word_ci("We must act", "may"));
+        assert!(!contains_word_ci("We must act", ""));
+    }
+
     #[test]
     fn a_heading_or_link_is_not_a_claim_shape() {
         assert_eq!(
