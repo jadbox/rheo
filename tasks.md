@@ -176,6 +176,17 @@ ledger does not ingest it yet). The run also prints **unjudged-proved 8** — 3 
 and no naming test, 5 lack a caller; that is the measured gap from "proved" to "judged", and it
 is a test/caller gap, not a contract gap.
 
+**The surface is a node source, and it moved the ledger (`part-90`).** The authored proof is attached
+**before** `exact_callers`; a target with no doc block becomes a first-class node. Measured:
+`judged 71` (+1), `independent 8`, `echo 37`, `contradicted 0`, `refused 11`, `silent 1,197`,
+**1,324 rows**; `exact callers 118` (was 117). The new judged row is
+`./crates/rheo-reason/src/complex.rs::len` — an undocumented public function that was **not a row**
+before, now judged by an authored surface contract + an exact caller + a test edge. This is the
+first row moved by the intention surface rather than a docstring. The remaining denominator gap is
+explicit: `operation_graph` still builds rows from doc blocks, so the other undocumented public
+functions are absent; closing it needs the adapter to expose visibility (a parsed `public` fact),
+not a second text parser.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase
