@@ -84,6 +84,7 @@ FUNCTIONS = {
     "w33": "has_grid",
     "w34": "install",
     "w35": "is_binder_pattern",
+    "w36": "is_materialized",
 }
 
 

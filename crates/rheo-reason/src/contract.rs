@@ -983,7 +983,13 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     let mut depth = 0i32;
     for line in &lines {
         let trimmed = line.trim();
-        let continues = depth > 0 || trimmed.starts_with('.') || trimmed.starts_with("&&");
+        // A continuation line starts with a method chain, a conjunction, or a
+        // disjunction: a multi-line `a || b` is one predicate, not its last
+        // operand (measured: `is_materialized` read as `|| self.shared...`).
+        let continues = depth > 0
+            || trimmed.starts_with('.')
+            || trimmed.starts_with("&&")
+            || trimmed.starts_with("||");
         depth = (depth + bracket_depth(line)).max(0);
         if continues
             && let Some(last) = joined.last_mut()
@@ -2483,6 +2489,50 @@ fn literal_disjunction_shape(body: &str) -> Option<(String, &'static str, Vec<St
     Some((receiver?, phrase?, literals))
 }
 
+/// Split a doc on the top-level " or ", ignoring backticked spans (a span
+/// may contain the word). Returns one alternative per disjunct.
+fn split_doc_alternatives(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut in_span = false;
+    let mut start = 0usize;
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == b'`' {
+            in_span = !in_span;
+        } else if !in_span && at + 4 <= bytes.len() && &text[at..at + 4] == " or " {
+            out.push(&text[start..at]);
+            start = at + 4;
+            at += 3;
+        }
+        at += 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// A disjunction whose alternatives have **different atom kinds**: a presence
+/// call and an option-method value test, in order. Each alternative is matched
+/// by its own organ, so "`a.get()` is present or the value of `b.get()` is ok"
+/// proves `a.get().is_some() || b.get().is_some_and(|v| v.is_ok())`.
+fn mixed_atom_disjunction_doc(rest: &str, body: &str) -> bool {
+    let disjuncts = split_top_disjuncts(body);
+    if disjuncts.len() < 2 {
+        return false;
+    }
+    let alternatives: Vec<&str> = split_doc_alternatives(rest);
+    if alternatives.len() != disjuncts.len() {
+        return false;
+    }
+    disjuncts
+        .iter()
+        .zip(alternatives.iter())
+        .all(|(disjunct, alternative)| {
+            presence_call_doc(alternative, disjunct)
+                || option_method_doc(alternative, disjunct)
+        })
+}
+
 /// The literal-disjunction doc: "`RECV` contains `LIT1` or `LIT2`" — the
 /// receiver may be stated by its let RHS; every literal is an exact span,
 /// in order.
@@ -3073,6 +3123,13 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && or_conjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A disjunction of different atom kinds (presence or value test).
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && mixed_atom_disjunction_doc(&rest, &body_text)
     {
         return Some(Verdict::Satisfied);
     }
@@ -7455,6 +7512,37 @@ mod tests {
     /// Every part of a split must satisfy one predicate: `text.split(',').all(|p|
     /// plain_ident(p.trim()))` proves the worded "every comma-separated part";
     /// a wrong separator, a wrong predicate, or a missing conjunct refuses.
+    /// A disjunction of different atom kinds: `a.get().is_some() || b.get()
+    /// .is_some_and(|v| v.is_ok())` proves "`a.get()` is present or the value
+    /// of `b.get()` is ok". A wrong alternative, a swapped order, or a missing
+    /// alternative refuses.
+    #[test]
+    fn a_mixed_atom_disjunction_proves_each_alternative() {
+        let source = "pub fn is_materialized(&self) -> bool {\n    self.materialized.get().is_some()\n        || self.shared.get().is_some_and(|overlay| overlay.is_ok())\n}\n";
+        let doc = "Returns `true` when `self.materialized.get()` is present or the value of `self.shared.get()` is ok.";
+        let bt = super::body_return_predicate(source, "is_materialized").unwrap().0;
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_materialized"));
+        let swapped = "Returns `true` when the value of `self.shared.get()` is ok or `self.materialized.get()` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(swapped, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let half = "Returns `true` when `self.materialized.get()` is present.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(half, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong = "Returns `true` when `self.other.get()` is present or the value of `self.shared.get()` is ok.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn an_all_over_a_split_proves_every_part() {
         let source = "pub fn is_binder_pattern(text: &str) -> bool {\n    !text.is_empty()\n        && text.split(',').all(|part| plain_ident(part.trim()))\n}\n";

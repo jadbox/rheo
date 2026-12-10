@@ -498,6 +498,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w36",
+        "crates/rheo-reason/src/reason.rs",
+        "    pub fn is_materialized(&self) -> bool {\n        self.materialized.get().is_some()\n            || self.shared.get().is_some_and(|overlay| overlay.is_ok())\n    }",
+        "    pub fn is_materialized(&self) -> bool {\n        self.materialized.get().is_some()\n            && self.shared.get().is_some_and(|overlay| overlay.is_ok())\n    }",
+        "cargo test -q -p rheo-reason --test branch_shared",
+        "repair",
+    ),
+
 ]
 
 
