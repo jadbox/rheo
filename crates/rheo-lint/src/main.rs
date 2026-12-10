@@ -30,14 +30,54 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Replace a call to `name` with `callee`, at an identifier boundary and only
+/// when the next non-space byte is `(`. A line comment is left alone.
+fn replace_in_line(line: &str, name: &str, callee: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find(name) {
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + name.len()..].chars().next();
+        let boundary = |ch: Option<char>| !ch.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let tail = &rest[at + name.len()..];
+        let call = boundary(before) && boundary(after) && tail.trim_start().starts_with('(');
+        out.push_str(&rest[..at]);
+        if call {
+            out.push_str(callee);
+        } else {
+            out.push_str(name);
+        }
+        rest = &rest[at + name.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn replace_call(text: &str, name: &str, callee: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("//") {
+            out.push_str(line);
+        } else {
+            out.push_str(&replace_in_line(line, name, callee));
+        }
+        out.push('\n');
+    }
+    if !text.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
+             --optimize collapses a private forwarder chain; --write applies it.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
         return ExitCode::SUCCESS;
@@ -47,15 +87,21 @@ fn main() -> ExitCode {
     let tests = args.iter().any(|arg| arg == "--tests");
     let organs = args.iter().any(|arg| arg == "--organs");
     let repair = args.iter().any(|arg| arg == "--repair");
+    let optimize = args.iter().any(|arg| arg == "--optimize");
+    let write = args.iter().any(|arg| arg == "--write");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
             && arg != "--tests"
             && arg != "--organs"
             && arg != "--repair"
+            && arg != "--optimize"
+            && arg != "--write"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
-        eprintln!("usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] <dir>");
+        eprintln!(
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] <dir>"
+        );
         return ExitCode::from(2);
     };
     let mut all_files = Vec::new();
@@ -73,6 +119,111 @@ fn main() -> ExitCode {
         });
     }
     files.sort();
+
+    if optimize {
+        let mut by_dir: BTreeMap<PathBuf, Vec<(PathBuf, String)>> = BTreeMap::new();
+        for file in &all_files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.ends_with("_test.go") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            by_dir.entry(dir).or_default().push((file.clone(), text));
+        }
+        let mut removed = 0usize;
+        let mut before = 0usize;
+        let mut after = 0usize;
+        for (_, mut sources) in by_dir {
+            before += sources
+                .iter()
+                .map(|(_, text)| text.lines().count())
+                .sum::<usize>();
+            loop {
+                let next = sources
+                    .iter()
+                    .enumerate()
+                    .find_map(|(index, (file, text))| {
+                        rheo_code::surface::go_forwarders(&file.display().to_string(), text)
+                            .into_iter()
+                            .next()
+                            .map(|forwarder| (index, forwarder))
+                    });
+                let Some((index, forwarder)) = next else {
+                    break;
+                };
+                if !json {
+                    println!(
+                        "forwarder: {} -> {} ({})",
+                        forwarder.name, forwarder.callee, forwarder.cite
+                    );
+                }
+                {
+                    let (_, text) = &mut sources[index];
+                    let mut lines: Vec<&str> = text.lines().collect();
+                    let Some(line) = forwarder.cite.rsplit(':').next() else {
+                        break;
+                    };
+                    let Ok(number) = line.parse::<usize>() else {
+                        break;
+                    };
+                    if number == 0 || number > lines.len() {
+                        break;
+                    }
+                    let mut remove = number - 1;
+                    if remove > 0 && lines[remove - 1].trim_start().starts_with("//") {
+                        remove -= 1;
+                    }
+                    lines.remove(remove);
+                    // Collapse the separator the removed definition leaves.
+                    if remove < lines.len() && lines[remove].trim().is_empty() {
+                        lines.remove(remove);
+                    } else if remove > 0 && lines[remove - 1].trim().is_empty() {
+                        lines.remove(remove - 1);
+                    }
+                    let mut rewritten = lines.join("\n");
+                    if text.ends_with('\n') {
+                        rewritten.push('\n');
+                    }
+                    *text = rewritten;
+                }
+                for (_, source) in sources.iter_mut() {
+                    *source = replace_call(source, &forwarder.name, &forwarder.callee);
+                }
+                removed += 1;
+            }
+            after += sources
+                .iter()
+                .map(|(_, text)| text.lines().count())
+                .sum::<usize>();
+            if write {
+                for (file, text) in sources {
+                    let _ = std::fs::write(file, text);
+                }
+            }
+        }
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "law": "forwarder",
+                    "removed": removed,
+                    "lines_before": before,
+                    "lines_after": after,
+                    "written": write,
+                })
+            );
+        } else {
+            println!(
+                "{} forwarder(s) · lines {before} -> {after}{}",
+                removed,
+                if write { " · written" } else { " · preview" }
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
 
     if organs {
         let mut commands: BTreeMap<PathBuf, Vec<rheo_code::surface::GoCommand>> = BTreeMap::new();

@@ -186,6 +186,27 @@ Boundaries: the template covers one effect shape (file create); the package
 clause is hard-coded to `main` (the next adapter reads it); `--repair` writes but
 does not spawn `go test` (the covering-scope run is the next gate).
 
+## Fourth stage: the forwarder optimization
+
+`--optimize` collapses a private one-line forwarder chain: a private function
+whose body is `return callee(params...)` with its own parameters in order. It is
+the Rust `reduce_forwarders` law projected onto Go.
+
+Measured on `tmpagent/go-forwarder` (a chain `Total -> f0 -> … -> f5 -> x`):
+
+```
+6 forwarder(s) · lines 21 -> 9 · written     (57.1% shorter)
+go test ./...                                 ok
+mutant x: v * 2 -> v * 3                      FAIL (Total(3) = 9, want 6)
+restore                                       ok
+```
+
+The surface `Total` and `main` are preserved; only the private chain is removed.
+The blank separators are collapsed too, so the result is not a run of empty
+lines. A preview over `hugo` (160,134 lines) and `goreleaser` (37,295) found
+**0** forwarders: maintained Go is canonical, and the measured win is on an
+overcomplex chain, not a typical repository.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

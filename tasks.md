@@ -278,6 +278,14 @@ step — the whole's form synthesizes the missing organ part from the effect's o
 linter rule. Boundaries: one effect template (file create), the package clause is `main`, and the
 covering-scope run is the next gate.
 
+**The forwarder optimizer (`part-99`).** `rheo-lint --optimize [--write]` collapses a private
+one-line forwarder chain — the Rust `reduce_forwarders` law projected onto Go. Fixture
+`tmpagent/go-forwarder`: 6 forwarders, **21 -> 9 lines (57.1%)**, `go test ./...` green, mutant
+`x: v*2 -> v*3` fails `TestTotal`; restore green. Real previews: `hugo` 160,134 lines and
+`goreleaser` 37,295 lines, **0 forwarders** — maintained Go is canonical, so the win is on an
+overcomplex chain, not a typical repository. The tool now **repairs** (inert binding, missing
+witness), **optimizes** (forwarder chain), and **generates** (witness test).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

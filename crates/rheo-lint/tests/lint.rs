@@ -86,3 +86,32 @@ fn repair_writes_a_witness_from_the_file_effect() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn optimize_collapses_a_forwarder_chain() {
+    let (code, out, _) = run(&["--optimize", "tests/fixtures/forwarders"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("forwarder: f0 -> f1"), "{out}");
+    assert!(out.contains("3 forwarder(s)"), "{out}");
+}
+
+#[test]
+fn optimize_write_collapses_the_chain_to_the_surface() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-opt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let source = std::fs::read_to_string("tests/fixtures/forwarders/main.go").expect("fixture");
+    std::fs::write(dir.join("main.go"), &source).expect("fixture copy");
+    let (code, _, err) = run(&["--optimize", "--write", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let fixed = std::fs::read_to_string(dir.join("main.go")).expect("fixed file");
+    assert!(
+        fixed.contains("func Total(v int) int { return x(v) }"),
+        "{fixed}"
+    );
+    assert!(!fixed.contains("func f0"), "{fixed}");
+    assert!(!fixed.contains("func f1"), "{fixed}");
+    assert!(!fixed.contains("func f2"), "{fixed}");
+    assert!(fixed.lines().count() < source.lines().count(), "{fixed}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

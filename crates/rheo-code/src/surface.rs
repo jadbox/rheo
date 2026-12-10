@@ -171,6 +171,92 @@ pub fn go_flag_names(source: &str) -> BTreeSet<String> {
     names
 }
 
+/// A private Go function whose whole body forwards its parameters to one
+/// local callee. The chain adds no surface behavior; it is a redundant
+/// morphology, not a distinction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Forwarder {
+    pub name: String,
+    pub callee: String,
+    pub cite: String,
+}
+
+fn param_names(list: &str) -> Vec<String> {
+    if list.trim().is_empty() {
+        return Vec::new();
+    }
+    list.split(',')
+        .map(|part| {
+            part.trim()
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect()
+}
+
+fn arg_names(list: &str) -> Vec<String> {
+    if list.trim().is_empty() {
+        return Vec::new();
+    }
+    list.split(',')
+        .map(|part| part.trim().to_string())
+        .collect()
+}
+
+fn builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "len"
+            | "cap"
+            | "make"
+            | "new"
+            | "append"
+            | "copy"
+            | "delete"
+            | "panic"
+            | "print"
+            | "println"
+            | "recover"
+            | "close"
+            | "complex"
+            | "real"
+            | "imag"
+    )
+}
+
+/// Go: `func name(params) Ret { return callee(args) }` with the arguments
+/// exactly the parameters in order. A method, a public name, a multi-line
+/// body, or a reordered/extra argument is refused.
+pub fn go_forwarders(path: &str, source: &str) -> Vec<Forwarder> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(
+            r"(?m)^func\s+([a-z][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*[^{;]*\{\s*return\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\}\s*$",
+        )
+        .expect("go forwarder regex")
+    });
+    let mut out = Vec::new();
+    for captures in re.captures_iter(source) {
+        let name = captures[1].to_string();
+        let callee = captures[3].to_string();
+        if name == callee || builtin(&callee) {
+            continue;
+        }
+        if param_names(&captures[2]) != arg_names(&captures[4]) {
+            continue;
+        }
+        let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+        out.push(Forwarder {
+            name,
+            callee,
+            cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+        });
+    }
+    out
+}
+
 /// A Go command organ: a `cobra.Command` with a name, a visibility, and a
 /// citation. The command is a part of the program's surface; its witness is a
 /// test that exercises it.
@@ -474,6 +560,24 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
                 .iter()
                 .any(|b| matches!(b, Binding::Hidden { key, .. } if key == "old"))
         );
+    }
+
+    #[test]
+    fn a_forwarder_chain_is_a_redundant_morphology() {
+        let source = r#"
+func x(v int) int { return v * 2 }
+func f0(v int) int { return f1(v) }
+func f1(v int) int { return f2(v) }
+func f2(v int) int { return x(v) }
+func Total(v int) int { return f0(v) }
+"#;
+        let forwarders = go_forwarders("main.go", source);
+        assert_eq!(forwarders.len(), 3);
+        assert_eq!(forwarders[0].name, "f0");
+        assert_eq!(forwarders[0].callee, "f1");
+        // A reordered or extra argument is not a forwarder.
+        let reordered = source.replace("return f1(v)", "return f1(1)");
+        assert_eq!(go_forwarders("main.go", &reordered).len(), 2);
     }
 
     #[test]
