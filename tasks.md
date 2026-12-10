@@ -42,16 +42,16 @@ item. P11.3's *prevalence* claim is refused by design (no product with a redunda
 a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
 product; the trigger for reopening is a user-named product.
 
-**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `4baeade1`; one row
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `0cee4d25`; one row
 per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
 
 ```
-judged         65   decided contract (non-echo) ∧ exact caller ∧ test
-independent    21   proved non-echo, missing a caller or a test
+judged         68   decided contract (non-echo) ∧ exact caller ∧ test
+independent    22   proved non-echo, missing a caller or a test
 echo           43   proved by restating the body
 contradicted    0   two-citation findings (8 true doc defects repaired en route)
 refused        12   a contract the engine will not read
-silent      1,174   no checkable contract
+silent      1,170   no checkable contract
              ─────
 total       1,315
 ```
@@ -93,7 +93,7 @@ expression (`Returns the doubled count` / `count(x) * 2`, `Returns `(rewritten,
 count)`` / `(out, count)`, `Returns the lexicon` / `self`). The binding would be
 human-authored domain data, and no pack exists; the next lever is the value term
 algebra, not a glossary. The workspace declares **0 value bindings**, so the ledger is unchanged
-(`part-75`, clean: 65 · 21 · 43 · 0 · 12 · 1,174 · 1,315; `attestation_rows` moved silent -> judged; its doc already made the row, so the denominator is unchanged). The Result-condition
+(`part-76`, clean: 68 · 22 · 43 · 0 · 12 · 1,170 · 1,315; four presence contracts moved three rows to judged and one to independent; the denominator is unchanged). The Result-condition
 reader is **landed for the guard-exit class**: `derived_contract` reads **87**
 Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
 proof gate admits **2**, a `?` body refuses (it needs an `is_ok()` law), and a
