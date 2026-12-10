@@ -300,6 +300,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Membership disjunction completeness 2026-12-10:* every `||` membership
+  disjunct must be stated (condition organ and exact-span path alike);
+  unit-tested refusals. Measured: **zero partition rows change** (judged 32,
+  independent 62) — the gap was latent, no proof relied on it.
   *Disjunction completeness 2026-12-10:* `condition_agrees` requires an `||`
   body to be stated in full (every method disjunct + the comparison);
   doc-side `is_<word>(` extraction and quoted-bound tokenization fix the

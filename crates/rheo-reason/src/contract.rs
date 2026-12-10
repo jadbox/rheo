@@ -1535,10 +1535,58 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
     }
 }
 
+/// Top-level `||` disjuncts of an expression (depth-aware).
+fn split_top_disjuncts(condition: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let bytes = condition.as_bytes();
+    let mut at = 0usize;
+    while at + 1 < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b'|' if depth == 0 && bytes[at + 1] == b'|' => {
+                out.push(condition[start..at].trim().to_string());
+                start = at + 2;
+                at += 1;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    out.push(condition[start..].trim().to_string());
+    out.retain(|atom| !atom.is_empty());
+    out
+}
+
+/// Every membership a doc restates, split on ` or `: the disjunction-aware
+/// counterpart of the single membership fact.
+fn doc_memberships_of(text: &str) -> Vec<(String, String)> {
+    let lower = text.to_lowercase().replace('`', "");
+    lower
+        .split(" or ")
+        .filter_map(|part| {
+            let (set, member) = part.split_once(" contains ")?;
+            let set = set.trim();
+            let member = member
+                .trim()
+                .trim_end_matches('.')
+                .trim_start_matches("the ")
+                .trim()
+                .trim_matches('"');
+            (!set.is_empty() && !member.is_empty())
+                .then(|| (set.to_string(), member.to_string()))
+        })
+        .collect()
+}
+
 /// Do the doc's condition and the body's expression state one condition?
 /// A plain doc accepts any quantifier; a stated comparison must match; a doc
 /// with no method, quantifier, or comparison never agrees (no vacuous proof).
 pub fn condition_agrees(doc: &str, body: &str) -> bool {
+    let doc_text = doc;
+    let body_text = body;
     let doc = doc_condition_facts(doc);
     let body = body_condition_facts(body);
     if doc.quantifier != Quantifier::Plain && doc.quantifier != body.quantifier {
@@ -1553,8 +1601,31 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
         return false;
     }
     // A set membership is judged as the pair (set, member): the doc's noun and
-    // the body's borrowed name are one identity.
+    // the body's borrowed name are one identity. When every disjunct of an
+    // `||` body is a membership, the doc must state them all — half a
+    // membership disjunction is not the contract either.
     if let Some((doc_set, doc_member)) = &doc.membership {
+        let body_parts = split_top_disjuncts(body_text);
+        if body_parts.len() > 1 {
+            let body_memberships: Vec<(String, String)> = body_parts
+                .iter()
+                .filter_map(|part| body_condition_facts(part).membership)
+                .collect();
+            if body_memberships.len() == body_parts.len() {
+                let norm = |pairs: &[(String, String)]| {
+                    pairs
+                        .iter()
+                        .map(|(set, member)| {
+                            (
+                                set.to_lowercase(),
+                                member.trim_start_matches('&').trim().to_string(),
+                            )
+                        })
+                        .collect::<std::collections::BTreeSet<_>>()
+                };
+                return norm(&doc_memberships_of(doc_text)) == norm(&body_memberships);
+            }
+        }
         return body.membership.as_ref().is_some_and(|(set, member)| {
             set.eq_ignore_ascii_case(doc_set)
                 && member.trim_start_matches('&') == doc_member.trim_start_matches('&')
@@ -2272,6 +2343,11 @@ fn field_any_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
 /// membership fact is `(SET, ARG)` — ARG may be stated by its let RHS.
 /// Exact spans (set case-insensitive, as the membership law already is).
 fn membership_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    // A compound body (any `||`/`&&` at top level) is not a single
+    // membership: stating one disjunct/conjunct is not the contract.
+    if split_top_disjuncts(body).len() != 1 || split_conjuncts(body).len() != 1 {
+        return false;
+    }
     let Some((set, member)) = body_condition_facts(body).membership else {
         return false;
     };
@@ -6516,6 +6592,23 @@ mod tests {
         let half_method = "Returns `true` when `ch.is_alphanumeric()`.";
         assert!(!matches!(
             super::check_in_file_with_pack(half_method, source, "is_word_char", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A membership disjunction is proved only by stating every disjunct:
+    /// the full form agrees, either half refuses — on the condition organ
+    /// and on the exact-span membership path alike.
+    #[test]
+    fn a_membership_disjunction_requires_every_disjunct_stated() {
+        let body = "A.contains(&x) || B.contains(&x)";
+        assert!(super::condition_agrees("`A` contains `x` or `B` contains `x`", body));
+        assert!(!super::condition_agrees("`A` contains `x`", body));
+        assert!(!super::condition_agrees("`B` contains `x`", body));
+        let source = "pub fn either(x: &str) -> bool {\n    A.contains(&x) || B.contains(&x)\n}\n";
+        let half = "Returns `true` when `A` contains `x`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(half, source, "either", "t", None),
             super::Verdict::Satisfied
         ));
     }
