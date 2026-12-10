@@ -112,6 +112,24 @@ is 1` (the expected message is absent), **green-after** passed. Work copy:
 out-of-tree find -> cite -> repair -> oracle loop; it is a quality finding (an unchecked documented
 precondition), not a claim that upstream accepts it.
 
+**External audit across seven real crates (2026-12-10).** The same contract report run, untuned,
+over crates.io sources: `aho-corasick 1.1.5`, `bytes 1.12.1`, `chrono 0.4.45`,
+`indexmap 2.14.2`, `itertools 0.15.0`, `log 0.4.34`, `regex 1.13.2`.
+
+```
+satisfied doc/body checks   56   (ao-ho 7, bytes 11, chrono 37, itertools 1, regex 0, ...)
+two-citation pairs           7   (regex 2 guard, bytes 1 safety, chrono 4 errors)
+refusals                   114
+```
+
+The 56 satisfied checks show the fragment **transfers** to foreign code with no tuning. The 7 pairs
+are the actionable part: the regex pair is an unchecked documented precondition and was repaired
+red->green; the bytes pair is a `# Safety` section on a safe fn; the four chrono pairs are `# Errors`
+sections on `Option`-returning functions. Those five are **doc-convention mismatches** (Rustdoc
+reserves `# Errors` for `Result` and `# Safety` for `unsafe`), not logic bugs — real by convention,
+but a maintainer may call them intentional. No logic contradiction was found. The honest claim is
+generality at the doc/body layer, not bug-finding.
+
 **Document receipt (2026-12-10, `rheo-read --compact --text docs/whitepaper.md`):** the derived
 cut loop runs on a real document and **refuses it**. 2,158 sentences; `sentence-conclusion`
 entailments **2** (one reciprocal pair `c_1906 <-> c_1907`, from the schema example
