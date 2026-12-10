@@ -108,6 +108,11 @@ falls out of the partition.
   authorization, (b) a named product, or (c) acceptance of the synthetic bound. Gate unchanged:
   propose, read back, apply, mutant-kill, judge in context. Falsifier: a fold that preserves the
   grid but drops the feature, or a line count called a code core.
+  *Prevalence measured 2026-12-10:* over `tmpagent` — **80 crates · 381 accepted
+  bodies · 3 with a selection site (3.75%)**, from `crates/rheo-rust/examples/prevalence.rs`
+  (duplicate groups within one artifact plus fusion sites). The three-clause
+  selection therefore has a real site in three authored crates (the fixture is one);
+  prevalence beyond authored demos remains unmeasured and refused.
 - [x] **P11.4 Feature-directed realization — closed 2026-12-10 as a measured boundary.** `feature::choose` selects by witnesses, drops dominated
   candidates, and extracts the declared minimum; `histogram_body_from_spec` synthesizes from the
   Spec (676-case grid, asymmetric mutant dead). **Boundary measured 2026-12-10:** there is no
