@@ -47,8 +47,8 @@ HEAD `2982de23`; one row per public function, 1,316 unique rows, 0 duplicates; r
 built from this tree):
 
 ```
-judged         67   decided contract (non-echo) ∧ exact caller ∧ test
-independent    11   proved non-echo, missing a caller or a test
+judged         68   decided contract (non-echo) ∧ exact caller ∧ test
+independent    10   proved non-echo, missing a caller or a test
 echo           36   proved by restating the body
 contradicted    0   two-citation findings (8 doc defects + 20 false boolean sentences repaired)
 refused        11   a contract the engine will not read
@@ -58,7 +58,8 @@ total       1,316
 ```
 
 The move from `part-77` is **20 rows, all false proofs removed**: independent -> silent 11,
-echo -> silent 7, refused -> silent 1, judged -> silent 1. Commit `02a82f62`'s derived-contract
+echo -> silent 7, refused -> silent 1, judged -> silent 1; `part-79` then moved one honest row
+(`census::distinct_keys`, independent -> judged, with a test that kills `len()+1`). Commit `02a82f62`'s derived-contract
 pass had written `Returns `true` when `Vec::new()`` (and `Document::default()`,
 `ComplexProgram::new()`) onto non-boolean returns; the loose comparator matched the doc expression
 to the body and counted 19 as proofs. The return-type law now makes that a two-citation finding,
