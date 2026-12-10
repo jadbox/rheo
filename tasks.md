@@ -24,7 +24,9 @@ S0–S5, P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 
 > `is_echo` string equality), so it can only ask whether the doc quotes the body. A judge
 > is not a comparator: it is one contradiction law over one pack in which every artifact
 > (body effect, caller use, test witness, doc claim) is a claim with a span. Agreement is
-> a proof; disagreement is a two-citation finding; silence is `Unknown`.
+> a proof; disagreement is a two-citation finding; silence is `Unknown`. The unit is the
+> **feature** (P11.4), not the function: a body is judged against the slice that supports
+> it, and the chosen realization is the one the feature’s contract and witnesses certify.
 
 **Measured funnel (`RHEO_GRAPH_LSP=1 report ./crates`, commit `fb34d3d3`):**
 
@@ -75,15 +77,32 @@ intersection, so it sits at 2/1,404 (0.14%).
   propose, read back, apply, mutant-kill, judge in context, with the feature’s covering
   test as the oracle. Falsifier: a fold that preserves the grid but drops the feature, or a
   line count called a code core.
+- [ ] **P11.4 Feature-directed realization — the unit is the feature, not the function.**
+  P11 judges a *given* body; it cannot say “this body is the wrong operation”. That is
+  selection, and it needs three things the engine does not yet have together: (a) a
+  `Feature { contract: Spec, witnesses: Vec<TestId>, slice: Vec<OperationId>, cost:
+  ResourceProfile }` — a contract plus the covering tests plus the call-graph slice that
+  supports it; (b) an **alternative set** from the contract (inverse synthesis, not only a
+  rewrite of the present shape); (c) the cost coordinate at the feature level (P10’s
+  extractor, one pass vs two, comparisons, space). The contract fixes the equivalence
+  class; the extractor picks the Pareto minimum under the site’s obligations; the judge
+  certifies the winner against the contract, the witnesses and the callers. Acceptance: on
+  a named feature the engine proposes a **different operation** (per-class rescan →
+  histogram, `sort+first` → `argmin`, k sums → one pass), the read-back explains it, the
+  witness grid is green, and a cheaper body that fails a witness is refused and recorded
+  as a loser. Falsifier: a realization that lowers passes but fails a witness is accepted,
+  or the “alternative” is the same body in a different spelling. This is the slice that can
+  say “a better operation”; fnv only said “the same operation, fewer copies”.
 
-**Order.** P11.1 and P11.2 are independent and can run in parallel; P11.3 gates the “folded
-at the right places” claim and cannot be manufactured from inside this tree. Nothing in
-P11.1/P11.2 is blocked on a decision; P11.3 is.
+**Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
+extractor and is the only slice that can choose a different operation**; P11.3 gates the
+“folded at the right places” claim and cannot be manufactured from inside this tree.
+Nothing in P11.1/P11.2/P11.4 is blocked on a decision; P11.3 is.
 
 **Named refusals, not backlog.** More text-atom laws (the 12 mapped candidates are the
-measured set), more duplicate shapes (four landed, semantic groups refused), and a “judged
-%” target that privileges the doc mirror are refused for lack of mass or for the wrong
-ground.
+measured set), more duplicate shapes (four landed, semantic groups refused), a “judged %”
+target that privileges the doc mirror, and a fold chosen by line count without a feature
+are refused for lack of mass, for the wrong ground, or for the wrong oracle.
 
 ## Next, in order (2026-12-09)
 
