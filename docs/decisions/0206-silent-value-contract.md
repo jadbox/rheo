@@ -350,6 +350,16 @@ green suite exists in the scanned set (canonical public crates are minimal;
 code-core claim therefore waits on a user-named product; the synthetic fixture
 is the bounded control, never a prevalence claim.
 
+## The bohm answer-selection trade (measured, 2026-12-10)
+
+`bohm_gold` is the one published corpus refusal: exact **8/21 -> 9/21**, **0
+false citations**, after definition evidence becomes **page-diverse** (one best
+sentence per page, 30 pages, `rank_passages_diverse`). The remaining misses are
+passages outside the 30-row width; widening to 50 reached 17/21 but added 31
+false citations (rule 354), so the cap is the sound distance. The gold is not
+fitted. A ranking law that raises recall with 0 false citations is the next
+falsifier; a page count is not a proof.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not

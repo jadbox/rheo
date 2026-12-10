@@ -1668,8 +1668,11 @@ with `--no-fail-fast` (2026-12-10). One corpus gold is `#[ignore = "…"]`
 with its measured cause; `scripts/gate.sh --strict` runs them and fails.
 No gold was edited to fit.
 
-- `bohm_gold` — exact 8/21, **0 false citations**; the gold passage is not the
-  reply's definition (answer selection, rules 353/354).
+- `bohm_gold` — exact **9/21**, **0 false citations**; the gold passage is not
+  the reply's definition (answer selection, rules 353/354). A page-diverse
+  definition evidence (one best sentence per page, 30 pages) gained one exact
+  with no false citation; the remaining 30-row cap is the sound trade (50 adds
+  31 false citations).
 
 A fix lowers the cause and removes the attribute. A nested `error: test failed`
 line inside `lookup_apply` is the fixture's **expected** mutant run, not a

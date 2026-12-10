@@ -4639,6 +4639,15 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
 }
 
 fn passages(document: &str, term: &str) -> Vec<Row> {
+    passages_with(document, term, false)
+}
+
+/// One best sentence per page: the definition evidence's width.
+fn passages_diverse(document: &str, term: &str) -> Vec<Row> {
+    passages_with(document, term, true)
+}
+
+fn passages_with(document: &str, term: &str, diverse: bool) -> Vec<Row> {
     let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
         return Vec::new();
@@ -4677,7 +4686,11 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
         let tier = u8::from(subject_clause(lower, &needle));
         found.push((*page_number, sentence.clone(), words, tier));
     }
-    rank_passages(term, found, true)
+    if diverse {
+        rank_passages_diverse(term, found, true)
+    } else {
+        rank_passages(term, found, true)
+    }
 }
 
 /// The prose of a passage: table rows and fenced code are not prose, so a
@@ -4894,6 +4907,48 @@ fn rank_passages(
     ranked.truncate(30);
     ranked.sort_by_key(|(page, _, _, _)| *page);
     ranked
+        .into_iter()
+        .map(|(page, sentence, _, _)| Row {
+            label: label.to_string(),
+            page,
+            sentence,
+            proof: None,
+        })
+        .collect()
+}
+
+/// The same passages, but one best sentence per page up to 30 pages: a
+/// definition's evidence should cover the term's discussion, not repeat the
+/// top pages. The tier and length still choose each page's sentence; the page
+/// order is the document's.
+fn rank_passages_diverse(label: &str, found: Vec<(usize, String, usize, u8)>, definition: bool) -> Vec<Row> {
+    let mut best: BTreeMap<usize, (String, usize, u8)> = BTreeMap::new();
+    for (page, sentence, words, tier) in found {
+        if definition && crate::prose_filters::is_code_like(&sentence) {
+            continue;
+        }
+        best.entry(page)
+            .and_modify(|slot| {
+                if tier > slot.2 || (tier == slot.2 && words > slot.1) {
+                    *slot = (sentence.clone(), words, tier);
+                }
+            })
+            .or_insert((sentence, words, tier));
+    }
+    let mut pages: Vec<(usize, String, usize, u8)> = best
+        .into_iter()
+        .map(|(page, (sentence, words, tier))| (page, sentence, words, tier))
+        .collect();
+    pages.sort_by(|left, right| {
+        right
+            .3
+            .cmp(&left.3)
+            .then(right.2.cmp(&left.2))
+            .then(left.0.cmp(&right.0))
+    });
+    pages.truncate(30);
+    pages.sort_by_key(|(page, _, _, _)| *page);
+    pages
         .into_iter()
         .map(|(page, sentence, _, _)| Row {
             label: label.to_string(),
@@ -7419,7 +7474,7 @@ fn add_definition_candidate(
             // The definition sits beside the term's passages, not over them:
             // `what is X?` keeps the sentence on the term's page as evidence.
             if evidence.is_empty() {
-                evidence = definition_evidence(passages(document, &term));
+                evidence = definition_evidence(passages_diverse(document, &term));
             }
             Verdict::Definition {
                 term,
@@ -7435,7 +7490,7 @@ fn add_definition_candidate(
         Verdict::Unknown(_) => Verdict::Definition {
             term: term.clone(),
             claims: vec![candidate],
-            evidence: definition_evidence(passages(document, &term)),
+            evidence: definition_evidence(passages_diverse(document, &term)),
         },
         Verdict::Passages { term, rows } => Verdict::Definition {
             term,
