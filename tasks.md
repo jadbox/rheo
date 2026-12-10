@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Cue-list organ 2026-12-10:* `LIST.iter().any(|cue| RECV.contains(cue))`
+  (+ starts/ends_with, one delegation hop with parameter substitution)
+  proves "`RECV` contains any cue from `LIST`". Converts six echoes
+  (`is_property_question`, `asks_definition`, `is_profile_match_question`,
+  `wants_json`, `wants_apply`, `wants_overwrite`). Measured: **judged
+  16 -> 21**, **independent 37 -> 43**, contradicted 0, lib 708 green.
   *Nested-any + let-else organs 2026-12-10:* nested `iter().any` membership
   with let-RHS resolution converts `alias_token`; tuple let-else guard
   synthesis (presence conjuncts + simultaneous tail substitution) converts

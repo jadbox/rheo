@@ -155,7 +155,7 @@ fn first_command_word(lower: &str) -> Option<&str> {
 }
 
 /// True when the prompt asks to apply the proposed edits.
-/// Returns `true` when `[ "and save", "save a copy", "save the copy", "save changes", "save it", "apply", "write the changes", "write changes", ].iter().any(|cue| lower.contains(cue))`.
+/// Returns `true` when `prompt.to_lowercase()` contains any cue from `[ "and save", "save a copy", "save the copy", "save changes", "save it", "apply", "write the changes", "write changes", ]`.
 pub fn wants_apply(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     [
@@ -173,7 +173,7 @@ pub fn wants_apply(prompt: &str) -> bool {
 }
 
 /// True when the prompt asks to overwrite in place rather than save a copy.
-/// Returns `true` when `["overwrite", "in place", "in-place", "replace the file"].iter().any(|cue| lower.contains(cue))`.
+/// Returns `true` when `prompt.to_lowercase()` contains any cue from `["overwrite", "in place", "in-place", "replace the file"]`.
 pub fn wants_overwrite(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     ["overwrite", "in place", "in-place", "replace the file"]

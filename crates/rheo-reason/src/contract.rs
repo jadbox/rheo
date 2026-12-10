@@ -1793,6 +1793,124 @@ fn nested_any_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
             .is_some_and(|rhs| collapse_space(&spans[1]) == collapse_space(&rhs))
 }
 
+/// `LIST.iter().any(|cue| RECV.contains(cue))` (or `starts_with` /
+/// `ends_with`) as `(list, receiver, method)`, or `None`: the closure
+/// body must be exactly one such test of its own binder.
+fn cue_list_shape(body: &str) -> Option<(String, String, &'static str)> {
+    let (list, rest) = body.trim().split_once(".iter().any(")?;
+    let closure = rest.trim().strip_suffix(')')?;
+    let inner = closure.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let binder = params.trim().trim_start_matches('&').trim();
+    for method in ["contains", "starts_with", "ends_with"] {
+        let needle = format!(".{method}(");
+        if let Some((recv, arg)) = cond.trim().split_once(&needle) {
+            let arg = arg.strip_suffix(')')?.trim();
+            let arg = arg.trim_start_matches('&').trim();
+            if arg != binder {
+                return None;
+            }
+            return Some((list.trim().to_string(), recv.trim().to_string(), match method {
+                "contains" => "contains",
+                "starts_with" => "starts with",
+                _ => "ends with",
+            }));
+        }
+    }
+    None
+}
+
+/// The first parameter name of `fn name(` in `source`.
+fn first_param_name(source: &str, name: &str) -> Option<String> {
+    let at = definition_offset(source, name)?;
+    let open = at + source[at..].find('(')?;
+    let rest = &source[open + 1..];
+    let head = rest.split([',', ')']).next()?.trim();
+    let param = head.split(':').next()?.trim();
+    (!param.is_empty()).then(|| param.to_string())
+}
+
+/// Replace every whole-identifier occurrence of `from` in `text`.
+fn substitute_ident(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            current.push(ch);
+        } else {
+            if current == from {
+                out.push_str(to);
+            } else {
+                out.push_str(&current);
+            }
+            current.clear();
+            out.push(ch);
+        }
+    }
+    if current == from {
+        out.push_str(to);
+    } else {
+        out.push_str(&current);
+    }
+    out
+}
+
+/// The cue-list shape of a body, resolving one sole-call delegation hop:
+/// `callee(arg)` alone reads through the callee's body with its first
+/// parameter replaced by the argument text.
+fn cue_list_resolved(body: &str, source: &str) -> Option<(String, String, &'static str)> {
+    if let Some(shape) = cue_list_shape(body) {
+        return Some(shape);
+    }
+    let call = body.trim();
+    let open = call.find('(')?;
+    if !call.ends_with(')') {
+        return None;
+    }
+    let head = &call[..open];
+    if head.is_empty()
+        || head.contains(|ch: char| {
+            !(ch.is_ascii_alphanumeric() || ch == '_' || ch == ':' || ch == '.')
+        })
+    {
+        return None;
+    }
+    let callee = head
+        .rsplit("::")
+        .next()
+        .unwrap_or(head)
+        .rsplit('.')
+        .next()
+        .unwrap_or(head);
+    let arg = call[open + 1..call.len() - 1].trim();
+    let (callee_body, _) = body_return_predicate(source, callee)?;
+    let (list, recv, method) = cue_list_shape(&callee_body)?;
+    let param = first_param_name(source, callee)?;
+    let arg = arg.trim_start_matches('&').trim();
+    Some((list, substitute_ident(&recv, &param, arg), method))
+}
+
+/// The cue-list doc: "`RECV` contains any cue from `LIST`" (or `starts
+/// with` / `ends with`). The receiver is the body's receiver itself or
+/// the RHS of the let binding it — the doc states the substituted form.
+/// Exact span identity throughout; a wrong list, receiver, or method
+/// phrase refuses.
+fn cue_list_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((list, recv, phrase)) = cue_list_resolved(body, source) else {
+        return false;
+    };
+    if !rest.contains(phrase) {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != 2 || collapse_space(&spans[1]) != collapse_space(&list) {
+        return false;
+    }
+    collapse_space(&spans[0]) == collapse_space(&recv)
+        || let_rhs_in(source, name, &recv)
+            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -1849,6 +1967,15 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && option_membership_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A cue-list doc ("`RECV` contains any cue from `LIST`") is the
+    // `LIST.iter().any(|cue| RECV.contains(cue))` body, directly or
+    // through one delegation hop. Exact span identity, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && cue_list_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -5706,6 +5833,49 @@ mod tests {
         let param_equality = "Returns `true` when `left` is not equal to `right`; `left` is present in `self.group`; `right` is present in `self.group`; `left` is equal to `right`.";
         assert!(!matches!(
             super::check_in_file_with_pack(param_equality, source, "same_group", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A cue-list body proves the "`RECV` contains any cue from `LIST`"
+    /// doc — directly, with a let-bound receiver stated by its RHS, and
+    /// through one delegation hop. A wrong list or method phrase refuses.
+    #[test]
+    fn a_cue_list_doc_proves_directly_and_through_one_delegation() {
+        let source = "const PROPERTY_CUES: &[&str] = &[\"definition of \"];\npub fn is_property_question(question: &str) -> bool {\n    let lower = question.trim().to_ascii_lowercase();\n    PROPERTY_CUES.iter().any(|cue| lower.contains(cue))\n}\n";
+        let doc = "Returns `true` when `question.trim().to_ascii_lowercase()` contains any cue from `PROPERTY_CUES`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_property_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_property_question"));
+        let wrong_list = "Returns `true` when `question.trim().to_ascii_lowercase()` contains any cue from `OTHER_CUES`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_list, source, "is_property_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_method = "Returns `true` when `question.trim().to_ascii_lowercase()` starts with any cue from `PROPERTY_CUES`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_method, source, "is_property_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // starts_with over an inline list.
+        let source = "pub fn asks_definition(question: &str) -> bool {\n    let lower = question.trim().to_ascii_lowercase();\n    [\"what is \", \"define \"].iter().any(|cue| lower.starts_with(cue))\n}\n";
+        let doc = "Returns `true` when `question.trim().to_ascii_lowercase()` starts with any cue from `[\"what is \", \"define \"]`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "asks_definition", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // One delegation hop: the callee's parameter is the call argument.
+        let source = "pub fn is_profile_match_question(question: &str) -> bool {\n    profile_cue(&question.to_lowercase())\n}\nfn profile_cue(lower: &str) -> bool {\n    [\"differential\"].iter().any(|cue| lower.contains(cue))\n}\n";
+        let doc = "Returns `true` when `question.to_lowercase()` contains any cue from `[\"differential\"]`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_profile_match_question", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_arg = "Returns `true` when `question.to_uppercase()` contains any cue from `[\"differential\"]`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_arg, source, "is_profile_match_question", "t", None),
             super::Verdict::Satisfied
         ));
     }
