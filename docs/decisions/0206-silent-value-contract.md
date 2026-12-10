@@ -458,9 +458,23 @@ and it would be unsound: "Writes the report" is proved by a body that writes
 *something*, including a different file. The doc's object is not checked.
 The law is refused until an **interprocedural effect summary** attributes the
 target through the callee chain; a class-only proof risks the same false-proof
-class as the boolean docs. Reopening trigger: an effect summary with a target,
-measured on the 58 write/127 read delegated docs, with 0 false proofs on a
-held-out sample.
+class as the boolean docs.
+
+**The interprocedural prototype measured (2026-12-10).** A file-local fixpoint
+over callees (direct `fs::write`/`File::create`/`println!` targets,
+`fs::read`/`File::open`, `.write`/`.read` receivers; the callee name added as a
+target when its own summary carries the class) was run over the 1,195 plain
+docs. **207** docs have an effect class and a summary; **17** name-match a
+target, **190** have the class but no target match. Hand review of the 17:
+~6 plausible (`join_files` -> `document`, `knowledge::save` -> `manifest`,
+`read` -> `path`), ~11 spurious — generic nouns (`file`, `path`, `dir`) and
+test-helper names leaked through local calls because the prototype did not
+exclude `#[cfg(test)]`. Precision is under 50%, not the 0 false proofs the
+reopening required. A summary is a **prover**, and the object identity it would
+need ("the sidecar" -> `dir.join("knowledge.manifest.tsv")`) is a semantic
+lexicon, not a call graph. The effect class stays refused; the reopening
+trigger is a closed doc-noun→target-path lexicon with test-module exclusion,
+measured at 0 false proofs on a held-out sample, not another summary.
 
 ## The value sentence writer: 22 undocumented value bodies, proved before written
 
