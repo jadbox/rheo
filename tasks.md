@@ -410,6 +410,17 @@ files**. A parameterized path is observed by its prefix. The Go stale lookup is 
 `go-task/task` lookups are all defined (precision), and `goreleaser`'s `language` is `fang` data, not a
 call-site definition. The different-project Go red→green remains corpus-blocked.
 
+**Broad Go corpus; behavior-level Rust receipt (`part-113`).** The Go stale-lookup search found no
+stale literal lookup: `cli/cli` induces `Lookup#0 -> BoolP#0, BoolVar#1, BoolVarP#1, GetBool#0,
+NilBoolFlag#2, StringEnumFlag#2, StringVarP#1` with **12 healthy, 0 outliers**; its
+`Lookup(flagName)` calls take a variable and are a named gap. `lazygit` and `soft-serve` have no flag
+`Lookup`. The different-project Go genuine-outlier red→green remains corpus-blocked. **A non-doc
+behavior-level Rust repair is recorded:** `choose_action` went from `sort_by_key`+`first` to
+`min_by_key` (commit `6806724e`); the covering test `chooses_the_shortest_import_fix` is green, and a
+seeded `max_by_key` mutant fails it (left `use std::os::linux::fs`, right `use std::fs`). The full
+`rheo-cli` crate suite still has the pre-existing `write_gate` failures; the covering bin scope is
+the gate.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

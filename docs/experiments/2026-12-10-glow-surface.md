@@ -705,6 +705,42 @@ or renamed flag lookup with a green suite. The different-project genuine-outlier
 red→green remains open on both sides: Go needs a corpus with a stale lookup;
 TypeScript now has the induced route shape and a real green suite.
 
+## Eighteenth stage: the broader Go corpus, and a behavior-level Rust receipt
+
+**The Go stale-lookup search found no stale literal lookup.** `cli/cli` has 19
+`Lookup` sites; the literal family induces `Lookup#0 -> BoolP#0, BoolVar#1,
+BoolVarP#1, GetBool#0, NilBoolFlag#2, StringEnumFlag#2, StringVarP#1` with
+**12 healthy and 0 outliers**. Its `Lookup(flagName)` calls take a variable, so
+the literal call-site law cannot see them (a named gap). `lazygit` and
+`soft-serve` have no flag `Lookup`. The different-project Go genuine-outlier
+red→green remains corpus-blocked.
+
+**A non-doc, behavior-level Rust repair is now recorded.** `choose_action` was
+rewritten from a sort plus first to a single argmin (commit `6806724e`):
+
+```diff
+-        candidates.sort_by_key(|(_, length)| *length);
+-        if let Some((action, _)) = candidates.first() {
++        if let Some((action, _)) = candidates.iter().min_by_key(|(_, length)| *length) {
+```
+
+The covering test is `chooses_the_shortest_import_fix` (the shortest import is
+`use std::fs;` over `use std::os::linux::fs;`). It is green on the rewritten
+body; a seeded `max_by_key` mutant fails it:
+
+```
+cargo test -p rheo-cli --bin rheo chooses_the_shortest_import_fix
+  ok 1 passed
+mutant max_by_key
+  FAILED: left "use std::os::linux::fs;" != right "use std::fs;"
+restore
+  ok 1 passed
+```
+
+This is a behavior-level rewrite with a live covering test, not a doc repair.
+The full `rheo-cli` crate suite still has the pre-existing `write_gate` failures;
+the covering bin scope is the gate.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
