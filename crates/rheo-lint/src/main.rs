@@ -945,6 +945,27 @@ fn walk_text(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if path.is_dir() {
+            if matches!(name, "target" | ".git" | "vendor" | "node_modules") {
+                continue;
+            }
+            walk_rs(&path, out);
+        } else if name.ends_with(".rs") {
+            out.push(path);
+        }
+    }
+}
+
 fn import_specifiers(text: &str) -> Vec<String> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -1051,11 +1072,195 @@ fn cut_dead_file(
     Ok(receipt)
 }
 
+/// The compiler's dead-code oracle: every `dead_code` warning in a crate,
+/// grouped by file, with the warned item name.
+fn cargo_dead_items(root: &Path, cargo_args: &str) -> Result<Vec<(String, String)>, String> {
+    let output = std::process::Command::new("cargo")
+        .arg("check")
+        .arg("--message-format=json")
+        .args(cargo_args.split_whitespace())
+        .current_dir(root)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo check is red: {}",
+            String::from_utf8_lossy(&output.stderr)
+                .lines()
+                .last()
+                .unwrap_or("")
+        ));
+    }
+    let mut out = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if message.get("reason").and_then(|reason| reason.as_str()) != Some("compiler-message") {
+            continue;
+        }
+        let Some(body) = message.get("message") else {
+            continue;
+        };
+        let code = body
+            .get("code")
+            .and_then(|code| code.get("code"))
+            .and_then(|code| code.as_str());
+        if code != Some("dead_code") {
+            continue;
+        }
+        let text = body
+            .get("message")
+            .and_then(|text| text.as_str())
+            .unwrap_or("");
+        let Some(name) = text
+            .split('`')
+            .nth(1)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let Some(span) = body
+            .get("spans")
+            .and_then(|spans| spans.as_array())
+            .and_then(|spans| spans.first())
+        else {
+            continue;
+        };
+        let file = span
+            .get("file_name")
+            .and_then(|file| file.as_str())
+            .unwrap_or("")
+            .to_string();
+        out.push((file, name));
+    }
+    Ok(out)
+}
+
+fn rust_function_names(source: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re =
+        RE.get_or_init(|| regex::Regex::new(r"\bfn\s+([A-Za-z_]\w*)\s*[(<]").expect("fn regex"));
+    re.captures_iter(source)
+        .map(|captures| captures[1].to_string())
+        .collect()
+}
+
+fn cut_rust_dead(
+    root: &Path,
+    relative: &str,
+    write: bool,
+    suite: Option<&str>,
+    cargo_args: &str,
+) -> Result<String, String> {
+    let candidate = std::fs::canonicalize(root.join(relative))
+        .map_err(|error| format!("{relative}: {error}"))?;
+    let source = std::fs::read_to_string(&candidate).map_err(|error| error.to_string())?;
+    let functions = rust_function_names(&source);
+    if functions.is_empty() {
+        return Err("the file has no functions to prove dead".to_string());
+    }
+    let dead = cargo_dead_items(root, cargo_args)?;
+    let suffix = candidate
+        .strip_prefix(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| relative.to_string());
+    let dead_names: Vec<&str> = dead
+        .iter()
+        .filter(|(file, _)| file.ends_with(&suffix) || suffix.ends_with(file.as_str()))
+        .map(|(_, name)| name.as_str())
+        .collect();
+    let live: Vec<&String> = functions
+        .iter()
+        .filter(|name| !dead_names.contains(&name.as_str()))
+        .collect();
+    if !live.is_empty() {
+        return Err(format!(
+            "the compiler does not prove every function dead; live: {}",
+            live.iter()
+                .map(|name| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let stem = candidate
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("");
+    let mut mod_file = None;
+    let mut mod_line = String::new();
+    let mut mods = Vec::new();
+    walk_rs(root, &mut mods);
+    for file in mods {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for (index, line) in text.lines().enumerate() {
+            if line.trim() == format!("mod {stem};") || line.trim() == format!("pub mod {stem};") {
+                mod_file = Some(file.clone());
+                mod_line = format!("{}:{}", file.display(), index + 1);
+            }
+        }
+        if mod_file.is_some() {
+            break;
+        }
+    }
+    let lines = source.lines().count();
+    let mut receipt = format!(
+        "dead module: {} ({lines} lines, {} bytes)\ncompiler: {} dead_code item(s): {}\n",
+        candidate.display(),
+        source.len(),
+        dead_names.len(),
+        dead_names.join(", ")
+    );
+    match (&mod_file, mod_line.is_empty()) {
+        (Some(file), false) => receipt.push_str(&format!("mod: {mod_line}\n")),
+        _ => receipt.push_str("mod: none (an orphan; not compiled)\n"),
+    }
+    receipt.push_str("cut: 100.0% of the file\n");
+    if !write {
+        receipt.push_str(&format!("would remove {}\n", candidate.display()));
+        return Ok(receipt);
+    }
+    if let Some(suite) = suite {
+        run_suite(root, suite)?;
+        receipt.push_str(&format!("suite before: {suite} green\n"));
+    }
+    std::fs::remove_file(&candidate).map_err(|error| error.to_string())?;
+    let mut mod_original = None;
+    if let Some(file) = &mod_file {
+        let original = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+        let edited: Vec<&str> = original
+            .lines()
+            .filter(|line| {
+                line.trim() != format!("mod {stem};") && line.trim() != format!("pub mod {stem};")
+            })
+            .collect();
+        std::fs::write(file, edited.join("\n") + "\n").map_err(|error| error.to_string())?;
+        mod_original = Some((file.clone(), original));
+    }
+    if let Some(suite) = suite
+        && let Err(error) = run_suite(root, suite)
+    {
+        let _ = std::fs::write(&candidate, &source);
+        if let Some((file, original)) = mod_original {
+            let _ = std::fs::write(file, original);
+        }
+        return Err(format!("{error}; the module was restored"));
+    }
+    if let Some(suite) = suite {
+        receipt.push_str(&format!("suite after: {suite} green\n"));
+    }
+    receipt.push_str(&format!("removed {}\n", candidate.display()));
+    Ok(receipt)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--rust-cut-dead=<file> [--write] [--suite=<cmd>] [--cargo-args=<args>]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -1072,6 +1277,7 @@ fn main() -> ExitCode {
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
              --ts-cut-duplicate=NAME [--write] [--suite=CMD] <dir>: cut a quoted duplicate; the suite gates it.\n\
              --ts-cut-dead=PATH [--write] [--suite=CMD] <dir>: cut an unimported file; the suite gates it.\n\
+             --rust-cut-dead=FILE [--write] [--suite=CMD] [--cargo-args=ARGS] <crate>: cut a compiler-dead module.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -1110,6 +1316,13 @@ fn main() -> ExitCode {
     let cut_dead = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--ts-cut-dead=").map(str::to_string));
+    let rust_cut_dead = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--rust-cut-dead=").map(str::to_string));
+    let cargo_args = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--cargo-args=").map(str::to_string))
+        .unwrap_or_default();
     let bindings = args.iter().any(|arg| arg == "--bindings");
     let witness_spec = args
         .iter()
@@ -1140,6 +1353,8 @@ fn main() -> ExitCode {
             && !arg.starts_with("--ts-cut-duplicate=")
             && !arg.starts_with("--suite=")
             && !arg.starts_with("--ts-cut-dead=")
+            && !arg.starts_with("--rust-cut-dead=")
+            && !arg.starts_with("--cargo-args=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -2495,6 +2710,27 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(relative) = &rust_cut_dead {
+        if !write {
+            match cut_rust_dead(&root, relative, false, cut_suite.as_deref(), &cargo_args) {
+                Ok(message) => print!("{message}"),
+                Err(error) => {
+                    eprintln!("refused: {error}");
+                    return ExitCode::from(1);
+                }
+            }
+            return ExitCode::SUCCESS;
+        }
+        match cut_rust_dead(&root, relative, true, cut_suite.as_deref(), &cargo_args) {
+            Ok(message) => print!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }

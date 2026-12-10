@@ -542,6 +542,15 @@ The Go/Rust candidates are live (a method set with an intra-file `isFile`, `_win
 the file-level >25% proof-carrying cut is refused; the next law needs a compiler/LSP reference oracle and a
 target with real dead code.
 
+**The compiler oracle cuts a dead module (`part-127`).** `--rust-cut-dead=FILE` runs `cargo check
+--message-format=json`, collects the file's `dead_code` items, refuses unless every function is warned dead,
+removes the file and its `mod` line, and gates on the suite. Cockpit `qoder_native_profile.rs`: 227 lines,
+8,437 bytes, **6 dead items**, `mod` at `modules/mod.rs:78`, **100% of the file cut**, `cargo test
+--no-default-features --lib` **77/77** green before and after. Test
+`a_compiler_dead_module_is_cut_with_the_suite_gate`. Go `deadcode`: glow 0; restic 14, but the files are live by
+build tag/platform (Windows test, `selfupdate` tag). The file-level >25% cut is earned in Rust (100% of the
+file); TS/Go candidates remain live; the project-level total is not claimed.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

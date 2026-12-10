@@ -385,6 +385,44 @@ fn a_byte_identical_ts_definition_is_cut_to_one_module() {
 }
 
 #[test]
+fn a_compiler_dead_module_is_cut_with_the_suite_gate() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-rust-dead-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"dead-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        dir.join("src/lib.rs"),
+        "mod dead;\n\npub fn live() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn live_is_one() {\n        assert_eq!(super::live(), 1);\n    }\n}\n",
+    )
+    .expect("lib");
+    std::fs::write(
+        dir.join("src/dead.rs"),
+        "fn unused_helper(x: i32) -> i32 { x + 1 }\n",
+    )
+    .expect("dead");
+    let (code, out, err) = run(&[
+        "--rust-cut-dead=src/dead.rs",
+        "--write",
+        "--suite=cargo test",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("dead module:"), "{out}");
+    assert!(out.contains("compiler: 1 dead_code item"), "{out}");
+    assert!(out.contains("mod:"), "{out}");
+    assert!(out.contains("100.0% of the file"), "{out}");
+    assert!(out.contains("suite after: cargo test green"), "{out}");
+    assert!(!dir.join("src/dead.rs").is_file());
+    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    assert!(!lib.contains("mod dead;"), "{lib}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_dead_file_is_cut_with_an_import_census_and_a_suite_gate() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-dead-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

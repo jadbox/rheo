@@ -1454,6 +1454,43 @@ dead, and a maintained held-out project does not carry one. The next law needs
 a **compiler/LSP reference oracle** (the dep-info or rust-analyzer references)
 and a real target with dead code; a text census is not a proof.
 
+## Thirty-second stage: the compiler oracle proves a dead module
+
+The compiler is the reference oracle. `--rust-cut-dead=FILE` runs
+`cargo check --message-format=json`, collects every `dead_code` warning for the
+file, and refuses unless **every** function in the file is warned dead. A whole
+file whose every function is dead is a dead module; the cut removes the file
+and its `mod` declaration, and the suite gates the result.
+
+On `cockpit-core`, `src/modules/qoder_native_profile.rs`:
+
+```
+dead module: .../qoder_native_profile.rs (227 lines, 8437 bytes)
+compiler: 6 dead_code item(s): text, millis, from_client, for_client,
+  prepare_import, require_channel
+mod: ./src/modules/mod.rs:78
+cut: 100.0% of the file
+suite before: cargo test --no-default-features --lib green
+suite after:  cargo test --no-default-features --lib green
+removed .../qoder_native_profile.rs
+```
+
+The file and the `mod` line are gone; `cockpit-core` is **77/77** green. This
+is a **file-level 100% cut** with a per-cut compiler proof and a green-suite
+gate.
+
+The Go `deadcode` tool was also run. `glow` has **0** unreachable functions;
+`restic` reports 14, but the files are live by build tag or platform:
+`internal/debug/testing.go` is used by a Windows test, and `internal/selfupdate`
+is behind the `selfupdate` build tag. The oracle must include the build tags,
+not the default configuration only.
+
+The held-out six-step now has a real file-level >25% cut in a third domain
+(Rust): the dead module is 100% of its file, proved by the compiler. The TS/Go
+file-level cuts still refuse (their candidates are live), and the project-level
+>25% total is not claimed. The next laws are a tag-aware Go deadcode run and a
+TS import-graph reachability oracle.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
