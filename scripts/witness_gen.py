@@ -99,9 +99,12 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     if found:
         sets = parse_all_sets(source)
         return "set", {"set": found.group(1), "sets": sets}
-    if "split_whitespace" in body:
+    if "split_whitespace" in body and ".join(" in body:
         sep = re.search(r'\.join\("((?:[^"\\]|\\.)*)"\)', body)
         return "collapse", {"sep": sep.group(1) if sep else " "}
+    found = re.search(r"split_whitespace\(\)\.count\(\) (<=|>=|<|>|==|!=) (\d+)", body)
+    if found:
+        return "word_count", {"op": found.group(1), "bound": int(found.group(2))}
     if "is_alphanumeric" in body:
         extra = re.search(r"== '(.)'", body)
         return "char", {"extra": extra.group(1) if extra else "_"}
@@ -124,6 +127,17 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     if found:
         consts = re.findall(r"pub const (\w+): Self", source)
         return "self_eq", {"const": found.group(1), "consts": consts}
+    calls = re.findall(r"(\w+)\(token\)", body)
+    if len(calls) >= 2 and all(
+        ".contains(&" in extract_body(source, callee) for callee in calls
+    ):
+        sets = parse_all_sets(source)
+        callee_sets = {}
+        for callee in calls:
+            callee_body = extract_body(source, callee)
+            set_name = re.search(r"(\w+)\.contains\(&", callee_body).group(1)
+            callee_sets[callee] = sets[set_name]
+        return "set_disjunction", {"callee_sets": callee_sets, "sets": sets}
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
         const_found = re.search(
@@ -349,6 +363,70 @@ def emit_field_compare(fn_name: str, left: str, op: str, right: str, construct: 
     )
 
 
+def emit_word_count(fn_name: str, call: str, op: str, bound: int) -> str:
+    grid = ["", "one", "one two", "one two three", "  padded  words  here ", "x"]
+    fn = OPS[op] if op in OPS else (lambda a, b: a == b)
+    rows = []
+    for text in grid:
+        want = fn(len(text.split()), bound)
+        rows.append(f"        ({rust_str(text)}, {str(want).lower()}),")
+    return (
+        HEADER
+        + f"//! Generated word-count witness for `{fn_name}`: word counts\n"
+        + f"//! 0 through 3 against the bound `{bound}`.\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_grid() {{\n"
+        + "    for (input, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!({call}, want, "{{input:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
+def emit_set_disjunction(fn_name: str, call: str, callee_sets: dict, all_sets: dict) -> str:
+    union = set()
+    for words in callee_sets.values():
+        union.update(words)
+    rows = []
+    seen = set()
+    for callee, words in callee_sets.items():
+        unique = [w for w in words if sum(w in s for s in callee_sets.values()) == 1]
+        pick = unique[0] if unique else words[0]
+        if pick not in seen:
+            seen.add(pick)
+            rows.append(f"        ({rust_str(pick)}, true),")
+    rival = next(
+        (
+            word
+            for words in all_sets.values()
+            for word in words
+            if word not in union
+        ),
+        "zzz",
+    )
+    first = rows[0].split('"')[1] if rows else "x"
+    for word in ["", "zzz", rival, first.upper(), first + "x"]:
+        if word not in seen:
+            seen.add(word)
+            rows.append(f"        ({rust_str(word)}, false),")
+    callees = " || ".join(f"{c}(token)" for c in callee_sets)
+    return (
+        HEADER
+        + f"//! Generated set-disjunction witness for `{fn_name}`: one unique\n"
+        + f"//! positive per disjunct ({callees}); a swapped disjunct loses its word.\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_union() {{\n"
+        + "    for (token, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!({call}, want, "{{token:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -431,6 +509,18 @@ TARGETS = [
         "crates/rheo-reason/tests/saves_checks_witness.rs",
         "Certificate {\n            conditions: vec![],\n            classes: vec![],\n            original_checks: __RIGHT__,\n            optimized_checks: __LEFT__,\n            max_checks: 0,\n            decision: Decision::Ordered {\n                order: vec![],\n                branches: BTreeMap::new(),\n                default: String::new(),\n            },\n            core: CoreIR::lit(\"x\"),\n        }",
     ),
+    (
+        "crates/rheo-read/src/closure.rs",
+        "is_function_word",
+        "rheo_read::closure::is_function_word(token)",
+        "crates/rheo-read/tests/function_word_witness.rs",
+    ),
+    (
+        "crates/rheo-reason/src/spec.rs",
+        "bridge_relation",
+        "rheo_reason::spec::bridge_relation(input)",
+        "crates/rheo-reason/tests/bridge_relation_witness.rs",
+    ),
 ]
 
 
@@ -455,6 +545,12 @@ def main() -> None:
         elif shape == "field_compare":
             text = emit_field_compare(
                 fn_name, params["left"], params["op"], params["right"], construct
+            )
+        elif shape == "word_count":
+            text = emit_word_count(fn_name, call, params["op"], params["bound"])
+        elif shape == "set_disjunction":
+            text = emit_set_disjunction(
+                fn_name, call, params["callee_sets"], params["sets"]
             )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])

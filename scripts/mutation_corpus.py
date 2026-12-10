@@ -262,6 +262,22 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test saves_checks_witness",
         "repair",
     ),
+    (
+        "b06",
+        "crates/rheo-read/src/closure.rs",
+        "\n    is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)",
+        "\n    is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_pronoun(token)",
+        "cargo test -q -p rheo-read --test function_word_witness",
+        "trap",
+    ),
+    (
+        "b07",
+        "crates/rheo-reason/src/spec.rs",
+        "pub fn bridge_relation(relation: &str) -> bool {\n    relation.split_whitespace().count() > 1\n}",
+        "pub fn bridge_relation(relation: &str) -> bool {\n    relation.split_whitespace().count() >= 1\n}",
+        "cargo test -q -p rheo-reason --test bridge_relation_witness",
+        "repair",
+    ),
 
 ]
 

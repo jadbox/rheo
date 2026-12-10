@@ -55,6 +55,8 @@ FUNCTIONS = {
     "c01": "is_pure",
     "c02": "is_idempotent",
     "d01": "saves_checks",
+    "b06": "is_function_word",
+    "b07": "bridge_relation",
 }
 
 
