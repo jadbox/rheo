@@ -286,6 +286,22 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test tier_hypothesis_witness",
         "trap",
     ),
+    (
+        "f01",
+        "crates/rheo-reason/src/block.rs",
+        "matches!(self, Terminator::Open)",
+        "matches!(self, Terminator::Terminated)",
+        "cargo test -q -p rheo-reason --test terminator_is_open_witness",
+        "trap",
+    ),
+    (
+        "f02",
+        "crates/rheo-reason/src/line.rs",
+        "pub fn implicit_tail(self) -> bool {\n        matches!(self, Language::Rust)\n    }",
+        "pub fn implicit_tail(self) -> bool {\n        matches!(self, Language::Python)\n    }",
+        "cargo test -q -p rheo-reason --test language_implicit_tail_witness",
+        "trap",
+    ),
 
 ]
 

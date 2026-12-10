@@ -58,6 +58,8 @@ FUNCTIONS = {
     "b06": "is_function_word",
     "b07": "bridge_relation",
     "e01": "is_hypothesis",
+    "f01": "is_open",
+    "f02": "implicit_tail",
 }
 
 

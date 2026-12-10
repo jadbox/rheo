@@ -93,6 +93,41 @@ def parse_all_sets(source: str) -> dict[str, list[str]]:
     return sets
 
 
+def enum_unit_variants(source: str, enum_name: str) -> list[str] | None:
+    """Unit variants of `pub enum enum_name`, or None if any variant carries
+    a payload (then a witness cannot construct every variant by name)."""
+    at = source.find(f"pub enum {enum_name} ")
+    if at < 0:
+        at = source.find(f"pub enum {enum_name} {{")
+    if at < 0:
+        return None
+    open_at = source.find("{", at)
+    depth = 0
+    close = None
+    for offset, ch in enumerate(source[open_at:], start=open_at):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                close = offset
+                break
+    if close is None:
+        return None
+    variants = []
+    for line in source[open_at + 1 : close].splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("///") or stripped.startswith("#["):
+            continue
+        found = re.match(r"(\w+)", stripped)
+        if not found:
+            continue
+        if "(" in stripped or "{" in stripped:
+            return None
+        variants.append(found.group(1))
+    return variants or None
+
+
 def classify(source: str, fn_name: str) -> tuple[str, dict]:
     body = extract_body(source, fn_name)
     found = re.search(r"(\w+)\.contains\(&", body)
@@ -138,14 +173,52 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
             set_name = re.search(r"(\w+)\.contains\(&", callee_body).group(1)
             callee_sets[callee] = sets[set_name]
         return "set_disjunction", {"callee_sets": callee_sets, "sets": sets}
-    found = re.search(r"matches!\(self, (.+)\)", body)
+    found = re.search(r"matches!\(self,\s*(.+)\)", body)
     if found:
-        matched = re.findall(r"Self::(\w+)", found.group(1))
-        enum_at = source.find("pub enum Tier")
-        if enum_at >= 0 and matched:
-            block = source[enum_at : source.find("}", enum_at)]
-            variants = re.findall(r"^\s{4}(\w+)(?:\s*=|,)", block, re.MULTILINE)
-            return "variant_match", {"matched": matched, "variants": variants}
+        parts = [part.strip() for part in found.group(1).split("|")]
+        matched = []
+        enum_name = None
+        ok = True
+        for part in parts:
+            part_found = re.fullmatch(r"(\w+)::(\w+)(\(_\))?", part)
+            if not part_found:
+                ok = False
+                break
+            if enum_name is None:
+                enum_name = part_found.group(1)
+            elif enum_name != part_found.group(1):
+                ok = False
+                break
+            matched.append(part_found.group(2))
+        if ok and matched and enum_name:
+            if enum_name == "Self":
+                at = source.find(f"fn {fn_name}(")
+                enum_name = None
+                for impl_found in re.finditer(r"impl(?:<[^>]*>)? (\w+)", source[:at]):
+                    brace = source.find("{", impl_found.end())
+                    if brace < 0:
+                        continue
+                    depth = 0
+                    close = None
+                    for offset, ch in enumerate(source[brace:], start=brace):
+                        if ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                            if depth == 0:
+                                close = offset
+                                break
+                    if close is not None and brace <= at <= close:
+                        enum_name = impl_found.group(1)
+                        break
+            if enum_name:
+                variants = enum_unit_variants(source, enum_name)
+                if variants:
+                    return "variant_match", {
+                        "matched": matched,
+                        "variants": variants,
+                        "enum": enum_name,
+                    }
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
         const_found = re.search(
@@ -435,19 +508,19 @@ def emit_set_disjunction(fn_name: str, call: str, callee_sets: dict, all_sets: d
     )
 
 
-def emit_variant_match(fn_name: str, enum_name: str, matched: list, variants: list) -> str:
+def emit_variant_match(fn_name: str, enum_name: str, matched: list, variants: list, import_path: str) -> str:
     rows = []
     for variant in variants:
         want = variant in matched
-        rows.append(f"        (Tier::{variant}, {str(want).lower()}),")
-    pattern = " | ".join(f"Tier::{v}" for v in matched)
+        rows.append(f"        ({enum_name}::{variant}, {str(want).lower()}),")
+    pattern = " | ".join(f"{enum_name}::{v}" for v in matched)
     return (
         HEADER
-        + f"//! Generated variant-match witness for `Tier::{fn_name}`: only\n"
+        + f"//! Generated variant-match witness for `{enum_name}::{fn_name}`: only\n"
         + f"//! `{pattern}` is true.\n\n"
-        + "use rheo_reason::complex::Tier;\n\n"
+        + f"use {import_path};\n\n"
         + "#[test]\n"
-        + f"fn tier_{fn_name}_matches_the_variants() {{\n"
+        + f"fn {enum_name.lower()}_{fn_name}_matches_the_variants() {{\n"
         + "    for (value, want) in [\n"
         + "\n".join(rows)
         + "\n    ] {\n"
@@ -554,8 +627,20 @@ TARGETS = [
     (
         "crates/rheo-reason/src/complex.rs",
         "is_hypothesis",
-        None,
+        "rheo_reason::complex::Tier",
         "crates/rheo-reason/tests/tier_hypothesis_witness.rs",
+    ),
+    (
+        "crates/rheo-reason/src/block.rs",
+        "is_open",
+        "rheo_reason::block::Terminator",
+        "crates/rheo-reason/tests/terminator_is_open_witness.rs",
+    ),
+    (
+        "crates/rheo-reason/src/line.rs",
+        "implicit_tail",
+        "rheo_reason::line::Language",
+        "crates/rheo-reason/tests/language_implicit_tail_witness.rs",
     ),
 ]
 
@@ -590,7 +675,7 @@ def main() -> None:
             )
         elif shape == "variant_match":
             text = emit_variant_match(
-                fn_name, "Tier", params["matched"], params["variants"]
+                fn_name, params["enum"], params["matched"], params["variants"], call
             )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
