@@ -93,6 +93,11 @@ intersection, so it sits at 2/1,404 (0.14%).
   as a loser. Falsifier: a realization that lowers passes but fails a witness is accepted,
   or the “alternative” is the same body in a different spelling. This is the slice that can
   say “a better operation”; fnv only said “the same operation, fewer copies”.
+  *Slice 0 (retrospective, no new material):* replay the two known algorithmic wins
+  (`mean_iou` per-class rescan → histogram, six sums → one pass) as features and require
+  the selector to choose the author’s realization; a failure names the missing alternative
+  or the missing cost coordinate. If replay succeeds, the selection works and only a new
+  feature (P11.3) is lacking.
 
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
 extractor and is the only slice that can choose a different operation**; P11.3 gates the
