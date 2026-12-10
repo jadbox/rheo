@@ -738,7 +738,10 @@ pub fn has_judgeable_return_predicate(doc: &str) -> bool {
         // satisfies it or the check refuses. Measured on the rustdoc gold:
         // this engages the `Returns true if any elements are NaN` family.
         let facts = doc_condition_facts(&rest);
-        !facts.methods.is_empty() || facts.compare.is_some() || facts.presence.is_some()
+        !facts.methods.is_empty()
+            || facts.compare.is_some()
+            || facts.presence.is_some()
+            || facts.membership.is_some()
     })
 }
 
@@ -1084,7 +1087,8 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             .trim()
             .trim_end_matches('.')
             .trim_start_matches("the ")
-            .trim();
+            .trim()
+            .trim_matches('"');
         (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
     });
     let words: Vec<&str> = lower.split_whitespace().collect();
@@ -1223,7 +1227,8 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
             .trim()
             .trim_start_matches('&')
             .trim_start_matches("mut ")
-            .trim();
+            .trim()
+            .trim_matches('"');
         (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
     });
     let quantifier = if expr.contains("||") || expr.contains(".any()") {
@@ -4774,6 +4779,26 @@ mod tests {
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_pronoun", "t", Some(&wrong_pack)),
             super::Verdict::Refused(_)
+        ));
+    }
+
+    /// A quoted literal membership proves from an unquoted worded doc: the
+    /// quotes are syntax on both sides and are stripped symmetrically, so
+    /// the literal's words — not its punctuation — are the identity.
+    #[test]
+    fn a_quoted_literal_membership_proves_from_a_worded_doc() {
+        let source = "pub fn is_scan_clause(text: &str) -> bool {\n    text.contains(\" and returns the index of the last \")\n}\n";
+        let doc = "Returns `true` when `text` contains \" and returns the index of the last \".";
+        assert!(
+            matches!(super::check_in_file_with_pack(doc, source, "is_scan_clause", "t", None), super::Verdict::Satisfied),
+            "{:?}",
+            super::check_in_file_with_pack(doc, source, "is_scan_clause", "t", None)
+        );
+        assert!(!super::is_echo(doc, source, "is_scan_clause"));
+        let wrong = "Returns `true` when `text` contains \" and returns the first \".";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "is_scan_clause", "t", None),
+            super::Verdict::Satisfied
         ));
     }
 

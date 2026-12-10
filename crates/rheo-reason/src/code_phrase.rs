@@ -179,6 +179,7 @@ const COUNT_CLASSES: [(&str, &str, bool); 5] = [
 /// A delimiter scan (`counts the D in S and returns the index of the last …`)
 /// is the projector's scan law, not a count class: the phrase carries a second
 /// clause, so the count table must not claim it.
+/// Returns `true` when `text` contains " and returns the index of the last ".
 fn is_scan_clause(text: &str) -> bool {
     text.contains(" and returns the index of the last ")
 }

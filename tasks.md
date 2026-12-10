@@ -289,6 +289,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   handling in both fact extractors; `is_searchable` ("not empty" vs `!is_empty()`)
   converts echo -> condition proof, and `same_source` path normalization joins its
   partition row (independent, two citations). Both polarities unit-tested.
+  *Quote-symmetric membership 2026-12-09:* membership facts strip surrounding quotes on
+  both sides; membership facts now engage the locator. `is_scan_clause` converted at
+  checker level (private fn — no partition row); rheo-reason partition unchanged
+  (independent 12, refused 7) with zero false proofs; lib 698 green.
   *Presence conversions 2026-12-09:* three echo/silent docs rewritten to worded presence
   (`is_callable`, `has_grid`, `typescript_server_available`) — all now `condition` proofs;
   plugin-lsp partition gains `typescript_server_available` as independent. The remaining
