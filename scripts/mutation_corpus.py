@@ -366,6 +366,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --lib headed_matches",
         "trap",
     ),
+    (
+        "z04",
+        "crates/rheo-reason/src/adapter.rs",
+        "pub fn skipped_dir(name: &str) -> bool {\n    name.starts_with('.') || SKIP_DIRS.contains(&name)\n}",
+        "pub fn skipped_dir(name: &str) -> bool {\n    name.starts_with('.') && SKIP_DIRS.contains(&name)\n}",
+        "cargo test -q -p rheo-reason --test skipped_dir_witness",
+        "repair",
+    ),
 
 ]
 

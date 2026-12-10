@@ -68,6 +68,7 @@ FUNCTIONS = {
     "z02": "short_name_excluded",
     "z03": "supported",
     "h04": "headed",
+    "z04": "skipped_dir",
 }
 
 
