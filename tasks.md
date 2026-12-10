@@ -501,6 +501,15 @@ trio is consolidated into `src/dates.ts`; `tsc` clean, `test:hide-ai` passes, th
 key that includes the body (the `minutes` group is a false positive); a guide locator that climbs to the repo
 root; an entry-point count for `main.ts`/`index.ts`. Test `ts_census` reads 2 TS bodies (was 0).
 
+**The quoted-duplicate cut; the Go body census (`part-122`).** `rheo-lint --ts-cut-duplicate=NAME [--write]`
+extracts top-level TS definitions, normalizes the body, and refuses unless params and body match; it writes
+`<dir>/<name>.ts` and imports. On a fresh etymology backend the `daysBetween` trio (recommend:50, daily:131,
+paper:35) is cut; `tsc` clean, `test:hide-ai` passes; the report is 512 accepted / 5 groups and the trio is
+gone. The `minutes` group is a **real** duplicate (`mail.ts:588`, `push.ts:43`), not a false positive; the
+`mcp.delete/get` group is the artifact; a differing-body fixture is refused. The cut is in the TS adapter, not
+the reasoner. The Go census reads **167 accepted, 0 operations** on glow (was 0); the 3 documented flags are
+still falsely missing (the CLI implementation reader is the next law).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

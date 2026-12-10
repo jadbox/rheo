@@ -688,11 +688,173 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
     }))
 }
 
+struct TsDuplicate {
+    start: usize,
+    end: usize,
+    line: usize,
+    params: String,
+    body: String,
+}
+
+/// Top-level definitions of `name`: an arrow const/let or a function. The body
+/// is the expression (arrow) or the `return` expression (function), so two
+/// spellings of the same helper compare equal.
+fn ts_duplicate_definitions(source: &str, name: &str) -> Vec<TsDuplicate> {
+    let escaped = regex::escape(name);
+    let mut out = Vec::new();
+    if let Ok(arrow) = regex::Regex::new(&format!(
+        r"(?m)^[ \t]*(?:export\s+)?(?:const|let)\s+{}\s*=\s*\(([^)]*)\)\s*=>\s*([^;]+);",
+        escaped
+    )) {
+        for captures in arrow.captures_iter(source) {
+            let whole = captures.get(0).expect("whole");
+            out.push(TsDuplicate {
+                start: whole.start(),
+                end: whole.end(),
+                line: source[..whole.start()].matches('\n').count() + 1,
+                params: captures[1].to_string(),
+                body: captures[2].trim().to_string(),
+            });
+        }
+    }
+    if let Ok(function) = regex::Regex::new(&format!(
+        r"(?m)^[ \t]*(?:export\s+)?function\s+{}\s*\(([^)]*)\)\s*(?::[^{{]+)?\{{",
+        escaped
+    )) {
+        for captures in function.captures_iter(source) {
+            let whole = captures.get(0).expect("whole");
+            let open = whole.end() - 1;
+            let Some(close) = matching_ts_brace(source, open) else {
+                continue;
+            };
+            let body = source[open + 1..close].trim();
+            let body = body.strip_prefix("return ").unwrap_or(body).trim();
+            let body = body.trim_end_matches(';').trim();
+            out.push(TsDuplicate {
+                start: whole.start(),
+                end: close + 1,
+                line: source[..whole.start()].matches('\n').count() + 1,
+                params: captures[1].to_string(),
+                body: body.to_string(),
+            });
+        }
+    }
+    out.sort_by_key(|definition| definition.start);
+    out
+}
+
+fn matching_ts_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (offset, ch) in text[open..].char_indices() {
+        if let Some(open_quote) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open_quote {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' | '`' => quote = Some(ch),
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Cut a quoted duplicate: the defs must have the same params and the same
+/// normalized body. The shared module is `<dir>/<name>.ts`; every member keeps
+/// its import and the receipt cites both sides.
+fn cut_ts_duplicate(root: &Path, name: &str, write: bool) -> Result<String, String> {
+    let mut files = Vec::new();
+    walk_ts(root, &mut files);
+    let mut found: Vec<(PathBuf, String, TsDuplicate)> = Vec::new();
+    for file in files {
+        let file_name = file.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        if !(file_name.ends_with(".ts") || file_name.ends_with(".tsx"))
+            || file_name.contains(".test.")
+            || file_name.contains(".spec.")
+        {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for definition in ts_duplicate_definitions(&text, name) {
+            found.push((file.clone(), text.clone(), definition));
+        }
+    }
+    if found.len() < 2 {
+        return Err(format!(
+            "no quoted duplicate `{name}`: {} definition(s)",
+            found.len()
+        ));
+    }
+    let params = found[0].2.params.clone();
+    let body = found[0].2.body.clone();
+    if found
+        .iter()
+        .any(|(_, _, definition)| definition.params != params || definition.body != body)
+    {
+        return Err(format!(
+            "`{name}` definitions differ; a quoted duplicate must have one body"
+        ));
+    }
+    let shared = found[0]
+        .0
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(format!("{name}.ts"));
+    let helper = format!("export function {name}({params}) {{\n  return {body};\n}}\n");
+    let cites: Vec<String> = found
+        .iter()
+        .map(|(file, _, definition)| format!("{}:{}", file.display(), definition.line))
+        .collect();
+    let mut receipt = format!(
+        "duplicate {name}: {} -> {}\n",
+        cites.join(", "),
+        shared.display()
+    );
+    if !write {
+        receipt.push_str(&helper);
+        return Ok(receipt);
+    }
+    std::fs::write(&shared, &helper).map_err(|error| error.to_string())?;
+    for (file, text, definition) in &found {
+        let relative = relative_from(file.parent().unwrap_or(Path::new(".")), &shared);
+        let import = format!("import {{ {name} }} from {relative:?};");
+        let mut edited = String::new();
+        edited.push_str(&text[..definition.start]);
+        edited.push_str(&text[definition.end..]);
+        let mut lines: Vec<String> = edited.lines().map(str::to_string).collect();
+        let at = lines
+            .iter()
+            .rposition(|line| line.starts_with("import ") || line.starts_with("} from "))
+            .map(|at| at + 1)
+            .unwrap_or(0);
+        lines.insert(at, import);
+        std::fs::write(file, lines.join("\n") + "\n").map_err(|error| error.to_string())?;
+    }
+    receipt.push_str(&format!("wrote {}\n", shared.display()));
+    Ok(receipt)
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -707,6 +869,7 @@ fn main() -> ExitCode {
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
+             --ts-cut-duplicate=NAME [--write] <dir>: cut a quoted duplicate to one module.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -736,6 +899,9 @@ fn main() -> ExitCode {
     let ts_prose = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--ts-prose=").map(str::to_string));
+    let cut_duplicate = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-cut-duplicate=").map(str::to_string));
     let bindings = args.iter().any(|arg| arg == "--bindings");
     let witness_spec = args
         .iter()
@@ -763,6 +929,7 @@ fn main() -> ExitCode {
             && !arg.starts_with("--shape=")
             && !arg.starts_with("--ts-witness=")
             && !arg.starts_with("--ts-prose=")
+            && !arg.starts_with("--ts-cut-duplicate=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -2118,6 +2285,17 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(name) = &cut_duplicate {
+        match cut_ts_duplicate(&root, name, write) {
+            Ok(message) => print!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }

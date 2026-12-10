@@ -255,12 +255,94 @@ pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
         let member_root = if src.is_dir() { src } else { member };
         facts.extend(rheo_rust::census::bodies(&member_root));
         facts.extend(ts_facts(&member_root));
+        facts.extend(go_facts(&member_root));
     }
     if facts.is_empty() {
         facts = rheo_rust::census::bodies(root);
         facts.extend(ts_facts(root));
+        facts.extend(go_facts(root));
     }
     facts
+}
+
+/// The Go function census: every `func` declaration is an accepted body with a
+/// named non-operation reason. The Go operation reader is the next law; the
+/// surface must at least name the bodies it cannot classify.
+fn go_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
+    let mut files = Vec::new();
+    collect_go(root, &mut files);
+    let mut out = Vec::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in text.lines() {
+            let Some(name) = go_function_name(line) else {
+                continue;
+            };
+            out.push(rheo_rust::census::BodyFact {
+                file: file.clone(),
+                name,
+                class: rheo_rust::census::Class::NonOperation("go body"),
+                key: None,
+                ret: None,
+                owner: None,
+                trait_impl: false,
+                touches_private: false,
+                cascade: None,
+                chars: 0,
+                kinds: Vec::new(),
+                core: None,
+                site: None,
+                guards: Default::default(),
+                fusion: None,
+                fusion_guards: Default::default(),
+                source_lines: 0,
+                callees: Vec::new(),
+                effects: Default::default(),
+            });
+        }
+    }
+    out
+}
+
+fn collect_go(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if rheo_code::code_reader::skipped_dir(name) || name == "testdata" {
+                continue;
+            }
+            collect_go(&path, out);
+        } else if name.ends_with(".go") && !name.ends_with("_test.go") {
+            out.push(path);
+        }
+    }
+}
+
+fn go_function_name(line: &str) -> Option<String> {
+    let rest = line.trim_start().strip_prefix("func ")?;
+    let rest = rest.trim_start();
+    let rest = if rest.starts_with('(') {
+        let close = rest.find(')')?;
+        rest[close + 1..].trim_start()
+    } else {
+        rest
+    };
+    let name = rest
+        .split(|ch: char| ch == '(' || ch == '[' || ch.is_whitespace())
+        .next()
+        .unwrap_or("");
+    if name.is_empty()
+        || !name.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+    {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// The TS adapter's function bodies as the host's fact. The operation name and

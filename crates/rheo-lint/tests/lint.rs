@@ -340,6 +340,69 @@ fn one_viper_key_bound_by_two_commands_is_repaired() {
 }
 
 #[test]
+fn a_byte_identical_ts_definition_is_cut_to_one_module() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-cut-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("src/a.ts"),
+        "const double = (n: number) => n * 2;\n\nexport const a = double(2);\n",
+    )
+    .expect("a");
+    std::fs::write(
+        dir.join("src/b.ts"),
+        "const double = (n: number) => n * 2;\n\nexport const b = double(3);\n",
+    )
+    .expect("b");
+    let (code, out, err) = run(&[
+        "--ts-cut-duplicate=double",
+        "--write",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("src/double.ts"), "{out}");
+    let shared = std::fs::read_to_string(dir.join("src/double.ts")).expect("shared");
+    assert!(
+        shared.contains("export function double(n: number)"),
+        "{shared}"
+    );
+    for name in ["a.ts", "b.ts"] {
+        let text = std::fs::read_to_string(dir.join("src").join(name)).expect("member");
+        assert!(!text.contains("const double"), "{text}");
+        assert!(
+            text.contains("import { double } from \"./double.ts\";"),
+            "{text}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_differing_ts_body_is_not_cut() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-cut-diff-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("src/a.ts"),
+        "const double = (n: number) => n * 2;\n",
+    )
+    .expect("a");
+    std::fs::write(
+        dir.join("src/b.ts"),
+        "const double = (n: number) => n * 3;\n",
+    )
+    .expect("b");
+    let (code, _, err) = run(&[
+        "--ts-cut-duplicate=double",
+        "--write",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("differ"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_prose_clause_synthesizes_a_latest_route_and_witness() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-prose-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

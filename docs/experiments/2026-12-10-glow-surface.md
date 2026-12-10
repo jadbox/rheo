@@ -1234,6 +1234,58 @@ Rust-only). The next laws:
 3. The guide locator climbs one level from a member to the repo root.
 4. The entry-point count recognises `main.ts`/`index.ts`/`app.ts`.
 
+## Twenty-seventh stage: the quoted-duplicate cut and the Go body census
+
+**A byte-identical quoted duplicate is cut to one module.** The new linter mode
+`--ts-cut-duplicate=NAME [--write] <dir>` extracts the top-level definitions
+(arrow and function spellings), normalizes the body, and refuses unless every
+member has the same params and body. On a fresh `etymology-site` backend:
+
+```
+$ rheo-lint --ts-cut-duplicate=daysBetween --write .
+duplicate daysBetween: ./src/recommend.ts:50, ./src/daily.ts:131, ./src/paper.ts:35
+  -> ./src/daysBetween.ts
+
+export function daysBetween(a: string, b: string) {
+  return Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+}
+
+npm run typecheck      clean
+npm run test:hide-ai   全部通过
+report: 512 accepted (was 514), dup groups 6 -> 5; the trio's citations are gone.
+```
+
+The body-inclusive check confirms the `minutes` group is a **real** duplicate
+(`mail.ts:588` and `push.ts:43` hold the same `minutes(hm)` helper), not the
+false positive the earlier ledger guessed. A differing-body fixture is refused
+by the new test; the `mcp.delete/get` group remains a parser artifact.
+
+The cut lives in the TS surface adapter, not the reasoner's duplicate graph:
+the graph still refuses the quote group. Moving the cut into the engine with a
+two-citation receipt is the next law.
+
+**The Go surface now reads bodies.** The project census walks `.go`, extracts
+every `func` declaration, and records a named non-operation (`go body`). On the
+fresh `glow` clone:
+
+```
+bodies: 167 accepted, 0 operations (0.00%), 0 distinct
+cli surface 3 documented · 0 implemented · 3 missing
+```
+
+The bodies gap is closed; the operation reader and the CLI implementation
+reader are not: the same three real flags (`--images`, `--image-max-rows`,
+`--help`) are still reported missing.
+
+The ledger after this stage:
+
+| class | TS etymology | Go glow |
+|---|---|---|
+| coherent | 512 bodies, 26 ops, 5 duplicate groups | 167 bodies |
+| gap | guide none, 0 entry points | 0 operations, CLI implementation reader |
+| duplicate | 5 groups; the daysBetween trio cut | none |
+| refused | reasoner quote-group cut | Go operations |
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
