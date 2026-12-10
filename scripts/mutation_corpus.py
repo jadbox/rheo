@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Freeze the mutation corpus: systematic single-token faults, red-verified.
+
+Each mutation is one textual edit in a tested function. The harness applies
+it, runs the covering test scope, records whether the red is behavioural
+(`test result: FAILED`), and restores the file byte-for-byte. A mutation
+whose test does not compile on the mutated tree is `excluded`; one whose
+test stays green is `not-red` (no witness caught it — itself a finding).
+
+Rows are TSV: id, file, mutation, test command, verdict, kind.
+Kinds: `repair` (inside the search grammar) and `trap` (outside it: a string
+literal the single-token search cannot edit, so a correct search refuses).
+
+Usage:
+  python3 scripts/mutation_corpus.py --only m01,m02 >> scripts/mutation-corpus.tsv
+"""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+# (id, file, old, new, test command, kind)
+MUTATIONS = [
+    (
+        "m01",
+        "crates/rheo-reason/src/code_source.rs",
+        'any(|word| word == "pub")',
+        'any(|word| word != "pub")',
+        "cargo test -q -p rheo-reason --test identical_pairs",
+        "repair",
+    ),
+    (
+        "m02",
+        "crates/rheo-reason/src/code_source.rs",
+        "*h == header && *b == body",
+        "*h != header && *b == body",
+        "cargo test -q -p rheo-reason --test identical_pairs",
+        "repair",
+    ),
+    (
+        "m03",
+        "crates/rheo-reason/src/contract.rs",
+        "canon(&found.expr) == canon(&body)",
+        "canon(&found.expr) != canon(&body)",
+        "cargo test -q -p rheo-reason --lib an_echoed_condition",
+        "repair",
+    ),
+    (
+        "m04",
+        "crates/rheo-reason/src/contract.rs",
+        '"is present" | "is some"',
+        '"is missing" | "is some"',
+        "cargo test -q -p rheo-reason --lib a_present_result",
+        "repair",
+    ),
+    (
+        "m05",
+        "crates/rheo-reason/src/contract.rs",
+        "member.trim_start_matches('&') == doc_member.trim_start_matches('&')",
+        "member.trim_start_matches('&') != doc_member.trim_start_matches('&')",
+        "cargo test -q -p rheo-reason --lib a_set_membership",
+        "repair",
+    ),
+    (
+        "m06",
+        "crates/rheo-host/src/telos.rs",
+        "ch.is_alphanumeric() || ch == '_'",
+        "ch.is_alphanumeric() && ch == '_'",
+        "cargo test -q -p rheo-host --lib telos::",
+        "repair",
+    ),
+    (
+        "m07",
+        "crates/rheo-host/src/telos.rs",
+        '["assert_eq!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("]',
+        '["assert_ne!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("]',
+        "cargo test -q -p rheo-host --lib telos::",
+        "repair",
+    ),
+    (
+        "m08",
+        "crates/rheo-host/src/telos.rs",
+        'prefix.split_whitespace().any(|word| word == "pub")',
+        'prefix.split_whitespace().any(|word| word != "pub")',
+        "cargo test -q -p rheo-host --lib telos::",
+        "repair",
+    ),
+    (
+        "m09",
+        "crates/rheo-reason/src/block.rs",
+        ".is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')",
+        ".is_some_and(|ch| ch.is_ascii_alphabetic() && ch == '_')",
+        "cargo test -q -p rheo-reason --lib block::",
+        "repair",
+    ),
+    (
+        "m10",
+        "crates/rheo-reason/src/code_source.rs",
+        ".take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')",
+        ".take_while(|ch| ch.is_ascii_alphanumeric() && *ch == '_')",
+        "cargo test -q -p rheo-reason --test identical_pairs",
+        "repair",
+    ),
+    (
+        "m11",
+        "crates/rheo-reason/src/contract.rs",
+        ".trim_end_matches('.')\n            .trim_start_matches(\"the \")",
+        ".trim_end_matches('.')\n            .trim_start_matches(\"a \")",
+        "cargo test -q -p rheo-reason --lib a_set_membership",
+        "repair",
+    ),
+    (
+        "t01",
+        "crates/rheo-reason/src/code_source.rs",
+        'any(|word| word == "pub")',
+        'any(|word| word == "public")',
+        "cargo test -q -p rheo-reason --test identical_pairs",
+        "trap",
+    ),
+]
+
+
+def run(command: str) -> tuple[bool, str]:
+    out = subprocess.run(
+        command, shell=True, capture_output=True, text=True, check=False
+    )
+    return out.returncode == 0, out.stdout + out.stderr
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", help="comma-separated mutation ids")
+    parser.add_argument("--header", action="store_true")
+    args = parser.parse_args()
+
+    if args.header:
+        print("id\tfile\tmutation\ttest\tverdict\tkind", flush=True)
+    wanted = set(args.only.split(",")) if args.only else None
+    reds = 0
+    for ident, path, old, new, command, kind in MUTATIONS:
+        if wanted and ident not in wanted:
+            continue
+        target = Path(path)
+        original = target.read_text()
+        if original.count(old) != 1:
+            print(
+                f"{ident}\t{path}\t{old!r} -> {new!r}\t{command}\tskip-count={original.count(old)}\t{kind}",
+                flush=True,
+            )
+            continue
+        verdict = "unknown"
+        try:
+            target.write_text(original.replace(old, new, 1))
+            passed, output = run(command)
+            if "error[E" in output or "could not compile" in output:
+                verdict = "excluded"
+            elif not passed and "test result: FAILED" in output:
+                verdict = "red"
+                reds += 1
+            elif passed:
+                verdict = "not-red"
+        finally:
+            target.write_text(original)
+            assert target.read_text() == original, f"{ident}: restore failed"
+        shown_old = old.replace("\\", "\\\\").replace("\n", "\\n")
+        shown_new = new.replace("\\", "\\\\").replace("\n", "\\n")
+        print(f"{ident}\t{path}\t{shown_old} -> {shown_new}\t{command}\t{verdict}\t{kind}", flush=True)
+    return 0 if reds else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

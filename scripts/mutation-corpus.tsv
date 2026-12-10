@@ -1,0 +1,13 @@
+id	file	mutation	test	verdict	kind
+m01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word != "pub")	cargo test -q -p rheo-reason --test identical_pairs	red	repair
+m02	crates/rheo-reason/src/code_source.rs	*h == header && *b == body -> *h != header && *b == body	cargo test -q -p rheo-reason --test identical_pairs	red	repair
+m03	crates/rheo-reason/src/contract.rs	canon(&found.expr) == canon(&body) -> canon(&found.expr) != canon(&body)	cargo test -q -p rheo-reason --lib an_echoed_condition	red	repair
+m04	crates/rheo-reason/src/contract.rs	"is present" | "is some" -> "is missing" | "is some"	cargo test -q -p rheo-reason --lib a_present_result	red	repair
+m05	crates/rheo-reason/src/contract.rs	member.trim_start_matches('&') == doc_member.trim_start_matches('&') -> member.trim_start_matches('&') != doc_member.trim_start_matches('&')	cargo test -q -p rheo-reason --lib a_set_membership	red	repair
+m06	crates/rheo-host/src/telos.rs	ch.is_alphanumeric() || ch == '_' -> ch.is_alphanumeric() && ch == '_'	cargo test -q -p rheo-host --lib telos::	red	repair
+m07	crates/rheo-host/src/telos.rs	["assert_eq!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("] -> ["assert_ne!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("]	cargo test -q -p rheo-host --lib telos::	red	repair
+m08	crates/rheo-host/src/telos.rs	prefix.split_whitespace().any(|word| word == "pub") -> prefix.split_whitespace().any(|word| word != "pub")	cargo test -q -p rheo-host --lib telos::	red	repair
+m09	crates/rheo-reason/src/block.rs	.is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_') -> .is_some_and(|ch| ch.is_ascii_alphabetic() && ch == '_')	cargo test -q -p rheo-reason --lib block::	red	repair
+m10	crates/rheo-reason/src/code_source.rs	.take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_') -> .take_while(|ch| ch.is_ascii_alphanumeric() && *ch == '_')	cargo test -q -p rheo-reason --test identical_pairs	red	repair
+m11	crates/rheo-reason/src/contract.rs	.trim_end_matches('.')\n            .trim_start_matches("the ") -> .trim_end_matches('.')\n            .trim_start_matches("a ")	cargo test -q -p rheo-reason --lib a_set_membership	red	repair
+t01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word == "public")	cargo test -q -p rheo-reason --test identical_pairs	red	trap

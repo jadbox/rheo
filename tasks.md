@@ -208,8 +208,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   *Corpus sample 2026-12-09 (`--max 6` of 120 commits):* **1 repaired (`6b31b9fc`) · 5
   excluded** — the rest add a new API, so their tests cannot compile on the parent. **The
   bottleneck is the corpus, not the harness:** this history adds features with tests, not
-  fixes with tests. Freeze N with **mutation injection** (systematic, independent of the
-  engine) or a repo with real fix+test commits; dzog3d yields 5 candidates.
+  fixes with tests.
+  *Mutation corpus frozen 2026-12-09:* `scripts/mutation_corpus.py` + `scripts/mutation-corpus.tsv`
+  — **11 repair faults + 1 trap (string literal), all red-verified** against their covering
+  scopes, each file restored byte-for-byte. One candidate mutation was honestly `not-red`
+  (a `split_params` depth flip unseen by single-parameter fixtures) and replaced.
 - [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
   run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
   the test, never the engine's derived contract. Falsifier: a green test that was already
@@ -223,10 +226,13 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   pair is emitted); the whole binary catches it. The repair oracle must be the whole
   covering scope, and the corpus must be scored with a differential reference, not one
   test.
-- [ ] **P12.3 The score.** On the held-out N: repair rate at **0 regressions**, false-repair
-  rate (mutant-killed), refusal correctness on the traps (oracle, frozen, planned deletion,
-  no test). Baseline: `cargo fix` and the tests alone. Falsifier: a demo scored on authored
-  fixtures, or a claim without the traps.
+- [ ] **P12.3 The score.** On the frozen mutation corpus (11 repair + 1 string-literal trap):
+  repair rate at **0 regressions**, false-repair rate (mutant-killed, whole covering scope +
+  differential reference), refusal correctness on the traps (oracle, frozen, planned deletion,
+  no test, outside-grammar). Baseline: `cargo fix` and the tests alone. Falsifier: a demo
+  scored on authored fixtures, or a claim without the traps. The t01 trap is expected to expose
+  a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
+  reference must catch.
 
 ## Next, in order (2026-12-09)
 
