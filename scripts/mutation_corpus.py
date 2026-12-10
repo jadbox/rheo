@@ -489,6 +489,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w35",
+        "crates/rheo-reason/src/spec.rs",
+        "    !text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))",
+        "    !text.is_empty() && text.split(',').all(|part| plain_ident(part))",
+        "cargo test -q -p rheo-reason --test binder_pattern_witness",
+        "trap",
+    ),
+
 ]
 
 

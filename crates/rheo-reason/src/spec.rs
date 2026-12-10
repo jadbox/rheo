@@ -10266,7 +10266,7 @@ fn collection_slot(text: &str) -> String {
 /// Whether a text is a binder: one name or a comma-separated pattern of
 /// names (`x`, `old, new`). A pattern is a surface, not an identifier; the
 /// emitter spells it (Python `old, new`, a tuple elsewhere).
-/// Returns `true` when `!text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))`.
+/// Returns `true` when `text` is not empty; every comma-separated part of `text` is a plain ident.
 pub fn is_binder_pattern(text: &str) -> bool {
     let text = text.trim();
     !text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))

@@ -83,6 +83,7 @@ FUNCTIONS = {
     "w32": "is_term_comparison",
     "w33": "has_grid",
     "w34": "install",
+    "w35": "is_binder_pattern",
 }
 
 

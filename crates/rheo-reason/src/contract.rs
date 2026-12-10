@@ -4999,6 +4999,20 @@ fn atom_words(atom: &str) -> Option<String> {
             None => (false, atom),
         },
     };
+    // `X.split(',').all(|p| f(p.trim()))`: every comma-separated part of `X`
+    // is a f-word.
+    if let Some((receiver, sep, predicate)) = split_all_shape(core) {
+        let word = separator_word(sep)?;
+        let phrase = format!(
+            "every {word}-separated part of `{receiver}` is a {}",
+            predicate_words(&predicate)
+        );
+        return Some(if negated {
+            format!("it is not the case that {phrase}")
+        } else {
+            phrase
+        });
+    }
     // `X.is_empty()` / `X.is_some()`
     for (method, positive, negative) in [
         ("is_empty()", "is empty", "is not empty"),
@@ -5073,6 +5087,31 @@ fn atom_canonical(text: &str) -> Option<String> {
         Some(core) => (true, core.trim().to_string()),
         None => (false, text.to_string()),
     };
+    // "every comma-separated part of `X` is a plain identifier"
+    if let Some(rest) = core.strip_prefix("every ") {
+        let (head, after) = rest.split_once(" part of `")?;
+        let word = head.trim().strip_suffix("-separated")?;
+        let sep = match word {
+            "comma" => ',',
+            "semicolon" => ';',
+            "space" => ' ',
+            "pipe" => '|',
+            "slash" => '/',
+            _ => return None,
+        };
+        let (receiver, after) = after.split_once('`')?;
+        let predicate = after
+            .trim()
+            .strip_prefix("is a ")?
+            .trim()
+            .trim_end_matches('.');
+        if receiver.trim().is_empty() || predicate.is_empty() {
+            return None;
+        }
+        let predicate = predicate.replace(' ', "_");
+        let atom = split_all_atom(receiver.trim(), sep, &predicate);
+        return Some(if negated { format!("!({atom})") } else { atom });
+    }
     for (phrase, method, positive) in [
         (" is not empty", "is_empty()", true),
         (" is empty", "is_empty()", false),
@@ -5249,11 +5288,90 @@ fn map_get_equality(atom: &str) -> Option<String> {
 }
 
 /// Normalize a presence atom so `is_some` and `!is_none` are one distinction.
+/// `X.split(SEP).all(|p| FN(p.trim()))` as `(receiver, separator char, FN)`,
+/// or `None`: every part of a split must satisfy one named predicate. The
+/// binder may be any identifier; `.trim()` on the argument is the only
+/// allowed call on it, so a compound body refuses.
+fn split_all_shape(atom: &str) -> Option<(String, char, String)> {
+    let (receiver, rest) = atom.split_once(".split(")?;
+    let rest = rest.trim();
+    let (sep_text, rest) = rest.split_once(')')?;
+    // `.all(|p| f(p.trim()))` — the trailing `)` closes `.all(`, so it is
+    // dropped before the closure body is parsed (the call's own parens then
+    // balance).
+    let rest = rest.trim().strip_prefix(".all(")?;
+    let rest = rest.trim().strip_suffix(')')?;
+    let inner = rest.strip_prefix('|')?;
+    let (params, cond) = inner.split_once('|')?;
+    let binder = params.trim().trim_start_matches('&').trim();
+    if binder.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let cond = cond.trim();
+    let (call, arg) = cond.split_once('(')?;
+    let arg = arg.strip_suffix(')')?.trim();
+    let fn_name = call.trim();
+    if fn_name.is_empty()
+        || !fn_name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    // The argument is the binder, optionally `.trim()`ed: nothing else.
+    let expected = |text: &str| text.trim() == binder || text.trim() == format!("{binder}.trim()");
+    if !expected(arg) {
+        return None;
+    }
+    // The separator is one character literal or a one-character string.
+    let sep = sep_text.trim();
+    let sep = sep.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''));
+    let sep = sep.or_else(|| sep_text.trim().strip_prefix('"').and_then(|r| r.strip_suffix('"')));
+    let sep = sep?;
+    let mut chars = sep.chars();
+    let first = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    Some((receiver.trim().to_string(), first, fn_name.to_string()))
+}
+
+/// The separator's word: `,` is "comma", `;` "semicolon", a space "space".
+fn separator_word(sep: char) -> Option<&'static str> {
+    match sep {
+        ',' => Some("comma"),
+        ';' => Some("semicolon"),
+        ' ' => Some("space"),
+        '|' => Some("pipe"),
+        '/' => Some("slash"),
+        _ => None,
+    }
+}
+
+/// `plain_identifier` as the doc's words: underscores become spaces.
+fn predicate_words(name: &str) -> String {
+    name.replace('_', " ")
+}
+
+/// The split-all atom's canonical spelling, de-duplicated across binders.
+fn split_all_atom(receiver: &str, sep: char, predicate: &str) -> String {
+    format!("{receiver}.split('{sep}').all(|p| {predicate}(p.trim()))")
+}
+
 fn normalize_atom(atom: &str) -> String {
     let atom = atom.trim();
     // `MAP.get(&k)` and `MAP.get(k)` are one key identity.
     let derefed = atom.replace(".get(&", ".get(");
     let atom = derefed.as_str();
+    // Every part of a split satisfies one predicate: one identity, whatever
+    // binder the body chose.
+    if let Some((receiver, sep, predicate)) = split_all_shape(atom) {
+        return split_all_atom(&receiver, sep, &predicate);
+    }
     // `COLL.iter().any(|v| v == &x)` is the membership spelling for a
     // collection whose element comparison the body spells out: one
     // distinction with `COLL.contains(x)`, so the conjunction compares
@@ -7264,7 +7382,6 @@ mod tests {
         }
         for (i, cl) in rest.split(';').enumerate() {
         }
-        eprintln!("VERDICT {:?}", super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None));
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None),
             super::Verdict::Satisfied
@@ -7333,6 +7450,41 @@ mod tests {
             super::check_in_file_with_pack(half, source, "skipped_dir", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// Every part of a split must satisfy one predicate: `text.split(',').all(|p|
+    /// plain_ident(p.trim()))` proves the worded "every comma-separated part";
+    /// a wrong separator, a wrong predicate, or a missing conjunct refuses.
+    #[test]
+    fn an_all_over_a_split_proves_every_part() {
+        let source = "pub fn is_binder_pattern(text: &str) -> bool {\n    !text.is_empty()\n        && text.split(',').all(|part| plain_ident(part.trim()))\n}\n";
+        let doc = "Returns `true` when `text` is not empty; every comma-separated part of `text` is a plain ident.";
+        let bt = super::body_return_predicate(source, "is_binder_pattern").unwrap().0;
+        eprintln!("ATOM2 {:?}", super::atom_canonical("every comma-separated part of `text` is a plain ident"));
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_binder_pattern", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_binder_pattern"));
+        let wrong_separator = "Returns `true` when `text` is not empty; every semicolon-separated part of `text` is a plain ident.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_separator, source, "is_binder_pattern", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let wrong_predicate = "Returns `true` when `text` is not empty; every comma-separated part of `text` is a number.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong_predicate, source, "is_binder_pattern", "t", None),
+            super::Verdict::Satisfied
+        ));
+        // The words round-trip through the writer's own spelling.
+        assert_eq!(
+            super::atom_canonical("every comma-separated part of `text` is a plain ident"),
+            Some("text.split(',').all(|p| plain_ident(p.trim()))".to_string())
+        );
+        assert_eq!(
+            super::atom_words("text.split(',').all(|part| plain_ident(part.trim()))"),
+            Some("every comma-separated part of `text` is a plain ident".to_string())
+        );
     }
 
     #[test]
