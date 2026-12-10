@@ -74,14 +74,26 @@ last rows are the P11.6 witnesses, so every new test is auditable, and one of th
 The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolute path
 spellings; the join fix publishes one node per operation.
 
-**Gate 81 (2026-12-10, `RHEO_REQUIRE_INPUTS=1 cargo test --workspace --no-fail-fast`):** 158
+**Gate 81 (2026-12-10, `RHEO_REQUIRE_INPUTS=1 cargo test --workspace --no-fail-fast`):** 495
 targets green, **2 failed targets, both named and outside the engine path**: `plugin-lsp --test live`
 (`live_typescript_symbols_and_rename`: no usable `tsserver.js`, TypeScript 7 ships none;
 `live_rust_analyzer_suite`: "duplicate must refuse" — the live RA returned an edit the guard did
 not refuse) and `rheo-cli --test cli` (`agent_repairs_compiler_errors`: the shared tree's
 uncommitted `rheo-cli` WIP proposes `let total = 0; total += a; total`, an uncompilable repair).
 Scoped `rheo-reason` 746, `rheo-read` 248, `rheo-host` 139, `rheo-rust` 151 green; the contract
-and value laws are not implicated by any failure.
+and value laws are not implicated by any failure. The nested `lookup_apply --lib` mutant failure
+is the expected seeded mutant the outer test passes, not a failed target.
+
+**Document receipt (2026-12-10, `rheo-read --compact --text docs/whitepaper.md`):** the derived
+cut loop runs on a real document and **refuses it**. 2,158 sentences; `sentence-conclusion`
+entailments **2** (one reciprocal pair `c_1906 <-> c_1907`, from the schema example
+`A is B, B is C, therefore A is C`), **removed 0** — cutting either side would lose the other's
+premise. The other 7 mid-sentence `therefore` sites carry no in-sentence premise clause (the
+premise is the previous sentence), and 1 site is code. The 37 cuts the render applies are
+duplicate/layout spans, and the invariance is sound: claims **1,470 -> 1,470**, events
+**82 -> 82**, numbers **124 -> 124**, 0 diff. So the whitepaper is not shortened by derivation;
+the derived-cut core exists only on the authored `claim-combined.md` (41.9%, UDR 0). This is the
+published floor, with each site's cause.
 
 **The silent class is a fragment boundary, measured** (`rheo-read` contract report over
 `./crates`: 113 proofs, 9 refusals, 0 findings, **1,209 disengaged doc blocks**):

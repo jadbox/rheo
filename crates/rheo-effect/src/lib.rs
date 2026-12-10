@@ -1148,6 +1148,57 @@ fn render_json(json: &Json) -> String {
 mod tests {
     use super::*;
 
+    /// The state class is read from the table, never a kind name. A break
+    /// (a `Value` comparison, or a count over the wrong table) fails here;
+    /// `rheo-build` calls this as a method, so the test completes the
+    /// caller/test evidence the ledger needs.
+    #[test]
+    fn is_state_reads_the_class_not_the_kind_name() {
+        let catalog = PageCatalog::new(
+            vec![
+                EffectDefinition {
+                    kind: "chance",
+                    class: RenderClass::Value,
+                    basis: Basis::Declared,
+                    env: Env::empty(),
+                    cues: &["roll"],
+                    args: &[],
+                    rows: &[Row {
+                        target: "rust",
+                        template: "roll()",
+                        helpers: "",
+                    }],
+                    state_rows: &[],
+                    parse: |_cue, _text| Ok(Args::default()),
+                },
+                EffectDefinition {
+                    kind: "flag",
+                    class: RenderClass::State,
+                    basis: Basis::Declared,
+                    env: Env::empty(),
+                    cues: &["flag"],
+                    args: &[],
+                    rows: &[],
+                    state_rows: &[StateRow {
+                        target: "rust",
+                        imports: &[],
+                        statics: "",
+                        on_submit: "",
+                        on_render: "",
+                        fragment: "",
+                        helpers: "",
+                    }],
+                    parse: |_cue, _text| Ok(Args::default()),
+                },
+            ],
+            vec![],
+        )
+        .expect("a value row and a state row");
+        assert!(catalog.is_state("flag"));
+        assert!(!catalog.is_state("chance"));
+        assert!(!catalog.is_state("missing"));
+    }
+
     #[test]
     fn a_plan_lists_steps_deferred_and_tiers() {
         let envelope = Envelope::plan(
