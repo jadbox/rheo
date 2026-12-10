@@ -255,7 +255,11 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   (`suboptimal`), a `violated` guard (`contradicted`), and two **live** clifford safety rows
   (`wrappers.rs:128 -> :139`, `:372 -> :378`; that crate's partition: contradicted 4/269).
   Zero false repairs is corpus-scoped, not general.
-  *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
+  *Production feature fold 2026-12-09 (authorized worktree):* dzog3d `run_bot` provenance
+  counts extracted to `provenance_totals` with naming test, law emission spliced (2 passes
+  → 1); `cargo test -p dzog-play --lib` **100 passed**, doubled-counter mutant dead; worktree
+  left uncommitted at `/mnt/storage/opencode/tmp/dzog3d-fold`, receipt in
+  `../dzog3d/rheo-report.md`. *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
   extracted with naming test `count_kinds_counts_callers_and_tests`, then the
   `two_pass_counts` law's one-loop emission spliced in (`rewritten=1`); `rheo-host` lib
   **132 green**. Bounded claim: a pass fusion on a tested production helper, not a
