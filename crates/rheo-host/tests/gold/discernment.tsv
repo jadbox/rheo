@@ -3,4 +3,5 @@
 canonical	canonical_fn	a.rs	proved	guard	1	1	let x = canonical_fn(y);	-	canonical
 suboptimal	suboptimal_fn	a.rs	proved	guard	1	1	assert!(suboptimal_fn(y));	histogram	suboptimal
 oracle	slow_reference	a.rs	none	none	0	1	assert_eq!(fast(&x), slow_reference(&x));	-	oracle-refused
+oracle	mean_iou_reference	../dzog3d/crates/rheo-metrics/src/lib.rs	none	none	0	1	assert_eq!(mean_iou(&a, &b, classes), mean_iou_reference(&a, &b, classes));	-	oracle-refused
 unfounded	mystery	a.rs	none	none	0	0	-	-	unfounded

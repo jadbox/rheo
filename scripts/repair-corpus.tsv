@@ -1,0 +1,7 @@
+commit	crate	test_bin	test_fn	verdict	note
+dbc2b475	rheo-host	discernment	the_discernment_corpus_is_labelled_at_precision_one	excluded	repair: excluded (the test does not compile on the parent)
+458c175b	rheo-reason	feature_replay	the_histogram_is_generated_from_the_contract_for_a_body_the_line_law_refuses	excluded	repair: excluded (the test does not compile on the parent)
+ae1ca984	rheo-reason	feature_replay	the_engine_chooses_the_histogram_over_the_per_class_rescan	excluded	repair: excluded (the test does not compile on the parent)
+8fd58422	rheo-host	update_apply	a_public_duplicate_is_not_cut	excluded	repair: excluded (the test does not compile on the parent)
+6b31b9fc	rheo-reason	identical_pairs	a_public_name_is_api_and_is_not_renamed	repaired	
+db14a83c	rheo-reason	identical_pairs	a_same_file_free_function_copy_is_a_pair	excluded	repair: excluded (the test does not compile on the parent)

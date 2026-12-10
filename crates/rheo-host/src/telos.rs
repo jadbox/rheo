@@ -80,7 +80,10 @@ pub fn differential_reference(
     op: &OperationNode,
     graph: &OperationGraph,
 ) -> Option<DifferentialReference> {
-    if !op.callers.is_empty() || op.tests.is_empty() || op.name.is_empty() {
+    // A public function is API, never a reference; a test-only public function
+    // is unused API, not an oracle (the measured 38 false positives were all
+    // public). The reference is a private helper.
+    if op.public || !op.callers.is_empty() || op.tests.is_empty() || op.name.is_empty() {
         return None;
     }
     let name = bare(&op.name);
@@ -96,7 +99,7 @@ pub fn differential_reference(
             let other_name = bare(&other.name);
             other.name != op.name
                 && other_name.len() >= 3
-                && !other.callers.is_empty()
+                && (other.public || !other.callers.is_empty())
                 && calls(&test.detail, other_name)
         })?;
         compared = Some((bare(&twin.name).to_string(), test.cite.clone()));
@@ -344,6 +347,27 @@ mod tests {
         assert!(calls("let p = plan(x);", "plan"));
         assert!(!calls("let p = edit_plan(x);", "plan"));
         assert!(calls("p.plan(x)", "plan"));
+    }
+
+    /// A public function is API, even when only tests call it. This is the
+    /// measured 38-row false positive: `edit_plan` is not a reference for
+    /// `plan` merely because its test compares them.
+    #[test]
+    fn a_public_function_is_not_a_reference() {
+        let mut edit_plan = node("edit_plan", "a.rs");
+        edit_plan.public = true;
+        edit_plan.tests = vec![cite(
+            "test",
+            "a.rs:90",
+            "assert_eq!(edit_plan(x), plan(x));",
+        )];
+        let mut plan = node("plan", "a.rs");
+        plan.public = true;
+        let graph = OperationGraph {
+            operations: vec![edit_plan.clone(), plan],
+        };
+        assert!(differential_reference(&edit_plan, &graph).is_none());
+        assert_eq!(role(&edit_plan, &graph), Role::Production);
     }
 
     #[test]

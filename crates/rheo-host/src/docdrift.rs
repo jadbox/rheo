@@ -145,6 +145,10 @@ pub struct OperationNode {
     pub id: String,
     pub file: String,
     pub name: String,
+    /// The declaration is externally `pub`. The locator reads public functions,
+    /// so a graph node is API; the optimizer's file scan sees private helpers,
+    /// where the differential reference lives.
+    pub public: bool,
     pub doc_cites: Vec<String>,
     pub causes: BTreeMap<&'static str, usize>,
     pub callers: Vec<ImpactCitation>,
@@ -918,6 +922,7 @@ pub fn operation_graph(
             id: id.clone(),
             file: file.display().to_string(),
             name: name.clone(),
+            public: true,
             ..Default::default()
         });
         if !node.doc_cites.contains(&doc.cite) {
@@ -935,6 +940,7 @@ pub fn operation_graph(
             id,
             file: located.path.display().to_string(),
             name: located.name.clone(),
+            public: true,
             ..Default::default()
         });
         if !node.doc_cites.contains(&located.doc_cite) {

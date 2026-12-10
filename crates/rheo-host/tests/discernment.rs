@@ -44,6 +44,8 @@ fn row(fields: &[&str]) -> (OperationNode, Option<String>, String) {
         .map(|index| cite("test", &format!("{}.rs:{}", kind, 40 + index), fields[7]))
         .collect();
     node.edges_exact = callers > 0 && tests > 0;
+    // The reference is a private helper; every other row is API.
+    node.public = fields[0] != "oracle";
     let chosen = (fields[8] != "-").then(|| fields[8].to_string());
     (
         node,
@@ -68,13 +70,17 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         rows.push((fields[1].to_string(), chosen, want));
     }
     // The production implementation the oracle's test compares against.
-    let mut twin = OperationNode {
-        name: "fast".to_string(),
-        file: "b.rs".to_string(),
-        ..Default::default()
-    };
-    twin.callers = vec![cite("call", "main.rs:3", "fast(x)")];
-    nodes.push(twin);
+    // The public implementations the references are compared with. The real
+    // `mean_iou` has no in-tree production caller either; visibility is the
+    // discriminator, not a caller.
+    for name in ["fast", "mean_iou"] {
+        nodes.push(OperationNode {
+            name: name.to_string(),
+            file: "b.rs".to_string(),
+            public: true,
+            ..Default::default()
+        });
+    }
     let graph = OperationGraph { operations: nodes };
 
     let mut right = 0usize;
@@ -100,6 +106,6 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         }
     }
     let precision = right as f64 / rows.len() as f64;
-    assert_eq!(rows.len(), 4, "the four kinds are the denominator");
+    assert_eq!(rows.len(), 5, "four kinds plus the real measured oracle");
     assert_eq!(precision, 1.0, "{wrong:?}");
 }
