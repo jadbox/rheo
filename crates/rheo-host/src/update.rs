@@ -3635,6 +3635,11 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
     let mut entries: Vec<Entry> = Vec::new();
     for (path, text) in &texts {
         for (printed, at) in rheo_reason::code_source::function_entries(text) {
+            // The same visibility law as `identical_pairs`: a bare `pub` name
+            // is API, and deleting or renaming it is a contract change.
+            if rheo_reason::code_source::external_public(text, at) {
+                continue;
+            }
             let Some(slice) = rheo_reason::code_source::function_slice(text, &printed) else {
                 continue;
             };

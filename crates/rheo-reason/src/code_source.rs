@@ -511,7 +511,7 @@ pub fn identical_pairs(source: &str) -> Vec<IdenticalPair> {
 /// Whether the function at `at` is declared externally `pub` (the public API).
 /// `pub(crate)`, `pub(super)`, and `pub(in …)` are crate-internal and may be
 /// renamed by a duplicate cut; a bare `pub` may not.
-fn external_public(source: &str, at: usize) -> bool {
+pub fn external_public(source: &str, at: usize) -> bool {
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let prefix = source[line_start..at].trim();
     prefix.split_whitespace().any(|word| word == "pub")

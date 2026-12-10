@@ -343,3 +343,19 @@ fn optimize_ts_builds_a_sole_object_field() {
     assert!(after.contains("return { n: count(xs) };"), "{after}");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A bare `pub` name is API: an identical public body is not a duplicate cut,
+/// because deleting or renaming it breaks callers and the documented surface.
+#[test]
+fn a_public_duplicate_is_not_cut() {
+    let (root, file) = case(
+        "public-dup",
+        "pub fn bundle_camera(x: i32) -> i32 { x + 1 }\n\npub fn parse_camera_public(x: i32) -> i32 { x + 1 }\n",
+    );
+    let report = rheo_host::update::dedupe_identical_file(&file).expect("scan");
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        report.is_none(),
+        "an external `pub` name is API, not a copy: {report:?}"
+    );
+}
