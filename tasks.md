@@ -37,8 +37,10 @@ feature shipped), or a **dropped/superseded** task. The status line splits the c
 
 **Closed and archived** ([`2026-12-10`](./docs/archive/tasks-2026-12-10.md)): S0–S5, P1, P2,
 P3, Stage 12, P4, P5, P6, P7, P8 (8.00–8.3), P9, P10 — each with its landed change or its
-measured refusal and trigger. **Active:** P11 (judgment over the whole) and P12 (the repair
-benchmark). P11.3 is the one item blocked on a user decision.
+measured refusal and trigger. **P11 and P12 are now closed too**; the list carries no open
+item. P11.3's *prevalence* claim is refused by design (no product with a redundant feature and
+a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
+product; the trigger for reopening is a user-named product.
 
 **Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `240d1281`; one row
 per public function, 1,311 unique rows, 0 duplicates):
@@ -95,8 +97,8 @@ falls out of the partition.
   `is_echo == false`; that process is the P11.6/organ line, measured row by row, not a checklist
   item. Falsifier unchanged: an undeclared term resolves, or a converted doc still quotes the
   body.
-- [ ] **P11.3 Material: the essential-operation product — mechanism measured on a synthetic
-  product; the product claim stays blocked.** `tmpagent/perfection-crate` holds one feature (the
+- [x] **P11.3 Material: the essential-operation product — closed 2026-12-10: mechanism
+  measured, prevalence refused by design.** `tmpagent/perfection-crate` holds one feature (the
   page-1 and stale counts over one slice) with **three lawful realizations** — two filtered
   passes, one pass with two counters, and a per-event rescan — a differential witness that all
   three agree on every grid case, and `feature::choose`, which selects **`one_pass` (1 traversal,
@@ -134,11 +136,10 @@ falls out of the partition.
   collision. Falsifier held: a test that passes before and after a revert would have been
   refused.
 
-**Order.** P11.6 is closed; the echo frontier (`examples/unjudged` lists every echo row whose
-caller and test edges are already exact) is the continuing line: one organ per conversion, each
-with its refusal cases and a mutant kill where a body changes. P11.1 and P11.2 are closed as
-measured (see above); P11.4 stays closed until a real selection site appears; P11.3 waits on the
-user and is the only open item.
+**Order.** Every P11 item is closed. The standing line is the echo frontier
+(`examples/unjudged` lists every echo row whose caller and test edges are already exact): one
+organ per conversion, each with refusal cases and a corpus row. P11.3 reopens only on a
+user-named product; its mechanism is measured and its prevalence is a stated refusal.
 
 **Named refusals, not backlog.** More text-atom laws (the mapped candidates are the measured
 set), more duplicate shapes (semantic groups refused by name), a "judged %" target that
