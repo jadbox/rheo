@@ -14,7 +14,7 @@
 //! a production caller; the measured site is a private helper, which the
 //! optimizer's file scan sees.
 
-use crate::docdrift::{OperationGraph, OperationNode};
+use crate::docdrift::{OperationGraph, OperationNode, Usage, call_usage};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -173,6 +173,152 @@ pub fn status(op: &OperationNode, graph: &OperationGraph) -> Status {
         _ if op.edges_exact && !op.callers.is_empty() && !op.tests.is_empty() => Status::Judged,
         _ => Status::Independent,
     }
+}
+
+/// The shape of the interaction a membrane actually supports. The telos of a
+/// function is not its body's text; it is the distinction the environment can
+/// observe. A discriminating return (`bool`, `Option`, `Result`, `Ordering`)
+/// that every exact caller discards is a distinction computed and never read;
+/// a fallible return that every caller unwraps is a branch advertised and
+/// collapsed. Both are morphological mismatches with two citations, not
+/// verdicts about the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Morphology {
+    /// A discriminating answer reaches a condition, a binding, or a match.
+    Observed,
+    /// A discriminating answer is discarded at every exact use.
+    Unobserved,
+    /// A fallible answer (`Option`/`Result`) is unwrapped at every exact use.
+    Collapsed,
+    /// A command (unit) or plain data: no decision is the membrane's job.
+    Data,
+    /// No exact caller in the scanned corpus: the environment is absent.
+    Absent,
+    /// The declared return could not be read.
+    Unknown,
+}
+
+impl Morphology {
+    pub fn label(self) -> &'static str {
+        match self {
+            Morphology::Observed => "observed",
+            Morphology::Unobserved => "unobserved",
+            Morphology::Collapsed => "collapsed",
+            Morphology::Data => "data",
+            Morphology::Absent => "absent",
+            Morphology::Unknown => "unknown",
+        }
+    }
+}
+
+/// The bare return head (`io::Result<()>` -> `Result`).
+fn return_head(ret: &str) -> &str {
+    let head = ret.split('<').next().unwrap_or(ret).trim();
+    head.rsplit("::").next().unwrap_or(head).trim()
+}
+
+fn discriminating(ret: &str) -> bool {
+    matches!(
+        return_head(ret),
+        "bool" | "Option" | "Result" | "Ordering" | "ControlFlow"
+    )
+}
+
+fn fallible(ret: &str) -> bool {
+    matches!(return_head(ret), "Option" | "Result")
+}
+
+/// The membrane/environment coherence for one function.
+pub fn morphology(op: &OperationNode) -> Morphology {
+    let Some(ret) = op.return_kind.as_deref() else {
+        return Morphology::Unknown;
+    };
+    if !discriminating(ret) {
+        return Morphology::Data;
+    }
+    let callers: Vec<_> = op
+        .callers
+        .iter()
+        .filter(|c| !crate::docdrift::is_import(&c.detail))
+        .collect();
+    if !op.edges_exact || callers.is_empty() {
+        return Morphology::Absent;
+    }
+    let name = op.name.rsplit('.').next().unwrap_or(&op.name);
+    let uses: Vec<Usage> = callers
+        .iter()
+        .map(|c| call_usage(&c.detail, name))
+        .chain(
+            op.tests
+                .iter()
+                .filter(|c| !crate::docdrift::is_import(&c.detail))
+                .map(|c| call_usage(&c.detail, name)),
+        )
+        .collect();
+    if fallible(ret) && uses.iter().all(|u| *u == Usage::Unwrap) {
+        return Morphology::Collapsed;
+    }
+    if uses.iter().all(|u| *u == Usage::Discard) {
+        return Morphology::Unobserved;
+    }
+    Morphology::Observed
+}
+
+/// A membrane whose shape and environment disagree, with both citations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MorphologyFinding {
+    pub membrane: String,
+    pub kind: &'static str,
+    pub ret: String,
+    pub uses: Vec<String>,
+}
+
+/// The morphology census over every named row.
+pub fn morphology_census(graph: &OperationGraph) -> BTreeMap<&'static str, usize> {
+    let mut counts = BTreeMap::new();
+    for op in &graph.operations {
+        if op.name.is_empty() {
+            continue;
+        }
+        *counts.entry(morphology(op).label()).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// Every `unobserved`/`collapsed` membrane, each exact use cited.
+pub fn morphology_findings(graph: &OperationGraph) -> Vec<MorphologyFinding> {
+    let mut out = Vec::new();
+    for op in &graph.operations {
+        if op.name.is_empty() {
+            continue;
+        }
+        let kind = morphology(op);
+        if !matches!(kind, Morphology::Unobserved | Morphology::Collapsed) {
+            continue;
+        }
+        out.push(MorphologyFinding {
+            membrane: op.id.clone(),
+            kind: kind.label(),
+            ret: op.return_kind.clone().unwrap_or_default(),
+            uses: op
+                .callers
+                .iter()
+                .chain(op.tests.iter())
+                .filter(|c| {
+                    !crate::docdrift::is_import(&c.detail)
+                        && matches!(
+                            call_usage(
+                                &c.detail,
+                                op.name.rsplit('.').next().unwrap_or(&op.name)
+                            ),
+                            Usage::Discard | Usage::Unwrap
+                        )
+                })
+                .map(|c| c.cite.clone())
+                .collect(),
+        });
+    }
+    out
 }
 
 /// The partition over every function row, with a citation per row.
@@ -891,5 +1037,110 @@ mod tests {
             &code,
         );
         assert!(mentioned.is_empty(), "{mentioned:?}");
+    }
+
+    fn membrane(name: &str, ret: &str) -> OperationNode {
+        OperationNode {
+            id: format!("src/lib.rs::{name}"),
+            file: "src/lib.rs".to_string(),
+            name: name.to_string(),
+            public: true,
+            edges_exact: true,
+            return_kind: Some(ret.to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// The measured defect class: a boolean no caller reads.
+    #[test]
+    fn a_bool_every_caller_discards_is_unobserved() {
+        let mut probe = membrane("is_empty", "bool");
+        probe.callers = vec![
+            cite("call", "src/a.rs:4", "store.is_empty();"),
+            cite("call", "src/b.rs:9", "guard.is_empty();"),
+        ];
+        assert_eq!(morphology(&probe), Morphology::Unobserved);
+        let graph = OperationGraph {
+            operations: vec![probe],
+        };
+        let findings = morphology_findings(&graph);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].membrane, "src/lib.rs::is_empty");
+        assert_eq!(findings[0].uses, vec!["src/a.rs:4", "src/b.rs:9"]);
+    }
+
+    /// A condition observes the distinction: the same bool is coherent.
+    #[test]
+    fn a_bool_used_in_a_condition_is_observed() {
+        let mut probe = membrane("is_empty", "bool");
+        probe.callers = vec![cite("call", "src/a.rs:4", "if store.is_empty() {")];
+        assert_eq!(morphology(&probe), Morphology::Observed);
+    }
+
+    /// A fallible membrane every caller unwraps advertises a branch the
+    /// environment collapses.
+    #[test]
+    fn a_fallible_return_every_caller_unwraps_is_collapsed() {
+        let mut parse = membrane("parse", "Result<usize, Error>");
+        parse.callers = vec![
+            cite("call", "src/a.rs:4", "let n = parse(s).unwrap();"),
+            cite("call", "src/b.rs:9", r#"let m = parse(t).expect("n");"#),
+        ];
+        assert_eq!(morphology(&parse), Morphology::Collapsed);
+        // One handled branch makes it coherent.
+        parse.callers.push(cite("call", "src/c.rs:2", "match parse(u) {"));
+        assert_eq!(morphology(&parse), Morphology::Observed);
+    }
+
+    /// A test assertion observes the boolean; only the production calls
+    /// discard it. The distinction is specified even if production ignores it.
+    #[test]
+    fn a_test_assertion_observes_the_value() {
+        let mut add = membrane("add_signed_spec", "bool");
+        add.callers = vec![cite("call", "src/read.rs:410", "program.add_signed_spec(spec);")];
+        add.tests = vec![cite(
+            "test",
+            "src/lib.rs:1212",
+            "assert!(program.add_signed_spec(&spec));",
+        )];
+        assert_eq!(morphology(&add), Morphology::Observed);
+        assert!(morphology_findings(&OperationGraph {
+            operations: vec![add],
+        })
+        .is_empty());
+    }
+
+    /// A value passed to an outer call is consumed, not discarded.
+    #[test]
+    fn an_outer_call_is_not_a_discard() {
+        let mut inner = membrane("inner", "bool");
+        inner.callers = vec![cite("call", "src/a.rs:4", "record(inner(x));")];
+        assert_eq!(morphology(&inner), Morphology::Observed);
+    }
+
+    /// A re-export is not a use that discards: the `enfold` false positive.
+    #[test]
+    fn a_pub_use_is_not_an_unobserved_use() {
+        let mut enfold = membrane("enfold", "Option<ArmTable>");
+        enfold.callers = vec![cite(
+            "call",
+            "src/adapter.rs:52",
+            "pub use crate::arm_table::{ArmRow, ArmTable, enfold as enfold_arms};",
+        )];
+        assert_eq!(morphology(&enfold), Morphology::Absent);
+        let graph = OperationGraph {
+            operations: vec![enfold],
+        };
+        assert!(morphology_findings(&graph).is_empty());
+    }
+
+    /// A command is not a value decision, and an absent environment is a gap.
+    #[test]
+    fn a_command_and_an_absent_environment_are_not_findings() {
+        let mut apply = membrane("apply", "()");
+        apply.callers = vec![cite("call", "src/a.rs:4", "apply(x);")];
+        assert_eq!(morphology(&apply), Morphology::Data);
+        let no_caller = membrane("unused", "bool");
+        assert_eq!(morphology(&no_caller), Morphology::Absent);
     }
 }

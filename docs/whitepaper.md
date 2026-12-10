@@ -4942,6 +4942,18 @@ realization passes the witnesses; name it), `oracle-refused` (the fold would
 delete the witness; cite the definition and the test), and `unfounded` (no telos
 is stated; `Unknown`, never "bad"). A refusal is a judgment, not a failure.
 
+**A membrane is judged by the distinction its environment can observe.** The declared
+return is the membrane's shape; the exact calls are the environment. A discriminating answer
+(`bool`, `Option`, `Result`, `Ordering`) that reaches a condition, a binding, a match, or a test
+assertion is `observed`; one that every call discards is `unobserved`; a fallible answer every
+call unwraps is `collapsed`; a command or plain data is `data`; no exact caller is `absent` — a
+gap, not a defect. A `use`/`pub use` is a name reference, not a use; a value passed to an outer
+call or bound to a name is consumed. `unobserved` and `collapsed` are two-citation findings that
+say the membrane and the environment disagree, never that the body is wrong. An answer the
+environment cannot act on is not a decision. Falsifier: a membrane whose answer is read is
+`unobserved`, one whose every use is a bare statement is `observed`, a re-export counts as a
+call, or a test assertion fails to observe.
+
 The **partition** is the universal metric: every function row carries a status
 and a citation — `judged`, `independent`, `echo`, `contradicted`,
 `oracle-refused`, `refused`, `silent` — and `judged` is one class, not the

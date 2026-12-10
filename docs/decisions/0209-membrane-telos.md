@@ -43,8 +43,17 @@ universal, a role is a veto.
 - **Membrane census**: per public item, the declared return kind, error mode,
   effects, visibility, entry role (already partly in `BodyFacts`/`FnFacts`).
 - **Environment census**: exact usage classes (condition/value/discard/unwrap),
-  covering tests, authored surface rows. Measured: 1,614 uses, 4 predicate
-  candidates, 11 reviews, 8 proved-but-unjudged.
+  covering tests, authored surface rows. Corrected measure (`part-94`): **376**
+  exact uses (condition 233, value 121, discard 2, unwrap 0, other 20); the
+  earlier 1,614/390 were lexical callers or imports counted as uses.
+- **Morphology census** (landed): `telos::morphology` joins the declared return
+  kind to the exact uses and classifies each membrane `observed` /
+  `unobserved` / `collapsed` / `data` / `absent` / `unknown`. A re-export is not
+  a use; a test assertion is an observation; a value passed to an outer call or
+  bound is consumed. Measured: **observed 109 · unobserved 0 · collapsed 0 ·
+  data 1,039 · absent 856** over 2,004 rows. The law's first two findings were
+  its own false positives (`enfold` from a `pub use`, `add_signed_spec` from a
+  test-asserted bool), fixed with regression tests.
 - **Coherence**: a membrane is coherent when the declared shape, the body's
   shape, and the environment's use agree. A disagreement is a `ReviewItem`, not
   an edit.

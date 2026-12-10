@@ -216,6 +216,23 @@ into **2 restatements + 5 caller-less**. The exact usage census stays **390**, a
 `72 / 7 / 37 / 0 / 11 / 1,871 / 1,998`. The next coverage step requires authored contracts or a
 product, not another test.
 
+**The membrane law: a distinction no environment reads is not a decision (`part-94`).**
+`telos::morphology` reads the declared return of every public function (the syntax, not a doc)
+and the exact uses (production callers and test callers, imports excluded, the call's end read
+so `outer(inner())` and a binding are not discards). Classes over 2,004 rows: **observed 109 ·
+unobserved 0 · collapsed 0 · data 1,039 · absent 856 · unknown 0**. The first two findings were
+the law's own defects, found and fixed before publication: `enfold` was `unobserved` from its
+`pub use ... enfold as enfold_arms` line (a re-export is a name reference, not a use), and
+`add_signed_spec` from two production calls whose bool a test asserts (a test assertion is an
+observation). The corrected exact-usage census is **376** (condition 233, value 121, discard 2,
+unwrap 0, other 20), superseding 390: fourteen references were imports or outer-call/binding
+misreads. Ledger: `judged 72 · independent 7 · echo 37 · contradicted 0 · refused 11 · silent
+1,877 · 2,004 rows`; the four new public engine functions are silent rows by the denominator law.
+**0 findings is the measured result**, not an empty run: no membrane in this tree computes a
+distinction its environment does not read. The law's teeth are its six tests (a discarded bool,
+a condition, a collapsed `Result`, a command, an absent environment, a re-export, a test
+assertion, an outer call).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

@@ -3481,7 +3481,7 @@ fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool 
 /// The declared return type of `name`, whitespace-collapsed, or `()` when the
 /// signature has no arrow. The parameter list is matched, so an arrow inside a
 /// closure type (`impl Fn() -> bool`) is not the function's return.
-fn declared_return_type(source: &str, name: &str) -> Option<String> {
+pub fn declared_return_type(source: &str, name: &str) -> Option<String> {
     let (signature, _) = fn_signature_and_body(source, name)?;
     let open = signature.find('(')?;
     let mut depth = 0i32;

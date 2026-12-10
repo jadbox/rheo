@@ -802,6 +802,34 @@ fn report(dir: &Path) -> Result<(), String> {
                 .collect::<Vec<_>>()
                 .join(" · ");
             println!("  partition {counts} · {} rows", partition.total);
+            // The membrane/environment coherence: what distinction the
+            // returned value offers, and whether any exact caller observes it.
+            let morphology = rheo_host::telos::morphology_census(&graph);
+            println!(
+                "  morphology observed {} · unobserved {} · collapsed {} · data {} · absent {} · unknown {}",
+                morphology.get("observed").copied().unwrap_or(0),
+                morphology.get("unobserved").copied().unwrap_or(0),
+                morphology.get("collapsed").copied().unwrap_or(0),
+                morphology.get("data").copied().unwrap_or(0),
+                morphology.get("absent").copied().unwrap_or(0),
+                morphology.get("unknown").copied().unwrap_or(0),
+            );
+            let morphology_findings = rheo_host::telos::morphology_findings(&graph);
+            if !morphology_findings.is_empty() {
+                println!(
+                    "  morphology mismatch {} · a distinction computed and not read, or a branch collapsed",
+                    morphology_findings.len()
+                );
+                for finding in morphology_findings.iter().take(8) {
+                    println!(
+                        "    mismatch {} · {} · returns `{}` · uses {}",
+                        finding.membrane,
+                        finding.kind,
+                        finding.ret,
+                        finding.uses.join(", ")
+                    );
+                }
+            }
             // The first intention witness: how exact call sites consume a
             // returned value. The denominator is the exact caller count.
             let usage = rheo_host::docdrift::usage_census(&graph);

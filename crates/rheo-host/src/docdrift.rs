@@ -171,6 +171,9 @@ pub struct OperationNode {
     /// server's reference index (exact). False is the lexical scan: the two
     /// sources are labelled, never merged in one count.
     pub edges_exact: bool,
+    /// The declared return type, whitespace-collapsed (`bool`, `Result<(), E>`).
+    /// The membrane's shape: what distinction the environment may observe.
+    pub return_kind: Option<String>,
     /// The configuration the host does not build (`cfg(target_arch = …)`),
     /// read from the module path. `None` is a function the host compiles.
     pub configuration: Option<String>,
@@ -1116,6 +1119,9 @@ pub fn operation_graph(
             let index = crate_call_index
                 .entry(root)
                 .or_insert_with(|| call_index(files));
+            node.return_kind = files
+                .get(&file)
+                .and_then(|text| rheo_reason::contract::declared_return_type(text, &node.name));
             let impact = removal_impact_indexed(files, bindings, index, &file, &node.name)
                 .unwrap_or_default();
             for cite in impact {
@@ -3033,6 +3039,15 @@ pub enum Usage {
     Other,
 }
 
+/// A `use`/`pub use` reference names the function; it does not call it and
+/// cannot consume a returned value. A re-export is a membrane fact, not an
+/// environment use (measured: `enfold` was reported `unobserved` from its
+/// `pub use ... enfold as enfold_arms` line).
+pub fn is_import(detail: &str) -> bool {
+    let line = detail.trim_start();
+    line.starts_with("use ") || line.starts_with("pub use ")
+}
+
 /// Classify one exact-reference detail line. A line that both binds and ends
 /// with `;` is a value; an unwrap is reported before any binding.
 pub fn usage_of(line: &str) -> Usage {
@@ -3067,6 +3082,88 @@ pub fn usage_of(line: &str) -> Usage {
     Usage::Other
 }
 
+/// The index of the `)` that closes the call to `name`, respecting string and
+/// char literals. A call whose close is followed by `;` is a statement; a call
+/// inside an outer call or a binding hands its value on.
+fn call_close(line: &str, name: &str) -> Option<usize> {
+    let needle = format!("{name}(");
+    let mut from = 0;
+    while let Some(at) = line[from..].find(&needle) {
+        let at = from + at;
+        let before = line[..at].chars().next_back();
+        if before.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
+            from = at + 1;
+            continue;
+        }
+        let open = at + needle.len() - 1;
+        let mut depth = 0i32;
+        let mut quote: Option<char> = None;
+        let mut escaped = false;
+        for (offset, ch) in line[open..].char_indices() {
+            let at = open + offset;
+            if let Some(open_quote) = quote {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == open_quote {
+                    quote = None;
+                }
+                continue;
+            }
+            match ch {
+                '"' | '\'' => quote = Some(ch),
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(at);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return None;
+    }
+    None
+}
+
+/// How the call to `name` consumes the returned value. `usage_of` reads the
+/// line; this reads the call's end, so `outer(inner())` is not a discard and a
+/// binding is not a statement. A test assertion is an observation.
+pub fn call_usage(line: &str, name: &str) -> Usage {
+    let trimmed = line.trim();
+    if trimmed.contains(".unwrap(") || trimmed.contains(".expect(") {
+        return Usage::Unwrap;
+    }
+    let condition = trimmed.starts_with("if ")
+        || trimmed.starts_with("while ")
+        || trimmed.starts_with('!')
+        || trimmed.contains("&&")
+        || trimmed.contains("||")
+        || trimmed.contains("matches!")
+        || trimmed.contains("assert!")
+        || trimmed.contains("assert_eq!")
+        || trimmed.contains("assert_ne!")
+        || trimmed.contains(" == ")
+        || trimmed.contains(" != ")
+        || trimmed.contains(" <= ")
+        || trimmed.contains(" >= ")
+        || trimmed.contains(".is_some_and")
+        || trimmed.contains(".then(");
+    if condition {
+        return Usage::Condition;
+    }
+    if trimmed.contains(" = ") || trimmed.starts_with("return ") || trimmed.contains("=>") {
+        return Usage::Value;
+    }
+    match call_close(trimmed, name) {
+        Some(close) if trimmed[close + 1..].trim_start().starts_with(';') => Usage::Discard,
+        Some(_) => Usage::Value,
+        None => usage_of(trimmed),
+    }
+}
+
 /// The usage census over a graph's exact callers: how each call site consumes
 /// the returned value. This is the first witness of a function's intention,
 /// and the denominator is the exact caller count.
@@ -3078,8 +3175,12 @@ pub fn usage_census(graph: &OperationGraph) -> BTreeMap<&'static str, usize> {
         if !node.edges_exact {
             continue;
         }
+        let name = node.name.rsplit('.').next().unwrap_or(&node.name);
         for caller in &node.callers {
-            let key = match usage_of(&caller.detail) {
+            if is_import(&caller.detail) {
+                continue;
+            }
+            let key = match call_usage(&caller.detail, name) {
                 Usage::Condition => "condition",
                 Usage::Value => "value",
                 Usage::Discard => "discard",
@@ -3107,8 +3208,12 @@ pub fn usage_review(graph: &OperationGraph) -> Vec<(String, String)> {
         if contract.law != "condition" {
             continue;
         }
+        let name = node.name.rsplit('.').next().unwrap_or(&node.name);
         for caller in &node.callers {
-            if matches!(usage_of(&caller.detail), Usage::Discard | Usage::Unwrap) {
+            if is_import(&caller.detail) {
+                continue;
+            }
+            if matches!(call_usage(&caller.detail, name), Usage::Discard | Usage::Unwrap) {
                 out.push((node.id.clone(), caller.cite.clone()));
             }
         }
