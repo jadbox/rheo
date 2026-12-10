@@ -16,6 +16,7 @@
 
 use crate::docdrift::{OperationGraph, OperationNode};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// A function's place in the whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -515,6 +516,100 @@ pub fn private_reference(source: &str, name: &str) -> Option<PrivateReference> {
     private_reference_in(source, name, &scan)
 }
 
+/// A guide claim contradicted by a code fact: the guide requires a
+/// dependency the code has retired. Two citations, one derivation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuideMisfit {
+    pub dependency: String,
+    pub guide_cite: String,
+    pub code_cite: String,
+    pub derivation: String,
+}
+
+fn requirement_tokens(lower_line: &str) -> Vec<String> {
+    fn is_token_char(ch: char) -> bool {
+        ch.is_alphanumeric() || ch == '-' || ch == '_'
+    }
+    fn token_before(line: &str, needle: &str) -> Option<String> {
+        let at = line.find(needle)?;
+        let before = line[..at].trim_end_matches(|ch: char| !is_token_char(ch));
+        let start = before
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| !is_token_char(*ch))
+            .map(|(index, ch)| index + ch.len_utf8())
+            .unwrap_or(0);
+        let token = &before[start..];
+        (token.len() >= 3).then(|| token.to_string())
+    }
+    fn token_after_marker(line: &str, marker: &str) -> Option<String> {
+        let at = line.find(marker)? + marker.len();
+        let rest = &line[at..];
+        // Skip the remainder of the marker word (`requirements` -> `ments`)
+        // and any punctuation, then take the next token.
+        let rest = rest.trim_start_matches(|ch: char| ch.is_alphanumeric());
+        let rest = rest.trim_start_matches(|ch: char| !is_token_char(ch));
+        let end = rest.find(|ch: char| !is_token_char(ch)).unwrap_or(rest.len());
+        let token = &rest[..end];
+        (token.len() >= 3).then(|| token.to_string())
+    }
+    let mut tokens = Vec::new();
+    if let Some(dep) = token_before(lower_line, "on path") {
+        tokens.push(dep);
+    }
+    for marker in ["requires", "require", "needs", "need"] {
+        if let Some(dep) = token_after_marker(lower_line, marker) {
+            if !tokens.contains(&dep) {
+                tokens.push(dep);
+            }
+            break;
+        }
+    }
+    tokens
+}
+
+/// Guide claims of an external dependency contradicted by a code retirement
+/// fact. The guide line must state a requirement (`requires`, `needs`, or
+/// `on PATH`); the code line must name the same dependency as retired
+/// (`is gone`, `was retired`, `retired:`, `no longer`, `is retired`).
+/// Anything weaker refuses: no witness, no misfit.
+pub fn retired_dependency_misfits(
+    guide_path: &std::path::Path,
+    guide_text: &str,
+    code_files: &[(PathBuf, String)],
+) -> Vec<GuideMisfit> {
+    let mut out = Vec::new();
+    for (line_index, line) in guide_text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        for dependency in requirement_tokens(&lower) {
+            for (path, text) in code_files {
+                for (code_index, code_line) in text.lines().enumerate() {
+                    let code_lower = code_line.to_lowercase();
+                    let names_it = code_lower
+                        .split(|ch: char| !(ch.is_alphanumeric() || ch == '-' || ch == '_'))
+                        .any(|token| token == dependency);
+                    let retires_it = ["is gone", "was retired", "retired:", "no longer", "is retired"]
+                        .iter()
+                        .any(|marker| code_lower.contains(marker));
+                    if names_it && retires_it {
+                        out.push(GuideMisfit {
+                            dependency: dependency.clone(),
+                            guide_cite: format!("{}:{}", guide_path.display(), line_index + 1),
+                            code_cite: format!("{}:{}", path.display(), code_index + 1),
+                            derivation: format!(
+                                "guide requires `{dependency}`; code retires it"
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| (&a.guide_cite, &a.code_cite).cmp(&(&b.guide_cite, &b.code_cite)));
+    out.dedup();
+    out
+}
+
 /// Every private differential reference in one file, in source order.
 pub fn private_references(source: &str) -> Vec<(String, PrivateReference)> {
     let scan = reference_scan(source);
@@ -750,5 +845,51 @@ mod tests {
         assert_eq!(precision, 1.0, "{labelled:?}");
         assert_eq!(partition(&graph).total, 5);
         assert_eq!(partition(&graph).count(Status::OracleRefused), 1);
+    }
+
+    /// The seeded live case: the guide requires a dependency the code has
+    /// retired. Both citations are named; the derivation states both sides.
+    #[test]
+    fn a_retired_dependency_is_a_guide_misfit() {
+        let guide = "Requirements: `ffmpeg` + `colmap` on PATH (SfM).";
+        let code = [(
+            std::path::PathBuf::from("src/bin/dzog_gen.rs"),
+            "let mut solver = String::from(\"native\");\n\
+             let msg = \"--solver was retired: the native front-end is the only builder (COLMAP is gone)\";"
+                .to_string(),
+        )];
+        let misfits = retired_dependency_misfits(
+            std::path::Path::new("README.md"),
+            guide,
+            &code,
+        );
+        assert_eq!(misfits.len(), 1, "{misfits:?}");
+        assert_eq!(misfits[0].dependency, "colmap");
+        assert_eq!(misfits[0].guide_cite, "README.md:1");
+        assert_eq!(misfits[0].code_cite, "src/bin/dzog_gen.rs:2");
+    }
+
+    /// Precision negatives: a requirement the code still satisfies, a mere
+    /// mention, and a retirement of some other token are not misfits.
+    #[test]
+    fn satisfied_and_mentioned_dependencies_are_not_misfits() {
+        let code = [(
+            std::path::PathBuf::from("src/bin/dzog_gen.rs"),
+            "let ffmpeg = find(\"ffmpeg\");\n\
+             let msg = \"the old builder was retired\";"
+                .to_string(),
+        )];
+        let satisfied = retired_dependency_misfits(
+            std::path::Path::new("README.md"),
+            "Requirements: `ffmpeg` on PATH.",
+            &code,
+        );
+        assert!(satisfied.is_empty(), "{satisfied:?}");
+        let mentioned = retired_dependency_misfits(
+            std::path::Path::new("README.md"),
+            "We used to rely on colmap for SfM poses.",
+            &code,
+        );
+        assert!(mentioned.is_empty(), "{mentioned:?}");
     }
 }
