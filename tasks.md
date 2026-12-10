@@ -43,6 +43,25 @@ S0–S5, P2 (8.1–8.6), Milestone 9 (9.0–9.6), Phase 10 (10.0–10.5), Phase 
 Two independent bottlenecks, neither a missing reader law. The judged metric is their
 intersection, so it sits at 2/1,404 (0.14%).
 
+**The 1,404 partition (2026-12-09).** Every function already has a status; the metric
+should publish the partition, not a ratio:
+
+```
+judged                    2   a proof in context (contract + caller + test)
+independent, partial     13   proved non-echo, missing a caller or a test
+echo                    104   proved by restating the body
+refused                  10   a contract the engine will not read
+silent                1,275   no checkable contract
+                      ─────
+total                 1,404
+```
+
+"Judge all 1,404" therefore means **no silent omission and no unnamed refusal** — a
+status and a citation for every row — not a doc proof on every row. The axes are
+**coverage** (all rows classified) and **discernment** (the status is right on a
+labelled corpus). The next levers move rows out of `silent` (engagement) and `echo`
+(independence); the ratio falls out of the partition, it is not the target.
+
 - [ ] **P11.1 Whole visibility — first, because every judgment needs the whole.** The graph
   queries exact callers only for decided contracts (`exact callers 103 operations`) and the
   test mask covers 624 edges of 1,404 fn. Batch or index the caller and test edges so every
@@ -123,10 +142,23 @@ intersection, so it sits at 2/1,404 (0.14%).
   accumulation in the contract reader. **Remaining:** the fused-sum alternative is still
   shape-matched; the generator returns a body and the caller splices it (mechanical).
 
+- [ ] **P11.5 The telos ledger — role, optimum, discernment.** The **telos** is the
+  contract stated by the witnesses (tests), the callers and the doc; the **role** is the
+  function's place in the whole (`oracle`, `entry`, `seam`, `planned_deletion`, `frozen`,
+  `production`). The **optimum** is the minimum realization the telos admits and the role
+  permits. Discernment corpus, four labelled kinds: *canonical* (keep), *suboptimal* (fold,
+  with a witness), *oracle-refused* (the fold deletes the witness: `mean_iou_reference`),
+  *unfounded* (no telos: `Unknown`). Gate: the engine labels all four with two citations
+  each at precision 1.00, and on the real tree every row carries role + optimum.
+  Falsifier: the oracle is folded, a suboptimal is called canonical, or a silent row is
+  called judged. Design (Bohm, active information): the telos is the form that directs the
+  body's energy; the body does not define its own form.
+
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
-extractor and is the only slice that can choose a different operation**; P11.3 gates the
-“folded at the right places” claim and cannot be manufactured from inside this tree.
-Nothing in P11.1/P11.2/P11.4 is blocked on a decision; P11.3 is.
+extractor and is the only slice that can choose a different operation**; **P11.5 is the
+discernment gate over the whole**; P11.3 gates the “folded at the right places” claim and
+cannot be manufactured from inside this tree. Nothing in P11.1/P11.2/P11.4/P11.5 is blocked
+on a decision; P11.3 is.
 
 **Named refusals, not backlog.** More text-atom laws (the 12 mapped candidates are the
 measured set), more duplicate shapes (four landed, semantic groups refused), a “judged %”
