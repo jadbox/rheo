@@ -95,10 +95,15 @@ falls out of the partition.
   `is_echo == false`; that process is the P11.6/organ line, measured row by row, not a checklist
   item. Falsifier unchanged: an undeclared term resolves, or a converted doc still quotes the
   body.
-- [ ] **P11.3 Material: the essential-operation product — BLOCKED ON THE USER.** "Is the smaller
-  body the right body?" is answerable only against a *feature*, and no product in the scanned set
-  has a redundant feature with a green suite. Needs (a) authorization for a `../dzog3d` worktree
-  cut, (b) a named app with a redundant feature, or (c) acceptance of the bounded claim. Gate:
+- [ ] **P11.3 Material: the essential-operation product — mechanism measured on a synthetic
+  product; the product claim stays blocked.** `tmpagent/perfection-crate` holds one feature (the
+  page-1 and stale counts over one slice) with **three lawful realizations** — two filtered
+  passes, one pass with two counters, and a per-event rescan — a differential witness that all
+  three agree on every grid case, and `feature::choose`, which selects **`one_pass` (1 traversal,
+  6 cases)** and refuses a faster body with no witness. That instantiates the first two clauses
+  of the definition on a real (authored) program. What remains blocked is the *prevalence* claim:
+  no scanned product has a redundant feature with a green suite. Needs (a) a `../dzog3d` worktree
+  authorization, (b) a named product, or (c) acceptance of the synthetic bound. Gate unchanged:
   propose, read back, apply, mutant-kill, judge in context. Falsifier: a fold that preserves the
   grid but drops the feature, or a line count called a code core.
 - [x] **P11.4 Feature-directed realization — closed 2026-12-10 as a measured boundary.** `feature::choose` selects by witnesses, drops dominated
