@@ -474,6 +474,44 @@ contract-repair copy of `regex-automata` is incomplete for a full build. This
 is a corpus/baseline blocker, not a tool refusal. The covering surface test
 receipt remains green.
 
+## Eleventh stage: the real Rust contract receipt
+
+The complete `regex-automata` 0.4.18 source from the `rust-lang/regex` git tag
+(the registry package omits its integration-test data) carries three genuine
+doc/body defects:
+
+```
+contract-finding: nfa.rs:505 vs :545 (errors)
+contract-finding: look.rs:899 vs :907 (panics)
+contract-finding: look.rs:911 vs :919 (panics)
+```
+
+`start_pattern` returns `Option<StateID>` but its `# Errors` section claims it
+"returns an error"; `is_start`/`is_end` never index the haystack, so their
+`# Panics` sections are false.
+
+`--rust-contracts --repair` removes the three sections, re-scanning after each
+cut so a line shift cannot stale a citation:
+
+```
+repaired nfa.rs:505: removed false # Errors
+repaired look.rs:899: removed false # Panics
+repaired look.rs:906: removed false # Panics
+3 false contract section(s) removed; 0 finding(s) remain
+```
+
+The full crate suite is green before and after:
+
+```
+running 204 tests   ok
+running 60 tests    ok
+running 460 tests   ok (458 passed, 2 ignored)
+perfect: rust contracts clean; cargo test green   (exit 0)
+```
+
+The `--perfect` library branch detects `src/lib.rs` (no `src/main.rs`), repairs
+the contracts, and gates on the crate's own full `cargo test`.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

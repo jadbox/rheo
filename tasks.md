@@ -344,6 +344,15 @@ green (15 witnesses, 16 tests). **The real Rust crate with a green full suite is
 resolve the current `rheo-algebra` path; the `regex-automata` contract-repair copy is incomplete for
 a full build. The covering surface test remains green.
 
+**The real Rust contract receipt (`part-106`).** The complete `regex-automata` 0.4.18 source from
+the `rust-lang/regex` git tag (the registry package omits integration-test data) carries **3 genuine**
+doc/body defects: a false `# Errors` on `start_pattern` (returns `Option`, not `Result`) and false
+`# Panics` on `is_start`/`is_end`. `--rust-contracts --repair` removes the three sections, re-scanning
+after each cut so line shifts cannot stale a citation: **3 removed, 0 findings remain**. The crate's
+own full `cargo test` is green before and after: 204 + 60 + 460 tests (458 passed, 2 ignored);
+`--perfect` exits 0. The `--perfect` library branch detects `src/lib.rs`, repairs contracts, and gates
+on the full suite. Tests: `rheo-lint` 17, `rheo-code` surface 10.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

@@ -120,6 +120,7 @@ fn main() -> ExitCode {
     let routes = args.iter().any(|arg| arg == "--routes");
     let rust_cli = args.iter().any(|arg| arg == "--rust-cli");
     let ts_routes = args.iter().any(|arg| arg == "--ts-routes");
+    let rust_contracts = args.iter().any(|arg| arg == "--rust-contracts");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -133,6 +134,7 @@ fn main() -> ExitCode {
             && arg != "--routes"
             && arg != "--rust-cli"
             && arg != "--ts-routes"
+            && arg != "--rust-contracts"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -140,6 +142,110 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     };
+    if rust_contracts {
+        if repair {
+            let mut repaired = 0usize;
+            loop {
+                let current = rheo_read::contracts::report(&root);
+                let Some(finding) = current
+                    .findings
+                    .iter()
+                    .find(|finding| matches!(finding.law.as_str(), "panics" | "errors"))
+                else {
+                    break;
+                };
+                let Some((path, line)) = finding.doc.rsplit_once(':') else {
+                    break;
+                };
+                let Ok(number) = line.parse::<usize>() else {
+                    break;
+                };
+                let path = if Path::new(path).is_file() {
+                    PathBuf::from(path)
+                } else {
+                    root.join(path)
+                };
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    break;
+                };
+                let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                let start = number.saturating_sub(1).min(lines.len().saturating_sub(1));
+                let heading_text = if finding.law == "panics" {
+                    "# Panics"
+                } else {
+                    "# Errors"
+                };
+                let mut heading = None;
+                for i in start..lines.len().min(start + 12) {
+                    let trimmed = lines[i].trim_start();
+                    if trimmed.starts_with("///") && trimmed.contains(heading_text) {
+                        heading = Some(i);
+                        break;
+                    }
+                    if i > start && !trimmed.starts_with("///") {
+                        break;
+                    }
+                }
+                let Some(heading) = heading else {
+                    break;
+                };
+                let mut remove_start = heading;
+                if heading > 0
+                    && lines[heading - 1]
+                        .trim_start()
+                        .trim_start_matches("///")
+                        .trim()
+                        .is_empty()
+                {
+                    remove_start = heading - 1;
+                }
+                let mut remove_end = heading + 1;
+                while remove_end < lines.len() && lines[remove_end].trim_start().starts_with("///")
+                {
+                    remove_end += 1;
+                }
+                lines.drain(remove_start..remove_end);
+                let mut out = lines.join("\n");
+                if text.ends_with('\n') {
+                    out.push('\n');
+                }
+                if std::fs::write(&path, out).is_err() {
+                    break;
+                }
+                repaired += 1;
+                eprintln!("repaired {}: removed false {heading_text}", finding.doc);
+            }
+            let after = rheo_read::contracts::report(&root);
+            eprintln!(
+                "{repaired} false contract section(s) removed; {} finding(s) remain",
+                after.findings.len()
+            );
+            return if after.findings.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            };
+        }
+        let report = rheo_read::contracts::report(&root);
+        for finding in &report.findings {
+            println!(
+                "contract-finding: {} vs {} ({})",
+                finding.doc, finding.body, finding.law
+            );
+        }
+        for proof in &report.proofs {
+            println!("contract-proof: {} ({})", proof.name, proof.law);
+        }
+        for refusal in &report.refusals {
+            println!("contract-refusal: {} ({})", refusal.doc, refusal.reason);
+        }
+        return if report.findings.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+
     if rust_cli {
         let path = if root.is_dir() {
             root.join("main.rs")
@@ -260,6 +366,43 @@ fn main() -> ExitCode {
                 }
                 Err(error) => {
                     eprintln!("perfect: cannot run npm test: {error}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        if root.join("Cargo.toml").is_file()
+            && root.join("src/lib.rs").is_file()
+            && !root.join("src/main.rs").is_file()
+        {
+            let Ok(executable) = std::env::current_exe() else {
+                eprintln!("refused: cannot resolve the current executable");
+                return ExitCode::from(1);
+            };
+            eprintln!("perfect: --rust-contracts --repair");
+            let status = std::process::Command::new(&executable)
+                .args(["--rust-contracts", "--repair"])
+                .arg(root.join("src"))
+                .status();
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("perfect: rust contract repair refused");
+                return ExitCode::from(2);
+            }
+            eprintln!("perfect: cargo test");
+            let tests = std::process::Command::new("cargo")
+                .args(["test", "--quiet"])
+                .current_dir(&root)
+                .status();
+            match tests {
+                Ok(status) if status.success() => {
+                    eprintln!("perfect: rust contracts clean; cargo test green");
+                    return ExitCode::SUCCESS;
+                }
+                Ok(status) => {
+                    eprintln!("perfect: cargo test red ({status}); refusing");
+                    return ExitCode::from(2);
+                }
+                Err(error) => {
+                    eprintln!("perfect: cannot run cargo test: {error}");
                     return ExitCode::from(2);
                 }
             }

@@ -235,3 +235,30 @@ fn a_clock_is_frozen_and_a_filesystem_effect_is_refused() {
     assert!(!witness.contains("test('GET /db'"), "{witness}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_false_errors_section_is_a_contract_finding_and_is_removed() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-contract-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("temp dir");
+    std::fs::copy(
+        "tests/fixtures/rust-contracts/src/lib.rs",
+        dir.join("src/lib.rs"),
+    )
+    .expect("fixture");
+    let (code, out, _) = run(&["--rust-contracts", &dir.join("src").display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("contract-finding"), "{out}");
+    assert!(out.contains("errors"), "{out}");
+    let (code, _, err) = run(&[
+        "--rust-contracts",
+        "--repair",
+        &dir.join("src").display().to_string(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let repaired = std::fs::read_to_string(dir.join("src/lib.rs")).expect("repaired");
+    assert!(!repaired.contains("# Errors"), "{repaired}");
+    let (code, out, _) = run(&["--rust-contracts", &dir.join("src").display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
