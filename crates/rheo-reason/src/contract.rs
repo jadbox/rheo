@@ -2264,6 +2264,92 @@ fn membership_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
             .is_some_and(|rhs| collapse_space(&spans[1]) == collapse_space(&rhs))
 }
 
+/// `RECV.contains(LIT) || RECV.contains(LIT) || …` (one method, one
+/// receiver) as `(receiver, method phrase, literals)`, or `None`.
+fn literal_disjunction_shape(body: &str) -> Option<(String, &'static str, Vec<String>)> {
+    fn split_disjuncts(condition: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut depth = 0i32;
+        let mut start = 0usize;
+        let bytes = condition.as_bytes();
+        let mut at = 0usize;
+        while at + 1 < bytes.len() {
+            match bytes[at] {
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                b'|' if depth == 0 && bytes[at + 1] == b'|' => {
+                    out.push(condition[start..at].trim().to_string());
+                    start = at + 2;
+                    at += 1;
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        out.push(condition[start..].trim().to_string());
+        out.retain(|atom| !atom.is_empty());
+        out
+    }
+    let parts = split_disjuncts(body.trim());
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut receiver: Option<String> = None;
+    let mut phrase: Option<&'static str> = None;
+    let mut literals = Vec::new();
+    for part in &parts {
+        let mut matched = false;
+        for (method, word) in [
+            ("contains", "contains"),
+            ("starts_with", "starts with"),
+            ("ends_with", "ends with"),
+        ] {
+            let needle = format!(".{method}(");
+            if let Some((recv, arg)) = part.split_once(&needle) {
+                let arg = arg.strip_suffix(')')?.trim();
+                if receiver.is_none() {
+                    receiver = Some(recv.trim().to_string());
+                    phrase = Some(word);
+                }
+                if receiver.as_deref() != Some(recv.trim()) || phrase != Some(word) {
+                    return None;
+                }
+                literals.push(arg.to_string());
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return None;
+        }
+    }
+    Some((receiver?, phrase?, literals))
+}
+
+/// The literal-disjunction doc: "`RECV` contains `LIT1` or `LIT2`" — the
+/// receiver may be stated by its let RHS; every literal is an exact span,
+/// in order.
+fn literal_disjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
+    let Some((recv, phrase, literals)) = literal_disjunction_shape(body) else {
+        return false;
+    };
+    if !rest.contains(phrase) || !rest.contains(" or ") {
+        return false;
+    }
+    let spans = fenced_spans(rest);
+    if spans.len() != literals.len() + 1 {
+        return false;
+    }
+    let recv_ok = collapse_space(&spans[0]) == collapse_space(&recv)
+        || let_rhs_in(source, name, &recv)
+            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs));
+    recv_ok
+        && spans[1..]
+            .iter()
+            .zip(literals.iter())
+            .all(|(span, lit)| collapse_space(span) == collapse_space(lit))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -2337,6 +2423,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && cue_conjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A literal-disjunction doc ("`RECV` contains `LIT` or `LIT`") is the
+    // `RECV.contains(LIT) || …` body. Exact spans, as above.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && literal_disjunction_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -6396,6 +6490,30 @@ mod tests {
 
     /// A conjunction of two cue-list tests proves clause-by-clause; a
     /// swapped list or a missing clause refuses.
+    /// A literal disjunction on one receiver proves "`RECV` contains
+    /// `LIT` or `LIT`", receiver stated by its let RHS. A wrong literal
+    /// or a missing disjunct refuses.
+    #[test]
+    fn a_literal_disjunction_doc_proves_with_its_literals() {
+        let source = "pub fn is_connect(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    lower.contains(\"connect four\") || lower.contains(\"connect 4\")\n}\n";
+        let doc = "Returns `true` when `request.to_lowercase()` contains `\"connect four\"` or `\"connect 4\"`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "is_connect", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "is_connect"));
+        let wrong = "Returns `true` when `request.to_lowercase()` contains `\"connect four\"` or `\"connect 5\"`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(wrong, source, "is_connect", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let partial = "Returns `true` when `request.to_lowercase()` contains `\"connect four\"`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(partial, source, "is_connect", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn a_cue_list_conjunction_proves_and_a_swapped_list_refuses() {
         let source = "pub fn is_generation(prompt: &str) -> bool {\n    let lower = prompt.trim().to_ascii_lowercase();\n    CUES.iter().any(|cue| lower.starts_with(cue)) && GENERATION.iter().any(|cue| lower.contains(cue))\n}\n";

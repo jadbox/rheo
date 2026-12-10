@@ -634,7 +634,7 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
 }
 
 /// Whether the request asks for a Connect Four style board.
-/// Returns `true` when `lower.contains("connect four") || lower.contains("connect 4")`.
+/// Returns `true` when `request.to_lowercase()` contains `"connect four"` or `"connect 4"`.
 pub fn is_connect(request: &str) -> bool {
     let lower = request.to_lowercase();
     lower.contains("connect four") || lower.contains("connect 4")

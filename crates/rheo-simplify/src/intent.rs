@@ -364,7 +364,7 @@ pub fn extract_chapter_cue(prompt: &str) -> Option<String> {
 }
 
 /// Return true when the prompt explicitly asks to keep page markers in the display output.
-/// Returns `true` when `lower.contains("overview with page numbers") || lower.contains("overview by page")`.
+/// Returns `true` when `prompt.to_ascii_lowercase()` contains `"overview with page numbers"` or `"overview by page"`.
 pub fn wants_page_numbers(prompt: &str) -> bool {
     let lower = prompt.to_ascii_lowercase();
     lower.contains("overview with page numbers") || lower.contains("overview by page")

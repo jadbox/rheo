@@ -300,6 +300,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   `MAP.contains_key(&normalize(x))` (member = x, set = last segment);
   `declares` converts echo -> condition proof at the locator (its partition
   row joined after the identity fix below).
+  *Literal-disjunction organ 2026-12-10:* `RECV.contains(LIT) || …` proves
+  "`RECV` contains `LIT` or `LIT`" (receiver by let RHS, literals exact).
+  Converts `is_connect`, `wants_page_numbers`. Measured: **judged 30 -> 31**,
+  **independent 59 -> 61**, contradicted 0. Deferred with reasons:
+  `valid_space` (two delegation hops), `text_mirror_fresh` (mtime atoms),
+  `is_word_char` (disjunction-completeness strengthening prerequisite).
   *Field-any + exact membership paths 2026-12-10:* balanced-paren membership
   extraction (call arguments keep their closer); targeted single-membership
   and field-any ("contains an entry whose FIELD is `ARG`") paths. Converts
