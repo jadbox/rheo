@@ -87,6 +87,19 @@ fn render_core(term: &rheo_reason::core_ir::CoreIR) -> String {
     }
 }
 
+fn module_root(path: &Path) -> PathBuf {
+    let mut dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    loop {
+        if dir.join("go.mod").is_file() {
+            return dir;
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    path.parent().unwrap_or(Path::new(".")).to_path_buf()
+}
+
 fn walk_ts(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -146,6 +159,7 @@ fn main() -> ExitCode {
     let shape = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--shape=").map(str::to_string));
+    let calls = args.iter().any(|arg| arg == "--calls");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -163,6 +177,7 @@ fn main() -> ExitCode {
             && arg != "--infer-bindings"
             && arg != "--infer-shape"
             && arg != "--declare"
+            && arg != "--calls"
             && !arg.starts_with("--shape=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
@@ -359,6 +374,31 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if calls {
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        for file in files {
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            for site in rheo_code::surface::go_call_sites(&file.display().to_string(), &text) {
+                if site.literal.is_none() {
+                    continue;
+                }
+                println!(
+                    "{}#{} lit={:?} addr={} recv={:?} cite={}",
+                    site.name,
+                    site.literal.as_ref().map(|(p, _)| *p).unwrap_or(0),
+                    site.literal.as_ref().map(|(_, l)| l.as_str()).unwrap_or(""),
+                    site.address,
+                    site.receiver,
+                    site.cite
+                );
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+
     if infer_shape {
         let mut files = Vec::new();
         walk(&root, &mut files);
@@ -371,7 +411,7 @@ fn main() -> ExitCode {
             let Ok(text) = std::fs::read_to_string(file) else {
                 continue;
             };
-            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let dir = module_root(file);
             by_dir.entry(dir).or_default().push((file.clone(), text));
         }
         let mut candidates: Vec<(
@@ -504,10 +544,9 @@ fn main() -> ExitCode {
             }
         }
         candidates.sort_by(|left, right| {
-            right
-                .0
-                .cmp(&left.0)
-                .then(left.1.cmp(&right.1))
+            left.1
+                .cmp(&right.1)
+                .then(right.0.cmp(&left.0))
                 .then(left.2.cmp(&right.2))
         });
         let chosen = if let Some(shape) = &shape {

@@ -392,6 +392,16 @@ not induced (`no induced shape`), though its lookups are defined; the task full 
 different-project genuine-outlier receipt remains open; the task parser's receiver/position handling
 is the next bug, not a corpus defect.
 
+**The pflag receiver fix; the task shape (`part-111`).** The task failure was directory grouping: a
+`fs.Lookup("taskfile")` and its `fs.StringVarP` were in different packages. The induction now groups
+by the nearest `go.mod` module and prefers the **fewest-argument** reference (a pure lookup) before
+healthy support, with the address/flag-set/default role and same receiver. On `go-task/task`:
+**`Lookup#0 -> BoolVarP#1, StringVarP#1` (2 healthy)**, the false formatting families rejected, and
+the full `go test ./...` green. This is a **precision** receipt: both task lookups are defined, so no
+genuine stale-lookup outlier exists to repair. The glow pinned law and the `Get/Set` fixture still
+pass. Open: a different real project with a genuine stale lookup and green suite, and an induced
+shape on a non-Go project.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

@@ -645,6 +645,35 @@ are defined by `pflag.BoolVarP`/`fs.StringVarP`. The task full suite is green;
 the different-project genuine-outlier receipt remains open. The task parser's
 receiver/position handling is the next bug, not a corpus defect.
 
+## Sixteenth stage: the pflag receiver fix, and the task shape
+
+The task failure was grouping: a `fs.Lookup("taskfile")` in
+`internal/complete` and its `fs.StringVarP` in `internal/flags` were separate
+directory groups. The induction now groups by the **nearest `go.mod` module**,
+and the reference sort prefers the **fewest arguments** (a pure lookup) before
+healthy support. The receiver role is still address/flag-set/default plus the
+same receiver.
+
+On the different real project `go-task/task`:
+
+```
+inferred shape: reference Lookup#0 -> definitions BoolVarP#1, StringVarP#1 (2 healthy)
+go test ./...   green
+```
+
+The real `Lookup#0` family is now induced, and the false `Outf`/`WriteString`/
+`ReplaceAll` families are rejected. The shape is a **precision** receipt: task's
+`color`/`taskfile` lookups are both defined, so there is no genuine stale-lookup
+outlier to repair.
+
+The pinned `glow` law and the `Get`/`Set` fixture still pass:
+`--shape=Lookup#0` 11 healthy/0 outliers, full `go test` green.
+
+**Still open:** a different real project with a genuine stale lookup (a lookup
+whose flag was removed or renamed) and a green suite; and an induced call-site
+shape on a non-Go project. Task has no stale lookup; `goreleaser`'s `language`
+is data-defined by `fang`, not a call-site definition.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
