@@ -222,6 +222,22 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --test terminal_witness",
         "repair",
     ),
+    (
+        "b04",
+        "crates/rheo-read/src/closure.rs",
+        "PRONOUNS.contains(&token)",
+        "DETERMINERS.contains(&token)",
+        "cargo test -q -p rheo-read --test pronoun_witness",
+        "trap",
+    ),
+    (
+        "b05",
+        "crates/rheo-read/src/query/numeric.rs",
+        "Compare::Gt => count > limit",
+        "Compare::Gt => count >= limit",
+        "cargo test -q -p rheo-read --test compare_holds_witness",
+        "repair",
+    ),
 
 ]
 

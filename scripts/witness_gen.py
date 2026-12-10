@@ -110,6 +110,9 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     )
     if found:
         return "interval", {"lo_op": found.group(2), "hi_op": found.group(4)}
+    arms = re.findall(r"Compare::(\w+) => (\w+) (<=|>=|<|>|==) (\w+)", body)
+    if arms:
+        return "enum_compare", {"arms": arms}
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
         const_found = re.search(
@@ -259,6 +262,32 @@ def emit_eq_const(fn_name: str, call: str, value: str) -> str:
     )
 
 
+def emit_enum_compare(fn_name: str, call: str, arms: list) -> str:
+    grid = [(0, 0), (1, 0), (0, 1), (2, 1), (1, 2), (5, 5)]
+    rows = []
+    for variant, _lhs, op, _rhs in arms:
+        fn = OPS[op] if op in OPS else (lambda a, b: a == b)
+        for count, limit in grid:
+            want = fn(count, limit)
+            rows.append(
+                f"        (Compare::{variant}, {count}, {limit}, {str(want).lower()}),"
+            )
+    return (
+        HEADER
+        + f"//! Generated enum-compare witness for `{fn_name}`: every arm is\n"
+        + "//! stated at, above, and below equality.\n\n"
+        + "use rheo_read::query::numeric::Compare;\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_grid() {{\n"
+        + "    for (compare, count, limit, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!({call}.holds(count, limit), want, "{{compare:?}} {{count}} {{limit}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -310,6 +339,18 @@ TARGETS = [
         "rheo_read::state::is_terminal(token)",
         "crates/rheo-read/tests/terminal_witness.rs",
     ),
+    (
+        "crates/rheo-read/src/closure.rs",
+        "is_pronoun",
+        "rheo_read::closure::is_pronoun(token)",
+        "crates/rheo-read/tests/pronoun_witness.rs",
+    ),
+    (
+        "crates/rheo-read/src/query/numeric.rs",
+        "holds",
+        "compare",
+        "crates/rheo-read/tests/compare_holds_witness.rs",
+    ),
 ]
 
 
@@ -325,6 +366,8 @@ def main() -> None:
             text = emit_interval(fn_name, params["lo_op"], params["hi_op"])
         elif shape == "eq_const":
             text = emit_eq_const(fn_name, call, params["value"])
+        elif shape == "enum_compare":
+            text = emit_enum_compare(fn_name, call, params["arms"])
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above

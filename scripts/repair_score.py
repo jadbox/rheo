@@ -50,6 +50,8 @@ FUNCTIONS = {
     "b01": "is_preposition",
     "b02": "is_interrogative",
     "b03": "is_terminal",
+    "b04": "is_pronoun",
+    "b05": "holds",
 }
 
 
