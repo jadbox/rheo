@@ -42,6 +42,8 @@ FUNCTIONS = {
     "n03": "identifier",
     "n04": "signature_key",
     "n05": "identical_pairs",
+    "w01": "is_word_char",
+    "w02": "collapse_whitespace",
 }
 
 

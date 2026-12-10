@@ -16,3 +16,5 @@ n03	repaired-exact	repaired: &&->|| after 6 run(s) of 7 candidates	true
 n04	repaired-exact	repaired: !=->== after 1 run(s) of 15 candidates	true
 n05	refused	refused: NoCandidate { tried: 25 }	false
 t01	refused	refused: NoCandidate { tried: 5 }	false
+w01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
+w02	refused	refused: NoCandidate { tried: 5 }	false

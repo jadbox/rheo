@@ -158,6 +158,22 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test identical_pairs",
         "trap",
     ),
+    (
+        "w01",
+        "crates/plugin-api/src/lib.rs",
+        "pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() || ch == '_'\n}",
+        "pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() && ch == '_'\n}",
+        "cargo test -q -p plugin-api --test is_word_char_witness",
+        "repair",
+    ),
+    (
+        "w02",
+        "crates/plugin-api/src/lib.rs",
+        'text.split_whitespace().collect::<Vec<_>>().join(" ")',
+        'text.split_whitespace().collect::<Vec<_>>().join("  ")',
+        "cargo test -q -p plugin-api --test collapse_whitespace_witness",
+        "trap",
+    ),
 ]
 
 
