@@ -394,6 +394,29 @@ not a new judgment. Refusals tested: a different doc noun, a set not derived fro
 noun (`STOPWORDS`), and a name/set mismatch. The pack tests' fixture is renamed
 `mentions_pronoun` so the pack law still has a non-local witness.
 
+## The return-type law: a boolean sentence requires a boolean return
+
+Measured 2026-12-10 on `./crates`: the derived-contract pass (`02a82f62`)
+wrote **20** doc sentences of the form `Returns `true` when …` onto
+**non-boolean** returns (`Vec<Derivation>`, `Document`, `ComplexProgram`,
+`PathBuf`). The doc's expression was the body's own default (`Vec::new()`,
+`Document::default()`), so the loose comparator matched the two sides and
+counted **19** as proofs. They are not judgments: the sentence claims a
+boolean the signature cannot return.
+
+`return_guard` now reads the declared return and, when a literal boolean cue
+(`Returns `true`/`false` when/if/iff`) meets a non-`bool` return, returns a
+two-citation `return-type` **finding** — never a proof. `declared_return_type`
+matches the parameter list, so an arrow inside a closure return
+(`impl Fn() -> bool`) is not the function's return. The 20 false sentences
+were removed after the finding: report findings **20 -> 0**, proofs **132 ->
+113**, `plain_description` **+20**. The discernment gold's `read_document`
+row was one of the false labels and is corrected to the proved
+`is_interrogative` (a found mistake, not a fitted label).
+
+Falsifier: a `bool` function with a boolean sentence must still prove, and a
+non-boolean return must never prove a boolean sentence.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not

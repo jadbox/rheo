@@ -39,7 +39,6 @@ impl Document {
 
 /// Read `text` as claim effects. `is_verb` is the caller's declared verb
 /// lexicon; the engine supplies none.
-/// Returns `true` when `Document::default()`.
 pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) -> Document {
     read_document_of(label, text, "", is_verb)
 }
@@ -47,7 +46,6 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
 /// Read a document whose sentences may omit their subject because an enclosing
 /// declaration supplies it: a docstring's `Returns a tuple.` is about the
 /// function that carries it. A sentence with its own subject is unchanged.
-/// Returns `true` when `Document::default()`.
 pub fn read_document_of(
     label: &str,
     text: &str,
@@ -406,7 +404,6 @@ fn seam_line(
 /// The one Complex of a document's signed claims: each predicate scoped by
 /// its guard, so a conditional and an unconditional claim are different
 /// assertions. A spec that states no predicate claim adds nothing.
-/// Returns `true` when `rheo_reason::project_complex::ComplexProgram::new()`.
 pub fn claim_pack(document: &Document) -> rheo_reason::project_complex::ComplexProgram {
     let mut program = rheo_reason::project_complex::ComplexProgram::new();
     for spec in &document.specs {
@@ -454,7 +451,6 @@ pub struct ScopeEntry {
 /// One `ComplexProgram` over a library/session manifest. Entries with the same
 /// content key enter once; the first entry is the retained citation. A
 /// declared claim is added once, after the observed claims.
-/// Returns `true` when `rheo_reason::project_complex::ComplexProgram::new()`.
 pub fn claim_pack_scope(
     entries: &[ScopeEntry],
     is_verb: &dyn Fn(&str) -> bool,
@@ -593,7 +589,6 @@ fn starts_with_preposition(text: &str) -> bool {
 /// Factor the document's positive predicate claims into one law per defined
 /// value plus the observed subject table. The observed set is not a declared
 /// class: the law ranges only over the subjects the text attests.
-/// Returns `true` when `Vec::new()`.
 pub fn factor_document(
     document: &Document,
     is_verb: &dyn Fn(&str) -> bool,

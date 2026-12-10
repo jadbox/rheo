@@ -2798,14 +2798,12 @@ fn negate_condition(text: &str) -> String {
 /// Modus ponens over a document's projected claims: a guarded claim whose
 /// condition is asserted elsewhere derives its consequent. The premise must be
 /// a guard-free predicate claim; a second guarded claim is not an assertion.
-/// Returns `true` when `Vec::new()`.
 pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
     modus_ponens_in(specs, |_, _| true)
 }
 
 /// Modus ponens restricted to one argument block: a premise in another
 /// paragraph is another argument or worked example, not a premise of this one.
-/// Returns `true` when `Vec::new()`.
 pub fn modus_ponens_in(
     specs: &[Spec],
     same_block: impl Fn(&Span, &Span) -> bool,
@@ -2896,14 +2894,12 @@ pub fn modus_ponens_in(
 /// Modus tollens: `C -> S` and an asserted `not S` give `not C`. The dual of
 /// `modus_ponens`, and the form the D1 audit named as the natural book's
 /// strongest sound close-miss.
-/// Returns `true` when `Vec::new()`.
 pub fn modus_tollens(specs: &[Spec]) -> Vec<Derivation> {
     modus_tollens_in(specs, |_, _| true)
 }
 
 /// Modus tollens restricted to one argument block, for the same reason as
 /// `modus_ponens_in`: a premise in another paragraph is another argument.
-/// Returns `true` when `Vec::new()`.
 pub fn modus_tollens_in(
     specs: &[Spec],
     same_block: impl Fn(&Span, &Span) -> bool,
@@ -3012,7 +3008,6 @@ pub fn modus_tollens_in(
 /// `C` is the nearest preceding admitted claim. The antecedent is the nearest
 /// complete sentence (the render's own rule), not a resolved semantic
 /// referent; the page asserts the implication, and the engine follows it.
-/// Returns `true` when `Vec::new()`.
 pub fn demonstrative_implication(specs: &[Spec]) -> Vec<Derivation> {
     demonstrative_implication_in(specs, |_, _| true)
 }
@@ -3103,7 +3098,6 @@ pub fn demonstrative_implication_in(
 /// (guarded specs), not conclusions; the middle term must match exactly. The
 /// derived sentence is a rule, so it never cuts a stated claim; a stated
 /// conditional conclusion marks it `stated`.
-/// Returns `true` when `Vec::new()`.
 pub fn hypothetical_syllogism(specs: &[Spec]) -> Vec<Derivation> {
     hypothetical_syllogism_in(specs, |_, _| true)
 }
@@ -3193,7 +3187,6 @@ fn plausible_conditional(text: &str) -> bool {
 /// conditional `not B -> not A`. The receipt cites the antecedent guard and the
 /// consequent claim of the same sentence; a conditional whose antecedent or
 /// consequent is already negative is a named refusal in this slice.
-/// Returns `true` when `Vec::new()`.
 pub fn contraposition(specs: &[Spec]) -> Vec<Derivation> {
     contraposition_in(specs, |_, _| true)
 }
@@ -3260,7 +3253,6 @@ pub fn contraposition_in(
 /// A constructive dilemma: a disjunction `A or B`, a conditional `A -> C`,
 /// and a conditional `B -> D` give `C or D`. All three supports are cited; the
 /// third is `extra_spans`, so the receipt never loses a premise.
-/// Returns `true` when `Vec::new()`.
 pub fn constructive_dilemma(specs: &[Spec]) -> Vec<Derivation> {
     constructive_dilemma_in(specs, |_, _| true)
 }
@@ -3345,7 +3337,6 @@ pub fn constructive_dilemma_in(
 
 /// A destructive dilemma: `A -> B`, `C -> D`, and `not B or not D` give
 /// `not A or not C`. The three supports are cited, the third in `extra_spans`.
-/// Returns `true` when `Vec::new()`.
 pub fn destructive_dilemma(specs: &[Spec]) -> Vec<Derivation> {
     destructive_dilemma_in(specs, |_, _| true)
 }
@@ -3448,7 +3439,6 @@ pub fn destructive_dilemma_in(
 /// Absorption: a stated conditional `A -> B` gives `A -> (A and B)`. The
 /// derived conditional is a rule, not a claim; the two spans are the guard and
 /// the consequent of the premise.
-/// Returns `true` when `Vec::new()`.
 pub fn absorption(specs: &[Spec]) -> Vec<Derivation> {
     absorption_in(specs, |_, _| true)
 }
@@ -3494,7 +3484,6 @@ pub fn absorption_in(
 
 /// Exportation: `(A and B) -> C` gives `A -> (B -> C)`. The premise's guard
 /// is a two-part conjunction; the receipt cites the guard and the consequent.
-/// Returns `true` when `Vec::new()`.
 pub fn exportation(specs: &[Spec]) -> Vec<Derivation> {
     exportation_in(specs, |_, _| true)
 }
@@ -3550,7 +3539,6 @@ pub fn exportation_in(
 
 /// Material implication: `Either not A or B` gives the conditional `A -> B`.
 /// The one premise is the disjunction; the consequence is the conditional.
-/// Returns `true` when `Vec::new()`.
 pub fn material_implication(specs: &[Spec]) -> Vec<Derivation> {
     material_implication_in(specs, |_, _| true)
 }
@@ -3754,7 +3742,6 @@ fn positive_claim_key(claim: &Effect) -> Option<String> {
 /// implication, double negation, then a disjunctive syllogism. One entry per
 /// rule
 /// and conclusion, each carrying its form and both citations.
-/// Returns `true` when `modus_ponens_in(specs, &same_block)`.
 pub fn derivations(specs: &[Spec]) -> Vec<Derivation> {
     derivations_in(specs, |_, _| true)
 }

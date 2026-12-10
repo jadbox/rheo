@@ -1573,16 +1573,32 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
-        for (at, line) in lines[..tail_at].iter().enumerate().rev() {
+        // The tail is a local bound once by a simple `let`; a `mut` local, a
+        // second binding, or a later assignment means the name is not a fixed
+        // value (measured: `let total = …sum(); total += 1; total` proved the
+        // chain, ignoring the mutation).
+        let mut hits = 0usize;
+        let mut found = None;
+        for (at, line) in lines[..tail_at].iter().enumerate() {
             let line = line.trim();
-            for prefix in [format!("let {tail} = "), format!("let mut {tail} = ")] {
-                if let Some(value) = line.strip_prefix(&prefix) {
-                    let value = value.trim().trim_end_matches(';').trim();
-                    if !value.is_empty() {
-                        return Some((value.to_string(), body_line + at));
-                    }
+            if line.starts_with(&format!("let mut {tail} = ")) {
+                return None;
+            }
+            if let Some(value) = line.strip_prefix(&format!("let {tail} = ")) {
+                hits += 1;
+                let value = value.trim().trim_end_matches(';').trim();
+                if !value.is_empty() {
+                    found = Some((value.to_string(), body_line + at));
                 }
             }
+            for op in ["=", "+=", "-=", "*=", "/="] {
+                if line.starts_with(&format!("{tail} {op}")) {
+                    return None;
+                }
+            }
+        }
+        if hits == 1 {
+            return found;
         }
         return None;
     }
@@ -3436,7 +3452,68 @@ fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool 
     })
 }
 
+/// The declared return type of `name`, whitespace-collapsed, or `()` when the
+/// signature has no arrow. The parameter list is matched, so an arrow inside a
+/// closure type (`impl Fn() -> bool`) is not the function's return.
+fn declared_return_type(source: &str, name: &str) -> Option<String> {
+    let (signature, _) = fn_signature_and_body(source, name)?;
+    let open = signature.find('(')?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (at, ch) in signature.char_indices().skip_while(|(at, _)| *at < open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let after = &signature[close? + 1..];
+    let Some(arrow) = after.find("->") else {
+        return Some("()".to_string());
+    };
+    let ret = after[arrow + 2..].trim();
+    let ret = ret.split(" where ").next().unwrap_or(ret).trim();
+    Some(ret.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A literal boolean return cue: `Returns `true`/`false` when/if/iff …`.
+fn boolean_call_cue(doc: &str) -> bool {
+    let lower = doc.to_lowercase();
+    [
+        "returns `true`",
+        "returns true",
+        "returns `false`",
+        "returns false",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
+    // A boolean sentence is only a contract when the function returns a bool.
+    // A machine-written `Returns `true` when `Vec::new()`` on a `Vec<T>`
+    // function claims a boolean the signature cannot return; the loose
+    // comparator once "proved" it by matching the doc's expression to the
+    // body's. This is a two-citation finding, not a proof.
+    if boolean_call_cue(doc)
+        && let Some(ret) = declared_return_type(source, name)
+        && ret != "bool"
+    {
+        let line = definition_offset(source, name)
+            .map(|at| source[..at].matches('\n').count() + 1)
+            .unwrap_or(0);
+        return Some(Verdict::Violated {
+            law: "return-type",
+            doc_span: doc_span.to_string(),
+            source_span: format!("line {line}: fn {name} returns {ret}"),
+        });
+    }
     // A local class binding: `is_<noun>` over its plural set. The function's
     // name is the derived binding, so the doc's noun must be the function's.
     if let Some((rest, _)) = return_cue_rest(doc)
@@ -3446,11 +3523,18 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         return Some(Verdict::Satisfied);
     }
     // A value-mechanism sentence ("Returns the sum of `X`") is the value term
-    // algebra's first slice; it is judged before the boolean cue path.
+    // algebra's first slice; it is judged before the boolean cue path. It is
+    // **authoritative**: a value sentence the law cannot match is a named
+    // refusal, never a proof by the loose fact comparator (measured: a mutated
+    // `let total = …sum(); total += 1` was Satisfied by the fact fallback).
     if let Some(rest) = value_return_rest(doc)
-        && value_mechanism_doc(&rest, source, name)
+        && value_phrase_shape(&rest).is_some()
     {
-        return Some(Verdict::Satisfied);
+        return Some(if value_mechanism_doc(&rest, source, name) {
+            Verdict::Satisfied
+        } else {
+            Verdict::Refused("the value sentence does not match the body".to_string())
+        });
     }
     let found = match doc_return_predicate(doc) {
         Ok(Some(found)) => found,
@@ -8391,6 +8475,90 @@ mod tests {
         assert!(!matches!(
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
+        ));
+    }
+
+    /// A sequence tail: `let total = <chain>; total` proves the chain's value
+    /// sentence. A mutation after the binding, a second binding, and a
+    /// different tail refuse.
+    #[test]
+    fn a_let_bound_chain_is_a_value_term() {
+        let source = "pub fn balance(entries: &[Entry]) -> i64 {\n    let total = entries.iter().map(|entry| entry.cents).sum();\n    total\n}\n";
+        let doc = "Returns the sum of the cents of `entries`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "balance", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "balance"));
+        let mutated = "pub fn balance(entries: &[Entry]) -> i64 {\n    let total = entries.iter().map(|entry| entry.cents).sum();\n    total += 1;\n    total\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, mutated, "balance", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let shadowed = "pub fn balance(entries: &[Entry]) -> i64 {\n    let total = entries.iter().map(|entry| entry.cents).sum();\n    let total = total + 1;\n    total\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, shadowed, "balance", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let other = "pub fn balance(entries: &[Entry]) -> i64 {\n    let total = entries.iter().map(|entry| entry.cents).count() as i64;\n    total\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(doc, other, "balance", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
+    /// A boolean sentence on a non-boolean return is a two-citation finding:
+    /// the doc claims a boolean, the signature returns a value. A bool
+    /// function with the same sentence stays a proof.
+    #[test]
+    fn a_boolean_sentence_on_a_value_return_is_a_finding() {
+        let bool_src = "pub fn is_odd(n: u32) -> bool {\n    n % 2 == 1\n}\n";
+        assert!(matches!(
+            super::check_in_file_with_pack(
+                "Returns `true` when `n % 2 == 1`.",
+                bool_src,
+                "is_odd",
+                "t",
+                None
+            ),
+            super::Verdict::Satisfied
+        ));
+        let vec_src = "pub fn collect(xs: &[u8]) -> Vec<u8> {\n    let mut out = Vec::new();\n    out\n}\n";
+        match super::check_in_file_with_pack(
+            "Returns `true` when `Vec::new()`.",
+            vec_src,
+            "collect",
+            "t",
+            None,
+        ) {
+            super::Verdict::Violated { law, source_span, .. } => {
+                assert_eq!(law, "return-type");
+                assert!(source_span.contains("Vec<u8>"), "{source_span}");
+            }
+            other => panic!("expected a finding, got {other:?}"),
+        }
+        let result_src = "pub fn tag() -> Result<u8, ()> {\n    Ok(1)\n}\n";
+        assert!(matches!(
+            super::check_in_file_with_pack(
+                "Returns `true` when `Ok(1)`.",
+                result_src,
+                "tag",
+                "t",
+                None
+            ),
+            super::Verdict::Violated { .. }
+        ));
+        // A closure-returning signature is not a bool return.
+        let closure_src = "pub fn make() -> impl Fn() -> bool {\n    || true\n}\n";
+        assert!(matches!(
+            super::check_in_file_with_pack(
+                "Returns `true` when `true`.",
+                closure_src,
+                "make",
+                "t",
+                None
+            ),
+            super::Verdict::Violated { .. }
         ));
     }
 

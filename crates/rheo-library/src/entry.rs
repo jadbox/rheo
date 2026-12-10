@@ -96,7 +96,6 @@ pub const CONVERT_VERSION: u64 = 3;
 ///
 /// Keyed by library-relative path (`notes/book.pdf` -> `text/notes/book.pdf.v3.txt`)
 /// so a mirror can never collide with a real sibling text file.
-/// Returns `true` when `mirror_is_fresh(&text_mirror(relpath), source)`.
 pub fn text_mirror(relpath: &str) -> PathBuf {
     crate::dir::text_dir().join(format!("{relpath}.v{CONVERT_VERSION}.txt"))
 }
