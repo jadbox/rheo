@@ -521,6 +521,33 @@ collection is a call/composite (not a place), or an existing sentence
 overwritten. The write itself is a separate, user-gated mass edit; this law
 produces the sentence and its proof first.
 
+## Neon's advice, integrated and partly refuted (2026-12-10)
+
+Neon's diagnosis is accepted: over existing unconstrained doc comments the
+fragment is **at its boundary**, and a doc generated from the body and checked
+against the same body has **one independent witness** — a drift-pin, not a
+judgment of the current body. That refutes the recommendation to write the 7
+derived value sentences as *judged*; they may only be labelled `derived`
+(drift-pins) or not written. The 4 existing value contracts are human sentences
+and keep their status.
+
+Neon's proposed primitive — a three-valued interprocedural effect + anchor
+closure with a universal-absence law — is **refuted on reach** by the corpus:
+a strict function-effect reading of the negative cues (`Read-only`,
+`Does not write`, `Writes nothing`, `Never panics`, …) yields **3** docs
+(`code_simplify`, `proposal::parse`, `assess_receipt`), of which
+`code_simplify` is a policy ("read-only by default … written with `--write`")
+and `assess_receipt` names the receipt, not the function. At most **1–2** are
+soundly checkable, not the 20–30 Neon estimated. The interprocedural closure is
+not warranted; the 5 anchored positive matches (strict) point the same way.
+
+Neon's prose advice is accepted in principle: publish the expository-book floor
+(0% derived, `0193-prose-floor.md`), reject a bare `X is A, therefore X is B`
+as a cut (the author's inference is not a bridge), and target normative/argument
+prose. The engine already normalizes tense for modus tollens (rule 330); the
+measurable gap is **surface-exact `stated` conclusion matching**, not a new
+derivation rule. That is the next prose measurement, not a new cut law.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
