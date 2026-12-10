@@ -206,6 +206,16 @@ exact-only census is **390** (condition 233, value 45, discard 19, unwrap 0, oth
 witness set is smaller than the earlier record claimed, and the 390 is the honest denominator for
 the intention projection.
 
+**The two "caller without a test" rows are restatements, not test gaps (`part-93`).**
+`recognizes` ("Returns `true` when `classify(question)` is not `Request::NotMine`") and
+`has_return_cue` ("Returns `true` when `return_cue_rest(doc)` is present") each name the body's own
+call in the return sentence. A naming test would judge a tautology; the honest status is
+**restates the code**, not `judged`. No test was added. The other five unjudged-proved rows lack a
+caller (test-only predicates), so no authority-free judged row remains: `unjudged-proved 7` splits
+into **2 restatements + 5 caller-less**. The exact usage census stays **390**, and the ledger stays
+`72 / 7 / 37 / 0 / 11 / 1,871 / 1,998`. The next coverage step requires authored contracts or a
+product, not another test.
+
 **The census caught a false finding in the new law.** The first `part-86` partition reported
 **1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
 `` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase
