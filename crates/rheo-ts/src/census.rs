@@ -43,6 +43,44 @@ impl Census {
     }
 }
 
+/// One function body the TS readers accepted, with its file and name. The host
+/// maps this to its own census fact; the adapter returns only engine types.
+pub struct FunctionBody {
+    pub file: PathBuf,
+    pub name: String,
+    pub body: Body,
+}
+
+/// Every accepted TS/JS function under `root`, AST first, sentence fallback.
+pub fn function_bodies(root: &Path) -> Vec<FunctionBody> {
+    let mut out = Vec::new();
+    for path in files(root) {
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for name in crate::code_ts::function_names(&source) {
+            let Some(body) = body_for(&source, &name) else {
+                continue;
+            };
+            out.push(FunctionBody {
+                file: path.clone(),
+                name,
+                body,
+            });
+        }
+    }
+    out
+}
+
+fn body_for(source: &str, name: &str) -> Option<Body> {
+    if let Ok(body) = crate::code_ts::body_from_ast(source, name) {
+        return Some(body);
+    }
+    let sentence = crate::code_ts::explain_function(source, name).ok()?;
+    let spec = project_prose("body", &sentence).ok()?;
+    body_from_spec(&spec).ok()
+}
+
 /// Census every `.ts`/`.js` function under `root`, skipping generated trees.
 pub fn census(root: &Path) -> Census {
     census_with(root, true)

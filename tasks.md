@@ -491,6 +491,16 @@ Go and the capability does not transfer. Named next laws: (1) feed the assess re
 (2) a Go implementation reader for the CLI surface; (3) a proof-carrying code cut law; (4) a docs-claim ↔
 realization contradiction law for a service.
 
+**The TS crawl reads the held-out service (`part-121`).** The TS adapter exposes `function_bodies`; the CLI
+maps them to the same `BodyFact` with the engine's operation and lowered core. On the fresh `etymology-site`
+backend the report goes **0 -> 514 accepted, 26 operations (5.05%), 24 distinct**, and finds **6 duplicate
+groups** with two-citation findings (`daysBetween` x3, `minutes` x2, `sha256` x2, `body` x2, `primary` x3,
+plus an `mcp` artifact). Five are refused: "a quoted expression, not an operation". The real `daysBetween`
+trio is consolidated into `src/dates.ts`; `tsc` clean, `test:hide-ai` passes, the report is **512 accepted /
+5 groups**, and the trio's citations are gone. Named next laws: a quoted-expression duplicate cut; a duplicate
+key that includes the body (the `minutes` group is a false positive); a guide locator that climbs to the repo
+root; an entry-point count for `main.ts`/`index.ts`. Test `ts_census` reads 2 TS bodies (was 0).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

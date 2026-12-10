@@ -245,19 +245,61 @@ fn collect_source(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The project's own bodies: each member's source, not a scratch clone under
-/// the root. The operation census is the Rust adapter's; a non-Rust member is
-/// visible in the crawl and has no operation basis yet.
+/// the root. The Rust adapter reads `.rs`; the TS adapter reads `.ts`/`.js` and
+/// returns engine bodies, which the host maps to the same fact. One project
+/// census, two language readers.
 pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
     let mut facts = Vec::new();
     for member in members(root) {
         let src = member.join("src");
-        let root = if src.is_dir() { src } else { member };
-        facts.extend(rheo_rust::census::bodies(&root));
+        let member_root = if src.is_dir() { src } else { member };
+        facts.extend(rheo_rust::census::bodies(&member_root));
+        facts.extend(ts_facts(&member_root));
     }
     if facts.is_empty() {
         facts = rheo_rust::census::bodies(root);
+        facts.extend(ts_facts(root));
     }
     facts
+}
+
+/// The TS adapter's function bodies as the host's fact. The operation name and
+/// the canonical key are the engine's; the source measures are the later
+/// surface law, so they start at zero.
+fn ts_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
+    rheo_ts::census::function_bodies(root)
+        .into_iter()
+        .map(|function| {
+            let (class, key) = match function.body.operation() {
+                Ok(name) => (
+                    rheo_rust::census::Class::Operation(name),
+                    Some(function.body.key()),
+                ),
+                Err(reason) => (rheo_rust::census::Class::NonOperation(reason), None),
+            };
+            rheo_rust::census::BodyFact {
+                file: function.file,
+                name: function.name,
+                class,
+                key,
+                ret: None,
+                owner: None,
+                trait_impl: false,
+                touches_private: false,
+                cascade: None,
+                chars: 0,
+                kinds: Vec::new(),
+                core: Some(function.body.lower()),
+                site: None,
+                guards: Default::default(),
+                fusion: None,
+                fusion_guards: Default::default(),
+                source_lines: 0,
+                callees: Vec::new(),
+                effects: Default::default(),
+            }
+        })
+        .collect()
 }
 
 /// The guide's backticked identifiers: the laws, types, commands, and

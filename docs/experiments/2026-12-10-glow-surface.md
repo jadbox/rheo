@@ -1181,6 +1181,59 @@ report; the CLI probe is false. The capability does not transfer.
 The claim is not earned. The refusal, and these four premises, are the honest
 result.
 
+## Twenty-sixth stage: the TS crawl reads the held-out service
+
+The held-out report read 0 bodies because the project census was the Rust
+adapter's. The TS adapter now exposes its per-function bodies
+(`rheo_ts::census::function_bodies`), and the host maps each to the same
+`BodyFact` with the engine's operation and lowered core. One project census,
+two language readers.
+
+On the fresh `etymology-site` backend (was 0):
+
+```
+bodies: 514 accepted, 26 operations (5.05%), 24 distinct, 0 fusion sites
+duplicates: 6 groups, 8 redundant
+  ./src/mail.ts:primary, ./src/paper.ts:primary, ./src/recommend.ts:primary
+  ./src/daily.ts:daysBetween, ./src/paper.ts:daysBetween, ./src/recommend.ts:daysBetween
+  ./src/mail.ts:minutes, ./src/push.ts:minutes
+  ./src/mcp.ts:mcp.delete("/"), ./src/mcp.ts:mcp.get("/")
+  ./src/admin-entries.ts:body, ./src/main.ts:body
+  ./src/auth.ts:sha256, ./src/mcp.ts:sha256
+```
+
+These are **two-citation findings**. Five are refused:
+
+```
+refused: duplicate ... daysBetween ...: a quoted expression, not an operation
+```
+
+The refusal is the missing law: the duplicate cutter needs an operation body;
+a byte-identical quoted expression is refused. The trio is a real duplicate,
+so it was cut by hand into `src/dates.ts`; the project gates stayed green:
+
+```
+npm run typecheck      clean
+npm run test:hide-ai   全部通过
+bodies: 512 accepted   (was 514: three copies -> one helper)
+duplicates: 5 groups, 6 redundant   (the daysBetween citations are gone)
+```
+
+The `minutes` group is a **false positive**: `mail.ts` has a local const
+`minutes` (a number) and `push.ts` a function `minutes(hm)`. The duplicate key
+must be the body, not the name.
+
+Remaining surface gaps: `guide: none` (the README is at the repo root, not the
+backend) and `0 entry points` (`main.ts` is not counted; the counter is
+Rust-only). The next laws:
+
+1. A quoted-expression duplicate cut: byte-identical bodies consolidate to one
+   helper with a two-citation receipt and a green suite.
+2. The duplicate key must include the body text; a same-name local is not a
+   duplicate.
+3. The guide locator climbs one level from a member to the repo root.
+4. The entry-point count recognises `main.ts`/`index.ts`/`app.ts`.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
