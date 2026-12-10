@@ -6,10 +6,13 @@
 //! already minimal for that telos, whether a cheaper one is admitted, or
 //! whether the fold is forbidden because it would delete the witness.
 //!
-//! The first role law is `differential_reference`: a test-only function whose
-//! test call is compared with a production implementation. `mean_iou_reference`
-//! is the measured witness — the same operation as the optimized `mean_iou`,
-//! and the wrong place to fold.
+//! The first role law is `differential_reference`: a function with no
+//! production caller whose tests compare it, by an equality assertion, with the
+//! **public** implementation. `mean_iou_reference` is the measured witness — the
+//! same operation as the optimized `mean_iou`, and the wrong place to fold. In
+//! the operation graph (public functions only) the public twin is the node with
+//! a production caller; the measured site is a private helper, which the
+//! optimizer's file scan sees.
 
 use crate::docdrift::{OperationGraph, OperationNode};
 use std::collections::BTreeMap;
@@ -69,9 +72,10 @@ fn calls(line: &str, name: &str) -> bool {
 }
 
 /// The differential reference, when the evidence is exactly that: no production
-/// caller, at least one test, and every test call compares the function with a
-/// production one. `None` for any other shape (a test-only helper, a function
-/// with a production caller, a test that merely calls it).
+/// caller, at least one test, and every test call is an equality assertion that
+/// also calls the public implementation. `None` for any other shape (a
+/// test-only helper, a function with a production caller, a test that merely
+/// calls it, a name that is a suffix of another).
 pub fn differential_reference(
     op: &OperationNode,
     graph: &OperationGraph,

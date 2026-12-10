@@ -4921,8 +4921,11 @@ a page or event proof instead.
 **Optimal perfection is role-relative.** A body does not define its own telos.
 The contract is stated by the witnesses (the tests), by the callers, and by the
 doc; the **role** is the function's place in that whole — `production`, `entry`,
-or `oracle` (a test-only function whose test compares it with a production
-implementation), with `planned_deletion` and `frozen` as operator facts. A
+or `oracle` (a **private** function called only from tests that compare it, by
+an equality assertion, with the **public** implementation), with
+`planned_deletion` and `frozen` as operator facts. A public function's test-only
+caller set is not an oracle: public is API, and a name on the same line is not a
+comparison. A
 function is *perfect for its telos* when its realization is minimal in the
 resource order among those that pass the witnesses **and the role permits it**.
 The verdict is four-way: `canonical` (already minimal), `suboptimal` (a cheaper
