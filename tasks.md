@@ -44,12 +44,12 @@ benchmark). P11.3 is the one item blocked on a user decision.
 per public function, 1,311 unique rows, 0 duplicates):
 
 ```
-judged         36   decided contract (non-echo) ∧ exact caller ∧ test
-independent    36   proved non-echo, missing a caller or a test
-echo           52   proved by restating the body
+judged         54   decided contract (non-echo) ∧ exact caller ∧ test
+independent    19   proved non-echo, missing a caller or a test
+echo           51   proved by restating the body
 contradicted    0   two-citation findings (8 true doc defects repaired en route)
-refused        12   a contract the engine will not read
-silent      1,175   no checkable contract
+refused        10   a contract the engine will not read
+silent      1,177   no checkable contract
              ─────
 total       1,311
 ```
