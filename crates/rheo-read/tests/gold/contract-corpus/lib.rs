@@ -52,6 +52,17 @@ pub fn panics_when_negative(x: i32) -> i32 {
     count(x) * 2
 }
 
+/// Returns `true` when `Vec::new()`.
+///
+/// A machine-written sentence from the derived-contract pass: it claims a
+/// boolean the signature cannot return. The checker must cite both sides and
+/// report a finding, never a proof (measured on 20 real docs, 2026-12-10).
+pub fn value_claim(x: i32) -> Vec<i32> {
+    let mut out = Vec::new();
+    out.push(x);
+    out
+}
+
 fn count(x: i32) -> i32 {
     x.abs()
 }

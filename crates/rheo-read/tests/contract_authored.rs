@@ -3,7 +3,8 @@
 //! Predictions, hand-labelled: one echo (labelled, not judged), one worded
 //! threshold proved, one wrong threshold a finding, one worded conjunction
 //! proved, one conjunction with a changed atom refused (no finding invented),
-//! one `# Panics` section proved.
+//! one `# Panics` section proved, and one machine-written boolean sentence on
+//! a `Vec` return is a two-citation finding (the false-proof class it found).
 
 #[test]
 fn the_authored_corpus_judges_each_side_as_labelled() {
@@ -47,11 +48,23 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
     );
     // The authored corpus records the fragment's boundary, not a wish:
     //   proofs 4   worded threshold, worded conjunction, # Panics guard, echo
-    //   findings 0 a worded mismatch or a changed atom is refused, never a
-    //              finding invented from prose
+    //   findings 1 a boolean sentence on a `Vec` return claims a boolean the
+    //              signature cannot return (the false-proof class found)
     //   refusals 2 the wrong threshold and the changed-atom conjunction
     assert_eq!(report.proofs.len(), 4, "{report:?}");
-    assert_eq!(report.findings.len(), 0, "{report:?}");
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.law == "return-type"
+                && finding
+                    .receipt
+                    .right
+                    .as_ref()
+                    .is_some_and(|cite| cite.quote.contains("value_claim"))),
+        "{report:?}"
+    );
     assert_eq!(report.refusals.len(), 2, "{report:?}");
     assert!(
         report
