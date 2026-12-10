@@ -2566,8 +2566,22 @@ fn derived_doc_insertions(file: &Path, original: &str) -> Vec<(usize, String, St
         // engaged **0** docs.
         // Only a sentence with two independent sides is written: a
         // re-expression, never a quote of the body (the anti-echo law).
+        // Write only what the checker proves. The engagement filter admits a
+        // sentence the atoms can read; the proof is the second side. Measured:
+        // a loop body's mis-read condition passed engagement and failed the
+        // proof, so the proof gate is the writer's last law, not a repeat.
         if !rheo_reason::contract::has_judgeable_return_predicate(&sentence)
             || rheo_reason::contract::is_echo(&sentence, original, &located.name)
+            || !matches!(
+                rheo_reason::contract::check_in_file_with_pack(
+                    &sentence,
+                    original,
+                    &located.name,
+                    "derived",
+                    None
+                ),
+                rheo_reason::contract::Verdict::Satisfied
+            )
         {
             continue;
         }
@@ -3654,6 +3668,24 @@ mod tests {
             "{report:?}"
         );
         assert_eq!(std::fs::read_to_string(&mutant).unwrap(), before, "a mutant is untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_loop_body_has_no_derived_contract() {
+        let dir = std::env::temp_dir().join(format!("rheo-docloop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp");
+        let file = dir.join("lib.rs");
+        let source = "/// Whether the needle is outside.\npub fn outside(text: &str, needle: char) -> bool {\n    let mut at = 0usize;\n    while at < text.len() {\n        if text[at..].starts_with(needle) {\n            return true;\n        }\n        at += 1;\n    }\n    false\n}\n";
+        std::fs::write(&file, source).unwrap();
+        assert_eq!(
+            rheo_reason::contract::derived_contract_cause(source, "outside"),
+            Err("loop_body")
+        );
+        assert!(
+            derived_doc_preview(&file).is_err(),
+            "a loop body states no function-level condition"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

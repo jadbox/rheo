@@ -97,6 +97,31 @@ declared binding and a body that returns that symbol — is therefore **empty**.
 The refusal stands. The falsifier is reachable only with a user/product corpus
 that declares a value binding, and the law lands then, with its near-miss.
 
+## The fulfil lever is proof-gated and nearly empty (2026-12-10)
+
+`derived_contract_cause` over the same **1,213 plain docs** (every located doc
+with no return cue) measures what the writer can state:
+
+```
+not_option_bool_or_result 610   loop_body            202
+result_reader_missing     176   match_body            73
+value_is_not_a_condition   69   body_dump             58
+no_readable_guard           3
+writable (engaged + proved)  1   (docdrift::complete)
+```
+
+The writer now emits a sentence only when `check_in_file_with_pack` returns
+`Satisfied`. Before that gate, 4 sentences passed the engagement filter; one did
+not prove, and two were mis-derived garbage (`differential_reference`,
+`contains_outside_fences`) because `body_return_predicate` read a loop's early
+return as the function's condition. The loop/dispatch check now runs **before**
+the condition read, which reclassifies **202 loop** and **73 match** bodies (and
+removes the garbage at the source). Reach falls to **1 of 1,213 (0.08%)**.
+
+That is the honest "fulfil a missing doc" capability: sound, cited, and small,
+because a doc contract needs a boolean condition, and the tree mostly returns
+values. The value/effect laws remain the lever; the writer is not.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not

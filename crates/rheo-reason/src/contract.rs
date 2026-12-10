@@ -4990,6 +4990,20 @@ pub fn derived_contract_cause(
     } else {
         return Err("not_option_bool_or_result");
     };
+    let body = fn_signature_and_body(source, name)
+        .map(|(_, body)| body)
+        .unwrap_or_default();
+    // A loop or a dispatch is not a condition: its early returns are the
+    // loop's, not the function's. This check runs **before** the condition
+    // read, because the reader once mis-read a loop's `return true`/`false`
+    // into a "condition" and the doc writer published a body dump (measured:
+    // `contains_outside_fences`).
+    if body.contains("for ") || body.contains("while ") || body.contains("loop {") {
+        return Err("loop_body");
+    }
+    if body.contains("match ") {
+        return Err("match_body");
+    }
     if let Some((condition, line)) = body_return_predicate(source, name) {
         // A condition names a guard; the returned value is not a condition.
         // `fn f() -> Option<T> { Some(expr) }` states no presence condition,
@@ -4997,9 +5011,6 @@ pub fn derived_contract_cause(
         // Without a `return None`/`return Err` guard the derived "condition" is
         // just the value, so the contract is refused rather than published as
         // a spec (measured: the samples read `Returns Ok when Ok(false)`).
-        let body = fn_signature_and_body(source, name)
-            .map(|(_, body)| body)
-            .unwrap_or_default();
         // The reader builds an Option presence condition only in the
         // negated-guard form (`!(g1) && !(g2)`); anything else is the tail
         // value wearing a condition's name. `Result` has no guard reader yet,
@@ -5042,15 +5053,6 @@ pub fn derived_contract_cause(
     }
     if kind == "result" {
         return Err("result_no_readable_guard");
-    }
-    let body = fn_signature_and_body(source, name)
-        .map(|(_, body)| body)
-        .unwrap_or_default();
-    if body.contains("for ") || body.contains("while ") || body.contains("loop {") {
-        return Err("loop_body");
-    }
-    if body.contains("match ") {
-        return Err("match_body");
     }
     Err("no_readable_guard")
 }

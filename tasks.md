@@ -43,17 +43,17 @@ a green suite exists in the scanned set) while its *mechanism* is measured on a 
 product; the trigger for reopening is a user-named product.
 
 **Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `240d1281`; one row
-per public function, 1,312 unique rows, 0 duplicates; run by a binary built from this tree):
+per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
 
 ```
-judged         60   decided contract (non-echo) ∧ exact caller ∧ test
+judged         61   decided contract (non-echo) ∧ exact caller ∧ test
 independent    20   proved non-echo, missing a caller or a test
-echo           44   proved by restating the body
+echo           43   proved by restating the body
 contradicted    0   two-citation findings (8 true doc defects repaired en route)
 refused        12   a contract the engine will not read
-silent      1,176   no checkable contract
+silent      1,177   no checkable contract
              ─────
-total       1,312
+total       1,313
 ```
 
 Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **64 red
@@ -73,6 +73,17 @@ at all. The next lever is a value-contract or description→effect law, refused 
 binary built from the tree it reads and never while a source file is being edited: a stale binary
 read the worded `entry_point` doc as `refused` (`part-61`), and a scan overlapping an edit read
 three `contract.rs` rows as `silent` (`part-60`).
+
+**Fulfilment is proof-gated, and measured** (`derived_contract_cause` over the same
+1,213 plain docs): the writer can state a doc only when the body carries a
+boolean condition. Reach: **1 writable sentence** (`docdrift::complete`), down
+from 4 before the heal, and every written sentence must now pass the checker
+(`check_in_file_with_pack == Satisfied`) or it is refused. The causes are the
+value/effect frontier: `not_option_bool_or_result` **610**, `loop_body` **202**,
+`result_reader_missing` **176**, `match_body` **73**, `value_is_not_a_condition`
+**69**, `body_dump` **58**, `no_readable_guard` **3**. The loop/dispatch check now
+runs before the condition read: it removed three false derived docs (a loop
+mis-read as a condition, one of them unprovable).
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 
