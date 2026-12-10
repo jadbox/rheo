@@ -92,6 +92,7 @@ FUNCTIONS = {
     "w41": "contradicts",
     "w42": "total",
     "w43": "operation_count",
+    "w44": "attestation_rows",
 }
 
 

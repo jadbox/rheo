@@ -174,6 +174,14 @@ a doc, not the function's contract (measured on `prose.rs`'s sentence writers).
 Positive control: `pub fn total(values: &[i64]) -> i64 { values.iter().sum() }`
 proves "Returns the sum of `values`", non-echo.
 
+A **field sum** is a term too: "the sum of the <field> of `X`" is
+`X.iter().map(|b| b.<field>).sum()`. The first production conversion is
+`rheo-host::docdrift::Summary::attestation_rows`
+(`self.operations.iter().map(|op| op.attestations).sum()`, proven at
+`docdrift.rs:472/474`); the report rises **123 -> 124 proofs**, and corpus
+**w44** (sum -> count) is red, a `trap`. A wrong field, collection, or mechanism
+refuses.
+
 Two more chains are real terms (2026-12-10): `X.values().sum()` is "the sum of
 `X`" (a map's per-key counts) and `X.len()` is "the count of `X`". Their first
 production conversions are `rheo-rust::census::Summary::operation_count`

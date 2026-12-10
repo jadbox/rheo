@@ -470,6 +470,7 @@ impl OperationGraph {
         }
     }
     /// Retained-answer rows attached to candidate operations.
+    /// Returns the sum of the attestations of `self.operations`.
     pub fn attestation_rows(&self) -> usize {
         self.operations.iter().map(|op| op.attestations).sum()
     }

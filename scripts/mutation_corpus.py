@@ -570,6 +570,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w44",
+        "crates/rheo-host/src/docdrift.rs",
+        "self.operations.iter().map(|op| op.attestations).sum()",
+        "self.operations.iter().map(|op| op.attestations).count()",
+        "cargo test -q -p rheo-host --lib operation_graph_collapses_attestations_onto_one_operation",
+        "trap",
+    ),
+
 ]
 
 

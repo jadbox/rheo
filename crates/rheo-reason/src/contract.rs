@@ -794,6 +794,21 @@ fn value_phrase_shape(rest: &str) -> Option<(String, Option<String>, String)> {
                 let collection = simple_collection(mapped)?;
                 return Some((name.to_string(), Some("square".to_string()), collection));
             }
+            // A field of each element: "the sum of the <field> of `X`".
+            if name == "sum"
+                && let Some(rest) = after.strip_prefix("the ")
+                && let Some((field, mapped)) = rest.split_once(" of ")
+            {
+                let field = field.trim();
+                if !field.is_empty()
+                    && field
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                    && let Some(collection) = simple_collection(mapped)
+                {
+                    return Some((name.to_string(), Some(field.to_string()), collection));
+                }
+            }
             let collection = simple_collection(after)?;
             return Some((name.to_string(), None, collection));
         }
@@ -825,10 +840,19 @@ fn value_chain_shape(body: &str) -> Option<(String, Option<String>, String)> {
         let rest = &core[at + ".iter().map(|".len()..];
         if let Some((binder, expr)) = rest.split_once('|') {
             let expr = expr.trim().strip_suffix(')').unwrap_or(expr.trim());
-            if let Some(collection) = simple_collection(collection)
-                && expr.trim() == format!("{binder} * {binder}")
-            {
-                return Some(("sum".to_string(), Some("square".to_string()), collection));
+            if let Some(collection) = simple_collection(collection) {
+                if expr.trim() == format!("{binder} * {binder}") {
+                    return Some(("sum".to_string(), Some("square".to_string()), collection));
+                }
+                // A field of each element: `map(|b| b.<field>).sum()`.
+                if let Some(field) = expr.trim().strip_prefix(&format!("{binder}."))
+                    && !field.is_empty()
+                    && field
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                {
+                    return Some(("sum".to_string(), Some(field.to_string()), collection));
+                }
             }
         }
     }
@@ -8295,6 +8319,41 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A field sum: `X.iter().map(|b| b.<field>).sum()` is "the sum of the
+    /// <field> of `X`". A wrong field, collection, or mechanism refuses.
+    #[test]
+    fn a_field_sum_is_a_value_term() {
+        let source = "pub fn rows(&self) -> usize {\n    self.operations.iter().map(|op| op.attestations).sum()\n}\n";
+        let doc = "Returns the sum of the attestations of `self.operations`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "rows", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "rows"));
+        for (wrong_doc, wrong_src) in [
+            (
+                "Returns the sum of the rows of `self.operations`.",
+                source,
+            ),
+            (
+                "Returns the sum of the attestations of `self.items`.",
+                source,
+            ),
+            (
+                "Returns the count of the attestations of `self.operations`.",
+                source,
+            ),
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong_doc, wrong_src, "rows", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong_doc}"
+            );
+        }
     }
 
     /// A map-values sum and a collection length are value terms: `m.values()
