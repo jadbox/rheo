@@ -445,7 +445,6 @@ fn scan_with_pack(
         // guide names this function with a bound term. The guide sentence
         // becomes the checked doc, cited as `guide:<line>`.
         let disengaged = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack));
-        let disengaged = engagement_cause(&doc).filter(|_| !pack_engages(&doc, pack));
         // A doc with no return cue cannot prove through the pack either; the
         // guide sentence is the intent-side doc for those rows.
         let needs_guide =

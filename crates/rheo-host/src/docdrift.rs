@@ -691,10 +691,37 @@ fn call_identifiers(line: &str) -> Vec<(&str, usize)> {
 /// Returns the number of operations with an exact caller, or `None` when no
 /// server is available — the lexical scan then stands as the labelled
 /// fallback, never silently mixed with exact edges.
+/// LSP `SymbolKind` preference: a callable symbol before a data symbol of the
+/// same name. A field and a method may share a name (`States::complementary`),
+/// and a field reference is not a caller of the method — measured: the field
+/// was chosen first, so the method's exact edges were the field's reads.
+/// 6 method, 9 constructor, 12 function; 7 property, 8 field, 13 variable.
+fn callable_kind(kind: u32) -> u8 {
+    match kind {
+        6 | 9 | 12 => 0,
+        8 | 7 | 13 => 2,
+        _ => 1,
+    }
+}
+
+/// The symbol a node's name resolves to: the most callable same-named symbol
+/// in the file, then the earliest — never a field by accident.
+fn choose_symbol<'a>(
+    table: &'a [(String, u32, u32, u32)],
+    name: &str,
+) -> Option<&'a (String, u32, u32, u32)> {
+    table
+        .iter()
+        .filter(|(symbol, _, _, _)| symbol == name)
+        .min_by_key(|(symbol, line, character, kind)| {
+            (callable_kind(*kind), *line, *character, symbol.as_str())
+        })
+}
+
 pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
     let mut session = plugin_lsp::Session::open(root).ok()?;
     let texts = crate_texts(root);
-    let mut symbols: BTreeMap<PathBuf, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let mut symbols: BTreeMap<PathBuf, Vec<(String, u32, u32, u32)>> = BTreeMap::new();
     let mut with_caller = 0;
     for node in &mut graph.operations {
         if node.name.is_empty() || node.file.is_empty() {
@@ -713,11 +740,10 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
                 .document_symbols(&file)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|symbol| (symbol.name, symbol.line, symbol.character))
+                .map(|symbol| (symbol.name, symbol.line, symbol.character, symbol.kind))
                 .collect()
         });
-        let Some((_, line, character)) = table.iter().find(|(name, _, _)| name == &node.name)
-        else {
+        let Some((_, line, character, _)) = choose_symbol(table, &node.name) else {
             continue;
         };
         let Ok(references) = session.references(
@@ -3385,6 +3411,26 @@ mod tests {
             body: "src/lib.rs:2".to_string(),
             law: "guard".to_string(),
         }
+    }
+
+    /// A field and a method may share a name: the method symbol must win, or
+    /// the method's "callers" are the field's reads (measured on
+    /// `States::complementary`, where the field was chosen first).
+    #[test]
+    fn a_callable_symbol_wins_over_a_field_of_the_same_name() {
+        let table = vec![
+            ("complementary".to_string(), 44u32, 4u32, 8u32), // field
+            ("complementary".to_string(), 134, 11, 6),        // method
+            ("other".to_string(), 1, 1, 12),
+        ];
+        let chosen = choose_symbol(&table, "complementary").expect("a symbol");
+        assert_eq!(chosen.1, 134, "the method must win: {chosen:?}");
+        assert_eq!(chosen.3, 6);
+        assert!(choose_symbol(&table, "missing").is_none());
+        assert_eq!(callable_kind(6), 0);
+        assert_eq!(callable_kind(12), 0);
+        assert_eq!(callable_kind(5), 1);
+        assert_eq!(callable_kind(8), 2);
     }
 
     #[test]
