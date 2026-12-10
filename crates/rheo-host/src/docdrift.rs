@@ -514,6 +514,29 @@ fn cite_key(cite: &str) -> String {
     format!("{tail}:{line}")
 }
 
+/// The canonical spelling of one source file: the same file reached as
+/// `./crates/x.rs`, `crates/x.rs`, and its absolute path is one identity.
+/// A canonicalized path when the file exists, else the lexical form with
+/// `.`/`..` segments folded — never a symlink chase past existence.
+fn canonical_file(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 /// Resolve one candidate cite to its canonical operation `(file, fn)`:
 /// the located fn whose doc cite shares the cite's line tail in that
 /// file. File-top cites resolve to the module (empty name, no edges).
@@ -534,9 +557,7 @@ fn cited_operation(
         .find(|path| path.is_file())
         .cloned()
         .unwrap_or_else(|| candidates[1].clone());
-    if let Ok(canonical) = resolved.canonicalize() {
-        resolved = canonical;
-    }
+    resolved = canonical_file(&resolved);
     let text = texts
         .entry(resolved.clone())
         .or_insert_with(|| std::fs::read_to_string(&resolved).unwrap_or_default());
@@ -935,10 +956,16 @@ pub fn operation_graph(
     // comment drifts. A drift-candidate-only graph measures the drift reader,
     // not the context.
     for located in rheo_read::contracts::locate(root) {
-        let id = format!("{}::{}", located.path.display(), located.name);
+        // One identity per operation: the candidate queue resolves cites
+        // to canonical files, so the located basis must too — otherwise
+        // the same fn is two nodes (one relative, one absolute), the
+        // one-shot contract join feeds only the first, and the partition
+        // publishes a phantom silent twin beside every proved row.
+        let file = canonical_file(&located.path);
+        let id = format!("{}::{}", file.display(), located.name);
         let node = nodes.entry(id.clone()).or_insert_with(|| OperationNode {
             id,
-            file: located.path.display().to_string(),
+            file: file.display().to_string(),
             name: located.name.clone(),
             public: true,
             ..Default::default()
@@ -3792,6 +3819,69 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         let mut graph = one_node();
         graph.operations[0].file.clear();
         assert_eq!(graph.join_contracts(&report), 0);
+    }
+
+    /// One operation, one node, across path spellings: a candidate cite
+    /// resolved to the canonical file and a located basis row spelled
+    /// relative (`report ./crates/x` passes a relative root) are the same
+    /// operation. Before the canonical identity they were two nodes, the
+    /// proof joined the first, and the partition published a phantom
+    /// silent twin beside the proved row (26 such twins on rheo-read).
+    #[test]
+    fn operation_graph_collapses_relative_and_absolute_spellings() {
+        let rel = std::path::PathBuf::from("target")
+            .join(format!("rheo-opgraph-join-{}", std::process::id()));
+        let abs = std::env::current_dir().expect("cwd").join(&rel);
+        let src = abs.join("src");
+        std::fs::create_dir_all(&src).expect("temp crate");
+        std::fs::write(
+            abs.join("Cargo.toml"),
+            "[package]\nname = \"opgraph-join\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        let lib = src.join("lib.rs");
+        std::fs::write(
+            &lib,
+            "/// Returns `true` when `cache` is present.\npub fn ready(cache: Option<i32>) -> bool {\n    cache.is_some()\n}\n",
+        )
+        .unwrap();
+        // The drift queue cites the absolute file; the located basis under
+        // a relative root spells it relative. One operation either way.
+        let cite = format!("{}:1", lib.display());
+        let mut report = DriftReport::default();
+        skip(
+            &mut report,
+            "extract_fragment_main",
+            "fragment",
+            "callers=0 tests=0".to_string(),
+            &cite,
+        );
+        let graph = operation_graph(&report, &rel, &[]);
+        let readys: Vec<&OperationNode> = graph
+            .operations
+            .iter()
+            .filter(|op| op.name == "ready")
+            .collect();
+        assert_eq!(readys.len(), 1, "one node per operation: {:?}", graph.operations.iter().map(|op| &op.id).collect::<Vec<_>>());
+        // The proof spelled in the relative form joins that one node.
+        let mut graph = graph;
+        let mut contracts = rheo_read::contracts::ContractReport::default();
+        contracts.proofs.push(rheo_read::contracts::ContractProof {
+            name: "ready".to_string(),
+            doc: format!("{}:1", rel.join("src/lib.rs").display()),
+            body: format!("{}:2", rel.join("src/lib.rs").display()),
+            law: "condition".to_string(),
+        });
+        assert_eq!(graph.join_contracts(&contracts), 1);
+        let partition = crate::telos::partition(&graph);
+        let rows: Vec<_> = partition
+            .rows
+            .iter()
+            .filter(|(_, row)| row.ends_with("::ready"))
+            .collect();
+        assert_eq!(rows.len(), 1, "one partition row per function: {rows:?}");
+        assert_eq!(rows[0].0, "independent");
+        let _ = std::fs::remove_dir_all(&abs);
     }
 
     #[test]
