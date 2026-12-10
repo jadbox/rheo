@@ -278,6 +278,13 @@ def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tu
         )
         if const_found:
             return "eq_const", {"value": const_found.group(1), "const": found.group(2)}
+    conjuncts = re.findall(r"!self\.(\w+)\.is_empty\(\)", body)
+    if (
+        len(conjuncts) >= 2
+        and "||" not in body
+        and body.count("&&") == len(conjuncts) - 1
+    ):
+        return "nonempty_conjunction", {"fields": conjuncts}
     raise SystemExit(f"no witness shape recognised for {fn_name}: {body[:80]!r}")
 
 
@@ -643,6 +650,39 @@ def emit_byte_unit(fn_name: str, extra: str) -> str:
     )
 
 
+def emit_nonempty_conjunction(fn_name: str, fields: list) -> str:
+    assignments = []
+    for index, field in enumerate(fields):
+        assignments.append(
+            f"        if mask & {1 << index} != 0 {{\n"
+            f"            node.{field} = vec![cite()];\n"
+            f"        }}"
+        )
+    full = (1 << len(fields)) - 1
+    return (
+        HEADER
+        + f"//! Generated non-empty-conjunction witness for `{fn_name}`: true\n"
+        + f"//! only when every conjunct field ({', '.join(fields)}) is present.\n\n"
+        + "use rheo_host::docdrift::{ImpactCitation, OperationNode};\n\n"
+        + "fn cite() -> ImpactCitation {\n"
+        + "    ImpactCitation {\n"
+        + "        kind: \"call\",\n"
+        + "        cite: \"x:1\".into(),\n"
+        + "        detail: String::new(),\n"
+        + "    }\n"
+        + "}\n\n"
+        + "#[test]\n"
+        + f"fn {fn_name}_matches_the_subsets() {{\n"
+        + f"    for mask in 0..{full + 1}u32 {{\n"
+        + "        let mut node = OperationNode::default();\n"
+        + "\n".join(assignments)
+        + "\n"
+        + f'        assert_eq!(node.{fn_name}(), mask == {full}, "mask {{mask:b}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -789,6 +829,12 @@ TARGETS = [
         None,
         "crates/rheo-reason/src/block.rs",
     ),
+    (
+        "crates/rheo-host/src/docdrift.rs",
+        "complete",
+        None,
+        "crates/rheo-host/tests/complete_witness.rs",
+    ),
 ]
 
 
@@ -839,6 +885,8 @@ def main() -> None:
             text = emit_payload_match(
                 fn_name, params["enum"], params["matched"], construct, call
             )
+        elif shape == "nonempty_conjunction":
+            text = emit_nonempty_conjunction(fn_name, params["fields"])
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above

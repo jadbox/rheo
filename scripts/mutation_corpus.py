@@ -334,6 +334,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --lib is_ident_byte_matches_the_grid",
         "repair",
     ),
+    (
+        "z01",
+        "crates/rheo-host/src/docdrift.rs",
+        "!self.callers.is_empty()\n            && !self.guards.is_empty()",
+        "!self.callers.is_empty()\n            || !self.guards.is_empty()",
+        "cargo test -q -p rheo-host --test complete_witness",
+        "repair",
+    ),
 
 ]
 
