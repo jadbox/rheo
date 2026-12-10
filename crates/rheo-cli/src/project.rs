@@ -721,6 +721,26 @@ fn report(dir: &Path) -> Result<(), String> {
                 graph.with_refusals(),
                 graph.with_tests(),
             );
+            if std::env::var_os("RHEO_DEBUG_EDGES").is_some() {
+                for node in &graph.operations {
+                    if node.name != "is_state" {
+                        continue;
+                    }
+                    println!(
+                        "    edges {} callers={} tests={} edges_exact={}",
+                        node.id,
+                        node.callers.len(),
+                        node.tests.len(),
+                        node.edges_exact
+                    );
+                    for caller in &node.callers {
+                        println!("      caller {} \u{b7} {}", caller.cite, caller.detail);
+                    }
+                    for test in &node.tests {
+                        println!("      test {} \u{b7} {}", test.cite, test.detail);
+                    }
+                }
+            }
             if std::env::var_os("RHEO_DEBUG_GRAPH").is_some() {
                 for node in &graph.operations {
                     let Some(contract) = &node.contract else {

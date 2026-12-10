@@ -777,9 +777,9 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
                 .collect::<String>();
             let is_test = path.components().any(|part| part.as_os_str() == "tests")
                 || body.is_some_and(|text| {
-                    text.lines()
-                        .position(|line| line.trim_start().starts_with("#[cfg(test)]"))
-                        .is_some_and(|from| at as usize >= from)
+                    test_ranges(text)
+                        .iter()
+                        .any(|(from, to)| (at as usize) >= *from && (at as usize) <= *to)
                 });
             let citation = ImpactCitation {
                 kind: if is_test { "test" } else { "call" },
@@ -828,6 +828,58 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
         node.edges_exact = true;
     }
     Some(with_caller)
+}
+
+/// Line ranges (0-based, inclusive) covered by a `#[cfg(test)]` item or a
+/// `#[test]`/`#[tokio::test]` function. A line *after* an inline test module
+/// is production code; the item's brace range decides, never the first
+/// attribute line (measured: `is_state` had a production caller after an early
+/// `#[cfg(test)]` block and was counted as having no caller).
+fn test_ranges(text: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut ranges = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let t = lines[at].trim_start();
+        let gated = t.starts_with("#[cfg(test)]")
+            || t.starts_with("#[test]")
+            || t.starts_with("#[tokio::test]");
+        if !gated {
+            at += 1;
+            continue;
+        }
+        let mut item = at + 1;
+        while item < lines.len() {
+            let s = lines[item].trim_start();
+            if s.is_empty() || s.starts_with("//") || s.starts_with("#[") {
+                item += 1;
+            } else {
+                break;
+            }
+        }
+        if item >= lines.len() {
+            break;
+        }
+        let item_byte: usize = lines[..item].iter().map(|line| line.len() + 1).sum();
+        let end = match text[item_byte..].find('{') {
+            Some(open) => {
+                let open = item_byte + open;
+                rheo_reason::adapter::matching_brace(text, open)
+                    .map(|close| text[..close].matches('\n').count())
+                    .unwrap_or(item)
+            }
+            None => {
+                let mut end = item;
+                while end < lines.len() && !lines[end].contains(';') {
+                    end += 1;
+                }
+                end.min(lines.len().saturating_sub(1))
+            }
+        };
+        ranges.push((at, end));
+        at = end + 1;
+    }
+    ranges
 }
 
 /// The configuration a module path declares: `arch/wasm32/…` is
@@ -3798,6 +3850,22 @@ mod tests {
         // `self.scale()` and `Self::scale()` are callers; `Blade::scale()` is not.
         assert_eq!(calls.len(), 2, "{impact:?}");
         assert!(calls.iter().all(|cite| !cite.detail.contains("Blade::")));
+    }
+
+    /// A production line after an inline test module is not test code: the
+    /// item's brace range decides.
+    #[test]
+    fn a_production_line_after_an_inline_test_module_is_not_a_test() {
+        let text = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { helper(); }\n}\npub fn caller() {\n    helper();\n}\n";
+        let ranges = test_ranges(text);
+        assert!(ranges.iter().any(|(from, to)| *from == 0 && *to >= 4), "{ranges:?}");
+        let production = 6;
+        assert!(
+            !ranges
+                .iter()
+                .any(|(from, to)| production >= *from && production <= *to),
+            "{ranges:?}"
+        );
     }
 
     #[test]

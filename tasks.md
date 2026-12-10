@@ -47,8 +47,8 @@ HEAD `2982de23`; one row per public function, 1,316 unique rows, 0 duplicates; r
 built from this tree):
 
 ```
-judged         68   decided contract (non-echo) ∧ exact caller ∧ test
-independent    10   proved non-echo, missing a caller or a test
+judged         70   decided contract (non-echo) ∧ exact caller ∧ test
+independent     8   proved non-echo, missing a caller or a test
 echo           36   proved by restating the body
 contradicted    0   two-citation findings (8 doc defects + 20 false boolean sentences repaired)
 refused        11   a contract the engine will not read
@@ -57,6 +57,11 @@ silent      1,192   no checkable contract
 total       1,317
 ```
 
+`part-82` corrects the caller/test boundary: `test_ranges` (brace-matched test items, not the
+first `#[cfg(test)]` line) moves `is_state`, `known_or_conflict`, `region_view`, and
+`corresponds` to **judged**, and moves `recognizes` and `contains_word_ci` back to **independent**
+(their "callers" were test calls after an inline test module). Net 2 rows: **judged 70, independent
+8**. The old heuristic had undercounted callers in every file with an early test block.
 `part-80` adds one row (`derived_value_sentence`, the value writer, **silent**) and confirms
 `census::distinct_keys` judged; `rheo-effect::is_state` stays **independent** even with its new
 test, so the missing side is the caller edge (the `catalog.is_state` method guard in
