@@ -42,7 +42,7 @@ item. P11.3's *prevalence* claim is refused by design (no product with a redunda
 a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
 product; the trigger for reopening is a user-named product.
 
-**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `240d1281`; one row
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `b10a512f`; one row
 per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
 
 ```
