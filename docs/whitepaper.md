@@ -4964,10 +4964,14 @@ surface rather than a hidden command. Binding the two yields `coherent`,
 is essential only when some promise's behavior observes it: reference
 reachability (and LSP dead code) is the floor, not the judgment. Condensation
 removes the unobserved interior; healing a promise or a contradiction is a
-membrane change that needs the authored authority. Falsifier: a promised
-interaction with no behavior passes, a realized interaction with no promise is
-not named, a tombstone is called hidden, or an interior component whose effect a
-promise observes is removed.
+membrane change that needs the authored authority. A **binding** is a promise edge too: a
+key the interior declares must resolve to a defined target and be observed by an
+effect; a nil target or an unread value is `inert`. A hidden marker (`Hidden`,
+`#[doc(hidden)]`, a route annotation) is adapter syntax: it makes the absence a
+maintained refusal, not a finding. Falsifier: a promised interaction with no
+behavior passes, a realized interaction with no promise is not named, a tombstone
+is called hidden, a hidden marker is reported as a leak, or an interior component
+whose effect a promise observes is removed.
 
 The **partition** is the universal metric: every function row carries a status
 and a citation — `judged`, `independent`, `echo`, `contradicted`,

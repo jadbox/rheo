@@ -1,0 +1,131 @@
+# Held-out run: `charmbracelet/glow` (Go)
+
+Date: 2026-12-10. Target: `github.com/charmbracelet/glow` at `6ede681`,
+cloned into `tmpagent/glow` (git-ignored). Go 1.27.4. The suite is green
+before and after the run.
+
+## The corpus
+
+```
+production Go   4,920 lines
+test Go         1,526 lines
+functions         217   (52 exported, 94 unexported, 71 methods)
+surface           2 user commands (`glow`, `config`) + `man` (Hidden: true)
+                  + cobra built-ins (`completion`, `help`) + 13 flags
+```
+
+The surface is the interaction grammar: the root `glow [SOURCE|DIR]`, the
+`config` editor, the hidden `man` generator, and the flags. The interior is the
+217-function body. A reference-reachability view would stop here; it cannot say
+which interior function serves which promise.
+
+## The defect: an inert config binding
+
+`main.go:486` (before the repair):
+
+```go
+_ = viper.BindPFlag("debug", rootCmd.Flags().Lookup("debug"))
+```
+
+There is no `--debug` flag. The flag block at `main.go:468-479` defines
+`pager`, `tui`, `style`, `width`, `all`, `line-numbers`, `preserve-new-lines`,
+`images`, `image-max-rows`, `mouse`, `config` — not `debug`. `Lookup` returns
+`nil`, `BindPFlag` returns an error, and the `_ =` discards it. The config key
+`debug` therefore binds to nothing and is read nowhere (`log.go:38` enables
+debug logging from the log file, not this key).
+
+Why the usual tools miss it:
+
+- the compiler sees a call to `BindPFlag`, not a nil lookup;
+- `go vet` does not model Viper's argument;
+- LSP sees a referenced identifier, not a promise with no realization;
+- the `_ =` converts the error into silence.
+
+Two citations: `main.go:486` (the binding) and `main.go:468-479` (the flag
+block that lacks the target). The finding is `inert`: the key is declared in
+the interior but no surface interaction can observe it.
+
+## The oracle: red then green
+
+`binding_test.go` (added to the clone):
+
+```go
+func TestEveryBoundConfigKeyResolvesToAFlag(t *testing.T) {
+    src, _ := os.ReadFile("main.go")
+    text := string(src)
+    bind := regexp.MustCompile(`BindPFlag\("([^"]+)",\s*rootCmd\.(?:Persistent)?Flags\(\)\.Lookup\("([^"]+)"\)\)`)
+    def := regexp.MustCompile(`(?:Bool|String|Uint|Int|Duration|Float64|StringSlice|IntSlice)VarP?\([^,]+,\s*"([^"]+)"`)
+    defined := map[string]bool{"help": true, "version": true}
+    for _, m := range def.FindAllStringSubmatch(text, -1) { defined[m[1]] = true }
+    for _, m := range bind.FindAllStringSubmatch(text, -1) {
+        if !defined[m[2]] { t.Errorf("config key %q binds to undefined flag %q", m[1], m[2]) }
+    }
+}
+```
+
+Red before the repair:
+
+```
+--- FAIL: TestEveryBoundConfigKeyResolvesToAFlag (0.00s)
+    binding_test.go:28: config key "debug" binds to undefined flag "debug"
+FAIL
+```
+
+Green after deleting the dead binding:
+
+```
+ok  charm.land/glow/v3  0.016s
+ok  charm.land/glow/v3/ui  3.883s
+ok  charm.land/glow/v3/utils  0.019s
+```
+
+The repair is one deletion:
+
+```diff
+- _ = viper.BindPFlag("debug", rootCmd.Flags().Lookup("debug"))
+```
+
+Zero regressions: the full `go test ./...` suite is green.
+
+## Condensation: the gate is refused
+
+The repair removes **1 line of 4,920 (0.02%)**, not 25%. The target is
+canonical:
+
+- **0** byte-identical function bodies (4,920 lines scanned);
+- **0** unexported functions with no lexical reference;
+- **0** duplicate commands or routes;
+- the hidden `man` is explicitly marked `Hidden: true` — a maintained refusal,
+  not a leak.
+
+The 25–50% condensation gate is not met on a maintained real project. That is
+the measured result: real projects are canonical, and the value of the run is
+**healing**, not compression. A 25–50% core still needs a target with genuine
+redundancy (authored, generated, or drifted), and the ledger must say so.
+
+## What the run teaches rheo
+
+1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
+   is the same shape as a CLI verb and a route: a key the interior declares,
+   a target that must resolve, and an effect that must observe it. The law is
+   language-neutral; the pair extraction is the adapter. This is a new surface
+   class the engine did not have.
+2. **The hidden marker is syntax the adapter must read.** `man` is
+   `Hidden: true`; reporting it as a hidden command would be a false finding.
+   The law is "a hidden surface must be marked"; the spelling (`Hidden`, a
+   `#[doc(hidden)]`, a route annotation) belongs to the adapter.
+3. **A real project is canonical.** 4,920 lines produced one inert wire and no
+   dead mass. The tool's telos on such a project is the **one defect LSP cannot
+   see**, not a 25% rewrite. Compression is a property of overcomplex targets,
+   and the ledger must refuse the gate when the corpus is canonical.
+4. **The surface/interior ratio is the first question.** 15 interactions
+   against 217 functions: the interior is not automatically justified by being
+   referenced. The next law is semantic inertness — a binding that resolves but
+   whose value no effect observes (the `debug` case one step later).
+
+## Falsifiers
+
+- A binding whose target resolves but is never read is reported coherent.
+- A `Hidden: true` command is reported as a hidden surface.
+- The repair changes behavior or fails the suite.
+- A canonical project is claimed as a 25–50% condensation.

@@ -248,6 +248,16 @@ proof that LSP dead code is the floor of this judgment, not the judgment. The
 next projections are the HTTP route table and semantic inertness (a flag parsed
 but never consumed).
 
+**The held-out Go run: `glow` at `6ede681` (`part-96`).** 4,920 production lines, 217
+functions, 2 user commands + `man` (`Hidden: true`) + 13 flags. One **inert config binding**
+(`main.go:486` binds `debug` to `Lookup("debug")`, which is nil; the error is discarded) was found
+with two citations and repaired red→green: `binding_test.go` fails before, the full `go test ./...`
+is green after, and the repair is one deletion. **0** byte-identical bodies, **0** dead unexported
+functions, **0** duplicate commands; the 25–50% condensation gate is **refused** on a canonical
+project (1 line, 0.02%). The new class is the **binding law**: a key must resolve to a defined
+target and be observed; a `Hidden: true` marker is adapter syntax, not a finding. Report:
+`docs/experiments/2026-12-10-glow-surface.md`.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
