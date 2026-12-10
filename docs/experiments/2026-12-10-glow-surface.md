@@ -1545,6 +1545,45 @@ The held-out ledger: TS 513 bodies / 26 ops; Go 2092 / 2; the Rust dead module
 100% of a 227-line file; the TS dead body cut; the sum route. The TS/Go
 file-level >25% cut and the Go operation basis remain open.
 
+## Thirty-fourth stage: the Go lens widens, the dead file refuses
+
+The Go AST lens now reads the two shapes the Python/TS lenses carry:
+
+- a **build map**: `out := []T{}` (or `var out []T`, `make(...)`) +
+  `for _, x := range xs { out = append(out, e) }` + `return out` is the
+  engine's `Transform` with `map (x, e)`;
+- a **guard**: `if pred { ... }` around the step is `Filter::Expr(pred, Some(x))`
+  for both the build map and the accumulator.
+
+Seven `rheo-go` tests cover the sum, count, build map, guarded build map, and
+guarded reduce. The corpus operation counts remain small because real bodies
+carry error handling and preambles outside the three-statement shape:
+
+```
+restic  2092 bodies, 2 operations (0.09%)
+fzf      831, 1 (0.12%)
+helm    1687, 3 (0.17%)
+gosec   2314, 3 (0.12%)
+yq       790, 2 (0.25%)
+gojq     546, 0
+```
+
+The **tag-aware deadcode oracle** proves platform-dead bodies, not a
+cross-platform dead file:
+
+- `restic` Linux: five `internal/data` helpers and the `internal/debug` test
+  helpers;
+- Windows: a different set (`HandleAllUnknown…`, `TestSetSnapshotID`,
+  `lookupUid/Gid`, `inode` in `integration_helpers_windows_test.go`);
+- `-tags selfupdate`: selfupdate is live.
+
+The Windows helper file is live (its `equals`/`nlink`/`createFileSetPerHardlink`
+are used); only `inode` is dead, and only on Windows. A whole dead file is not
+present in the held-out Go corpus, and the TS import graph has no production-dead
+file (the integrations are dynamically loaded; `getMailLog` was a 4-line body).
+The TS/Go **file-level >25%** cut remains refused; the Rust dead module is still
+the only 100% file cut.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

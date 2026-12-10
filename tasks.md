@@ -560,6 +560,14 @@ in 27 files; `--ts-cut-function=getMailLog` cuts it with the definition + the en
 selfdash is **377/377**. The Rust dead module remains the 100% file-level cut. Open: TS/Go file-level >25%, the Go
 2-operation basis, the cue grammar.
 
+**The Go lens widens; the dead file refuses (`part-129`).** `rheo-go` now reads the build map (`out := []T{}` +
+`append` + `return out` -> `Transform`) and the guard (`if pred { ... }` -> `Filter::Expr`) for both build maps and
+accumulators; 7 tests. The real corpora stay multi-statement: restic 2092 bodies/2 ops, fzf 831/1, helm 1687/3,
+gosec 2314/3, yq 790/2, gojq 546/0. The tag-aware deadcode oracle shows only platform-dead bodies (Linux vs
+Windows sets; `inode` in a live Windows helper; `selfupdate` live under its tag); no whole dead Go file and no
+production-dead TS file (the integrations are dynamic; `getMailLog` was a 4-line body). The TS/Go file-level
+>25% cut is refused; the Rust dead module remains the only 100% file cut.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

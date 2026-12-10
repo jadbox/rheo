@@ -5,7 +5,7 @@
 //! count, and `*=` is a product. The adapter owns the syntax (tree-sitter-go);
 //! the engine owns the mechanism. Any other body refuses by name.
 
-use rheo_reason::adapter::{Body, CoreIR, Reduction, Transform};
+use rheo_reason::adapter::{Body, CoreIR, Filter, Reduction, Transform};
 use rheo_syntax::{expression, named_children, text};
 
 /// The neutral `Body` the tree states.
@@ -49,7 +49,7 @@ fn collect_bodies(node: tree_sitter::Node, source: &str, out: &mut Vec<(String, 
 fn accumulator_for(function: tree_sitter::Node, source: &str) -> Option<Body> {
     let body = function.child_by_field_name("body")?;
     let statements = named_children(body);
-    accumulator(&statements, source)
+    accumulator(&statements, source).or_else(|| build_map(&statements, source))
 }
 
 fn tree(source: &str) -> Option<tree_sitter::Tree> {
@@ -84,6 +84,13 @@ fn first_named(node: tree_sitter::Node) -> Option<tree_sitter::Node> {
 
 fn binding(source: &str, node: tree_sitter::Node) -> Option<(String, String)> {
     let node = expression(node);
+    if node.kind() == "var_declaration" {
+        let spec = named_children(node)
+            .into_iter()
+            .find(|child| child.kind() == "var_spec")?;
+        let name = spec.child_by_field_name("name")?;
+        return Some((text(source, name).trim().to_string(), String::new()));
+    }
     if !matches!(
         node.kind(),
         "short_var_declaration" | "assignment_statement"
@@ -150,6 +157,7 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
     }
     let (acc, init) = binding(source, statements[0])?;
     let (pattern, iter, inner) = loop_parts(source, statements[1])?;
+    let (filter, inner) = guarded(source, &inner, &pattern);
     if inner.len() != 1 {
         return None;
     }
@@ -196,7 +204,7 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
         reduction,
         transform: Transform {
             collection: iter,
-            filter: None,
+            filter,
             map,
             map_ref: false,
             fallible: false,
@@ -207,6 +215,85 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
         },
         identity: Some(init),
     })
+}
+
+fn guarded<'t>(
+    source: &str,
+    inner: &[tree_sitter::Node<'t>],
+    pattern: &str,
+) -> (Option<Filter>, Vec<tree_sitter::Node<'t>>) {
+    if inner.len() == 1 {
+        let node = expression(inner[0]);
+        if node.kind() == "if_statement" {
+            let condition = node.child_by_field_name("condition");
+            let consequence = node.child_by_field_name("consequence");
+            if let (Some(condition), Some(consequence)) = (condition, consequence) {
+                let filter = Filter::Expr(
+                    text(source, condition).trim().to_string(),
+                    Some(pattern.to_string()),
+                );
+                return (Some(filter), named_children(consequence));
+            }
+        }
+    }
+    (None, inner.to_vec())
+}
+
+/// `out = append(out, value)` is the build-map step.
+fn append_pair(source: &str, node: tree_sitter::Node) -> Option<String> {
+    let node = expression(node);
+    if node.kind() != "assignment_statement" {
+        return None;
+    }
+    let left = node.child_by_field_name("left")?;
+    let left = first_named(left)?;
+    let right = node.child_by_field_name("right")?;
+    let right = first_named(right)?;
+    if right.kind() != "call_expression" {
+        return None;
+    }
+    let function = right.child_by_field_name("function")?;
+    if text(source, function).trim() != "append" {
+        return None;
+    }
+    let arguments = right.child_by_field_name("arguments")?;
+    let values = named_children(arguments);
+    if values.len() != 2 || text(source, values[0]).trim() != text(source, left).trim() {
+        return None;
+    }
+    Some(text(source, values[1]).trim().to_string())
+}
+
+fn build_map(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
+    if statements.len() != 3 {
+        return None;
+    }
+    let (out, init) = binding(source, statements[0])?;
+    let empty =
+        init.is_empty() || init.starts_with("[]") || init.starts_with("make(") || init == "nil";
+    if !empty {
+        return None;
+    }
+    let (pattern, iter, inner) = loop_parts(source, statements[1])?;
+    let (filter, inner) = guarded(source, &inner, &pattern);
+    if inner.len() != 1 {
+        return None;
+    }
+    let value = append_pair(source, inner[0])?;
+    if text(source, statements[2]).trim() != format!("return {out}") {
+        return None;
+    }
+    Some(Body::Transform(Transform {
+        collection: iter,
+        filter,
+        map: Some((pattern, value)),
+        map_ref: false,
+        fallible: false,
+        copied: false,
+        cloned: false,
+        prefix: Vec::new(),
+        binders: None,
+    }))
 }
 
 #[cfg(test)]
@@ -227,6 +314,49 @@ mod tests {
         let bodies = bodies(source);
         assert_eq!(bodies.len(), 1);
         assert_eq!(bodies[0].0, "total");
+    }
+
+    #[test]
+    fn a_go_build_map_is_a_transform() {
+        let source = "package main\n\nfunc names(nodes []Node) []string {\n\tout := []string{}\n\tfor _, n := range nodes {\n\t\tout = append(out, n.Name)\n\t}\n\treturn out\n}\n";
+        let body = body_from_ast(source, "names").expect("body");
+        match body {
+            Body::Transform(transform) => {
+                assert_eq!(
+                    transform.map.as_ref().map(|(_, value)| value.as_str()),
+                    Some("n.Name")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_guarded_go_build_map_is_a_filter() {
+        let source = "package main\n\nfunc names(nodes []Node) []string {\n\tout := []string{}\n\tfor _, n := range nodes {\n\t\tif n.Ok {\n\t\t\tout = append(out, n.Name)\n\t\t}\n\t}\n\treturn out\n}\n";
+        let body = body_from_ast(source, "names").expect("body");
+        match body {
+            Body::Transform(transform) => {
+                assert!(
+                    matches!(transform.filter, Some(Filter::Expr(ref predicate, Some(ref binder))) if predicate == "n.Ok" && binder == "n")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_guarded_go_sum_is_a_filtered_reduce() {
+        let source = "package main\n\nfunc total(xs []int) int {\n\tsum := 0\n\tfor _, x := range xs {\n\t\tif x > 0 {\n\t\t\tsum += x\n\t\t}\n\t}\n\treturn sum\n}\n";
+        let body = body_from_ast(source, "total").expect("body");
+        match body {
+            Body::Reduce { transform, .. } => {
+                assert!(
+                    matches!(transform.filter, Some(Filter::Expr(ref predicate, Some(ref binder))) if predicate == "x > 0" && binder == "x")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
