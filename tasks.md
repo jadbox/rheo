@@ -234,7 +234,7 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   a false repair (`== -> !=` passes the binary but misreads `pub(crate)`), which the differential
   reference must catch.
   *Final score 2026-12-09 (`scripts/repair_score.py` + `scripts/repair-score.tsv`, exactness
-  oracle), corpus expanded to 40 red faults:* **21 repaired-exact, 19 refused (all string /
+  oracle), corpus expanded to 41 red faults:* **21 repaired-exact, 20 refused (all string /
   identifier faults — correct), 0 false-repair, 0 not-red.** Witness generation is
   shape-classified (`scripts/witness_gen.py` parses bodies): char class (w01 exact),
   whitespace collapse (w02 refused), interval membership (`DocScope::contains`, g01 exact),
@@ -255,7 +255,7 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
   false-repair classes (leading-underscore `identifier`, whole underscore names,
   `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
-  corpus rates over 40 red faults: **exact 21, refused 19, false-repair 0**. The discernment
+  corpus rates over 41 red faults: **exact 21, refused 20, false-repair 0**. The discernment
   corpus is **22 rows at precision 1.00**, adding the real pre-fusion `count_kinds`
   (`suboptimal`), a `violated` guard (`contradicted`), all seven **live** clifford safety
   findings (`wrappers.rs` new_unchecked family, :128 through :1203; that crate's partition:

@@ -342,6 +342,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-host --test complete_witness",
         "repair",
     ),
+    (
+        "z02",
+        "crates/rheo-read/src/query/clause.rs",
+        "TITLES.contains(&token)",
+        "crate::closure::is_pronoun(token)",
+        "cargo test -q -p rheo-read --lib short_name_excluded_matches_the_union",
+        "trap",
+    ),
 
 ]
 

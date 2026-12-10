@@ -128,9 +128,52 @@ def enum_unit_variants(source: str, enum_name: str) -> list[str] | None:
     return variants or None
 
 
+def disjunct_elements(disjunct: str, source: str, source_path, depth: int):
+    """The word set one disjunct admits, resolved across the crate, or None."""
+    if depth > 3:
+        return None
+    found = re.fullmatch(r"(\w+)\.contains\(&token\)", disjunct)
+    if found:
+        sets = parse_all_sets(source)
+        return sets.get(found.group(1))
+    if disjunct.startswith("matches!("):
+        return re.findall(r'"([^"]+)"', disjunct) or None
+    found = re.fullmatch(r"(?:crate::)?(?:\w+::)*(\w+)\(token\)", disjunct)
+    if not found:
+        return None
+    callee = found.group(1)
+    callee_source = source
+    if f"fn {callee}(" not in source:
+        src_root = None
+        for parent in Path(source_path).absolute().parents:
+            if parent.name == "src":
+                src_root = parent
+                break
+        if src_root is None:
+            return None
+        callee_source = None
+        for candidate in sorted(src_root.rglob("*.rs")):
+            text = candidate.read_text()
+            if f"fn {callee}(" in text:
+                callee_source = text
+                break
+        if callee_source is None:
+            return None
+    callee_body = extract_body(callee_source, callee).strip()
+    union: list[str] = []
+    for part in [p.strip() for p in callee_body.split("||")]:
+        elements = disjunct_elements(part, callee_source, source_path, depth + 1)
+        if elements is None:
+            return None
+        for word in elements:
+            if word not in union:
+                union.append(word)
+    return union or None
+
+
 def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tuple[str, dict]:
     body = extract_body(source, fn_name)
-    found = re.search(r"(\w+)\.contains\(&", body)
+    found = re.fullmatch(r"(\w+)\.contains\(&\w+\)", body.strip())
     if found:
         sets = parse_all_sets(source)
         return "set", {"set": found.group(1), "sets": sets}
@@ -167,9 +210,13 @@ def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tu
         consts = re.findall(r"pub const (\w+): Self", source)
         return "self_eq", {"const": found.group(1), "consts": consts}
     calls = re.findall(r"(\w+)\(token\)", body)
-    if len(calls) >= 2 and all(
-        ".contains(&" in extract_body(source, callee) for callee in calls
-    ):
+    def callee_is_set(callee: str) -> bool:
+        try:
+            return ".contains(&" in extract_body(source, callee)
+        except SystemExit:
+            return False
+
+    if len(calls) >= 2 and all(callee_is_set(callee) for callee in calls):
         sets = parse_all_sets(source)
         callee_sets = {}
         for callee in calls:
@@ -285,6 +332,23 @@ def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tu
         and body.count("&&") == len(conjuncts) - 1
     ):
         return "nonempty_conjunction", {"fields": conjuncts}
+    # Mixed disjunction: every disjunct resolves to a word set (inline const,
+    # match literals, or a callee predicate resolved across the crate).
+    cleaned = re.sub(r"const \w+: &\[&str\] = &\[.*?\];", "", body, flags=re.DOTALL)
+    disjuncts = [part.strip() for part in cleaned.strip().split("||") if part.strip()]
+    if len(disjuncts) >= 2 and source_path:
+        resolved = []
+        for disjunct in disjuncts:
+            elements = disjunct_elements(disjunct, source, source_path, 0)
+            if elements is None:
+                resolved = None
+                break
+            resolved.append(elements)
+        if resolved:
+            return "mixed_disjunction", {
+                "disjunct_elements": resolved,
+                "sets": parse_all_sets(source),
+            }
     raise SystemExit(f"no witness shape recognised for {fn_name}: {body[:80]!r}")
 
 
@@ -683,6 +747,57 @@ def emit_nonempty_conjunction(fn_name: str, fields: list) -> str:
     )
 
 
+def emit_mixed_disjunction(fn_name: str, call, disjunct_elements: list, all_sets: dict, unit: bool) -> str:
+    union: set = set()
+    for elements in disjunct_elements:
+        union.update(elements)
+    rows = []
+    seen = set()
+    for elements in disjunct_elements:
+        unique = [w for w in elements if sum(w in s for s in disjunct_elements) == 1]
+        pick = unique[0] if unique else elements[0]
+        if pick not in seen:
+            seen.add(pick)
+            rows.append(f"        ({rust_str(pick)}, true),")
+    rival = next(
+        (w for words in all_sets.values() for w in words if w not in union),
+        None,
+    )
+    first = rows[0].split('"')[1] if rows else "x"
+    negatives = ["", "zzz", first.upper(), first + "x"] + ([rival] if rival else [])
+    for word in negatives:
+        if word not in seen:
+            seen.add(word)
+            rows.append(f"        ({rust_str(word)}, false),")
+    expr = fn_name + "(token)" if unit else call
+    body = (
+        f"fn {fn_name}_matches_the_union() {{\n"
+        + "    for (token, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!({expr}, want, "{{token:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+    if unit:
+        return (
+            f"#[cfg(test)]\n"
+            f"mod generated_witness_{fn_name} {{\n"
+            f"    use super::{fn_name};\n\n"
+            f"    // Generated by scripts/witness_gen.py — do not edit; regenerate.\n"
+            f"    #[test]\n"
+            + body
+            + "}\n"
+        )
+    return (
+        HEADER
+        + f"//! Generated mixed-disjunction witness for `{fn_name}`: one unique\n"
+        + "//! positive per disjunct; a swapped disjunct loses its word.\n\n"
+        + "#[test]\n"
+        + body
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -835,6 +950,12 @@ TARGETS = [
         None,
         "crates/rheo-host/tests/complete_witness.rs",
     ),
+    (
+        "crates/rheo-read/src/query/clause.rs",
+        "short_name_excluded",
+        None,
+        "crates/rheo-read/src/query/clause.rs",
+    ),
 ]
 
 
@@ -846,6 +967,15 @@ def main() -> None:
         shape, params = classify(source, fn_name, source_path)
         if shape == "delegate":
             shape, params = params["shape"], params["params"]
+        if shape == "mixed_disjunction" and call is None:
+            snippet = emit_mixed_disjunction(
+                fn_name, None, params["disjunct_elements"], params["sets"], unit=True
+            )
+            current = Path(source_path).read_text()
+            if f"mod generated_witness_{fn_name}" not in current:
+                Path(source_path).write_text(current.rstrip() + "\n\n" + snippet)
+            print(f"{fn_name}: shape=mixed_disjunction (unit) -> {source_path}")
+            continue
         if shape == "byte":
             # A pub(crate) predicate cannot be witnessed from an integration
             # test; the generated unit test lives beside the function.
@@ -887,6 +1017,10 @@ def main() -> None:
             )
         elif shape == "nonempty_conjunction":
             text = emit_nonempty_conjunction(fn_name, params["fields"])
+        elif shape == "mixed_disjunction":
+            text = emit_mixed_disjunction(
+                fn_name, call, params["disjunct_elements"], params["sets"], unit=False
+            )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above
