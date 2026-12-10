@@ -1394,6 +1394,85 @@ pub(crate) fn print_diff_capped(diff: &str) {
     println!("… ({} more diff lines)", lines.len() - MAX);
 }
 
+/// The declaration a module file needs in its crate root: `pub mod` for a
+/// library, `mod` for a binary.
+fn declaration_for(path: &Path) -> String {
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default();
+    let is_lib = path
+        .parent()
+        .map(|src| src.join("lib.rs").is_file())
+        .unwrap_or(false);
+    if is_lib {
+        format!("pub mod {stem};")
+    } else {
+        format!("mod {stem};")
+    }
+}
+
+/// Declare a freshly written module in its crate root. A new `src/foo.rs` is
+/// unreachable until `mod foo;` exists, so a construct that writes a file the
+/// crate never names would be a feature the program cannot call. Returns the
+/// root file it edited, or `None` when the file is already a crate root, lives
+/// outside a `src` directory, or is already declared.
+fn wire_new_module(path: &Path, source: &str) -> Option<PathBuf> {
+    let stem = path.file_stem()?.to_str()?.to_string();
+    if stem == "lib" || stem == "main" {
+        return None;
+    }
+    let src = path.parent()?;
+    if src.file_name()? != "src" {
+        return None;
+    }
+    let crate_dir = src.parent()?;
+    if !crate_dir.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let lib = src.join("lib.rs");
+    let root = if lib.is_file() {
+        lib
+    } else {
+        let main = src.join("main.rs");
+        main.is_file().then_some(main)?
+    };
+    let text = std::fs::read_to_string(&root).ok()?;
+    let declared = |line: &str| {
+        let line = line.trim();
+        line.strip_prefix("pub mod ").or_else(|| line.strip_prefix("mod "))
+            .and_then(|rest| rest.strip_suffix(';'))
+            .is_some_and(|name| name.trim() == stem)
+    };
+    if text.lines().any(declared) {
+        return None;
+    }
+    let is_lib = root.file_name().and_then(|name| name.to_str()) == Some("lib.rs");
+    let mut declaration = if is_lib {
+        format!("pub mod {stem};")
+    } else {
+        format!("mod {stem};")
+    };
+    // The synthesized item carries the module's name (`src/g.rs` holds `g()`):
+    // a caller writes `crate::g()`, so the item is re-exported at the root.
+    if is_lib {
+        let item = format!("pub fn {stem}(");
+        let kind = format!("pub struct {stem}");
+        if source.contains(&item) || source.contains(&kind) {
+            declaration.push_str(&format!("\npub use {stem}::{stem};"));
+        }
+    }
+    let mut next = text.clone();
+    if !next.ends_with('\n') {
+        next.push('\n');
+    }
+    next.push('\n');
+    next.push_str(&declaration);
+    next.push('\n');
+    std::fs::write(&root, next).ok()?;
+    Some(root)
+}
+
 fn write_construct(
     root: &Path,
     extension: &str,
@@ -1500,7 +1579,15 @@ fn write_construct(
     }
     let diff = rheo_host::docdrift::unified_diff(&path, "", source);
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
-    let detail = format!("wrote {}", path.display());
+    let detail = match wire_new_module(&path, source) {
+        Some(root) => format!(
+            "wrote {} (declared `{}` in {})",
+            path.display(),
+            declaration_for(&path),
+            root.display()
+        ),
+        None => format!("wrote {}", path.display()),
+    };
     if json {
         print_construct_envelope(&path, "constructed", &detail, explanation);
     } else {
@@ -2680,6 +2767,37 @@ mod verify_root_tests {
             .expect("request");
         request.root = Some(root.to_path_buf());
         request
+    }
+
+    /// A new module file must be declared in its crate root, and an item that
+    /// carries the module's name is re-exported — otherwise the "feature" the
+    /// engine added cannot be called (measured: `src/g.rs` written but the
+    /// contract test still said `cannot find function g`).
+    #[test]
+    fn a_new_module_is_declared_and_its_item_re_exported() {
+        let manifest = rheo_host::test_support::cargo_toml("wiring");
+        let dir = rheo_host::test_support::temp_crate(
+            "wiring",
+            &[
+                ("Cargo.toml", manifest.as_str()),
+                ("src/lib.rs", "//! crate root\n"),
+            ],
+        );
+        let source = "pub fn g() -> i64 {\n    1\n}\n";
+        let path = super::write_construct(&dir, "rs", "g", source, "returns `1`.", None, false)
+            .expect("a construct");
+        assert!(path.ends_with("src/g.rs"), "{}", path.display());
+        let root = std::fs::read_to_string(dir.join("src/lib.rs")).expect("root");
+        assert!(root.contains("pub mod g;"), "{root}");
+        assert!(root.contains("pub use g::g;"), "{root}");
+        // A second construct for the same name never redeclares the module.
+        let again = super::write_construct(&dir, "rs", "h", "pub fn h() -> i64 {\n    2\n}\n", "returns `2`.", None, false)
+            .expect("a second construct");
+        assert!(again.ends_with("src/h.rs"), "{}", again.display());
+        let root = std::fs::read_to_string(dir.join("src/lib.rs")).expect("root");
+        assert_eq!(root.matches("pub mod g;").count(), 1, "{root}");
+        assert_eq!(root.matches("pub mod h;").count(), 1, "{root}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

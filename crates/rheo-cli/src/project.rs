@@ -2179,6 +2179,8 @@ mod tests {
             fusion: None,
             fusion_guards: Default::default(),
             source_lines: 0,
+            callees: Vec::new(),
+            effects: Default::default(),
         };
         let body = rheo_reason::spec::Spec {
             claim: String::new(),

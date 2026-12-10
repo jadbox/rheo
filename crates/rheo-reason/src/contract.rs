@@ -2447,30 +2447,7 @@ fn membership_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
 /// `RECV.contains(LIT) || RECV.contains(LIT) || …` (one method, one
 /// receiver) as `(receiver, method phrase, literals)`, or `None`.
 fn literal_disjunction_shape(body: &str) -> Option<(String, &'static str, Vec<String>)> {
-    fn split_disjuncts(condition: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut depth = 0i32;
-        let mut start = 0usize;
-        let bytes = condition.as_bytes();
-        let mut at = 0usize;
-        while at + 1 < bytes.len() {
-            match bytes[at] {
-                b'(' | b'[' => depth += 1,
-                b')' | b']' => depth -= 1,
-                b'|' if depth == 0 && bytes[at + 1] == b'|' => {
-                    out.push(condition[start..at].trim().to_string());
-                    start = at + 2;
-                    at += 1;
-                }
-                _ => {}
-            }
-            at += 1;
-        }
-        out.push(condition[start..].trim().to_string());
-        out.retain(|atom| !atom.is_empty());
-        out
-    }
-    let parts = split_disjuncts(body.trim());
+    let parts = split_top_disjuncts(body.trim());
     if parts.is_empty() {
         return None;
     }
