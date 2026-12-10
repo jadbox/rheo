@@ -622,6 +622,7 @@ dependencies = [
  "regex",
  "rheo-code",
  "rheo-read",
+ "rheo-reason",
  "serde_json",
 ]
 

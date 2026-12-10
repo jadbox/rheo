@@ -69,6 +69,24 @@ fn replace_call(text: &str, name: &str, callee: &str) -> String {
     out
 }
 
+fn render_core(term: &rheo_reason::core_ir::CoreIR) -> String {
+    use rheo_reason::core_ir::{Atom, Node};
+    match &term.node {
+        Node::Atom(Atom::Var(name)) => name.clone(),
+        Node::Atom(Atom::Lit(text)) => format!("{text:?}"),
+        Node::Atom(Atom::Place(name)) => name.clone(),
+        Node::App { op, args } => format!(
+            "{op}({})",
+            args.iter().map(render_core).collect::<Vec<_>>().join(", ")
+        ),
+        Node::Seq(items) => format!(
+            "({})",
+            items.iter().map(render_core).collect::<Vec<_>>().join(", ")
+        ),
+        _ => format!("{:?}", term.node),
+    }
+}
+
 fn walk_ts(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -94,7 +112,7 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -103,6 +121,7 @@ fn main() -> ExitCode {
              --routes reports an HTTP route with no witness; --repair writes one.\n\
              --rust-cli [--repair] <file>: document a hidden Rust CLI command.\n\
              --ts-routes [--repair] <dir>: witness a TypeScript route with vitest.\n\
+             --infer-bindings [--fix|--declare] <dir>: generalize healthy bindings; remove or declare the outlier.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -121,6 +140,8 @@ fn main() -> ExitCode {
     let rust_cli = args.iter().any(|arg| arg == "--rust-cli");
     let ts_routes = args.iter().any(|arg| arg == "--ts-routes");
     let rust_contracts = args.iter().any(|arg| arg == "--rust-contracts");
+    let infer = args.iter().any(|arg| arg == "--infer-bindings");
+    let declare = args.iter().any(|arg| arg == "--declare");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -135,10 +156,12 @@ fn main() -> ExitCode {
             && arg != "--rust-cli"
             && arg != "--ts-routes"
             && arg != "--rust-contracts"
+            && arg != "--infer-bindings"
+            && arg != "--declare"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
-            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--perfect] <dir>"
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--perfect] <dir>"
         );
         return ExitCode::from(2);
     };
@@ -328,6 +351,158 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
         return ExitCode::SUCCESS;
+    }
+
+    if infer {
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut by_dir: BTreeMap<PathBuf, Vec<(PathBuf, String)>> = BTreeMap::new();
+        for file in &files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            by_dir.entry(dir).or_default().push((file.clone(), text));
+        }
+        let term = |key: &str, target: &str| {
+            rheo_reason::core_ir::CoreIR::seq(vec![
+                rheo_reason::core_ir::CoreIR::app(
+                    "bind",
+                    vec![
+                        rheo_reason::core_ir::CoreIR::lit(key),
+                        rheo_reason::core_ir::CoreIR::lit(target),
+                    ],
+                ),
+                rheo_reason::core_ir::CoreIR::app(
+                    "declared",
+                    vec![rheo_reason::core_ir::CoreIR::lit(target)],
+                ),
+            ])
+        };
+        let mut outliers: Vec<rheo_code::surface::KeyBinding> = Vec::new();
+        for (_, sources) in &by_dir {
+            let mut bindings = Vec::new();
+            let mut declared = std::collections::BTreeSet::new();
+            for (file, text) in sources {
+                bindings.extend(rheo_code::surface::go_bindings(
+                    &file.display().to_string(),
+                    text,
+                ));
+                declared.extend(rheo_code::surface::go_flag_names(text));
+            }
+            let healthy: Vec<_> = bindings
+                .iter()
+                .filter(|binding| declared.contains(&binding.target))
+                .collect();
+            let bad: Vec<_> = bindings
+                .iter()
+                .filter(|binding| !declared.contains(&binding.target))
+                .collect();
+            if healthy.len() >= 2 {
+                let mut schema = term(&healthy[0].key, &healthy[0].target);
+                let mut failed = false;
+                for binding in &healthy[1..] {
+                    let next = term(&binding.key, &binding.target);
+                    match rheo_reason::anti_unify::generalize(&schema, &next) {
+                        Some(generalization) => schema = generalization.term,
+                        None => {
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                if !failed {
+                    println!("inferred schema: {}", render_core(&schema));
+                }
+            }
+            for binding in bad {
+                println!(
+                    "outlier: bind({:?}, {:?}) missing declared({:?})",
+                    binding.key, binding.target, binding.target
+                );
+                outliers.push(binding.clone());
+            }
+        }
+        if declare && !outliers.is_empty() {
+            if fix {
+                eprintln!("refused: --fix and --declare are different repairs");
+                return ExitCode::from(2);
+            }
+            let mut repaired = 0usize;
+            for finding in &outliers {
+                let Some((path, line)) = finding.cite.rsplit_once(':') else {
+                    continue;
+                };
+                let Ok(number) = line.parse::<usize>() else {
+                    continue;
+                };
+                let path = PathBuf::from(path);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+                if number == 0 || number > lines.len() {
+                    continue;
+                }
+                let flag = format!(
+                    "\trootCmd.Flags().BoolVarP(&{}, \"{}\", \"\", false, \"generated declaration for {}\")",
+                    finding.target, finding.target, finding.key
+                );
+                lines.insert(number - 1, flag);
+                if let Some(init) = lines
+                    .iter()
+                    .position(|line| line.trim_start().starts_with("func init()"))
+                {
+                    lines.insert(init, format!("var {} bool", finding.target));
+                }
+                let mut out = lines.join("\n");
+                if text.ends_with('\n') {
+                    out.push('\n');
+                }
+                if std::fs::write(&path, out).is_ok() {
+                    repaired += 1;
+                }
+            }
+            eprintln!("{repaired} declaration(s) synthesized");
+            return ExitCode::SUCCESS;
+        }
+        if fix && !outliers.is_empty() {
+            let mut repaired = 0usize;
+            for finding in &outliers {
+                let Some((path, line)) = finding.cite.rsplit_once(':') else {
+                    continue;
+                };
+                let Ok(number) = line.parse::<usize>() else {
+                    continue;
+                };
+                let path = PathBuf::from(path);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let mut lines: Vec<&str> = text.lines().collect();
+                if number == 0 || number > lines.len() {
+                    continue;
+                }
+                if !lines[number - 1].contains("BindPFlag(") {
+                    continue;
+                }
+                lines.remove(number - 1);
+                let mut out = lines.join("\n");
+                if text.ends_with('\n') {
+                    out.push('\n');
+                }
+                if std::fs::write(&path, out).is_ok() {
+                    repaired += 1;
+                }
+            }
+            eprintln!("{repaired} outlier binding(s) removed");
+            return ExitCode::SUCCESS;
+        }
+        return if outliers.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
     }
 
     if perfect {

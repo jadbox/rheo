@@ -262,3 +262,22 @@ fn a_false_errors_section_is_a_contract_finding_and_is_removed() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_binding_law_is_inferred_from_the_healthy_instances() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-infer-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::copy("tests/fixtures/infer/main.go", dir.join("main.go")).expect("fixture");
+    let (code, out, _) = run(&["--infer-bindings", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("(bind(?0, ?1), declared(?1))"), "{out}");
+    assert!(out.contains("missing declared(\"debug\")"), "{out}");
+    let (code, _, err) = run(&["--infer-bindings", "--fix", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let fixed = std::fs::read_to_string(dir.join("main.go")).expect("fixed");
+    assert!(!fixed.contains("BindPFlag(\"debug\""), "{fixed}");
+    let (code, out, _) = run(&["--infer-bindings", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

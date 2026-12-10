@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 rheo-code = { path = "../rheo-code" }
 rheo-read = { path = "../rheo-read" }
+rheo-reason = { path = "../rheo-reason" }
 regex = "1"
 serde_json = "1"

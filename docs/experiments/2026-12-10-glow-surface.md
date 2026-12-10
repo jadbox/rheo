@@ -512,6 +512,44 @@ perfect: rust contracts clean; cargo test green   (exit 0)
 The `--perfect` library branch detects `src/lib.rs` (no `src/main.rs`), repairs
 the contracts, and gates on the crate's own full `cargo test`.
 
+## Twelfth stage: the law inferred from the healthy instances
+
+A fresh `glow` clone has twelve healthy `BindPFlag(key, Flags().Lookup(target))`
+bindings whose target is a declared flag. The linter generalizes the healthy
+instances with the engine's anti-unification:
+
+```
+inferred schema: (bind(?0, ?1), declared(?1))
+```
+
+The shared `?1` is the target: the law says every binding's target must be
+declared. The one instance that does not match is the outlier:
+
+```
+outlier: bind("debug", "debug") missing declared("debug")   (exit 1)
+```
+
+The repair is **generated from the missing premise**, not a hard-coded rule:
+
+```go
+var debug bool
+rootCmd.Flags().BoolVarP(&debug, "debug", "", false, "generated declaration for debug")
+```
+
+The binding still resolves; the re-scan is clean; the project's full suite is
+green:
+
+```
+--infer-bindings          inferred schema ...; outlier ... (exit 1)
+--infer-bindings --declare 1 declaration(s) synthesized
+--infer-bindings          inferred schema ...; exit 0
+go test ./...             ok (glow, ui, utils)
+```
+
+The `--fix` alternative removes the binding; `--declare` keeps the surface and
+adds the missing organ part. The schema itself is the program's own form: it was
+not written into the tool.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

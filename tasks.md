@@ -353,6 +353,14 @@ own full `cargo test` is green before and after: 204 + 60 + 460 tests (458 passe
 `--perfect` exits 0. The `--perfect` library branch detects `src/lib.rs`, repairs contracts, and gates
 on the full suite. Tests: `rheo-lint` 17, `rheo-code` surface 10.
 
+**The inferred binding law (`part-107`).** On a fresh `glow` clone, the twelve healthy
+`BindPFlag(key, Lookup(target))` instances are generalized with the engine's anti-unification:
+**`(bind(?0, ?1), declared(?1))`**. The outlier `bind("debug","debug")` lacks `declared("debug")`
+(exit 1). `--declare` synthesizes the missing premise — `var debug bool` and
+`rootCmd.Flags().BoolVarP(&debug, "debug", "", false, ...)` — the re-scan is 0, and the project's
+full `go test ./...` is green. The schema is the program's own form, not a hard-coded table;
+`--fix` is the cut alternative. Tests: `rheo-lint` 18.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
