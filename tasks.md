@@ -196,6 +196,10 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   passed`); disabling the guard fails again (the test is a real oracle); the trap refuses.
   Repair universe: **630 tested · 91 tested with a contract of 1,417 fn**. The harness
   scores the *historical* fix, not a synthesized one — the engine's search is P12.2.
+  *Gate outcomes 2026-12-09:* the red must be a **test failure**, not a compile failure
+  (`458c175b` is excluded: its test names a function the parent lacks), and a test that is
+  green before the fix is **`not-a-repair`** (`--base` = the fixed commit). Three outcomes:
+  repaired, excluded, refused.
 - [ ] **P12.2 The repair loop.** Failing test → candidate edits from the contract/diff →
   run → keep only red→green, with a mutant kill and a two-citation receipt. The oracle is
   the test, never the engine's derived contract. Falsifier: a green test that was already

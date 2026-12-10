@@ -114,10 +114,21 @@ def main() -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(blob.stdout)
 
-    # 3. red on the parent.
+    # 3. red on the parent. A compile failure is not a behavioral red: the
+    # fix would be a new API, not a repair.
     red, red_text = run(args.test, dir, env)
     if red:
         print("repair: not-a-repair (the test is green before the fix)", file=sys.stderr)
+        if not args.keep:
+            git(repo, "worktree", "remove", "--force", dir)
+        return 1
+    if "could not compile" in red_text or "error[E" in red_text:
+        print("repair: excluded (the test does not compile on the parent)", file=sys.stderr)
+        if not args.keep:
+            git(repo, "worktree", "remove", "--force", dir)
+        return 1
+    if "test result: FAILED" not in red_text:
+        print("repair: unknown (the red is not a test failure)", file=sys.stderr)
         if not args.keep:
             git(repo, "worktree", "remove", "--force", dir)
         return 1
