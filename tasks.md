@@ -51,6 +51,11 @@ intersection, so it sits at 2/1,404 (0.14%).
   a comment, a doc example, or another type’s method (the measured C7.78 class), or a cache
   miss that silently drops an edge. Next slice: one `workspace/symbol` + call-hierarchy
   pass, or a batched references request, measured against the 373 s baseline.
+  *Context is not derivable (measured 2026-12-09, dzog3d `0fdc565`):* the top census
+  duplicate (`fnv` 6→1) **landed**, but `colmap`/`dense:path` were refused because
+  their files are on the project's **T9 delete list** — a duplicate is not redundant
+  when its site is scheduled for deletion. A judge must read an operator-supplied
+  `planned_deletion` fact (a config list), never guess the roadmap from text.
 - [ ] **P11.2 The domain-pack lexicon — the honest conversion of the echo debt.** 104 of 119
   proofs quote the body. A doc can only name the referent (“the token is a pronoun”) if a
   pack declares `Binding { prose, symbol }` (rule 281: `pronoun` ↔ `PRONOUNS`). The law
