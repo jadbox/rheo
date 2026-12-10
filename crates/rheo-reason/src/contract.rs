@@ -6034,14 +6034,49 @@ fn bound_value_proof(
     let body = body_text.trim().trim_end_matches(';').trim();
     for (prose, symbol) in pack.bindings() {
         let prose = prose.trim().to_lowercase();
-        if prose.is_empty()
-            || !(lower.contains(&format!("returns the {prose}"))
-                || lower.contains(&format!("returns {prose}")))
-        {
+        if prose.is_empty() {
             continue;
         }
+        // The prose noun must be the *whole* object of the return cue: the
+        // text after "returns the <prose>" is empty up to the sentence end.
+        // A compound ("the canonical name and the token") states more than
+        // the body returns, so it refuses.
+        let Some(at) = lower.find(&format!("returns the {prose}")) else {
+            continue;
+        };
+        let after = &lower[at + format!("returns the {prose}").len()..];
+        let tail = after
+            .split(|ch: char| ch == '.' || ch == ';' || ch == '\n')
+            .next()
+            .unwrap_or("");
+        if !tail.trim().is_empty() {
+            continue;
+        }
+        // The body's tail is exactly the bound call: the balanced parentheses
+        // close the value and nothing follows. A suffix or a tuple refuses.
         let call = format!("{symbol}(");
-        if body.starts_with(&call) {
+        let Some(rest) = body.strip_prefix(&call) else {
+            continue;
+        };
+        let mut depth = 1i32;
+        let mut close = None;
+        for (index, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = close else {
+            continue;
+        };
+        if rest[end + 1..].trim().is_empty() {
             return true;
         }
     }

@@ -83,7 +83,12 @@ value/effect frontier: `not_option_bool_or_result` **610**, `loop_body` **202**,
 `result_reader_missing` **176**, `match_body` **73**, `value_is_not_a_condition`
 **69**, `body_dump` **58**, `no_readable_guard` **3**. The loop/dispatch check now
 runs before the condition read: it removed three false derived docs (a loop
-mis-read as a condition, one of them unprovable).
+mis-read as a condition, one of them unprovable). The **pack-bound value law**
+(`bound_value_proof`) is a bounded landing: a doc `returns the <prose>` proves
+when the pack declares `<prose> -> <symbol>` and the body's tail is exactly the
+bound call; a compound noun, a suffix, a tuple, a wrong symbol, or no pack
+refuses. The workspace declares **0 value bindings**, so the ledger is unchanged
+(`part-66`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313).
 
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 

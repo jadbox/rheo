@@ -41,18 +41,30 @@ A doc states the returned value: `Returns the merged source.`,
 `Returns the count.`, `Returns \`(rewritten, count)\`.` The body is a term
 (`self.rewrite(...)`, `self.answers.len()`, `(out, count)`).
 
-Refused because the engine has no value identity to compare. `Spec`/`CoreIR`
-carry effects and a boolean predicate; `body_return_predicate` reads a boolean
-tail. The doc's noun ("the merged source") is prose, not a term; matching it to
-a body expression would be a string-similarity guess, the one thing the
-translator law forbids (rule 2, rule 13). A value equality also needs a term
-theory the fragment does not have (function-free v0.1, rule 6).
+**Landed as a bounded law, 2026-12-10: `bound_value_proof`.** A doc that states
+`returns the <prose>` proves when the pack declares `<prose> -> <symbol>` and the
+body's tail is exactly the bound call. The two sides are independent: the
+binding is domain data with a span, so the engine never guesses the noun.
+Precision is explicit:
 
-**Falsifier:** a real doc whose value noun is a *declared* term (a domain-pack
-`Binding`, rule 281) and whose body returns exactly that term, with a covering
-test; and a near-miss (same noun, different body) that refuses. The pack already
-binds prose to symbols, so the binding may be the missing bridge — but it is a
-bridge the engine must read, not assume.
+```
+doc "Returns the canonical name." + body canonical_name(token)       proves
+doc "Returns the canonical name and the token."                      refuses
+body canonical_name(token).to_string() / canonical_name(token) + "!" refuses
+without the pack / with a different symbol                           refuses
+```
+
+The *general* value contract (a doc noun with no declared binding) stays
+refused: `Spec`/`CoreIR` carry effects and a boolean predicate, and matching
+prose to a body expression would be a similarity guess (rule 2, rule 13). A
+value equality also needs a term theory the fragment does not have
+(function-free v0.1, rule 6).
+
+**Reach:** the workspace declares **0 value bindings** (8 class bindings, no
+production pack), so the ledger is unchanged: `part-66` = judged 61 ·
+independent 20 · echo 43 · contradicted 0 · refused 12 · silent 1,177 ·
+1,313 rows. The law is proven on a fixture; its prevalence is refused until a
+real corpus declares a value binding with a covering test.
 
 ### Description → effect
 

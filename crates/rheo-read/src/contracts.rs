@@ -605,7 +605,7 @@ mod tests {
             "contracts-value",
             &[(
                 "src/lib.rs",
-                "/// Returns the canonical name.\npub fn name_of(token: &str) -> String {\n    canonical_name(token)\n}\nfn canonical_name(token: &str) -> String {\n    token.to_lowercase()\n}\n",
+                "/// Returns the canonical name.\npub fn name_of(token: &str) -> String {\n    canonical_name(token)\n}\n/// Returns the canonical name and the token.\npub fn name_and(token: &str) -> String {\n    canonical_name(token)\n}\n/// Returns the canonical name.\npub fn suffixed(token: &str) -> String {\n    canonical_name(token).to_string()\n}\n/// Returns the canonical name.\npub fn concatenated(token: &str) -> String {\n    canonical_name(token) + \"!\"\n}\nfn canonical_name(token: &str) -> String {\n    token.to_lowercase()\n}\n",
             )],
         );
         let bindings = [rheo_reason::domain_pack::Binding {
@@ -627,7 +627,11 @@ mod tests {
         );
         let with = report_with_pack(&dir, Some(&pack));
         assert_eq!(with.proofs.len(), 1, "{:?}", with.proofs);
-        assert_eq!(with.proofs[0].name, "name_of");
+        assert_eq!(
+            with.proofs[0].name, "name_of",
+            "only the whole-noun, whole-call doc proves ({:?})",
+            with.proofs
+        );
         let wrong = [rheo_reason::domain_pack::Binding {
             prose: "canonical name".to_string(),
             symbol: "other_name".to_string(),
