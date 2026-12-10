@@ -357,6 +357,16 @@ fn synth_route(root: &Path, route: &serde_json::Value) -> Result<String, String>
             "list" => format!(
                 "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    return app.db.prepare('SELECT * FROM {table} WHERE {where_col} = ?').all({param})\n  }})\n}}\n"
             ),
+            "latest" | "oldest" => {
+                let order = if kind == "latest" {
+                    "position DESC, id DESC"
+                } else {
+                    "position, id"
+                };
+                format!(
+                    "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    return app.db.prepare('SELECT * FROM {table} WHERE {where_col} = ? ORDER BY {order} LIMIT 1').get({param})\n  }})\n}}\n"
+                )
+            }
             other => return Err(format!("route.kind {other} is not synthesized")),
         };
         if let Some(parent) = file.parent() {
@@ -494,11 +504,195 @@ fn build_ts_witness(root: &Path, spec_path: &Path) -> Result<String, String> {
     Ok(message)
 }
 
+fn plural(word: &str) -> String {
+    if word.ends_with('s') {
+        word.to_string()
+    } else if word.ends_with('y')
+        && !word.ends_with("ay")
+        && !word.ends_with("ey")
+        && !word.ends_with("oy")
+        && !word.ends_with("uy")
+    {
+        format!("{}ies", &word[..word.len() - 1])
+    } else {
+        format!("{word}s")
+    }
+}
+
+fn camel(segment: &str) -> String {
+    let mut out = String::new();
+    for (index, part) in segment.split(['-', '_']).enumerate() {
+        if index == 0 {
+            out.push_str(part);
+        } else {
+            let mut chars = part.chars();
+            if let Some(first) = chars.next() {
+                out.extend(first.to_uppercase());
+                out.push_str(chars.as_str());
+            }
+        }
+    }
+    out
+}
+
+/// Compile a prose clause into the same spec the JSON witness compiler takes.
+/// `GET /api/pages/:pageId/latest-tile returns the most recent tile on the page`
+fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
+    let mut parts = clause.splitn(3, ' ');
+    let method = parts.next().unwrap_or("GET").to_uppercase();
+    let path = parts.next().ok_or("the clause needs `METHOD /path`")?;
+    if !path.starts_with('/') {
+        return Err("the second word must be a route path starting with /".to_string());
+    }
+    let rest = parts.next().unwrap_or("").trim();
+    let lower = rest.to_lowercase();
+    let (kind, cue) = if lower.contains("most recent") {
+        ("latest", "most recent")
+    } else if lower.contains("latest") {
+        ("latest", "latest")
+    } else if lower.contains("newest") {
+        ("latest", "newest")
+    } else if lower.contains("oldest") || lower.contains("earliest") {
+        (
+            "oldest",
+            if lower.contains("oldest") {
+                "oldest"
+            } else {
+                "earliest"
+            },
+        )
+    } else if lower.contains("number of") {
+        ("count", "number of")
+    } else {
+        return Err(
+            "the clause needs an operation: most recent/latest/newest, oldest/earliest, or number of"
+                .to_string(),
+        );
+    };
+    let after = lower
+        .split_once(cue)
+        .map(|(_, tail)| tail.trim())
+        .unwrap_or(lower.as_str());
+    let (entity_phrase, owner_phrase) = after
+        .split_once(" on the ")
+        .or_else(|| after.split_once(" in the "))
+        .or_else(|| after.split_once(" for the "))
+        .ok_or("the clause needs `<entity> on the <owner>`")?;
+    let entity = entity_phrase
+        .trim()
+        .trim_start_matches("the ")
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(',');
+    let owner = owner_phrase
+        .trim()
+        .trim_start_matches("the ")
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(',');
+    if entity.is_empty() || owner.is_empty() {
+        return Err("the entity and the owner must be words".to_string());
+    }
+    let table = plural(entity);
+    let where_col = format!("{owner}_id");
+    let param = path
+        .split('/')
+        .find_map(|segment| segment.strip_prefix(':'))
+        .ok_or("the path needs a :parameter")?
+        .to_string();
+    let last = path.rsplit('/').next().unwrap_or("");
+    let module = camel(last);
+    let route_dir = root.join("src/routes");
+    let route_dir = if route_dir.is_dir() {
+        route_dir
+    } else {
+        root.join("src")
+    };
+    let route_file = route_dir.join(format!("{module}.js"));
+    let relative = |path: &Path| {
+        path.strip_prefix(root)
+            .map(|rel| rel.display().to_string())
+            .unwrap_or_else(|_| path.display().to_string())
+    };
+    let service = [
+        "src/server.js",
+        "server.js",
+        "src/index.js",
+        "src/main.js",
+        "src/index.ts",
+        "src/main.ts",
+    ]
+    .iter()
+    .map(|name| root.join(name))
+    .find(|path| {
+        std::fs::read_to_string(path).is_ok_and(|text| {
+            text.contains("app.register(") || text.contains("serve(") || text.contains(".listen(")
+        })
+    })
+    .ok_or("no service entry (server.js, index.js, main.ts) was found")?;
+    let harness = [
+        "test/helpers/server.mjs",
+        "test/helpers/server.js",
+        "test/helpers/app.mjs",
+    ]
+    .iter()
+    .map(|name| root.join(name))
+    .find(|path| path.is_file())
+    .ok_or("no test harness (test/helpers/server.mjs) was found")?;
+    let test_dir = if root.join("test/api").is_dir() {
+        root.join("test/api")
+    } else {
+        root.join("test")
+    };
+    let output = test_dir.join("route_witness.prose.test.mjs");
+    let owner_base = path
+        .split(&format!("/:{param}"))
+        .next()
+        .unwrap_or(path.as_str())
+        .to_string();
+    let child_path = format!("{owner_base}/{{page}}/{table}");
+    let request = path.replace(&format!(":{param}"), "{page}");
+    let seed = serde_json::json!([
+        {"method": "POST", "path": owner_base, "body": {"name": "rheo"}, "capture": "page"},
+        {"method": "POST", "path": child_path, "body": {"title": "A", "url": "https://a.example"}},
+        {"method": "POST", "path": child_path, "body": {"title": "B", "url": "https://b.example"}}
+    ]);
+    let expect = match kind {
+        "count" => serde_json::json!({"status": 200, "body": {"count": 2}}),
+        "oldest" => serde_json::json!({"status": 200, "body": {"title": "A"}}),
+        _ => serde_json::json!({"status": 200, "body": {"title": "B"}}),
+    };
+    Ok(serde_json::json!({
+        "harness": relative(&harness),
+        "output": relative(&output),
+        "route": {
+            "file": relative(&route_file),
+            "register": relative(&service),
+            "register_after": format!("app.register({table}Routes);"),
+            "method": method.to_lowercase(),
+            "path": path,
+            "kind": kind,
+            "table": table,
+            "where": where_col,
+            "param": param,
+            "field": "count"
+        },
+        "cases": [{
+            "name": format!("{} {} (prose)", method, path),
+            "request": request,
+            "seed": seed,
+            "expect": expect
+        }]
+    }))
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -512,6 +706,7 @@ fn main() -> ExitCode {
              --ts-infer-shape <dir>: induce the TypeScript route/test shape.\n\
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
+             --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -538,6 +733,9 @@ fn main() -> ExitCode {
         .find_map(|arg| arg.strip_prefix("--shape=").map(str::to_string));
     let calls = args.iter().any(|arg| arg == "--calls");
     let ts_infer_shape = args.iter().any(|arg| arg == "--ts-infer-shape");
+    let ts_prose = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-prose=").map(str::to_string));
     let bindings = args.iter().any(|arg| arg == "--bindings");
     let witness_spec = args
         .iter()
@@ -564,6 +762,7 @@ fn main() -> ExitCode {
             && arg != "--bindings"
             && !arg.starts_with("--shape=")
             && !arg.starts_with("--ts-witness=")
+            && !arg.starts_with("--ts-prose=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -1919,6 +2118,31 @@ fn main() -> ExitCode {
                 removed,
                 if write { " · written" } else { " · preview" }
             );
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(clause) = &ts_prose {
+        let spec = match prose_spec(&root, clause) {
+            Ok(spec) => spec,
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
+        };
+        let spec_path =
+            std::env::temp_dir().join(format!("rheo-prose-{}.json", std::process::id()));
+        if std::fs::write(&spec_path, spec.to_string()).is_err() {
+            return ExitCode::from(1);
+        }
+        let result = build_ts_witness(&root, &spec_path);
+        let _ = std::fs::remove_file(&spec_path);
+        match result {
+            Ok(message) => println!("{message}"),
+            Err(error) => {
+                eprintln!("refused: {error}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }

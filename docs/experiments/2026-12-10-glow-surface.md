@@ -970,6 +970,80 @@ the `${page}` interpolation, the payload assertions, the route SQL, and the
 idempotent registration. Boundary: `kind` is `count` or `list` over one table;
 the seed is stated, not inferred; it is not general prose-to-code.
 
+## Twenty-third stage: prose to a route, and a measured argmax
+
+**A prose clause synthesizes a route the project does not have.** The clause
+
+```
+GET /api/pages/:pageId/latest-tile returns the most recent tile on the page
+```
+
+is parsed into a method, a path, an operation (`most recent`), an entity
+(`tile`), and an owner (`page`). The compiler writes
+`src/routes/latestTile.js`:
+
+```js
+app.get('/api/pages/:pageId/latest-tile', async (req) => {
+  const pageId = Number(req.params.pageId)
+  return app.db.prepare('SELECT * FROM tiles WHERE page_id = ? ORDER BY position DESC, id DESC LIMIT 1').get(pageId)
+})
+```
+
+registers it, and writes a seeded witness: create a page, create tile A, create
+tile B, request the route, assert `title === "B"`. On `selfdash`:
+
+```
+✔ GET /api/pages/:pageId/latest-tile (prose)   1 pass
+```
+
+This is prose-driven and an ordered operation, not a JSON `count`/`list` spec.
+The grammar is still bounded: it knows `latest|newest|oldest|earliest` and
+`number of`, one entity, and one owner; an unstated operation refuses.
+
+**The argmax law on a real body.** `src/lib/hostStats.js` selected the busiest
+interface with
+
+```js
+Object.entries(ifaces).sort((a, b) => b[1].rx + b[1].tx - a[1].rx - a[1].tx)[0]?.[0]
+```
+
+The engine's `sort_then_first` identity is `first(sort_by(xs, k)) =
+argmin(xs, k)`; the same law applied to JS is one pass:
+
+```js
+export function busiestInterface(ifaces) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const [name, { rx, tx }] of Object.entries(ifaces)) {
+    const score = rx + tx;
+    if (score > bestScore) { best = name; bestScore = score; }
+  }
+  return best;
+}
+```
+
+The covering test `test/unit/busiestInterface.test.mjs` asserts the max, the
+first on a tie, and the empty map. A seeded mutant (`>` -> `>=`) fails:
+
+```
+✖ actual: 'b'   expected: 'a'
+restore: pass
+```
+
+Measured on the real body (100 runs at 1k/10k, 20 at 100k):
+
+```
+1000   0.228 ms -> 0.088 ms
+10000  3.600 ms -> 1.442 ms
+100000 58.530 ms -> 20.956 ms
+```
+
+Full project suite:
+
+```
+npm test   380 tests, 380 pass, 0 fail
+```
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

@@ -340,6 +340,45 @@ fn one_viper_key_bound_by_two_commands_is_repaired() {
 }
 
 #[test]
+fn a_prose_clause_synthesizes_a_latest_route_and_witness() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-prose-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in [
+        "server.js",
+        "src/routes/tiles.js",
+        "test/helpers/server.mjs",
+    ] {
+        let target = dir.join(name);
+        std::fs::create_dir_all(target.parent().unwrap()).expect("parent");
+        std::fs::copy(format!("tests/fixtures/ts-witness/{name}"), &target).expect("fixture");
+    }
+    let root = dir.display().to_string();
+    let clause = "GET /api/pages/:pageId/latest-tile returns the most recent tile on the page";
+    let (code, out, err) = run(&[&format!("--ts-prose={clause}"), &root]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("witnessed 1 case(s)"), "{out}");
+    let route = std::fs::read_to_string(dir.join("src/routes/latestTile.js")).expect("route");
+    assert!(
+        route.contains("ORDER BY position DESC, id DESC LIMIT 1"),
+        "{route}"
+    );
+    let witness =
+        std::fs::read_to_string(dir.join("test/route_witness.prose.test.mjs")).expect("witness");
+    assert!(witness.contains("{\"title\":\"A\""), "{witness}");
+    assert!(witness.contains("{\"title\":\"B\""), "{witness}");
+    assert!(
+        witness.contains("assert.equal(res.body.title, \"B\")"),
+        "{witness}"
+    );
+    let (code, _, _) = run(&[&format!("--ts-prose={clause}"), &root]);
+    assert_eq!(code, 0);
+    let server = std::fs::read_to_string(dir.join("server.js")).expect("server");
+    assert_eq!(server.matches("latestTileRoutes").count(), 2, "{server}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_seeded_witness_and_a_missing_route_are_synthesized() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-witness-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

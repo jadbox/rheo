@@ -462,6 +462,16 @@ seeded `GET /api/pages/:pageId/tiles` green; the missing `/tile-count` is 404, t
 Fixture `tests/fixtures/ts-witness/` pins the capture, interpolation, assertions, route SQL, and idempotent
 registration. Boundary: closed `count|list` route shape; the seed is stated, not inferred.
 
+**Prose route; measured argmax (`part-118`).** `--ts-prose="GET /api/pages/:pageId/latest-tile returns the most
+recent tile on the page"` parses method/path/operation/entity/owner, synthesizes `src/routes/latestTile.js`
+(`ORDER BY position DESC, id DESC LIMIT 1`), registers it, and writes a seeded witness (page, tile A, tile B,
+assert B). On `selfdash` the prose witness passes **1/1**. The argmax law (`first(sort_by(xs,k)) = argmin(xs,k)`,
+the engine's `sort_then_first` identity) is applied to the real `hostStats` selection: a one-pass
+`busiestInterface`, a unit test (max, first-on-tie, empty), a `>` -> `>=` mutant that fails (`b` vs `a`), and a
+measured win 0.228 -> 0.088 ms (1k), 3.600 -> 1.442 ms (10k), 58.530 -> 20.956 ms (100k). **`npm test`
+380/380.** The prose grammar is bounded (latest/oldest/count, one entity/owner); the JS application is manual,
+the law is the engine's.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
