@@ -336,6 +336,75 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     cut_function(source, at)
 }
 
+/// One identical-body pair in one file: the kept definition and the copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdenticalPair {
+    /// The printed name of the retained function.
+    pub kept: String,
+    /// The printed name of the copy (the same name for a redefinition).
+    pub copy: String,
+    /// The byte span of the copy's item (attributes/doc comments included).
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Functions in one file with an identical signature and body. A method in a
+/// different `impl` is not a pair: `self` binds different types. Only the
+/// free-function shape is comparable, and a same-file copy needs no import.
+pub fn identical_pairs(source: &str) -> Vec<IdenticalPair> {
+    let entries = function_entries(source);
+    let mut seen: Vec<(String, String, String, usize)> = Vec::new(); // (header, body, printed, at)
+    let mut out = Vec::new();
+    for (printed, at) in entries {
+        let Some(slice) = cut_function(source, at) else {
+            continue;
+        };
+        if slice.contains("self") {
+            continue;
+        }
+        let (header, body) = match slice.split_once('{') {
+            Some((header, body)) => (header, body),
+            None => continue,
+        };
+        // The name is not part of the signature: `fn first(` and
+        // `fn second(` are one signature when their parameters and return
+        // match.
+        let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
+        let header = match header.split_once('(') {
+            Some((before, after)) => {
+                let mut words: Vec<&str> = before.split(' ').collect();
+                if let Some(last) = words.last_mut() {
+                    *last = "?";
+                }
+                format!("{}({after}", words.join(" "))
+            }
+            None => header,
+        };
+        let body = body
+            .trim_end_matches('}')
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if body.is_empty() {
+            continue;
+        }
+        if let Some((_, _, kept, _)) = seen
+            .iter()
+            .find(|(h, b, _, _)| *h == header && *b == body)
+        {
+            out.push(IdenticalPair {
+                kept: kept.clone(),
+                copy: printed.clone(),
+                start: at,
+                end: at + slice.len(),
+            });
+            continue;
+        }
+        seen.push((header, body, printed, at));
+    }
+    out
+}
+
 /// The item at a `fn` offset, through its closing brace. A trait signature
 /// ends at `;` and has no slice.
 fn cut_function(source: &str, at: usize) -> Option<&str> {
