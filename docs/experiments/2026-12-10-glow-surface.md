@@ -614,6 +614,37 @@ go test ./...      green
 heuristic is not enough to prefer the real binding family over a formatting
 method. The different-project genuine-outlier receipt remains **not met**.
 
+## Fifteenth stage: the definition role, and the task attempt
+
+The induction now requires a definition **role** and the **same receiver**:
+
+- an address-of argument, or a flag-set receiver (`Flags().`, `FlagSet`), or a
+  literal default after the key;
+- and the definition's receiver tail must equal the reference's receiver tail
+  (unless it is a flag receiver or an address-of).
+
+This rejects formatting families that merely share a string:
+`Outf#1 -> Split/WriteString`, `WriteString#0 -> ReplaceAll`, and
+`Getenv#0 -> get` no longer outrank or survive. The stateless `glow` scan after
+the repair is the **Lookup** family with 11 healthy and no outlier; the false
+`Getenv` and `BindPFlag` outliers are gone.
+
+The pinned law still gives the receipt:
+
+```
+--shape=Lookup#0  10 healthy; outlier "debug"; exit 1
+--declare         BoolVarP(&debug, ...) + var debug bool
+--shape=Lookup#0  11 healthy; exit 0
+go test ./...     green
+```
+
+**The different real project still does not deliver.** On `go-task/task` the
+role gate now rejects the formatting families, but the `Lookup#0` family is not
+induced at all (`no induced shape`), even though its `color`/`taskfile` lookups
+are defined by `pflag.BoolVarP`/`fs.StringVarP`. The task full suite is green;
+the different-project genuine-outlier receipt remains open. The task parser's
+receiver/position handling is the next bug, not a corpus defect.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

@@ -382,6 +382,16 @@ outliers) and the full `go test` is green. **The different real project is not d
 selected. The task full suite is green, but the genuine-outlier receipt remains open; a corpus with a
 stale lookup or a stronger definition role is needed.
 
+**The definition role and the task attempt (`part-110`).** The shape induction now requires a
+definition role (address-of, flag-set receiver, or a literal default after the key) **and** the same
+receiver tail (unless flag-set/address). This rejects the formatting families `Outf#1`,
+`WriteString#0`, and `Getenv#0`; the stateless `glow` scan after the repair is the **Lookup** family
+(11 healthy, 0 outliers), and the pinned `--shape=Lookup#0` receipt is red→green with the full `go
+test` green. On `go-task/task` the role gate rejects the false families but the `Lookup#0` family is
+not induced (`no induced shape`), though its lookups are defined; the task full suite is green. The
+different-project genuine-outlier receipt remains open; the task parser's receiver/position handling
+is the next bug, not a corpus defect.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

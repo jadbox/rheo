@@ -436,6 +436,39 @@ fn main() -> ExitCode {
                     {
                         continue;
                     }
+                    // A definition has a role: an address-of, a flag-set
+                    // receiver, or a literal default after the key. A
+                    // formatting call with a shared string is not one.
+                    let flag_receiver =
+                        site.receiver.contains("Flags().") || site.receiver.contains("FlagSet");
+                    let default_after = site
+                        .args
+                        .get(def_position + 1)
+                        .map(|arg| {
+                            let text = arg.trim();
+                            text == "true"
+                                || text == "false"
+                                || text.chars().all(|ch| ch.is_ascii_digit())
+                                || (text.starts_with('"') && text.ends_with('"') && text.len() > 1)
+                        })
+                        .unwrap_or(false);
+                    let reference_receiver = sites_ref
+                        .first()
+                        .map(|reference| {
+                            reference
+                                .receiver
+                                .split_whitespace()
+                                .last()
+                                .unwrap_or("")
+                                .to_string()
+                        })
+                        .unwrap_or_default();
+                    let site_receiver = site.receiver.split_whitespace().last().unwrap_or("");
+                    let same_receiver = site_receiver == reference_receiver;
+                    let role = site.address || flag_receiver || default_after;
+                    if !role || !(same_receiver || flag_receiver || site.address) {
+                        continue;
+                    }
                     defined.insert(literal.clone());
                     definitions.push(site.clone());
                 }
@@ -471,10 +504,9 @@ fn main() -> ExitCode {
             }
         }
         candidates.sort_by(|left, right| {
-            left.5
-                .is_empty()
-                .cmp(&right.5.is_empty())
-                .then(right.0.cmp(&left.0))
+            right
+                .0
+                .cmp(&left.0)
                 .then(left.1.cmp(&right.1))
                 .then(left.2.cmp(&right.2))
         });
