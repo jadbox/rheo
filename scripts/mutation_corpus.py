@@ -302,6 +302,30 @@ MUTATIONS = [
         "cargo test -q -p rheo-reason --test language_implicit_tail_witness",
         "trap",
     ),
+    (
+        "h01",
+        "crates/rheo-read/src/query/reply.rs",
+        "pub fn is_unknown(&self) -> bool {\n        matches!(self, Verdict::Unknown(_))\n    }",
+        "pub fn is_unknown(&self) -> bool {\n        matches!(self, Verdict::Refused(_))\n    }",
+        "cargo test -q -p rheo-read --test verdict_unknown_witness",
+        "trap",
+    ),
+    (
+        "h02",
+        "crates/rheo-read/src/query/reply.rs",
+        "matches!(self, Verdict::Unknown(_) | Verdict::Refused(_))",
+        "matches!(self, Verdict::Unknown(_) | Verdict::Remark(_))",
+        "cargo test -q -p rheo-read --test verdict_failure_witness",
+        "trap",
+    ),
+    (
+        "h03",
+        "crates/rheo-read/src/query/clause.rs",
+        "crate::closure::is_function_word(token)",
+        "crate::closure::is_pronoun(token)",
+        "cargo test -q -p rheo-read --test question_word_witness",
+        "trap",
+    ),
 
 ]
 

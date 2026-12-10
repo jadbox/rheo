@@ -128,7 +128,7 @@ def enum_unit_variants(source: str, enum_name: str) -> list[str] | None:
     return variants or None
 
 
-def classify(source: str, fn_name: str) -> tuple[str, dict]:
+def classify(source: str, fn_name: str, source_path=None, _depth: int = 0) -> tuple[str, dict]:
     body = extract_body(source, fn_name)
     found = re.search(r"(\w+)\.contains\(&", body)
     if found:
@@ -218,6 +218,54 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
                         "matched": matched,
                         "variants": variants,
                         "enum": enum_name,
+                    }
+    # Payload variant match: `matches!(self, Enum::A(_) | Enum::B(_))` where
+    # the enum carries payloads, so only supplied constructions can witness it.
+    found = re.search(r"matches!\(self,\s*(.+)\)", body)
+    if found:
+        parts = [part.strip() for part in found.group(1).split("|")]
+        matched = []
+        enum_name = None
+        ok = True
+        for part in parts:
+            part_found = re.fullmatch(r"(\w+)::(\w+)\(_\)", part)
+            if not part_found:
+                ok = False
+                break
+            if enum_name is None:
+                enum_name = part_found.group(1)
+            elif enum_name != part_found.group(1):
+                ok = False
+                break
+            matched.append(part_found.group(2))
+        if ok and matched and enum_name and enum_name != "Self":
+            return "payload_match", {"matched": matched, "enum": enum_name}
+    # Delegation: the whole body is one call to a predicate classified in its
+    # own file. The witness is the callee's, retargeted at this function.
+    if _depth == 0 and source_path:
+        call_found = re.fullmatch(r"(?:crate::)?(?:\w+::)*(\w+)\(token\)", body.strip())
+        if call_found and call_found.group(1) != fn_name:
+            callee = call_found.group(1)
+            src_root = None
+            for parent in Path(source_path).absolute().parents:
+                if parent.name == "src":
+                    src_root = parent
+                    break
+            if src_root is not None:
+                for candidate in sorted(src_root.rglob("*.rs")):
+                    text = candidate.read_text()
+                    if f"fn {callee}(" not in text:
+                        continue
+                    try:
+                        inner_shape, inner_params = classify(
+                            text, callee, candidate, _depth=1
+                        )
+                    except SystemExit:
+                        continue
+                    return "delegate", {
+                        "shape": inner_shape,
+                        "params": inner_params,
+                        "callee": callee,
                     }
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
@@ -530,6 +578,33 @@ def emit_variant_match(fn_name: str, enum_name: str, matched: list, variants: li
     )
 
 
+def emit_payload_match(fn_name: str, enum_name: str, matched: list, constructs: dict, import_path: str) -> str:
+    if not set(matched) <= set(constructs):
+        raise SystemExit(f"payload witness for {fn_name} lacks constructions for {matched}")
+    rows = []
+    for variant, expr in constructs.items():
+        want = variant in matched
+        rows.append(f"        ({expr}, {str(want).lower()}),")
+    pattern = " | ".join(f"{enum_name}::{v}(_)" for v in matched)
+    return (
+        HEADER
+        + f"//! Generated payload-variant witness for `{enum_name}::{fn_name}`: only\n"
+        + f"//! `{pattern}` is true.\n\n"
+        + f"use {import_path};\n\n"
+        + "#[test]\n"
+        + f"fn verdict_{fn_name}_matches_the_variants() {{\n"
+        + "    for (index, (value, want)) in [\n"
+        + "\n".join(rows)
+        + "\n    ]\n"
+        + "    .into_iter()\n"
+        + "    .enumerate()\n"
+        + "    {\n"
+        + f'        assert_eq!(value.{fn_name}(), want, "case {{index}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -642,6 +717,34 @@ TARGETS = [
         "rheo_reason::line::Language",
         "crates/rheo-reason/tests/language_implicit_tail_witness.rs",
     ),
+    (
+        "crates/rheo-read/src/query/reply.rs",
+        "is_unknown",
+        "rheo_read::query::Verdict",
+        "crates/rheo-read/tests/verdict_unknown_witness.rs",
+        {
+            "Unknown": "Verdict::Unknown(String::new())",
+            "Refused": "Verdict::Refused(String::new())",
+            "Remark": "Verdict::Remark(String::new())",
+        },
+    ),
+    (
+        "crates/rheo-read/src/query/reply.rs",
+        "is_failure",
+        "rheo_read::query::Verdict",
+        "crates/rheo-read/tests/verdict_failure_witness.rs",
+        {
+            "Unknown": "Verdict::Unknown(String::new())",
+            "Refused": "Verdict::Refused(String::new())",
+            "Remark": "Verdict::Remark(String::new())",
+        },
+    ),
+    (
+        "crates/rheo-read/src/query/clause.rs",
+        "is_question_word",
+        "rheo_read::query::clause::is_question_word(token)",
+        "crates/rheo-read/tests/question_word_witness.rs",
+    ),
 ]
 
 
@@ -650,7 +753,9 @@ def main() -> None:
         source_path, fn_name, call, out_path = target[:4]
         construct = target[4] if len(target) > 4 else None
         source = Path(source_path).read_text()
-        shape, params = classify(source, fn_name)
+        shape, params = classify(source, fn_name, source_path)
+        if shape == "delegate":
+            shape, params = params["shape"], params["params"]
         if shape == "char":
             text = emit_char(fn_name, call, params["extra"])
         elif shape == "collapse":
@@ -676,6 +781,10 @@ def main() -> None:
         elif shape == "variant_match":
             text = emit_variant_match(
                 fn_name, params["enum"], params["matched"], params["variants"], call
+            )
+        elif shape == "payload_match":
+            text = emit_payload_match(
+                fn_name, params["enum"], params["matched"], construct, call
             )
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])

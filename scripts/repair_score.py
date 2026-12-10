@@ -60,6 +60,9 @@ FUNCTIONS = {
     "e01": "is_hypothesis",
     "f01": "is_open",
     "f02": "implicit_tail",
+    "h01": "is_unknown",
+    "h02": "is_failure",
+    "h03": "is_question_word",
 }
 
 
