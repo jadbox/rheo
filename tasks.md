@@ -262,6 +262,9 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   contradicted 4/269), and the **live suboptimal** dzog3d `run_bot` provenance counts
   (mod.rs:4959, still two-pass in main; fused helper proven in the authorized worktree).
   Zero false repairs is corpus-scoped, not general.
+  *Landing status 2026-12-09:* re-verified `git apply --check` clean against dzog3d main
+  HEAD `99eff4e`; not landed and not rejected — pending the tree owner's decision under the
+  worktree-only constraint (receipt in `../dzog3d/rheo-report.md`).
   *Production feature fold 2026-12-09 (authorized worktree):* dzog3d `run_bot` provenance
   counts extracted to `provenance_totals` with naming test, law emission spliced (2 passes
   → 1); `cargo test -p dzog-play --lib` **100 passed**, doubled-counter mutant dead; worktree
