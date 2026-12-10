@@ -16,10 +16,24 @@ fn the_assemble_predicates_keep_their_documented_conditions() {
     assert!(is_connect("build a connect 4 board"));
     assert!(!is_connect("build a maze with walls"));
 
-    // `words && ranked`: a word/token request plus a frequency cue.
-    assert!(is_counting("a word frequency report over a stream"));
-    assert!(is_counting("token counts each line"));
+    // `words && ranked`: every cue is pinned, so a body that loses one
+    // disjunct is caught (measured: an unpinned `ranked` chain admitted a
+    // different green body).
+    for words in ["word", "token"] {
+        for ranked in [
+            "most common",
+            "frequency",
+            "counts each",
+            "count how many times",
+        ] {
+            assert!(
+                is_counting(&format!("a {words} {ranked} report")),
+                "words={words:?} ranked={ranked:?} must count"
+            );
+        }
+    }
     assert!(!is_counting("a word list in alphabetical order"));
+    assert!(!is_counting("a frequency report over a stream"));
 
     // `unit && counting && stream`: word/token, a count, and a stream cue.
     assert!(is_word_count("count words from stdin"));

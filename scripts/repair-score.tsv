@@ -46,6 +46,12 @@ w25	refused	refused: NoCandidate { tried: 1 }	false
 w26	repaired-exact	repaired: !=->== after 2 run(s) of 4 candidates	true
 w27	refused	refused: NoCandidate { tried: 1 }	false
 w28	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
+w29	repaired-exact	repaired: ||->&& after 6 run(s) of 6 candidates	true
+w30	refused	refused: NoCandidate { tried: 4 }	false
+w31	repaired-exact	repaired: ||->&& after 2 run(s) of 4 candidates	true
+w32	refused	refused: NoCandidate { tried: 1 }	false
+w33	refused	refused: NoCandidate { tried: 1 }	false
+w34	refused	refused: NoCandidate { tried: 1 }	false
 y01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
 z01	repaired-exact	repaired: ||->&& after 4 run(s) of 4 candidates	true
 z02	refused	refused: NoCandidate { tried: 3 }	false

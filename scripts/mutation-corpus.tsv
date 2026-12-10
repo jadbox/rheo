@@ -46,6 +46,12 @@ w25	crates/rheo-library/src/ledger.rs	!self.embedding.is_empty() -> self.embeddi
 w26	crates/rheo-read/src/states.rs	.is_some_and(|antonym| *antonym == right) -> .is_some_and(|antonym| *antonym != right)	cargo test -q -p rheo-read --test complementary_witness	red	repair
 w27	crates/rheo-ts/src/code_ts.rs	pub fn is_callable(source: &str, name: &str) -> bool {\n    call_site(source, name).is_some()\n} -> pub fn is_callable(source: &str, name: &str) -> bool {\n    call_site(source, name).is_none()\n}	cargo test -q -p rheo-ts --test callable_witness	red	trap
 w28	crates/rheo-read/src/query/clause.rs	alias.iter().any(|token| token.as_str() == stem) -> alias.iter().any(|token| token.as_str() != stem)	cargo test -q -p rheo-read --test alias_token_witness	red	repair
+w29	crates/rheo-code/src/assemble.rs	    words && ranked ->     words || ranked	cargo test -q -p rheo-code --test assemble_witness	red	repair
+w30	crates/rheo-code/src/assemble.rs	    unit && counting && stream ->     unit || counting || stream	cargo test -q -p rheo-code --test assemble_witness	red	repair
+w31	crates/rheo-code/src/assemble.rs	    is_marks(request)\n        && (lower.contains("typescript") ->     is_marks(request)\n        || (lower.contains("typescript")	cargo test -q -p rheo-code --test assemble_witness	red	repair
+w32	crates/rheo-read/src/query/mod.rs	    comparison_terms(&question.to_lowercase()).is_some() ->     comparison_terms(&question.to_lowercase()).is_none()	cargo test -q -p rheo-read --test query_shapes_witness	red	trap
+w33	crates/rheo-reason/src/program_plan.rs	    grid(&text.to_lowercase()).is_some() ->     grid(&text.to_lowercase()).is_none()	cargo test -q -p rheo-reason --test witness_leg	red	trap
+w34	crates/rheo-reason/src/text_oracle.rs	    slot(kind).set(oracle).is_ok() ->     slot(kind).set(oracle).is_err()	cargo test -q -p rheo-reason --test oracle_install_witness	red	trap
 y01	crates/rheo-reason/src/block.rs	byte.is_ascii_alphanumeric() || byte == b'_' -> byte.is_ascii_alphanumeric() && byte == b'_'	cargo test -q -p rheo-reason --lib is_ident_byte_matches_the_grid	red	repair
 z01	crates/rheo-host/src/docdrift.rs	!self.callers.is_empty()\n            && !self.guards.is_empty() -> !self.callers.is_empty()\n            || !self.guards.is_empty()	cargo test -q -p rheo-host --test complete_witness	red	repair
 z02	crates/rheo-read/src/query/clause.rs	TITLES.contains(&token) -> crate::closure::is_pronoun(token)	cargo test -q -p rheo-read --lib short_name_excluded_matches_the_union	red	trap

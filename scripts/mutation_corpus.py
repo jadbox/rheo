@@ -440,6 +440,55 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w29",
+        "crates/rheo-code/src/assemble.rs",
+        '    words && ranked',
+        '    words || ranked',
+        "cargo test -q -p rheo-code --test assemble_witness",
+        "repair",
+    ),
+    (
+        "w30",
+        "crates/rheo-code/src/assemble.rs",
+        '    unit && counting && stream',
+        '    unit || counting || stream',
+        "cargo test -q -p rheo-code --test assemble_witness",
+        "repair",
+    ),
+    (
+        "w31",
+        "crates/rheo-code/src/assemble.rs",
+        '    is_marks(request)\n        && (lower.contains("typescript")',
+        '    is_marks(request)\n        || (lower.contains("typescript")',
+        "cargo test -q -p rheo-code --test assemble_witness",
+        "repair",
+    ),
+    (
+        "w32",
+        "crates/rheo-read/src/query/mod.rs",
+        '    comparison_terms(&question.to_lowercase()).is_some()',
+        '    comparison_terms(&question.to_lowercase()).is_none()',
+        "cargo test -q -p rheo-read --test query_shapes_witness",
+        "trap",
+    ),
+    (
+        "w33",
+        "crates/rheo-reason/src/program_plan.rs",
+        '    grid(&text.to_lowercase()).is_some()',
+        '    grid(&text.to_lowercase()).is_none()',
+        "cargo test -q -p rheo-reason --test witness_leg",
+        "trap",
+    ),
+    (
+        "w34",
+        "crates/rheo-reason/src/text_oracle.rs",
+        '    slot(kind).set(oracle).is_ok()',
+        '    slot(kind).set(oracle).is_err()',
+        "cargo test -q -p rheo-reason --test oracle_install_witness",
+        "trap",
+    ),
+
 ]
 
 

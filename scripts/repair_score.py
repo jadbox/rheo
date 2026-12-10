@@ -77,6 +77,12 @@ FUNCTIONS = {
     "w26": "complementary",
     "w27": "is_callable",
     "w28": "alias_token",
+    "w29": "is_counting",
+    "w30": "is_word_count",
+    "w31": "is_marks_ts",
+    "w32": "is_term_comparison",
+    "w33": "has_grid",
+    "w34": "install",
 }
 
 
