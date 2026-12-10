@@ -58,6 +58,17 @@ intersection, so it sits at 2/1,404 (0.14%).
   their files are on the project's **T9 delete list** — a duplicate is not redundant
   when its site is scheduled for deletion. A judge must read an operator-supplied
   `planned_deletion` fact (a config list), never guess the roadmap from text.
+  *Premise corrected 2026-12-09:* the exact query already runs for **every contracted
+  node** (129), so whole visibility alone cannot move judged past **15**; the 13
+  unjudged lack a **caller**, not a query. The binding limits are engagement
+  (129/1,404 docs with a checkable predicate) and independence (104/119 echoes), not
+  the 103-edge count. Re-scope this slice to *engagement + independence* first.
+  *`differential_reference` 2026-12-09:* the contract generator's only real hit across
+  four trees is `dzog3d:rheo-metrics:1652 mean_iou_reference`, the slow oracle the
+  optimized `mean_iou` is tested against (its only callers are the differential at
+  :1716/:1763). A fold there deletes the witness: the same operation, the wrong
+  place. The fact is mechanical (test-only callers compared with a production
+  implementation) and must suppress the fold by name.
 - [ ] **P11.2 The domain-pack lexicon — the honest conversion of the echo debt.** 104 of 119
   proofs quote the body. A doc can only name the referent (“the token is a pronoun”) if a
   pack declares `Binding { prose, symbol }` (rule 281: `pronoun` ↔ `PRONOUNS`). The law
