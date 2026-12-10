@@ -452,9 +452,23 @@ The writer law is `derived_value_sentence(source, name)`: it reads the tail's
 shape, builds the sentence (`Returns the count of `self.facts`.`), and returns
 it **only when `check_in_file_with_pack` proves it** — a candidate that cannot
 be proved is `None`, never written. The false-doc class (rule above) is why the
-gate is the checker, not the shape alone. The 22 sentences are true by
-construction (the doc and body read the same collection and mechanism), but the
-proof is the admission.
+gate is the checker, not the shape alone.
+
+**Measured reach (2026-12-10):** the 22 undocumented bodies are 20 unique
+`(file, name)` pairs (two `len` names repeat). **15 prove, 5 refuse**
+(`bm25::token_count` — a call is not a place; `ops::predicates`,
+`complex::remove_inferred_predicates`, `compaction::subsume_rules` — a sum or
+difference is not one mechanism; `factoring::is_lossless` — a boolean
+expression, not a value chain). Of the 15, **8 are `len` methods** whose doc
+restates the method name (`count of self.facts`), 7 name a value the method
+name does not (`arms`, `arity`, `proof_len`, `params`, `signed_claims`,
+`operation_count`). The 4 documented controls prove, so the law is consistent
+with the published value contracts.
+
+The mass write is **not applied**: writing 15 docs would raise the ledger but 8
+are name-restatements the `echo` category exists to catch, and the decision to
+write derived docs is the user's. The law is the capability and its proof; the
+write is a separate, gated edit.
 
 Falsifier: a written sentence the checker does not prove, a shape whose
 collection is a call/composite (not a place), or an existing sentence

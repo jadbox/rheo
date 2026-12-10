@@ -901,6 +901,32 @@ fn value_mechanism_doc(rest: &str, source: &str, name: &str) -> bool {
     mechanism == body_mechanism && map == body_map && collection == body_collection
 }
 
+/// The value sentence the body states, proved before it is returned. A body
+/// whose tail is a value chain (`iter().sum()`, `len()`, …) yields
+/// `Returns the count of `self.facts`.`, but only when the checker proves the
+/// sentence; an unknown shape, a composite collection, or an unprovable
+/// sentence is `None`. The gate is the checker, not the shape: the
+/// derived-doc pass once wrote 20 false boolean sentences.
+pub fn derived_value_sentence(source: &str, name: &str) -> Option<String> {
+    let (body, _) = body_return_predicate(source, name)?;
+    let (mechanism, map, collection) = value_chain_shape(&body)?;
+    let sentence = match (mechanism.as_str(), map.as_deref()) {
+        ("sum", None) => format!("Returns the sum of `{collection}`."),
+        ("sum", Some("square")) => format!("Returns the sum of the squares of `{collection}`."),
+        ("sum", Some(field)) => format!("Returns the sum of the {field} of `{collection}`."),
+        ("count", None) => format!("Returns the count of `{collection}`."),
+        ("product", None) => format!("Returns the product of `{collection}`."),
+        ("minimum", None) => format!("Returns the minimum of `{collection}`."),
+        ("maximum", None) => format!("Returns the maximum of `{collection}`."),
+        _ => return None,
+    };
+    matches!(
+        check_in_file_with_pack(&sentence, source, name, "derived", None),
+        Verdict::Satisfied
+    )
+    .then_some(sentence)
+}
+
 /// A doc that states a declared value mechanism, for the engagement gate.
 fn has_value_return_cue(doc: &str) -> bool {
     value_return_rest(doc).is_some_and(|rest| value_phrase_shape(&rest).is_some())
@@ -8560,6 +8586,35 @@ mod tests {
             ),
             super::Verdict::Violated { .. }
         ));
+    }
+
+    /// The value writer builds a sentence, but returns it only when the
+    /// checker proves it. A composite tail, a tuple, and an unknown shape
+    /// refuse; the sentence is not a text echo.
+    #[test]
+    fn the_value_writer_states_only_a_proved_sentence() {
+        let len = "pub fn len(&self) -> usize {\n    self.facts.len()\n}\n";
+        assert_eq!(
+            super::derived_value_sentence(len, "len").as_deref(),
+            Some("Returns the count of `self.facts`.")
+        );
+        let sum = "pub fn total(&self) -> i64 {\n    self.faces.iter().sum()\n}\n";
+        assert_eq!(
+            super::derived_value_sentence(sum, "total").as_deref(),
+            Some("Returns the sum of `self.faces`.")
+        );
+        let field = "pub fn cents(&self) -> i64 {\n    self.rows.iter().map(|r| r.cents).sum()\n}\n";
+        assert_eq!(
+            super::derived_value_sentence(field, "cents").as_deref(),
+            Some("Returns the sum of the cents of `self.rows`.")
+        );
+        let composite = "pub fn f(&self) -> usize {\n    self.a.len() + self.b.len()\n}\n";
+        assert_eq!(super::derived_value_sentence(composite, "f"), None);
+        let tuple = "pub fn f(&self) -> (usize, usize) {\n    (self.a.len(), self.b.len())\n}\n";
+        assert_eq!(super::derived_value_sentence(tuple, "f"), None);
+        let call = "pub fn f(&self) -> usize {\n    tokenizer.tokenize(&self.text).len()\n}\n";
+        assert_eq!(super::derived_value_sentence(call, "f"), None);
+        assert!(!super::is_echo("Returns the count of `self.facts`.", len, "len"));
     }
 
     /// A local class binding: `is_determiner` over `DETERMINERS` proves "the
