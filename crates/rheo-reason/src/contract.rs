@@ -832,6 +832,18 @@ fn value_chain_shape(body: &str) -> Option<(String, Option<String>, String)> {
             }
         }
     }
+    // A map's values summed is the total over its per-key counts.
+    if let Some(core) = body.strip_suffix(".values().sum()")
+        && let Some(collection) = simple_collection(core)
+    {
+        return Some(("sum".to_string(), None, collection));
+    }
+    // A collection's length is its count, the same term as `.iter().count()`.
+    if let Some(core) = body.strip_suffix(".len()")
+        && let Some(collection) = simple_collection(core)
+    {
+        return Some(("count".to_string(), None, collection));
+    }
     for (suffix, name) in [
         (".iter().sum()", "sum"),
         (".iter().count()", "count"),
@@ -8283,6 +8295,40 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A map-values sum and a collection length are value terms: `m.values()
+    /// .sum()` is "the sum of `m`" and `xs.len()` is "the count of `xs`". A
+    /// wrong mechanism or collection refuses.
+    #[test]
+    fn a_map_sum_and_a_length_are_value_terms() {
+        let map = "pub fn total(m: &BTreeMap<i64, usize>) -> usize {\n    m.values().sum()\n}\n";
+        let map_doc = "Returns the sum of `m`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(map_doc, map, "total", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(map_doc, map, "total"));
+        let len = "pub fn distinct(xs: &BTreeSet<i64>) -> usize {\n    xs.len()\n}\n";
+        let len_doc = "Returns the count of `xs`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(len_doc, len, "distinct", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(len_doc, len, "distinct"));
+        for (wrong_doc, wrong_src, name) in [
+            ("Returns the count of `m`.", map, "total"),
+            ("Returns the sum of `xs`.", len, "distinct"),
+            ("Returns the sum of `items`.", map, "total"),
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong_doc, wrong_src, name, "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong_doc} / {wrong_src}"
+            );
+        }
     }
 
     /// A value composition: "Returns the sum of the squares of `X`" is the

@@ -91,6 +91,7 @@ FUNCTIONS = {
     "w40": "is_async",
     "w41": "contradicts",
     "w42": "total",
+    "w43": "operation_count",
 }
 
 

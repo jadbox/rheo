@@ -561,6 +561,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w43",
+        "crates/rheo-rust/src/census.rs",
+        "self.operations.values().sum()",
+        "self.operations.values().count()",
+        "cargo test -q -p rheo-rust --test op_coverage",
+        "trap",
+    ),
+
 ]
 
 

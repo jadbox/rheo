@@ -60,6 +60,7 @@ w39	crates/rheo-reason/src/domain_pack.rs	self.hash == fnv1a64(self.body.as_byte
 w40	crates/rheo-py/src/lib.rs	source[start..].starts_with("async ") -> source[start..].starts_with("def ")	cargo test -q -p rheo-py --lib an_async_header_is_read	red	trap
 w41	crates/plugin-lp/src/prose.rs	Finding::Overrun(_) | Finding::DimensionError { .. } -> Finding::DimensionError { .. } | Finding::DimensionError { .. }	cargo test -q -p plugin-lp --lib one_subject_with_two_counts_contradicts	red	trap
 w42	crates/rheo-probability/src/roll.rs	self.faces.iter().sum() -> self.faces.iter().product()	cargo test -q -p rheo-probability --lib a_total_is_the_sum_not_the_product	red	trap
+w43	crates/rheo-rust/src/census.rs	self.operations.values().sum() -> self.operations.values().count()	cargo test -q -p rheo-rust --test op_coverage	red	trap
 y01	crates/rheo-reason/src/block.rs	byte.is_ascii_alphanumeric() || byte == b'_' -> byte.is_ascii_alphanumeric() && byte == b'_'	cargo test -q -p rheo-reason --lib is_ident_byte_matches_the_grid	red	repair
 z01	crates/rheo-host/src/docdrift.rs	!self.callers.is_empty()\n            && !self.guards.is_empty() -> !self.callers.is_empty()\n            || !self.guards.is_empty()	cargo test -q -p rheo-host --test complete_witness	red	repair
 z02	crates/rheo-read/src/query/clause.rs	TITLES.contains(&token) -> crate::closure::is_pronoun(token)	cargo test -q -p rheo-read --lib short_name_excluded_matches_the_union	red	trap

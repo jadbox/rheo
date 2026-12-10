@@ -187,11 +187,14 @@ impl Summary {
 }
 
 impl Summary {
+    /// The number of operations, summed over the distinct keys.
+    /// Returns the sum of `self.operations`.
     pub fn operation_count(&self) -> usize {
         self.operations.values().sum()
     }
 
     /// The distinct operation keys: the equivalence quotient of the operations.
+    /// Returns the count of `self.operation_keys`.
     pub fn distinct_keys(&self) -> usize {
         self.operation_keys.len()
     }

@@ -174,6 +174,13 @@ a doc, not the function's contract (measured on `prose.rs`'s sentence writers).
 Positive control: `pub fn total(values: &[i64]) -> i64 { values.iter().sum() }`
 proves "Returns the sum of `values`", non-echo.
 
+Two more chains are real terms (2026-12-10): `X.values().sum()` is "the sum of
+`X`" (a map's per-key counts) and `X.len()` is "the count of `X`". Their first
+production conversions are `rheo-rust::census::Summary::operation_count`
+(`self.operations.values().sum()`, proven at `census.rs:190/192`) and
+`distinct_keys` (`self.operation_keys.len()`, `:196/198`); the contract report
+rises **121 -> 123 proofs** and corpus **w43** (sum -> count) is red, a `trap`.
+
 A **composition** extends the term: "Returns the sum of the squares of `X`"
 is `sum ∘ square` over `X`, proved against `X.iter().map(|b| b * b).sum()`.
 A different outer mechanism, collection, a missing map, or a cube body refuses.

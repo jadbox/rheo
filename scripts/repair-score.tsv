@@ -60,6 +60,7 @@ w39	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
 w40	refused	refused: NoCandidate { tried: 1 }	false
 w41	refused	refused: NoCandidate { tried: 1 }	false
 w42	refused	refused: NoCandidate { tried: 1 }	false
+w43	refused	refused: NoCandidate { tried: 1 }	false
 y01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
 z01	repaired-exact	repaired: ||->&& after 4 run(s) of 4 candidates	true
 z02	refused	refused: NoCandidate { tried: 3 }	false
