@@ -1462,6 +1462,27 @@ fn matching(text: &str, mask: &[bool], open: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
+    /// The value contract `distinct_keys` (the typed quotient's size) is
+    /// covered by a test that names it, so breaking the count fails here.
+    #[test]
+    fn distinct_keys_counts_the_typed_quotient_keys() {
+        let mut summary = Summary::default();
+        assert_eq!(summary.distinct_keys(), 0);
+        summary
+            .operation_keys
+            .insert(("a".into(), "b".into(), "c".into()), 10);
+        assert_eq!(summary.distinct_keys(), 1);
+        summary
+            .operation_keys
+            .insert(("a".into(), "b".into(), "d".into()), 5);
+        assert_eq!(summary.distinct_keys(), 2);
+        // The same typed key inserted again is one distinction, not two.
+        summary
+            .operation_keys
+            .insert(("a".into(), "b".into(), "c".into()), 10);
+        assert_eq!(summary.distinct_keys(), 2);
+    }
+
     #[test]
     fn a_named_non_operation_is_not_counted_as_an_operation() {
         let spec = project_prose("census", "returns `x`.").expect("quote");
