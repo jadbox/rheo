@@ -306,7 +306,7 @@ pub fn plural(word: &str) -> String {
 }
 
 /// Whether a character is a word/identifier character (`alphanumeric` or `_`).
-/// Returns `true` when `ch.is_alphanumeric() || ch == '_'`.
+/// Returns `true` when `ch.is_alphanumeric()` or ch is equal to _.
 pub fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }

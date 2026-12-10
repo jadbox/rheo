@@ -1266,6 +1266,18 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
             methods.insert(format!("is_{adjective}"));
         }
     }
+    // A fenced predicate call in the doc (`ch.is_alphanumeric()`) names
+    // its method exactly: `.is_<word>(` contributes that method.
+    for (at, _) in lower.match_indices(".is_") {
+        let rest = &lower[at + 4..];
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if !name.is_empty() && rest[name.len()..].starts_with('(') {
+            methods.insert(format!("is_{name}"));
+        }
+    }
     // The natural phrasings of a comparison are the same relation: `more
     // than 1` is `> 1`, `at least 2` is `>= 2`. A worded doc is a contract,
     // not code, so the reader supplies the operator.
@@ -1482,7 +1494,9 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
         ] {
             if let Some(tail) = rest.strip_prefix(symbol) {
                 let bound = tail
-                    .trim_start_matches(|ch: char| ch.is_whitespace() || ch == '&')
+                    .trim_start_matches(|ch: char| {
+                        ch.is_whitespace() || ch == '&' || ch == '\'' || ch == '"'
+                    })
                     .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == ':'))
                     .next()
                     .map(bound_segment)
@@ -1548,15 +1562,25 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     }
     match (&doc.compare, &body.compare) {
         (Some((doc_op, doc_bound)), Some((body_op, body_bound))) => {
+            // Disjunction completeness: an `||` body is proved only by a
+            // doc stating every method disjunct as well as the comparison
+            // — half a disjunction is not the contract.
+            let complete = body.quantifier != Quantifier::Any || doc.methods == body.methods;
             // The doc side is lowercased by its reader, so bound identity
             // is case-insensitive (`pure` names `PURE`).
-            doc_op == body_op
+            complete
+                && doc_op == body_op
                 && (doc_bound.is_empty()
                     || doc_bound.eq_ignore_ascii_case(body_bound)
                     || body_bound.to_lowercase().contains(doc_bound))
         }
         (Some(_), None) => false,
-        (None, _) => {
+        (None, Some(_)) => {
+            // A disjunction body's comparison disjunct must be stated too.
+            body.quantifier != Quantifier::Any
+                && (!doc.methods.is_empty() || doc.presence.is_some())
+        }
+        (None, None) => {
             !doc.methods.is_empty()
                 || doc.quantifier != Quantifier::Plain
                 || doc.presence.is_some()
@@ -6473,6 +6497,29 @@ mod tests {
     }
 
     /// An `is_ok` doc states the body's `.is_ok()`; a wrong suffix refuses.
+    /// A disjunction body is proved only by a doc stating every disjunct:
+    /// the method half alone, or the comparison half alone, refuses.
+    #[test]
+    fn a_disjunction_body_requires_every_disjunct_stated() {
+        let source = "pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() || ch == '_'\n}\n";
+        let full = "Returns `true` when `ch.is_alphanumeric()` or ch is equal to _.";
+        assert!(matches!(
+            super::check_in_file_with_pack(full, source, "is_word_char", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(full, source, "is_word_char"));
+        let half_compare = "Returns `true` when `ch` is equal to `_`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(half_compare, source, "is_word_char", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let half_method = "Returns `true` when `ch.is_alphanumeric()`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(half_method, source, "is_word_char", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn an_is_ok_doc_proves_against_the_is_ok_body() {
         let source = "pub fn install(kind: OracleKind) -> bool {\n    slot(kind).set(oracle).is_ok()\n}\n";
