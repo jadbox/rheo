@@ -375,6 +375,71 @@ MUTATIONS = [
         "repair",
     ),
 
+    (
+        "w21",
+        "crates/rheo-code/src/assemble.rs",
+        'lower.contains("connect four") || lower.contains("connect 4")',
+        'lower.contains("connect four") && lower.contains("connect 4")',
+        "cargo test -q -p rheo-code --test assemble_witness",
+        "repair",
+    ),
+    (
+        "w22",
+        "crates/rheo-library/src/ledger.rs",
+        'self.avgdl > 0.0',
+        'self.avgdl >= 0.0',
+        "cargo test -q -p rheo-library --test witness_leg",
+        "repair",
+    ),
+    (
+        "w23",
+        "crates/rheo-reason/src/whatif_shape.rs",
+        'AUXILIARIES.contains(&first_word(text).as_str())',
+        'NEGATIONS.contains(&first_word(text).as_str())',
+        "cargo test -q -p rheo-reason --test witness_leg",
+        "trap",
+    ),
+    (
+        "w24",
+        "crates/rheo-host/src/form.rs",
+        'CUES.iter().any(|cue| lower.starts_with(cue))\n        && GENERATION.iter().any(|cue| lower.contains(cue))',
+        'CUES.iter().any(|cue| lower.starts_with(cue))\n        && TOPIC_CUES.iter().any(|cue| lower.contains(cue))',
+        "cargo test -q -p rheo-host --test generation_witness",
+        "trap",
+    ),
+    (
+        "w25",
+        "crates/rheo-library/src/ledger.rs",
+        '!self.embedding.is_empty()',
+        'self.embedding.is_empty()',
+        "cargo test -q -p rheo-library --test witness_leg_host",
+        "trap",
+    ),
+    (
+        "w26",
+        "crates/rheo-read/src/states.rs",
+        '.is_some_and(|antonym| *antonym == right)',
+        '.is_some_and(|antonym| *antonym != right)',
+        "cargo test -q -p rheo-read --test complementary_witness",
+        "trap",
+    ),
+    (
+        "w27",
+        "crates/rheo-ts/src/code_ts.rs",
+        'pub fn is_callable(source: &str, name: &str) -> bool {\n    call_site(source, name).is_some()\n}',
+        'pub fn is_callable(source: &str, name: &str) -> bool {\n    call_site(source, name).is_none()\n}',
+        "cargo test -q -p rheo-ts --test callable_witness",
+        "trap",
+    ),
+    (
+        "w28",
+        "crates/rheo-read/src/query/clause.rs",
+        'alias.iter().any(|token| token.as_str() == stem)',
+        'alias.iter().any(|token| token.as_str() != stem)',
+        "cargo test -q -p rheo-read --test alias_token_witness",
+        "trap",
+    ),
+
 ]
 
 

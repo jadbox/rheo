@@ -38,6 +38,14 @@ n05	refused	refused: NoCandidate { tried: 25 }	false
 t01	refused	refused: NoCandidate { tried: 5 }	false
 w01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
 w02	refused	refused: NoCandidate { tried: 5 }	false
+w21	repaired-exact	repaired: &&->|| after 2 run(s) of 4 candidates	true
+w22	repaired-exact	repaired: >=->> after 2 run(s) of 2 candidates	true
+w23	refused	refused: NoCandidate { tried: 1 }	false
+w24	refused	refused: NoCandidate { tried: 2 }	false
+w25	refused	refused: NoCandidate { tried: 1 }	false
+w26	repaired-exact	repaired: !=->== after 2 run(s) of 4 candidates	true
+w27	refused	refused: NoCandidate { tried: 1 }	false
+w28	repaired-exact	repaired: !=->== after 1 run(s) of 2 candidates	true
 y01	repaired-exact	repaired: &&->|| after 3 run(s) of 3 candidates	true
 z01	repaired-exact	repaired: ||->&& after 4 run(s) of 4 candidates	true
 z02	refused	refused: NoCandidate { tried: 3 }	false

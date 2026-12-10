@@ -69,6 +69,14 @@ FUNCTIONS = {
     "z03": "supported",
     "h04": "headed",
     "z04": "skipped_dir",
+    "w21": "is_connect",
+    "w22": "is_fitted",
+    "w23": "auxiliary_initial",
+    "w24": "is_generation",
+    "w25": "is_searchable",
+    "w26": "complementary",
+    "w27": "is_callable",
+    "w28": "alias_token",
 }
 
 

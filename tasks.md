@@ -54,8 +54,9 @@ silent      1,175   no checkable contract
 total       1,311
 ```
 
-Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **44 red
-faults → 23 repaired-exact / 21 refused / 0 false repairs** (all three gates re-run 2026-12-10).
+Proven **124**; discernment corpus **22 rows at precision 1.00**; frozen fault corpus **52 red
+faults → 27 repaired-exact / 25 refused / 0 false repairs** (all three gates re-run 2026-12-10; the
+last eight are the P11.6 witnesses, so the new tests are auditable, not prose).
 The 1,417-row figure before 2026-12-10 was duplicate-inflated by relative/absolute path
 spellings; the join fix publishes one node per operation.
 
