@@ -776,8 +776,9 @@ fn value_return_rest(doc: &str) -> Option<String> {
     None
 }
 
-/// "sum of `X`" (and count/product/minimum/maximum) as `(mechanism, X)`.
-fn value_phrase_shape(rest: &str) -> Option<(String, String)> {
+/// "sum of `X`" (and count/product/minimum/maximum), or the composition
+/// "sum of the squares of `X`", as `(mechanism, map, X)`.
+fn value_phrase_shape(rest: &str) -> Option<(String, Option<String>, String)> {
     let rest = rest.trim().trim_end_matches('.').trim();
     for (phrase, name) in [
         ("sum of ", "sum"),
@@ -786,23 +787,51 @@ fn value_phrase_shape(rest: &str) -> Option<(String, String)> {
         ("minimum of ", "minimum"),
         ("maximum of ", "maximum"),
     ] {
-        if let Some(collection) = rest.strip_prefix(phrase) {
-            let collection = collection.trim().trim_matches('`').trim();
-            if !collection.is_empty()
-                && collection
-                    .chars()
-                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+        if let Some(after) = rest.strip_prefix(phrase) {
+            if name == "sum"
+                && let Some(mapped) = after.strip_prefix("the squares of ")
             {
-                return Some((name.to_string(), collection.to_string()));
+                let collection = simple_collection(mapped)?;
+                return Some((name.to_string(), Some("square".to_string()), collection));
             }
+            let collection = simple_collection(after)?;
+            return Some((name.to_string(), None, collection));
         }
     }
     None
 }
 
-/// The body's tail as the same value mechanism: `X.iter().sum()` etc.
-fn value_chain_shape(body: &str) -> Option<(String, String)> {
+/// A collection spelling: one backticked path of identifiers.
+fn simple_collection(text: &str) -> Option<String> {
+    let collection = text.trim().trim_matches('`').trim();
+    if collection.is_empty()
+        || !collection
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+    {
+        return None;
+    }
+    Some(collection.to_string())
+}
+
+/// The body's tail as the same value mechanism: `X.iter().sum()`, or the
+/// composition `X.iter().map(|b| b * b).sum()`.
+fn value_chain_shape(body: &str) -> Option<(String, Option<String>, String)> {
     let body = body.trim().trim_end_matches(';').trim();
+    if let Some(core) = body.strip_suffix(".sum()")
+        && let Some(at) = core.find(".iter().map(|")
+    {
+        let collection = core[..at].trim();
+        let rest = &core[at + ".iter().map(|".len()..];
+        if let Some((binder, expr)) = rest.split_once('|') {
+            let expr = expr.trim().strip_suffix(')').unwrap_or(expr.trim());
+            if let Some(collection) = simple_collection(collection)
+                && expr.trim() == format!("{binder} * {binder}")
+            {
+                return Some(("sum".to_string(), Some("square".to_string()), collection));
+            }
+        }
+    }
     for (suffix, name) in [
         (".iter().sum()", "sum"),
         (".iter().count()", "count"),
@@ -810,15 +839,10 @@ fn value_chain_shape(body: &str) -> Option<(String, String)> {
         (".iter().min()", "minimum"),
         (".iter().max()", "maximum"),
     ] {
-        if let Some(collection) = body.strip_suffix(suffix) {
-            let collection = collection.trim();
-            if !collection.is_empty()
-                && collection
-                    .chars()
-                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
-            {
-                return Some((name.to_string(), collection.to_string()));
-            }
+        if let Some(collection) = body.strip_suffix(suffix)
+            && let Some(collection) = simple_collection(collection)
+        {
+            return Some((name.to_string(), None, collection));
         }
     }
     None
@@ -829,20 +853,20 @@ fn value_chain_shape(body: &str) -> Option<(String, String)> {
 /// collection refuses. This is the first slice of the value term algebra: a
 /// returned fold has a worded value, not only a boolean condition.
 fn value_mechanism_doc(rest: &str, source: &str, name: &str) -> bool {
-    let Some((mechanism, collection)) = value_phrase_shape(rest) else {
+    let Some((mechanism, map, collection)) = value_phrase_shape(rest) else {
         return false;
     };
     let Some((body_text, _)) = body_return_predicate(source, name) else {
         return false;
     };
-    let Some((body_mechanism, body_collection)) = value_chain_shape(&body_text) else {
+    let Some((body_mechanism, body_map, body_collection)) = value_chain_shape(&body_text) else {
         return false;
     };
-    mechanism == body_mechanism && collection == body_collection
+    mechanism == body_mechanism && map == body_map && collection == body_collection
 }
 
 /// A doc that states a declared value mechanism, for the engagement gate.
-pub fn has_value_return_cue(doc: &str) -> bool {
+fn has_value_return_cue(doc: &str) -> bool {
     value_return_rest(doc).is_some_and(|rest| value_phrase_shape(&rest).is_some())
 }
 
@@ -8259,6 +8283,36 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "find", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A value composition: "Returns the sum of the squares of `X`" is the
+    /// two-operation term `sum ∘ square` over `X`. A wrong outer mechanism,
+    /// a wrong collection, a missing map, or a cube body refuses.
+    #[test]
+    fn a_sum_of_squares_composes_the_map_and_the_reduce() {
+        let source = "pub fn norm_sq(values: &[i64]) -> i64 {\n    values.iter().map(|v| v * v).sum()\n}\n";
+        let doc = "Returns the sum of the squares of `values`.";
+        assert!(super::has_value_return_cue(doc));
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "norm_sq", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "norm_sq"));
+        let cube = "pub fn norm_sq(values: &[i64]) -> i64 {\n    values.iter().map(|v| v * v * v).sum()\n}\n";
+        for (wrong_doc, wrong_src) in [
+            ("Returns the count of the squares of `values`.", source),
+            ("Returns the sum of the squares of `items`.", source),
+            ("Returns the sum of `values`.", source),
+            (doc, cube),
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong_doc, wrong_src, "norm_sq", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong_doc} / {wrong_src}"
+            );
+        }
     }
 
     /// A value-mechanism sentence: "Returns the sum of `X`" states the body's

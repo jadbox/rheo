@@ -174,6 +174,13 @@ a doc, not the function's contract (measured on `prose.rs`'s sentence writers).
 Positive control: `pub fn total(values: &[i64]) -> i64 { values.iter().sum() }`
 proves "Returns the sum of `values`", non-echo.
 
+A **composition** extends the term: "Returns the sum of the squares of `X`"
+is `sum ∘ square` over `X`, proved against `X.iter().map(|b| b * b).sum()`.
+A different outer mechanism, collection, a missing map, or a cube body refuses.
+The real-pair search found no production doc (only `.copied().map(|v| v * v)`
+chains, which the exact term refuses), so this slice is a capability with its
+fixture, delta 0.
+
 The term is an **order**, not a spelling, in Bohm's sense (*The Undivided
 Universe* §15.6: order is "similar differences and different similarities", and
 an "order of orders" forms a structure at its points of contact). `(sum,

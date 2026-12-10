@@ -10,7 +10,10 @@ fn fixture(tag: &str) -> PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("composed-cli-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-composed")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("probe-composed"),
+            ),
             ("src/lib.rs", "pub fn placeholder() {}\n"),
         ],
     )
@@ -45,10 +48,10 @@ fn a_multi_sentence_spec_composes_into_one_impl_with_clause_tests() {
     for clause in ["clause_1", "clause_2", "clause_3"] {
         assert!(text.contains(clause), "missing {clause} test in:\n{text}");
     }
-    // Wire the new module in, as a user would, then the crate's tests run.
-    let mut lib = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
-    lib.push_str("\npub mod compiler;\n");
-    fs::write(dir.join("src/lib.rs"), lib).unwrap();
+    // The CLI wired the new module in; a second declaration would be a
+    // duplicate, so the test asserts the wiring rather than adding it.
+    let lib = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(lib.contains("pub mod compiler;"), "{lib}");
     let cargo = Command::new("cargo")
         .arg("test")
         .arg("--manifest-path")
