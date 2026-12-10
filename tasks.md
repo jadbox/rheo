@@ -313,6 +313,17 @@ the Rust surface + `cargo test`, refusing red. Columns: `glow` Go 4 repairs red�
 route witnesses; `rheo` Rust 3 hidden → 0. Boundaries: the route witness calls the handler directly,
 not the router dispatch; the Rust repair is help text, gated by a text-level surface test.
 
+**Router-level routes and TypeScript (`part-103`).** The Go route witness resolves
+`Route("/prefix", ...)` scopes and calls the router (`rs.Routes().ServeHTTP`); the chi
+`todos-resource` nested paths `/{id}/`, `/{id}/sync` become `/1/`, `/1/sync`, 13 witnesses, `go
+test` green. `--ts-routes` parses Hono/Express routes and `app.route('/book', book)` prefixes,
+writes vitest witnesses; on the real `honojs/examples/basic` app it found **15** unwitnessed routes,
+generated **15** witnesses, and the project's own `npm test` is **16 passed / 2 files**. `--perfect`
+detects `package.json`, runs the TS route organ and `npm test`, refusing red. Columns: glow Go 4
+red→green repairs; chi Go 13 router witnesses; rheo Rust 3 hidden → 0; Hono TS 15 route witnesses.
+Boundary: the TS witness asserts a defined status (`<600`), so it proves reachability, not non-stub
+behavior.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

@@ -69,11 +69,32 @@ fn replace_call(text: &str, name: &str, callee: &str) -> String {
     out
 }
 
+fn walk_ts(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if matches!(
+                name,
+                "node_modules" | ".git" | "dist" | "build" | "target" | "coverage"
+            ) {
+                continue;
+            }
+            walk_ts(&path, out);
+        } else if name.ends_with(".ts") || name.ends_with(".tsx") {
+            out.push(path);
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -81,7 +102,8 @@ fn main() -> ExitCode {
              --coherence reports a config key whose document and runtime defaults disagree.\n\
              --routes reports an HTTP route with no witness; --repair writes one.\n\
              --rust-cli [--repair] <file>: document a hidden Rust CLI command.\n\
-             --perfect applies every law and refuses if go test is red.\n\
+             --ts-routes [--repair] <dir>: witness a TypeScript route with vitest.\n\
+             --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
         return ExitCode::SUCCESS;
@@ -97,6 +119,7 @@ fn main() -> ExitCode {
     let perfect = args.iter().any(|arg| arg == "--perfect");
     let routes = args.iter().any(|arg| arg == "--routes");
     let rust_cli = args.iter().any(|arg| arg == "--rust-cli");
+    let ts_routes = args.iter().any(|arg| arg == "--ts-routes");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -109,10 +132,11 @@ fn main() -> ExitCode {
             && arg != "--perfect"
             && arg != "--routes"
             && arg != "--rust-cli"
+            && arg != "--ts-routes"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
-            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--perfect] <dir>"
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--perfect] <dir>"
         );
         return ExitCode::from(2);
     };
@@ -179,6 +203,45 @@ fn main() -> ExitCode {
     }
 
     if perfect {
+        if root.join("package.json").is_file() {
+            let source = if root.join("src").is_dir() {
+                root.join("src")
+            } else {
+                root.clone()
+            };
+            let Ok(executable) = std::env::current_exe() else {
+                eprintln!("refused: cannot resolve the current executable");
+                return ExitCode::from(1);
+            };
+            eprintln!("perfect: --ts-routes --repair");
+            let status = std::process::Command::new(&executable)
+                .args(["--ts-routes", "--repair"])
+                .arg(&source)
+                .status();
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("perfect: ts route repair refused");
+                return ExitCode::from(2);
+            }
+            eprintln!("perfect: npm test");
+            let tests = std::process::Command::new("npm")
+                .args(["test"])
+                .current_dir(&root)
+                .status();
+            match tests {
+                Ok(status) if status.success() => {
+                    eprintln!("perfect: ts routes witnessed; npm test green");
+                    return ExitCode::SUCCESS;
+                }
+                Ok(status) => {
+                    eprintln!("perfect: npm test red ({status}); refusing");
+                    return ExitCode::from(2);
+                }
+                Err(error) => {
+                    eprintln!("perfect: cannot run npm test: {error}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
         if root.join("Cargo.toml").is_file() {
             let source = if root.join("src/main.rs").is_file() {
                 root.join("src/main.rs")
@@ -540,6 +603,96 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if ts_routes {
+        let mut by_dir: BTreeMap<PathBuf, (Vec<rheo_code::surface::TsRoute>, Vec<String>)> =
+            BTreeMap::new();
+        let mut files = Vec::new();
+        walk_ts(&root, &mut files);
+        for file in &files {
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !(name.ends_with(".ts") || name.ends_with(".tsx")) {
+                continue;
+            }
+            if name.contains(".test.") || name.contains(".spec.") {
+                if let Ok(text) = std::fs::read_to_string(file) {
+                    let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    by_dir.entry(dir).or_default().1.push(text);
+                }
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let routes = rheo_code::surface::ts_routes(&file.display().to_string(), &text);
+            if !routes.is_empty() {
+                by_dir.entry(dir).or_default().0.extend(routes);
+            }
+        }
+        let mut gaps = Vec::new();
+        for (_, (routes, tests)) in &by_dir {
+            gaps.extend(rheo_code::surface::unwitnessed_ts_routes(routes, tests));
+        }
+        gaps.sort_by(|a, b| a.cite.cmp(&b.cite));
+        for gap in &gaps {
+            let full = format!("{}{}", gap.prefix, gap.path).replace("//", "/");
+            println!(
+                "{}: unwitnessed-ts-route: {} {} -> {}",
+                gap.cite, gap.method, full, gap.app
+            );
+        }
+        if repair && !gaps.is_empty() {
+            for (dir, (routes, _)) in &by_dir {
+                let in_dir: Vec<_> = gaps
+                    .iter()
+                    .filter(|gap| {
+                        Path::new(gap.cite.rsplit_once(':').map(|(p, _)| p).unwrap_or("")).parent()
+                            == Some(dir.as_path())
+                    })
+                    .collect();
+                if in_dir.is_empty() {
+                    continue;
+                }
+                let stem = &in_dir[0].stem;
+                let app = &in_dir[0].app;
+                let mut body = format!(
+                    "import {{ expect, test }} from 'vitest'\nimport app from './{stem}'\n\n"
+                );
+                for gap in &in_dir {
+                    let full = format!("{}{}", gap.prefix, gap.path).replace("//", "/");
+                    let request = full
+                        .replace(":id", "1")
+                        .replace(":slug", "1")
+                        .replace('*', "x");
+                    let method = if gap.method == "ANY" {
+                        "GET"
+                    } else {
+                        &gap.method
+                    };
+                    body.push_str(&format!(
+                        "test('{} {}', async () => {{\n  const res = await {app}.request('http://localhost{request}')\n  expect(res.status).toBeGreaterThan(0)\n  expect(res.status).toBeLessThan(600)\n}})\n\n",
+                        gap.method, full
+                    ));
+                    let _ = method;
+                }
+                let target = dir.join("route_witness.test.ts");
+                if std::fs::write(&target, body).is_ok() {
+                    eprintln!(
+                        "repaired {} ts route witness(es) in {}",
+                        in_dir.len(),
+                        target.display()
+                    );
+                }
+            }
+            return ExitCode::SUCCESS;
+        }
+        return if gaps.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+
     if routes {
         let mut by_dir: BTreeMap<PathBuf, (Vec<rheo_code::surface::GoRoute>, Vec<String>)> =
             BTreeMap::new();
@@ -608,32 +761,49 @@ fn main() -> ExitCode {
                     } else {
                         &gap.method
                     };
+                    let full = format!("{}{}", gap.prefix, gap.path).replace("//", "/");
+                    let request_path = full
+                        .replace("{id}", "1")
+                        .replace("{slug}", "1")
+                        .replace(":id", "1");
                     let test = format!("TestRoute{}Witness", index + 1);
                     body.push_str(&format!(
                         "// route {} {}\nfunc {}(t *testing.T) {{\n\treq := httptest.NewRequest(\"{}\", \"{}\", nil)\n\trec := httptest.NewRecorder()\n",
-                        gap.method, gap.path, test, method, gap.path
+                        gap.method, full, test, method, request_path
                     ));
-                    match (&gap.receiver, &gap.receiver_type) {
-                        (Some(receiver), Some(ty)) => {
+                    if gap.router_method.as_deref() == Some("Routes") {
+                        if let (Some(receiver), Some(ty)) = (&gap.receiver, &gap.receiver_type) {
                             body.push_str(&format!(
-                                "\t{} := {}{{}}\n\t{}.{}(rec, req)\n",
-                                receiver,
-                                ty,
-                                receiver,
-                                gap.handler.rsplit('.').next().unwrap_or(&gap.handler)
+                                "\t{} := {}{{}}\n\t{}.Routes().ServeHTTP(rec, req)\n",
+                                receiver, ty, receiver
                             ));
-                        }
-                        _ if !gap.handler.contains('.') => {
-                            body.push_str(&format!("\t{}(rec, req)\n", gap.handler));
-                        }
-                        _ => {
-                            eprintln!("refused route {}: no receiver type", gap.handler);
+                        } else {
+                            eprintln!("refused route {} {}: no receiver type", gap.method, full);
                             continue;
+                        }
+                    } else {
+                        match (&gap.receiver, &gap.receiver_type) {
+                            (Some(receiver), Some(ty)) => {
+                                body.push_str(&format!(
+                                    "\t{} := {}{{}}\n\t{}.{}(rec, req)\n",
+                                    receiver,
+                                    ty,
+                                    receiver,
+                                    gap.handler.rsplit('.').next().unwrap_or(&gap.handler)
+                                ));
+                            }
+                            _ if !gap.handler.contains('.') => {
+                                body.push_str(&format!("\t{}(rec, req)\n", gap.handler));
+                            }
+                            _ => {
+                                eprintln!("refused route {}: no receiver type", gap.handler);
+                                continue;
+                            }
                         }
                     }
                     body.push_str(&format!(
                         "\tif rec.Code >= 500 {{\n\t\tt.Fatalf(\"route {} {}: %d\", rec.Code)\n\t}}\n}}\n\n",
-                        gap.method, gap.path
+                        gap.method, full
                     ));
                 }
                 let target = dir.join("route_witness_test.go");

@@ -185,3 +185,30 @@ fn a_rust_cli_hidden_command_is_repaired_into_the_help() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_ts_route_without_a_witness_is_a_gap() {
+    let (code, out, _) = run(&["--ts-routes", "tests/fixtures/ts-routes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("/hello"), "{out}");
+    assert!(!out.contains("unwitnessed-ts-route: GET / "), "{out}");
+}
+
+#[test]
+fn ts_route_repair_writes_a_vitest_witness() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in ["index.ts", "index.test.ts"] {
+        std::fs::copy(format!("tests/fixtures/ts-routes/{name}"), dir.join(name)).expect("fixture");
+    }
+    let (code, _, err) = run(&["--ts-routes", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let witness = std::fs::read_to_string(dir.join("route_witness.test.ts")).expect("witness");
+    assert!(
+        witness.contains("app.request('http://localhost/hello')"),
+        "{witness}"
+    );
+    assert!(witness.contains("import app from './index'"), "{witness}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

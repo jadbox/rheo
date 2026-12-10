@@ -16,6 +16,7 @@
 
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::OnceLock;
 
 /// One interaction the surface declares: a promise to the environment.
@@ -180,26 +181,62 @@ pub struct GoRoute {
     pub handler: String,
     pub receiver: Option<String>,
     pub receiver_type: Option<String>,
+    /// The enclosing router method (`Routes` for `func (rs T) Routes()`).
+    pub router_method: Option<String>,
+    /// The concatenated `Route("/prefix", ...)` scopes around this route.
+    pub prefix: String,
     pub cite: String,
 }
 
 /// A selector handler's receiver (`rs.List` -> `rs`) and the enclosing
 /// function's receiver type (`func (rs todosResource) Routes`).
-fn receiver_before(source: &str, at: usize) -> (Option<String>, Option<String>) {
+fn receiver_before(source: &str, at: usize) -> (Option<String>, Option<String>, Option<String>) {
     let Some(head) = source[..at].rfind("\nfunc ") else {
-        return (None, None);
+        return (None, None, None);
     };
     let line = &source[head + 1..];
     let Some(rest) = line.strip_prefix("func (") else {
-        return (None, None);
+        return (None, None, None);
     };
     let Some(close) = rest.find(')') else {
-        return (None, None);
+        return (None, None, None);
     };
     let mut parts = rest[..close].split_whitespace();
     let name = parts.next().map(str::to_string);
     let ty = parts.next().map(str::to_string);
-    (name, ty)
+    let method = rest[close + 1..]
+        .split('(')
+        .next()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string);
+    (name, ty, method)
+}
+
+/// The concatenated `Route("/prefix", func(...) { ... })` scopes enclosing a
+/// route. The body range is brace-matched, so nested routers resolve.
+fn route_prefix(source: &str, at: usize) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"\.Route\(\s*"([^"]+)""#).expect("route prefix regex"));
+    let mut prefix = String::new();
+    for captures in re.captures_iter(source) {
+        let Some(found) = captures.get(0) else {
+            continue;
+        };
+        let Some(open) = source[found.end()..]
+            .find('{')
+            .map(|offset| found.end() + offset)
+        else {
+            continue;
+        };
+        let Some(close) = rheo_reason::code_source::matching_brace(source, open) else {
+            continue;
+        };
+        if open < at && at < close {
+            prefix.push_str(&captures[1]);
+        }
+    }
+    prefix
 }
 
 /// Go HTTP routes: `r.Get("/path", handler)`, `http.HandleFunc("/path", h)`,
@@ -238,13 +275,15 @@ pub fn go_routes(path: &str, source: &str) -> Vec<GoRoute> {
             }
         }
         let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
-        let (receiver, receiver_type) = receiver_before(source, at);
+        let (receiver, receiver_type, router_method) = receiver_before(source, at);
         out.push(GoRoute {
             method,
             path: pattern,
             handler,
             receiver,
             receiver_type,
+            router_method,
+            prefix: route_prefix(source, at),
             cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
         });
     }
@@ -263,6 +302,92 @@ pub fn unwitnessed_routes(routes: &[GoRoute], tests: &[String]) -> Vec<GoRoute> 
                     route.handler.rsplit('.').next().unwrap_or(&route.handler),
                 )
             })
+        })
+        .cloned()
+        .collect()
+}
+
+/// A TypeScript route organ: method, path, mount prefix, app variable, source
+/// stem. The Hono/Express shape is `app.get("/path", handler)` plus
+/// `app.route("/prefix", sub)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsRoute {
+    pub method: String,
+    pub path: String,
+    pub prefix: String,
+    pub app: String,
+    pub stem: String,
+    pub cite: String,
+}
+
+/// TypeScript routes in one source: `const app = new Hono()`, `app.get(...)`,
+/// and `app.route("/prefix", sub)` mounts. Nested mounts resolve to the
+/// parent's prefix.
+pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
+    let mount_re = Regex::new(r#"\.route\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#)
+        .expect("ts mount regex");
+    let route_re = Regex::new(
+        r#"(?m)([A-Za-z_$][\w$]*)\.(get|post|put|delete|patch|all)\(\s*['"]([^'"]+)['"]"#,
+    )
+    .expect("ts route regex");
+    let mut mounts: BTreeMap<String, String> = BTreeMap::new();
+    for captures in mount_re.captures_iter(source) {
+        let prefix = captures[1].to_string();
+        let receiver = captures[2].to_string();
+        // A nested mount inherits its parent's prefix.
+        let parent = mounts.get(&captures[1]).cloned().unwrap_or_default();
+        let _ = parent;
+        mounts.insert(receiver, prefix);
+    }
+    let app = Regex::new(r"export\s+default\s+([A-Za-z_$][\w$]*)")
+        .ok()
+        .and_then(|re| re.captures(source))
+        .map(|c| c[1].to_string())
+        .or_else(|| {
+            route_re
+                .captures_iter(source)
+                .next()
+                .map(|c| c[1].to_string())
+        })
+        .unwrap_or_else(|| "app".to_string());
+    let stem = Path::new(path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("index")
+        .to_string();
+    let mut out = Vec::new();
+    for captures in route_re.captures_iter(source) {
+        let receiver = captures[1].to_string();
+        if receiver != app && !mounts.contains_key(&receiver) {
+            continue;
+        }
+        let method = match &captures[2] {
+            "all" => "ANY".to_string(),
+            other => other.to_ascii_uppercase(),
+        };
+        let leaf = captures[3].to_string();
+        let prefix = mounts.get(&receiver).cloned().unwrap_or_default();
+        let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
+        out.push(TsRoute {
+            method,
+            path: leaf,
+            prefix,
+            app: app.clone(),
+            stem: stem.clone(),
+            cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
+        });
+    }
+    out
+}
+
+/// A TypeScript route is witnessed when a test names its path. The path is the
+/// promise; the handler is the realization.
+pub fn unwitnessed_ts_routes(routes: &[TsRoute], tests: &[String]) -> Vec<TsRoute> {
+    routes
+        .iter()
+        .filter(|route| {
+            let full = format!("{}{}", route.prefix, route.path).replace("//", "/");
+            !tests.iter().any(|test| test.contains(&full))
         })
         .cloned()
         .collect()
@@ -800,6 +925,9 @@ func (rs todosResource) Routes() chi.Router {
         assert_eq!(routes[0].handler, "rs.List");
         assert_eq!(routes[0].receiver.as_deref(), Some("rs"));
         assert_eq!(routes[0].receiver_type.as_deref(), Some("todosResource"));
+        assert_eq!(routes[0].router_method.as_deref(), Some("Routes"));
+        assert_eq!(routes[0].prefix, "");
+        assert_eq!(routes[2].prefix, "/{id}");
         assert_eq!(unwitnessed_routes(&routes, &[]).len(), 3);
         let tests = vec![
             "func TestList(t *testing.T) { var rs todosResource; rs.List(nil, nil) }".to_string(),

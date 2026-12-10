@@ -350,6 +350,46 @@ The columns now span two languages and three real projects:
 | `chi` HTTP example | Go | 13 unwitnessed routes | 13 witnesses | go test green |
 | `rheo` CLI | Rust | 3 hidden commands | 1 help section | cargo test green |
 
+## Eighth stage: router-level routes and a TypeScript project
+
+The Go route witness now resolves `Route("/prefix", ...)` scopes and calls the
+**router**, not the handler:
+
+```go
+rs := todosResource{}
+rs.Routes().ServeHTTP(rec, req)
+```
+
+On the chi `todos-resource` example the nested paths are `/{id}/` and
+`/{id}/sync`; the generated requests are `/1/` and `/1/sync`. 13 witnesses,
+`go test` green.
+
+`--ts-routes` is the same organ in TypeScript. It parses Hono/Express
+`app.get('/path', ...)`, resolves `app.route('/book', book)` prefixes, and
+writes a vitest witness:
+
+```ts
+import app from './index'
+test('GET /book/', async () => {
+  const res = await app.request('http://localhost/book/')
+  expect(res.status).toBeGreaterThan(0)
+  expect(res.status).toBeLessThan(600)
+})
+```
+
+On the real `honojs/examples/basic` app (its own `vitest` suite):
+
+```
+--ts-routes             15 unwitnessed routes
+--ts-routes --repair    repaired 15 ts route witness(es)
+npm test                Test Files 2 passed, Tests 16 passed
+--perfect               ts routes witnessed; npm test green  (exit 0)
+```
+
+The project's own suite is the gate; the generated tests run beside it. The
+status assertion accepts a legitimate 5xx (`/error` and `/type-error` are
+intentional), so the witness proves reachability, not non-stub behavior.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`
