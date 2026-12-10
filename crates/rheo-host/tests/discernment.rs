@@ -25,10 +25,10 @@ fn row(fields: &[&str]) -> (OperationNode, Option<String>, String) {
     };
     if fields[3] != "none" {
         node.contract = Some(OperationContract {
-            verdict: if fields[3] == "proved" {
-                "proved"
-            } else {
-                "refused"
+            verdict: match fields[3] {
+                "proved" => "proved",
+                "violated" => "violated",
+                _ => "refused",
             },
             doc: format!("{}:1", fields[2]),
             body: format!("{}:2", fields[2]),
@@ -106,6 +106,6 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         }
     }
     let precision = right as f64 / rows.len() as f64;
-    assert_eq!(rows.len(), 5, "four kinds plus the real measured oracle");
+    assert_eq!(rows.len(), 7, "four kinds, the real oracle, and the production rows");
     assert_eq!(precision, 1.0, "{wrong:?}");
 }

@@ -66,3 +66,41 @@ pub fn parse_camera_public(scene: &str) -> Option<i32> {
         "an external `pub` name is API"
     );
 }
+
+#[test]
+fn an_underscore_name_is_extracted_whole() {
+    // Differential witness (mutation m10): a name truncated at `_` is a
+    // different name, and the pair must still be found under its whole names.
+    let source = r#"
+fn bundle_camera(a: u64) -> u64 {
+    a.wrapping_mul(3)
+}
+
+fn parse_camera(a: u64) -> u64 {
+    a.wrapping_mul(3)
+}
+"#;
+    let pairs = identical_pairs(source);
+    assert_eq!(pairs.len(), 1, "{pairs:?}");
+    assert_eq!(pairs[0].kept, "bundle_camera");
+    assert_eq!(pairs[0].copy, "parse_camera");
+}
+
+#[test]
+fn a_pub_crate_name_is_still_a_cut() {
+    // Differential witness (trap t01): `pub(crate)` is crate-internal, so the
+    // pair is cut; only a bare `pub` is refused.
+    let source = r#"
+pub(crate) fn first(a: u64) -> u64 {
+    a.wrapping_mul(3)
+}
+
+pub(crate) fn second(a: u64) -> u64 {
+    a.wrapping_mul(3)
+}
+"#;
+    let pairs = identical_pairs(source);
+    assert_eq!(pairs.len(), 1, "{pairs:?}");
+    assert_eq!(pairs[0].kept, "first");
+    assert_eq!(pairs[0].copy, "second");
+}

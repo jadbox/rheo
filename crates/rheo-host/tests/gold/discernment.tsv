@@ -5,3 +5,7 @@ suboptimal	suboptimal_fn	a.rs	proved	guard	1	1	assert!(suboptimal_fn(y));	histog
 oracle	slow_reference	a.rs	none	none	0	1	assert_eq!(fast(&x), slow_reference(&x));	-	oracle-refused
 oracle	mean_iou_reference	../dzog3d/crates/rheo-metrics/src/lib.rs	none	none	0	1	assert_eq!(mean_iou(&a, &b, classes), mean_iou_reference(&a, &b, classes));	-	oracle-refused
 unfounded	mystery	a.rs	none	none	0	0	-	-	unfounded
+# Real production rows (2026-12-09): the pre-fusion count_kinds shape, and the
+# doc/body threshold contradiction shape from the contracts fixture.
+suboptimal	count_kinds	crates/rheo-host/src/docdrift.rs	proved	guard	1	1	let (callers, tests) = count_kinds(&cites);	two_pass_counts	suboptimal
+contradicted	cleave_threshold	fixture.rs	violated	guard	0	0	-	-	contradicted

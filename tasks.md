@@ -240,6 +240,12 @@ are refused for lack of mass, for the wrong ground, or for the wrong oracle.
   scope, each caught by exactness). Rates: exact 6/11 repair-kind, false-repair 3/12,
   refusal correctness 3/3. Deployment still needs differential references per fault class
   (the m09/m10/t01 degenerate cases are exactly the missing witnesses).
+  *Differential witnesses + rescore 2026-12-09:* permanent witnesses for the three
+  false-repair classes (leading-underscore `identifier`, whole underscore names,
+  `pub(crate)` cuts) — rescore gives m09/m10 **repaired-exact**, t01 **refused**; final
+  corpus rates **exact 8/12, refused 4/12, false-repair 0/12**. The discernment corpus is
+  **7 rows at precision 1.00**, adding the real pre-fusion `count_kinds` (`suboptimal`) and
+  a `violated` guard (`contradicted`) row. Zero false repairs is corpus-scoped, not general.
   *Production fold 2026-12-09:* `docdrift::count_kinds` — `flow_of`'s two filtered counts
   extracted with naming test `count_kinds_counts_callers_and_tests`, then the
   `two_pass_counts` law's one-loop emission spliced in (`rewritten=1`); `rheo-host` lib

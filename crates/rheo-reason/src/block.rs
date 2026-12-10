@@ -1291,6 +1291,19 @@ mod tests {
         Block::from_spec(&spec).expect("block")
     }
 
+    /// Differential witness (mutation m09): a leading underscore is a valid
+    /// identifier start; `alphabetic && != '_'` rejects these while accepting
+    /// ordinary names, so a scope without this case cannot tell them apart.
+    #[test]
+    fn identifier_accepts_a_leading_underscore() {
+        assert!(super::identifier("_x"));
+        assert!(super::identifier("_"));
+        assert!(super::identifier("x_1"));
+        assert!(!super::identifier("9x"));
+        assert!(!super::identifier(""));
+        assert!(!super::identifier("x-y"));
+    }
+
     #[test]
     fn every_shape_lowers_and_inverts() {
         for prose in [
