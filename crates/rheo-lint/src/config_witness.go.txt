@@ -1,0 +1,61 @@
+package main
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// Generated witness: the written default document and the runtime defaults
+// are one promise. The first run writes the document; later runs read it.
+func TestConfigDefaultsAgree(t *testing.T) {
+	document, err := os.ReadFile("__DOC__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := os.ReadFile("__RUN__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(document)
+	const marker = "const defaultConfig = `"
+	start := strings.Index(text, marker)
+	if start < 0 {
+		t.Fatal("no defaultConfig document")
+	}
+	rest := text[start+len(marker):]
+	end := strings.Index(rest, "`")
+	if end < 0 {
+		t.Fatal("unterminated defaultConfig")
+	}
+	values := map[string]string{}
+	for _, line := range strings.Split(rest[:end], "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		values[strings.TrimSpace(parts[0])] = strings.Trim(strings.TrimSpace(parts[1]), `"`)
+	}
+	re := regexp.MustCompile(`SetDefault\("([^"]+)",\s*([^)]+)\)`)
+	for _, match := range re.FindAllStringSubmatch(string(runtime), -1) {
+		key := match[1]
+		value := strings.TrimSpace(match[2])
+		want, ok := values[key]
+		if !ok {
+			continue
+		}
+		literal := value == "true" || value == "false" || (len(value) > 0 && (value[0] == '"' || value[0] == '-' || (value[0] >= '0' && value[0] <= '9')))
+		if !literal {
+			continue
+		}
+		got := strings.Trim(value, `"`)
+		if !strings.EqualFold(got, want) {
+			t.Errorf("%s: document %q, runtime %q", key, want, got)
+		}
+	}
+}

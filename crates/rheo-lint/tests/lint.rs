@@ -124,3 +124,22 @@ fn a_config_document_that_disagrees_with_the_runtime_default_is_a_finding() {
     assert!(out.contains("false"), "{out}");
     assert!(out.contains("true"), "{out}");
 }
+
+#[test]
+fn perfect_refuses_a_red_suite() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-red-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::write(dir.join("go.mod"), "module example.com/red\n\ngo 1.27\n").expect("go.mod");
+    std::fs::write(dir.join("main.go"), "package main\n\nfunc main() {}\n").expect("main.go");
+    std::fs::write(
+        dir.join("main_test.go"),
+        "package main\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"red\") }\n",
+    )
+    .expect("main_test.go");
+    let (code, out, err) = run(&["--perfect", &dir.display().to_string()]);
+    let combined = format!("{out}\n{err}");
+    assert_eq!(code, 2, "{combined}");
+    assert!(combined.contains("go test red"), "{combined}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

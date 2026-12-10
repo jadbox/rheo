@@ -73,12 +73,13 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
              --optimize collapses a private forwarder chain; --write applies it.\n\
              --coherence reports a config key whose document and runtime defaults disagree.\n\
+             --perfect applies every law and refuses if go test is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
         return ExitCode::SUCCESS;
@@ -91,6 +92,7 @@ fn main() -> ExitCode {
     let optimize = args.iter().any(|arg| arg == "--optimize");
     let write = args.iter().any(|arg| arg == "--write");
     let coherence = args.iter().any(|arg| arg == "--coherence");
+    let perfect = args.iter().any(|arg| arg == "--perfect");
     args.retain(|arg| {
         arg != "--json"
             && arg != "--fix"
@@ -100,13 +102,65 @@ fn main() -> ExitCode {
             && arg != "--optimize"
             && arg != "--write"
             && arg != "--coherence"
+            && arg != "--perfect"
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
-            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] <dir>"
+            "usage: rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--optimize [--write]] [--coherence] [--perfect] <dir>"
         );
         return ExitCode::from(2);
     };
+    if perfect {
+        let Ok(executable) = std::env::current_exe() else {
+            eprintln!("refused: cannot resolve the current executable");
+            return ExitCode::from(1);
+        };
+        let target = root.display().to_string();
+        let steps: [&[&str]; 4] = [
+            &["--fix"],
+            &["--organs", "--repair"],
+            &["--coherence", "--repair"],
+            &["--optimize", "--write"],
+        ];
+        for step in steps {
+            eprintln!("perfect: {}", step.join(" "));
+            let status = std::process::Command::new(&executable)
+                .args(step)
+                .arg(&target)
+                .status();
+            match status {
+                Ok(status) if status.success() => {}
+                Ok(status) => {
+                    eprintln!("perfect: {} exited {status}; refusing", step.join(" "));
+                    return ExitCode::from(2);
+                }
+                Err(error) => {
+                    eprintln!("perfect: cannot run {}: {error}", step.join(" "));
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        eprintln!("perfect: go test ./...");
+        let tests = std::process::Command::new("go")
+            .args(["test", "./..."])
+            .current_dir(&root)
+            .status();
+        match tests {
+            Ok(status) if status.success() => {
+                eprintln!("perfect: all laws applied; go test green");
+                return ExitCode::SUCCESS;
+            }
+            Ok(status) => {
+                eprintln!("perfect: go test red ({status}); refusing");
+                return ExitCode::from(2);
+            }
+            Err(error) => {
+                eprintln!("perfect: cannot run go test: {error}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
     let mut all_files = Vec::new();
     walk(&root, &mut all_files);
     all_files.sort();
@@ -154,6 +208,91 @@ fn main() -> ExitCode {
             findings.extend(rheo_code::surface::config_disagreements(document, runtime));
         }
         findings.sort_by(|a, b| a.document_cite.cmp(&b.document_cite));
+        if repair && !findings.is_empty() {
+            let doc_path = findings[0]
+                .document_cite
+                .rsplit_once(':')
+                .map(|(path, _)| path)
+                .unwrap_or("config_cmd.go");
+            let run_path = findings[0]
+                .runtime_cite
+                .rsplit_once(':')
+                .map(|(path, _)| path)
+                .unwrap_or("main.go");
+            let dir = Path::new(doc_path).parent().unwrap_or(Path::new("."));
+            let doc_name = Path::new(doc_path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("config_cmd.go");
+            let run_name = Path::new(run_path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("main.go");
+            let witness = include_str!("config_witness.go.txt")
+                .replace("__DOC__", doc_name)
+                .replace("__RUN__", run_name);
+            let witness_path = dir.join("config_defaults_witness_test.go");
+            if std::fs::write(&witness_path, witness).is_err() {
+                eprintln!("refused: cannot write {}", witness_path.display());
+                return ExitCode::from(1);
+            }
+            let red = std::process::Command::new("go")
+                .args(["test", "-run", "TestConfigDefaultsAgree", "./..."])
+                .current_dir(dir)
+                .status();
+            match red {
+                Ok(status) if status.success() => {
+                    eprintln!(
+                        "refused: the generated witness is already green; no drift to repair"
+                    );
+                }
+                Ok(_) => eprintln!("red before repair: the default document and runtime disagree"),
+                Err(error) => {
+                    eprintln!("refused: cannot run go test: {error}");
+                    return ExitCode::from(1);
+                }
+            }
+            let runtime_path = Path::new(run_path);
+            let Ok(mut source) = std::fs::read_to_string(runtime_path) else {
+                eprintln!("refused: cannot read {}", runtime_path.display());
+                return ExitCode::from(1);
+            };
+            for finding in &findings {
+                let old = format!("SetDefault(\"{}\", {})", finding.key, finding.runtime);
+                let new = format!("SetDefault(\"{}\", {})", finding.key, finding.document);
+                if source.contains(&old) {
+                    source = source.replace(&old, &new);
+                    eprintln!(
+                        "repaired {}: runtime {} -> {}",
+                        finding.key, finding.runtime, finding.document
+                    );
+                } else {
+                    eprintln!("refused {}: no literal SetDefault to rewrite", finding.key);
+                }
+            }
+            if std::fs::write(runtime_path, source).is_err() {
+                eprintln!("refused: cannot write {}", runtime_path.display());
+                return ExitCode::from(1);
+            }
+            let green = std::process::Command::new("go")
+                .args(["test", "-run", "TestConfigDefaultsAgree", "./..."])
+                .current_dir(dir)
+                .status();
+            match green {
+                Ok(status) if status.success() => {
+                    eprintln!("green after repair: the document and runtime agree");
+                }
+                Ok(_) => {
+                    eprintln!("refused: the witness is still red after the repair");
+                    return ExitCode::from(1);
+                }
+                Err(error) => {
+                    eprintln!("refused: cannot run go test: {error}");
+                    return ExitCode::from(1);
+                }
+            }
+            return ExitCode::SUCCESS;
+        }
         if json {
             let rows: Vec<serde_json::Value> = findings
                 .iter()

@@ -252,6 +252,41 @@ no inert binding, no unwitnessed command, no config contradiction, no redundant
 forwarder, and a green suite. The claim is bounded to these laws; it is a
 receipt, not a proof of general perfection.
 
+## Sixth stage: the perfect driver
+
+`--perfect` applies every law in order and refuses a red suite:
+
+```
+--fix                          (inert bindings)
+--organs --repair              (generate a command witness)
+--coherence --repair           (generate a config witness, red, rewrite, green)
+--optimize --write             (collapse forwarder chains)
+go test ./...
+```
+
+On a **fresh** held-out clone:
+
+```
+perfect: --fix
+  1 inert binding(s) fixed
+perfect: --organs --repair
+  repaired configCmd: TestConfigWitness
+perfect: --coherence --repair
+  red before repair: the default document and runtime disagree
+  repaired width: runtime 0 -> 80
+  repaired all: runtime true -> false
+  green after repair: the document and runtime agree
+perfect: --optimize --write
+  0 forwarder(s) · lines 4920 -> 4920
+perfect: go test ./...
+  ok (glow, ui, utils)
+perfect: all laws applied; go test green   (exit 0)
+```
+
+A second run is idempotent: 0 fixes, 0 new witnesses, suite green. A fixture with
+a failing test exits **2** (`go test red; refusing`), so a repair is never
+published on a red suite.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

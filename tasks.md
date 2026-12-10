@@ -296,6 +296,13 @@ width flip. Two behavioral repairs, each red→green: `defaultAll=false`
 repaired fresh clone: bindings **0**, organs **0**, coherence **0**, forwarders **0**, `go test ./...`
 green. The claim is bounded to these laws: it is a receipt, not general perfection.
 
+**The perfect driver and the autonomous coherence repair (`part-101`).** `--coherence --repair`
+generates a config witness, runs it **red**, rewrites the runtime literals to the written document,
+and runs it **green**. `--perfect` runs `--fix`, `--organs --repair`, `--coherence --repair`,
+`--optimize --write`, then `go test ./...`; a red suite exits **2**, never published. Fresh `glow`
+clone: **1 binding fixed, 1 command witness generated, 2 config defaults repaired red→green, 0
+forwarders, suite green**, exit 0; a second run is idempotent.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line
