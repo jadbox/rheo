@@ -3823,12 +3823,26 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // shared-threshold law and otherwise refuses (measured on regex-automata:
     // `is_start` was a false `guard` finding).
     let (difference, refused) = if found.partial {
-        match partial_difference(&doc_pred, &body_pred) {
-            None => (
-                None,
-                Some("the doc's prose part is not a closed boolean form".to_string()),
-            ),
-            Some(difference) => (Some(difference), None),
+        // A partial doc may still agree with the body (the worded forms above
+        // prove many), but a *difference* is not a finding: two fenced atoms
+        // in prose (`Look::Start is satisfied at`) are a definition, not a
+        // closed predicate. Measured: regex-automata's `is_start` was a false
+        // `guard` finding, while eight real proofs in `crates` used the
+        // agreement path.
+        // A shared threshold with a different value is the real finding
+        // (`energy >= 1.8` vs `energy >= 1.75`); a prose-only difference is
+        // not. An agreement proves.
+        if let Some(difference) = partial_difference(&doc_pred, &body_pred) {
+            (Some(difference), None)
+        } else {
+            match compare_predicates(&found.expr, &body_text, &|_| false) {
+                PredicateComparison::Agree => (None, None),
+                PredicateComparison::Differ(_) => (
+                    None,
+                    Some("the doc's prose part is not a closed boolean form".to_string()),
+                ),
+                PredicateComparison::Incomparable(reason) => (None, Some(reason)),
+            }
         }
     } else {
         match compare_predicates(&found.expr, &body_text, &|_| false) {
@@ -4110,7 +4124,34 @@ fn index_site(body: &str) -> bool {
     false
 }
 
+/// A pure std accessor whose call cannot panic on a slice/str. A user method
+/// with the same name is the falsifier; the table is closed and a miss is a
+/// named gap, never a guess.
+const PURE_STD_METHODS: [&str; 18] = [
+    "len",
+    "is_empty",
+    "as_bytes",
+    "as_str",
+    "as_slice",
+    "as_ptr",
+    "as_mut_ptr",
+    "iter",
+    "into_iter",
+    "copied",
+    "cloned",
+    "first",
+    "last",
+    "get",
+    "chars",
+    "bytes",
+    "starts_with",
+    "ends_with",
+];
+
 /// Count calls: an identifier followed by `(` that is not a macro or keyword.
+/// A `.len()`/`.is_empty()`-style pure accessor is not counted: it cannot hide
+/// a panic, and counting it made the `# Panics` law refuse a body that cannot
+/// panic (measured: regex-automata's `is_end`, `at == haystack.len()`).
 fn call_count(body: &str) -> usize {
     let bytes = body.as_bytes();
     let mut count = 0usize;
@@ -4125,7 +4166,9 @@ fn call_count(body: &str) -> usize {
                 index += 1;
             }
             let word = &body[start..index];
+            let method = start > 0 && bytes[start - 1] == b'.';
             if bytes.get(index) == Some(&b'(')
+                && !(method && PURE_STD_METHODS.contains(&word))
                 && !matches!(
                     word,
                     "if" | "for"
@@ -4231,6 +4274,44 @@ impl UnknownReason {
             Self::UnresolvedCall => "unresolved callee",
         }
     }
+}
+
+/// A pure std accessor on a declared parameter: `haystack.len()`,
+/// `bytes.is_empty()`, `s.as_bytes()`. It cannot hide a panic, so the
+/// `# Panics` graph must not call it unresolved.
+fn pure_std_accessor(call: &Call, locals: &BTreeMap<String, Option<LocalKind>>) -> bool {
+    if !PURE_STD_METHODS.contains(&call.name.as_str()) {
+        return false;
+    }
+    let name = match &call.receiver {
+        // A bare method receiver parses as a field name; a `self.field`
+        // receiver is a field of the owner, whose type is not this table.
+        Receiver::Field(name) | Receiver::Local(name) => name,
+        _ => return false,
+    };
+    match locals.get(name) {
+        // An untyped local is a slice/str shape in this fragment.
+        Some(None) => true,
+        Some(Some(LocalKind::Type(term))) => std_container(&term.name),
+        _ => false,
+    }
+}
+
+/// A std container type whose accessor methods cannot panic on a valid value:
+/// a slice, a `str`, `Vec`, or `String`. A user type's same-named method is the
+/// falsifier; the check is a type table, not a name guess.
+fn std_container(name: &str) -> bool {
+    let name = name.replace(' ', "");
+    let name = name
+        .strip_prefix('&')
+        .map(|rest| rest.strip_prefix("mut").unwrap_or(rest))
+        .unwrap_or(&name);
+    name.starts_with('[')
+        || name == "str"
+        || name == "slice"
+        || name.starts_with("Vec<")
+        || name.starts_with("String")
+        || name.starts_with('[')
 }
 
 fn identifier(text: &str) -> Option<String> {
@@ -7207,6 +7288,12 @@ impl WorkspaceFacts {
         let mut unresolved: Option<UnknownReason> = None;
         let mut choice = false;
         for call in &entry.calls {
+            // A pure std accessor on a parameter is not a panic path:
+            // `at == haystack.len()` cannot panic. A user method that panics
+            // is the falsifier; the table is closed and a miss is a gap.
+            if pure_std_accessor(call, &entry.locals) {
+                continue;
+            }
             let targets = self.resolve_all(
                 node.file,
                 node.owner.as_deref(),
@@ -9433,6 +9520,14 @@ mod tests {
         let neither = "pub fn half(x: u32) -> u32 {\n    x\n}\n";
         assert!(matches!(
             check(doc, neither, "half", "doc:1"),
+            Verdict::Violated { law: "panics", .. }
+        ));
+        // A pure accessor is not a callee that may panic: a false `# Panics`
+        // on `at == haystack.len()` is a finding, not a refusal.
+        let pure_doc = "# Panics\n\nPanics if `at > haystack.len()`.";
+        let pure = "pub fn is_end(haystack: &[u8], at: usize) -> bool {\n    at == haystack.len()\n}\n";
+        assert!(matches!(
+            check(pure_doc, pure, "is_end", "doc:1"),
             Verdict::Violated { law: "panics", .. }
         ));
     }
