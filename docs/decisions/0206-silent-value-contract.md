@@ -360,6 +360,24 @@ false citations (rule 354), so the cap is the sound distance. The gold is not
 fitted. A ranking law that raises recall with 0 false citations is the next
 falsifier; a page count is not a proof.
 
+## The local class binding (next law, recorded not landed)
+
+The five closed-class predicates (`is_interrogative`, `is_determiner`,
+`is_preposition`, `is_auxiliary`, `is_pronoun`) are `prose_condition` rows only
+because the workspace declares **no pack binding** from the class noun to its
+set. The source carries the binding: a `fn is_<noun>` whose body is
+`SET.contains(&token)`, where `SET` is the noun's plural (`DETERMINERS`,
+`AUXILIARIES`, …). A **lexical binding generator** — the function name's noun
+plus the set constant, morphology-checked — would let the existing
+`bound_membership_proof` prove them, with no new checker law and no hand-written
+pack. The `is_pronoun` doc already names its set (`PRONOUNS contains the token`),
+so it is the first witness.
+
+Falsifier: a function named for one class but testing another set, a doc noun
+that is not the function's noun, or a set with no morphological relation to the
+noun must refuse. The generator is a **derived** binding (source-attested), not
+a guess; a wrong pair is an `Unknown`, never a proof.
+
 ## Consequences
 
 - The silent count is stable and honest. It is reported beside its causes, not
