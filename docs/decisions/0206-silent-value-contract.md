@@ -139,6 +139,23 @@ the search refuses). The remaining 92 `body_dump` rows are dispatch/validation
 bodies (`body_from_ast`, `synth_with`, `update_request`), not boolean tails with
 `let`s; the existing let-expanded conjunction law already covers that shape.
 
+### The refused writer artifacts (measured, 2026-12-10)
+
+Four of the twelve refused docs are lines the *old* writer emitted
+(`Returns the value when `…`, or `None` otherwise.`) for bodies the current
+writer refuses: `lone_loop` (`loop_body`), `apply_followup` (`match_body`),
+`request` (`value_is_not_a_condition`), `compound_place_clause` (`match_body`).
+They cannot be regenerated, and the proof gate added to `derived_doc_insertions`
+prevents new ones. They stay `refused` — a contract the engine will not read —
+rather than deleting the warning.
+
+One reader defect surfaced: `request`'s Option body has a `?` presence plus a
+`return None` guard, but `guard_form` requires the condition to start with `!(`
+and so rejects a `?`-presence condition. Relaxing it would let the reader
+*state* the condition, but the sentence would still be an echo (the `any` guard
+has no worded atom), so the row would not move; it is a named candidate, not a
+silent fix.
+
 ### Description → effect
 
 A doc states the job: `Parse a feasibility or preference prompt.`,
