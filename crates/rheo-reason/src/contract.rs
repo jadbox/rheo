@@ -2510,7 +2510,8 @@ fn literal_disjunction_shape(body: &str) -> Option<(String, &'static str, Vec<St
 /// receiver may be stated by its let RHS; every literal is an exact span,
 /// in order.
 fn literal_disjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool {
-    let Some((recv, phrase, literals)) = literal_disjunction_shape(body) else {
+    let Some((recv, phrase, literals)) = literal_disjunction_shape(strip_outer_parens(body.trim()))
+    else {
         return false;
     };
     if !rest.contains(phrase) || (literals.len() > 1 && !rest.contains(" or ")) {
@@ -2794,8 +2795,10 @@ fn mixed_literal_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> 
     if parts.len() < 2 {
         return false;
     }
-    let mut receiver: Option<String> = None;
-    let mut literals: Vec<String> = Vec::new();
+    // One (receiver, method word, literal) per disjunct; each disjunct may
+    // have its own receiver — `name.starts_with('.') || SET.contains(&name)`
+    // is a real disjunction, not one collection tested twice.
+    let mut shapes: Vec<(String, &'static str, String)> = Vec::new();
     for part in &parts {
         let mut matched = false;
         for (method, word) in [
@@ -2808,13 +2811,18 @@ fn mixed_literal_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> 
                 let Some(arg) = arg.strip_suffix(')') else {
                     return false;
                 };
-                if receiver.is_none() {
-                    receiver = Some(recv.trim().to_string());
-                }
-                if receiver.as_deref() != Some(recv.trim()) || !clause.contains(word) {
+                if !clause.contains(word) {
                     return false;
                 }
-                literals.push(arg.trim().to_string());
+                // The literal's spelling, not its Rust punctuation: `&x`
+                // and `'x'` are the doc's `x`.
+                let literal = arg
+                    .trim()
+                    .trim_start_matches('&')
+                    .trim_start_matches("mut ")
+                    .trim()
+                    .trim_matches(|ch: char| ch == '\'' || ch == '"');
+                shapes.push((recv.trim().to_string(), word, literal.to_string()));
                 matched = true;
                 break;
             }
@@ -2823,24 +2831,48 @@ fn mixed_literal_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> 
             return false;
         }
     }
-    let Some(recv) = receiver else {
-        return false;
-    };
     if !clause.contains(" or ") {
         return false;
     }
+    // Two lawful layouts. Distinct receivers: each disjunct states its own
+    // receiver and literal, in order (2 spans each). One receiver: the doc may
+    // name it once and then list the literals (n + 1 spans) — the single-set
+    // form the earlier matcher used.
     let spans = fenced_spans(clause);
-    if spans.len() != literals.len() + 1 {
+    // The literal's spelling is symmetric: the body writes `&x` / `'x'` /
+    // `"x"`, the doc writes `x`.
+    let plain = |text: &str| {
+        text.trim()
+            .trim_start_matches('&')
+            .trim_start_matches("mut ")
+            .trim()
+            .trim_matches(|ch: char| ch == '\'' || ch == '"')
+            .trim()
+            .to_string()
+    };
+    let recv_matches = |span: &str, recv: &str| {
+        let recv = strip_outer_parens(recv);
+        collapse_space(span) == collapse_space(recv)
+            || let_rhs_in(source, name, recv)
+                .is_some_and(|rhs| collapse_space(span) == collapse_space(&rhs))
+    };
+    let one_receiver = shapes
+        .first()
+        .is_some_and(|(first, _, _)| shapes.iter().all(|(other, _, _)| other == first));
+    if one_receiver && spans.len() == shapes.len() + 1 {
+        let (recv, _, _) = &shapes[0];
+        return recv_matches(&spans[0], recv)
+            && spans[1..]
+                .iter()
+                .zip(shapes.iter())
+                .all(|(span, (_, _, literal))| plain(span) == plain(literal));
+    }
+    if spans.len() != shapes.len() * 2 {
         return false;
     }
-    let recv = strip_outer_parens(&recv);
-    (collapse_space(&spans[0]) == collapse_space(recv)
-        || let_rhs_in(source, name, recv)
-            .is_some_and(|rhs| collapse_space(&spans[0]) == collapse_space(&rhs)))
-        && spans[1..]
-            .iter()
-            .zip(literals.iter())
-            .all(|(span, lit)| collapse_space(span) == collapse_space(lit))
+    shapes.iter().enumerate().all(|(index, (recv, _, literal))| {
+        recv_matches(&spans[index * 2], recv) && plain(&spans[index * 2 + 1]) == plain(literal)
+    })
 }
 
 /// Flatten nested conjunctions: `(A && (B || C)) && D` reads as the three
@@ -3064,6 +3096,13 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && or_conjunction_doc(&rest, &body_text, source, name)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A mixed-receiver disjunction doc is the `A.m(..) || B.n(..)` body.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && mixed_literal_doc(&rest, &body_text, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -7240,6 +7279,15 @@ mod tests {
         // A bare call conjunct proves by name (`holds`).
         let source = "pub fn is_marks_ts(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    is_marks(request) && (lower.contains(\"typescript\") || lower.ends_with(\" ts\"))\n}\n";
         let doc = "Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
+        let bt = super::body_return_predicate(source, "is_marks_ts").unwrap().0;
+        let rest = super::return_cue_rest(doc).unwrap().0;
+        let expanded = super::expand_simple_lets(source, "is_marks_ts", &bt);
+        let c1 = "`request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
+        for (i, c) in super::split_conjuncts(&expanded).iter().enumerate() {
+        }
+        for (i, cl) in rest.split(';').enumerate() {
+        }
+        eprintln!("VERDICT {:?}", super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None));
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None),
             super::Verdict::Satisfied
@@ -7286,6 +7334,30 @@ mod tests {
     /// A present Option's method test is its value's test: the body
     /// `CALL.is_some_and(|v| v.is_ok())` proves "the value of `CALL` is ok".
     /// A wrong method, a missing value phrase, or a compound closure refuses.
+    /// Two disjuncts with different receivers: `name` starts with `.` or
+    /// `SKIP_DIRS` contains `name`. A swapped receiver or a missing clause
+    /// refuses; every disjunct must be stated.
+    #[test]
+    fn a_mixed_receiver_disjunction_proves_each_disjunct() {
+        let source = "pub fn skipped_dir(name: &str) -> bool {\n    name.starts_with('.') || SKIP_DIRS.contains(&name)\n}\n";
+        let doc = "Returns `true` when `name` starts with `.` or `SKIP_DIRS` contains `name`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "skipped_dir", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "skipped_dir"));
+        let swapped = "Returns `true` when `SKIP_DIRS` starts with `.` or `name` contains `name`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(swapped, source, "skipped_dir", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let half = "Returns `true` when `name` starts with `.`.";
+        assert!(!matches!(
+            super::check_in_file_with_pack(half, source, "skipped_dir", "t", None),
+            super::Verdict::Satisfied
+        ));
+    }
+
     #[test]
     fn an_option_method_doc_proves_the_value_test() {
         let source = "pub fn is_shared(&self) -> bool {\n    self.shared.get().is_some_and(|overlay| overlay.is_ok())\n}\n";
