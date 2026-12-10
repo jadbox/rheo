@@ -158,9 +158,14 @@ labelled corpus). The next levers move rows out of `silent` (engagement) and `ec
   implementation, refused with two citations; `report` prints the seven-class partition and
   `RHEO_PARTITION=1` lists every row; the four-kind gold (`tests/gold/discernment.tsv` +
   `tests/discernment.rs`) is **4/4 at precision 1.00**; the whitepaper states the law. The
-  sample partition on `crates/rheo-effect` is **45 rows · 1 echo · 44 silent**. Pending: the
-  full-tree partition run and the write-path suppression (the optimizer's candidate scan
-  sits in the concurrent WIP).
+  sample partition on `crates/rheo-effect` is **45 rows · 1 echo · 44 silent**. *Full tree
+  2026-12-09:* **judged 2 · independent 13 · echo 104 · contradicted 0 · oracle-refused 0 ·
+  refused 10 · silent 1,288 = 1,417 rows = 1,417 fn** (no silent omission), one citation
+  per class. The loose first run's **38 oracle-refused were all false positives**
+  (`edit_plan(` as `plan(`, `Path::new(` as a comparison); the law now needs an equality
+  assertion and an identifier boundary, and the precise run is 0 — the one real site
+  (`mean_iou_reference`) is a private test helper outside the graph, so the write-path
+  suppression belongs to the optimizer's per-file scan (pending the concurrent WIP).
 
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
 extractor and is the only slice that can choose a different operation**; **P11.5 is the

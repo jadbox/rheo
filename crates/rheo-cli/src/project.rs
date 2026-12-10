@@ -743,6 +743,15 @@ fn report(dir: &Path) -> Result<(), String> {
                 .collect::<Vec<_>>()
                 .join(" · ");
             println!("  partition {counts} · {} rows", partition.total);
+            // The completeness law: every function row is classified. A gap is
+            // printed, never hidden.
+            if partition.total != graph.fn_operations() {
+                println!(
+                    "  partition-gap {} rows vs {} functions",
+                    partition.total,
+                    graph.fn_operations()
+                );
+            }
             if std::env::var_os("RHEO_PARTITION").is_some() {
                 for (status, row) in &partition.rows {
                     println!("      {status} {row}");
