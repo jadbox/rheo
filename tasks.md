@@ -444,6 +444,15 @@ qualifies the key (`analyzeRepo.token`, `analyzeRepoStaleBranches.token`). Cover
 `cmd/token_binding_test.go`: red `== ""`, green, a receiver mutant fails `"env-secret"`, restore
 green; **full `go test ./...` green**. `rheo-lint` 21, `rheo-code` surface 13.
 
+**The in-memory SQLite service witness (`part-116`).** A TypeScript service entry (`serve(...)`/`.listen(...)`)
+is witnessed by spawning the real process with `STATE_DB=:memory:`, a free `PORT`, and a temp side directory,
+then probing its static `/api` GET routes; the app opens its own `node:sqlite` database (no mock). A route
+path must start with `/`, so `c.get("user")` is no longer a route. Real project `kilolonion/etymology-site`
+(Hono + `DatabaseSync`): `npm run test:hide-ai` and `npm run typecheck` are green; red `GET /api/auth`
+unwitnessed; `--repair` writes `src/route_witness.test.mjs`; `node --test` is **1 pass** (`/api/auth` 200);
+the re-scan has no `/api/auth` gap. Native fixture `tests/fixtures/ts-db-service/app.mjs` pins and runs the
+witness. Boundary: static `/api` GET routes only; parameterized and mounted sub-routes are named, not faked.
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

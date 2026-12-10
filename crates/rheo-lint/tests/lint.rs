@@ -340,6 +340,33 @@ fn one_viper_key_bound_by_two_commands_is_repaired() {
 }
 
 #[test]
+fn a_service_route_is_witnessed_with_a_real_in_memory_database() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-db-service-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::copy("tests/fixtures/ts-db-service/app.mjs", dir.join("app.mjs")).expect("fixture");
+    let (code, out, _) = run(&["--ts-routes", &dir.display().to_string()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("GET /api/notes"), "{out}");
+    let (code, _, err) = run(&["--ts-routes", "--repair", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{err}");
+    let witness = std::fs::read_to_string(dir.join("route_witness.test.mjs")).expect("witness");
+    assert!(witness.contains("STATE_DB: ':memory:'"), "{witness}");
+    assert!(witness.contains("spawn("), "{witness}");
+    let status = std::process::Command::new("node")
+        .arg("--test")
+        .arg("route_witness.test.mjs")
+        .current_dir(&dir)
+        .status();
+    if let Ok(status) = status {
+        assert!(status.success(), "the witness failed");
+    }
+    let (code, out, _) = run(&["--ts-routes", &dir.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_ts_route_shape_is_induced_and_repaired() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-shape-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -841,6 +841,67 @@ go test ./...                                all packages ok
 This is a real project, a real behavioral defect, a synthesized repair, a
 mutant-killing covering test, and a green full suite.
 
+## Twenty-first stage: the in-memory SQLite service witness
+
+**A route that reads a database is witnessed against a real database.** The
+TypeScript organ now detects a service entry (`serve(...)` or `.listen(...)`)
+and the env names it reads (`STATE_DB`, `PORT`, `AUDIO_CACHE`). The witness
+**spawns the real service** with `STATE_DB=:memory:`, a free `PORT`, and a temp
+side directory, then probes its static `/api` GET routes. The app opens its own
+`node:sqlite` database and creates its schema; there is no mock.
+
+`c.get("user")` is a context read, not a route: a route path must start with
+`/`. That removes the false `GET user -> c` witnesses the old reader produced.
+
+The real project is `kilolonion/etymology-site`, a Hono TypeScript service
+whose `src/db.ts` opens `DatabaseSync(STATE_DB)` and creates every table. Its
+own gates are green:
+
+```
+npm run test:hide-ai    全部通过
+npm run typecheck       clean
+```
+
+Red, before the witness:
+
+```
+--ts-routes src
+src/main.ts:74: unwitnessed-ts-route: GET /api/auth -> app
+```
+
+The old generated witness imported `./main` and called `app.request`; `main.ts`
+exports no app and starts a server, so it failed. The service witness:
+
+```js
+const env = { ...process.env, PORT: String(port), STATE_DB: ':memory:',
+              AUDIO_CACHE: join(dir, 'AUDIO_CACHE') }
+const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', './main.ts'], {
+  cwd: here, env, stdio: ['ignore', 'pipe', 'pipe'],
+})
+...
+test('GET /api/auth', async () => {
+  const res = await probe('/api/auth')
+  assert.ok(res.status < 500, `status ${res.status}\n${log}`)
+})
+```
+
+Measured:
+
+```
+--ts-routes --repair   repaired service witness in src/route_witness.test.mjs
+node --test src/route_witness.test.mjs
+  ✔ GET /api/auth (244ms)   1 pass, 0 fail
+--ts-routes            no /api/auth gap
+npm run test:hide-ai   全部通过
+npm run typecheck      clean
+```
+
+A native fixture (`tests/fixtures/ts-db-service/app.mjs`, `node:sqlite`,
+`STATE_DB`) pins the law: `--ts-routes` reports `GET /api/notes`, `--repair`
+writes the in-memory witness, and the test **runs** `node --test` on it.
+Boundary: only static `/api` GET routes are witnessed; a parameterized route
+and a mounted sub-route are reported by name, not faked.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

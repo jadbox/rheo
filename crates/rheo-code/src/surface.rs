@@ -582,6 +582,62 @@ fn fs_path_re() -> &'static Regex {
     })
 }
 
+/// A Node service entry: it starts a server and opens its state from env.
+/// The witness runs the real process with an in-memory SQLite database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsService {
+    pub db_env: Option<String>,
+    pub port_env: Option<String>,
+    pub side_envs: Vec<String>,
+}
+
+/// Detect a service entry (`serve(...)` / `.listen(...)`) and the env names it
+/// reads. A router file is not a service entry.
+pub fn ts_service(source: &str) -> Option<TsService> {
+    let serves = source.contains("serve({")
+        || source.contains("serve (")
+        || source.contains(".listen(")
+        || source.contains("app.listen");
+    if !serves {
+        return None;
+    }
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE
+        .get_or_init(|| Regex::new(r"process\.env\.([A-Z][A-Z0-9_]*)").expect("service env regex"));
+    let mut envs: Vec<String> = Vec::new();
+    for captures in re.captures_iter(source) {
+        let name = captures[1].to_string();
+        if !envs.contains(&name) {
+            envs.push(name);
+        }
+    }
+    let db_env = envs
+        .iter()
+        .find(|name| name.contains("DB") || name.contains("DATABASE") || name.contains("SQLITE"))
+        .cloned();
+    let port_env = envs
+        .iter()
+        .find(|name| *name == "PORT" || name.ends_with("_PORT"))
+        .cloned();
+    let side_envs = envs
+        .iter()
+        .filter(|name| {
+            Some(*name) != db_env.as_ref()
+                && Some(*name) != port_env.as_ref()
+                && (name.contains("AUDIO")
+                    || name.contains("CACHE")
+                    || name.contains("STORAGE")
+                    || name.contains("DATA_DIR"))
+        })
+        .cloned()
+        .collect();
+    Some(TsService {
+        db_env,
+        port_env,
+        side_envs,
+    })
+}
+
 /// TypeScript routes in one source: `const app = new Hono()`, `app.get(...)`,
 /// and `app.route("/prefix", sub)` mounts. Nested mounts resolve to the
 /// parent's prefix.
@@ -637,6 +693,10 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             other => other.to_ascii_uppercase(),
         };
         let leaf = captures[3].to_string();
+        // `c.get("user")` is a context read, not a route.
+        if !leaf.starts_with('/') {
+            continue;
+        }
         let prefix = mounts.get(&receiver).cloned().unwrap_or_default();
         let at = captures.get(0).map(|m| m.start()).unwrap_or(0);
         let full = format!("{prefix}{leaf}").replace("//", "/");
