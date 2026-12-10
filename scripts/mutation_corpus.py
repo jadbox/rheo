@@ -238,6 +238,22 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --test compare_holds_witness",
         "repair",
     ),
+    (
+        "c01",
+        "crates/rheo-reason/src/effect.rs",
+        "pub fn is_pure(self) -> bool {\n        self == Self::PURE\n    }",
+        "pub fn is_pure(self) -> bool {\n        self != Self::PURE\n    }",
+        "cargo test -q -p rheo-reason --test class_pure_witness",
+        "repair",
+    ),
+    (
+        "c02",
+        "crates/rheo-reason/src/effect.rs",
+        "pub fn is_idempotent(self) -> bool {\n        self == Self::IDEMPOTENT\n    }",
+        "pub fn is_idempotent(self) -> bool {\n        self != Self::IDEMPOTENT\n    }",
+        "cargo test -q -p rheo-reason --test class_idempotent_witness",
+        "repair",
+    ),
 
 ]
 

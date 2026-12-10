@@ -52,6 +52,8 @@ FUNCTIONS = {
     "b03": "is_terminal",
     "b04": "is_pronoun",
     "b05": "holds",
+    "c01": "is_pure",
+    "c02": "is_idempotent",
 }
 
 

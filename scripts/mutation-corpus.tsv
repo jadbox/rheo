@@ -4,6 +4,8 @@ b02	crates/rheo-read/src/closure.rs	INTERROGATIVES.contains(&token) -> PRONOUNS.
 b03	crates/rheo-read/src/state.rs	state == TERMINAL -> state != TERMINAL	cargo test -q -p rheo-read --test terminal_witness	red	repair
 b04	crates/rheo-read/src/closure.rs	PRONOUNS.contains(&token) -> DETERMINERS.contains(&token)	cargo test -q -p rheo-read --test pronoun_witness	red	trap
 b05	crates/rheo-read/src/query/numeric.rs	Compare::Gt => count > limit -> Compare::Gt => count >= limit	cargo test -q -p rheo-read --test compare_holds_witness	red	repair
+c01	crates/rheo-reason/src/effect.rs	pub fn is_pure(self) -> bool {\n        self == Self::PURE\n    } -> pub fn is_pure(self) -> bool {\n        self != Self::PURE\n    }	cargo test -q -p rheo-reason --test class_pure_witness	red	repair
+c02	crates/rheo-reason/src/effect.rs	pub fn is_idempotent(self) -> bool {\n        self == Self::IDEMPOTENT\n    } -> pub fn is_idempotent(self) -> bool {\n        self != Self::IDEMPOTENT\n    }	cargo test -q -p rheo-reason --test class_idempotent_witness	red	repair
 g01	crates/rheo-read/src/structure.rs	self.start <= page && page <= self.end -> self.start < page && page <= self.end	cargo test -q -p rheo-read --test docscope_contains_witness	red	repair
 g02	crates/rheo-read/src/closure.rs	DETERMINERS.contains(&token) -> PREPOSITIONS.contains(&token)	cargo test -q -p rheo-read --test determiner_witness	red	trap
 g03	crates/rheo-read/src/closure.rs	AUXILIARIES.contains(&token) -> PRONOUNS.contains(&token)	cargo test -q -p rheo-read --test auxiliary_witness	red	trap

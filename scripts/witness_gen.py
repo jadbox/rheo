@@ -113,6 +113,10 @@ def classify(source: str, fn_name: str) -> tuple[str, dict]:
     arms = re.findall(r"Compare::(\w+) => (\w+) (<=|>=|<|>|==) (\w+)", body)
     if arms:
         return "enum_compare", {"arms": arms}
+    found = re.search(r"self == Self::(\w+)", body)
+    if found:
+        consts = re.findall(r"pub const (\w+): Self", source)
+        return "self_eq", {"const": found.group(1), "consts": consts}
     found = re.search(r"(\w+) == (\w+)", body)
     if found:
         const_found = re.search(
@@ -288,6 +292,28 @@ def emit_enum_compare(fn_name: str, call: str, arms: list) -> str:
     )
 
 
+def emit_self_eq(fn_name: str, const_name: str, consts: list) -> str:
+    values = consts + ["Unknown"]
+    rows = []
+    for value in values:
+        want = value == const_name
+        rows.append(f"        (Class::{value}, {str(want).lower()}),")
+    return (
+        HEADER
+        + f"//! Generated self-equality witness for `Class::{fn_name}`: only\n"
+        + f"//! the named constant `Self::{const_name}` is true.\n\n"
+        + "use rheo_reason::effect::Class;\n\n"
+        + "#[test]\n"
+        + f"fn class_{fn_name}_matches_the_constant() {{\n"
+        + "    for (value, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + f'        assert_eq!(value.{fn_name}(), want, "{{value:?}}");\n'
+        + "    }\n"
+        + "}\n"
+    )
+
+
 # --- targets ----------------------------------------------------------------
 
 TARGETS = [
@@ -351,6 +377,18 @@ TARGETS = [
         "compare",
         "crates/rheo-read/tests/compare_holds_witness.rs",
     ),
+    (
+        "crates/rheo-reason/src/effect.rs",
+        "is_pure",
+        None,
+        "crates/rheo-reason/tests/class_pure_witness.rs",
+    ),
+    (
+        "crates/rheo-reason/src/effect.rs",
+        "is_idempotent",
+        None,
+        "crates/rheo-reason/tests/class_idempotent_witness.rs",
+    ),
 ]
 
 
@@ -368,6 +406,8 @@ def main() -> None:
             text = emit_eq_const(fn_name, call, params["value"])
         elif shape == "enum_compare":
             text = emit_enum_compare(fn_name, call, params["arms"])
+        elif shape == "self_eq":
+            text = emit_self_eq(fn_name, params["const"], params["consts"])
         elif shape == "set":
             text = emit_set(fn_name, call, params["set"], params["sets"])
         else:  # pragma: no cover - classify is total over the shapes above
