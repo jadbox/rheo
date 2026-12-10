@@ -81,6 +81,16 @@ The negative cases are law, not a bug: a value or discard caller is not a
 predicate usage; a function with a checkable doc is already judged or refused,
 not a candidate; a body that is not a single predicate refuses.
 
+## A test is authoritative for its examples, not for a universal
+
+A covering test asserts particular cases (`assert!(is_ready(1))`,
+`assert!(!is_ready(0))`). Those examples are `Observed`; the universal
+`returns true when x > 0` stays a `Hypothesis` unless a property test encodes
+the condition. So a predicate candidate with a test gains **observed examples**
+and keeps its universal as a hypothesis. A body that contradicts an asserted
+example is the repair finding, and the failing test is the oracle. A test does
+not license writing the universal sentence into the source.
+
 ## Falsifiers
 
 - A usage class inferred from a name match instead of the exact reference is
