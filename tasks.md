@@ -156,6 +156,25 @@ reserves `# Errors` for `Result` and `# Safety` for `unsafe`), not logic bugs �
 but a maintainer may call them intentional. No logic contradiction was found. The honest claim is
 generality at the doc/body layer, not bug-finding.
 
+**Intention census, first measurement (2026-12-10, `part-86`).** Exact call-site usages:
+**1,614** — condition **403**, value **603**, discard **90**, unwrap **4**, other **514**; **11**
+bool contracts are discarded at a call site (review items, not findings). Predicate candidates
+(job label, condition-only exact uses, bool body): **4** — `is_entity_overlap_question` (1 use,
+0 examples), `external_public` (1, 0), **`is_echo` (1 use, 3 observed examples)**, and
+`states_return_predicate` (2, 0). `is_echo`'s asserted examples are `Observed`; its universal
+(`canon(&found.expr) == canon(&body)`) stays a `Hypothesis`, and a written universal would be an
+echo (a drift-pin). **0 of 4** candidates has a worded-threshold body, so no authored surface row is
+provable non-echo from this list; the surface's first real row waits for a threshold body.
+
+**The census caught a false finding in the new law.** The first `part-86` partition reported
+**1 contradicted**: `docdrift.rs:3093` (my own `predicate_candidates` doc) quoting
+`` `Returns true when <body>.` `` on a `Vec` return. The return-type law matched the phrase
+**inside backticks** — a mention, not a claim. `boolean_call_cue` now ignores a cue inside a fenced
+span (test `a_quoted_boolean_cue_is_a_mention_not_a_claim`); the report returns to **114 proofs / 0
+pairs / 9 refusals**. The ledger line is `70 judged / 8 independent / 37 echo / 0 contradicted /
+11 refused / 1,197 silent / 1,323 rows` (the 6 new public fns are silent; the contradicted row is a
+refusal after the fix).
+
 **Intention as a multi-witness hypothesis (2026-12-10, decision 0208).** The docstring is
 demoted to one witness; an intention is a cited set (exact usage, body kind, test, role, name), and
 it is `Observed` only when an authoritative witness asserts it, otherwise a `Hypothesis`. The first

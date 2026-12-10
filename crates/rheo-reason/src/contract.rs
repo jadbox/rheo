@@ -3521,14 +3521,27 @@ fn boolean_bearing_return(ret: &str) -> bool {
 /// A literal boolean return cue: `Returns `true`/`false` when/if/iff …`.
 fn boolean_call_cue(doc: &str) -> bool {
     let lower = doc.to_lowercase();
-    [
+    let cues = [
         "returns `true`",
         "returns true",
         "returns `false`",
         "returns false",
-    ]
-    .iter()
-    .any(|cue| lower.contains(cue))
+    ];
+    for cue in cues {
+        let mut from = 0;
+        while let Some(relative) = lower[from..].find(cue) {
+            let at = from + relative;
+            // A cue inside a fenced span is a *mention* of the sentence
+            // (`Returns true when <body>` as an example), not the function's
+            // own claim. Measured: the predicate-candidate doc quoted the
+            // inferred sentence and the return-type law flagged it.
+            if doc[..at].matches('`').count() % 2 == 0 {
+                return true;
+            }
+            from = at + cue.len();
+        }
+    }
+    false
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
@@ -8687,6 +8700,14 @@ mod tests {
                 None
             ),
             super::Verdict::Violated { .. }
+        ));
+        // A boolean cue *inside* a fenced span is a mention of the sentence
+        // (an example), not the function's claim.
+        let quoted_doc = "The inferred sentence is `Returns true when <body>.` \u{2014} a Hypothesis.";
+        let quoted_fn = "pub fn candidates() -> Vec<String> {\n    Vec::new()\n}\n";
+        assert!(!matches!(
+            super::check_in_file_with_pack(quoted_doc, quoted_fn, "candidates", "t", None),
+            super::Verdict::Violated { law: "return-type", .. }
         ));
         // A `Result<bool, E>` carries a boolean in its Ok value; the sentence
         // is a legitimate doc, not a return-type finding.
