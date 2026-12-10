@@ -394,6 +394,21 @@ not a new judgment. Refusals tested: a different doc noun, a set not derived fro
 noun (`STOPWORDS`), and a name/set mismatch. The pack tests' fixture is renamed
 `mentions_pronoun` so the pack law still has a non-local witness.
 
+## The sequence tail: a declared binding is the chain
+
+A value sentence needs the body's *chain*, but the source often binds it:
+`let total = entries.iter().map(|e| e.cents).sum(); total`. The tail is the
+local's name, so the value law saw no chain. `body_return_predicate` now
+resolves a tail that is a single simple `let` binding and returns the bound
+expression; `let mut`, a second binding, or a later assignment refuses (a
+mutable name is not a fixed value). Measured on the sanctioned
+`tmpagent/value-tail` pair (green suite): the doc proves, and a wrong field,
+a wrong collection, and a count body each refuse. A mutated tail
+(`…sum(); total += 1; total`) was previously `Satisfied` by the fact
+fallback; the value branch is now authoritative for a recognized value
+shape and refuses it. Falsifier: a mut/moved/shadowed local proves, or a
+sequence tail with no binding is read as the chain.
+
 ## The return-type law: a boolean sentence requires a boolean return
 
 Measured 2026-12-10 on `./crates`: the derived-contract pass (`02a82f62`)
