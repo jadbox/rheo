@@ -326,6 +326,14 @@ MUTATIONS = [
         "cargo test -q -p rheo-read --test question_word_witness",
         "trap",
     ),
+    (
+        "y01",
+        "crates/rheo-reason/src/block.rs",
+        "byte.is_ascii_alphanumeric() || byte == b'_'",
+        "byte.is_ascii_alphanumeric() && byte == b'_'",
+        "cargo test -q -p rheo-reason --lib is_ident_byte_matches_the_grid",
+        "repair",
+    ),
 
 ]
 

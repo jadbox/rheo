@@ -63,6 +63,7 @@ FUNCTIONS = {
     "h01": "is_unknown",
     "h02": "is_failure",
     "h03": "is_question_word",
+    "y01": "is_ident_byte",
 }
 
 

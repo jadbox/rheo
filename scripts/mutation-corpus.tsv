@@ -37,3 +37,4 @@ n05	crates/rheo-reason/src/code_source.rs	if slice.contains("self") {\n         
 t01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word == "public")	cargo test -q -p rheo-reason --test identical_pairs	red	trap
 w01	crates/plugin-api/src/lib.rs	pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() || ch == '_'\n} -> pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() && ch == '_'\n}	cargo test -q -p plugin-api --test is_word_char_witness	red	repair
 w02	crates/plugin-api/src/lib.rs	text.split_whitespace().collect::<Vec<_>>().join(" ") -> text.split_whitespace().collect::<Vec<_>>().join("  ")	cargo test -q -p plugin-api --test collapse_whitespace_witness	red	trap
+y01	crates/rheo-reason/src/block.rs	byte.is_ascii_alphanumeric() || byte == b'_' -> byte.is_ascii_alphanumeric() && byte == b'_'	cargo test -q -p rheo-reason --lib is_ident_byte_matches_the_grid	red	repair
