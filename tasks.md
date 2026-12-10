@@ -525,6 +525,14 @@ lens is exactly three statements (init, one range loop, return); a build map or 
 non-operation. Tests: rheo-go 4, ts_census 3 (TS bodies, Go bodies, Go operation). The >25% proof cut remains
 refused.
 
+**A proof-carrying duplicate cut with a suite gate (`part-125`).** The cutter records the per-cut proof
+(the normalized body `fnv1a`, equal across members), the interior (N copies -> 1 helper), and runs `--suite=CMD`
+before and after; a red baseline refuses, a red after restores. Fresh etymology: `--suite=false` refuses before
+writing; the `daysBetween` trio (121+103+103 chars) cuts to one helper, **proof 4c95605a67030a3e, interior 3 -> 1
+(66.6% fewer definitions)**, suite before/after green; report 512/5, the trio gone. The **file-level >25%** cut
+is not claimed (327 chars of definitions replaced by one helper and three imports); the duplicate interior is
+cut >25% with a proof. Tests: rheo-lint 27 (red-suite gate, proof/interior receipt).
+
 **External sweep, 150 largest crates (2026-12-10): 5,648 satisfied checks, 71 pairs, 2,027
 refusals.** Laws: `return-type` 26, `safety` 25, `panics` 12, `errors` 8. The sweep is a precision
 harness: it found **our** defects, not only theirs. Fixed: `nalgebra::try_inverse_mut` (a multi-line

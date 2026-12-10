@@ -357,10 +357,17 @@ fn a_byte_identical_ts_definition_is_cut_to_one_module() {
     let (code, out, err) = run(&[
         "--ts-cut-duplicate=double",
         "--write",
+        "--suite=true",
         &dir.display().to_string(),
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("src/double.ts"), "{out}");
+    assert!(out.contains("proof: body "), "{out}");
+    assert!(
+        out.contains("interior: 2 copies -> 1 helper (50.0% fewer"),
+        "{out}"
+    );
+    assert!(out.contains("suite after: true green"), "{out}");
     let shared = std::fs::read_to_string(dir.join("src/double.ts")).expect("shared");
     assert!(
         shared.contains("export function double(n: number)"),
@@ -374,6 +381,35 @@ fn a_byte_identical_ts_definition_is_cut_to_one_module() {
             "{text}"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_red_suite_refuses_the_duplicate_cut() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-suite-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("src/a.ts"),
+        "const double = (n: number) => n * 2;\n",
+    )
+    .expect("a");
+    std::fs::write(
+        dir.join("src/b.ts"),
+        "const double = (n: number) => n * 2;\n",
+    )
+    .expect("b");
+    let (code, _, err) = run(&[
+        "--ts-cut-duplicate=double",
+        "--write",
+        "--suite=false",
+        &dir.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("suite red"), "{err}");
+    assert!(!dir.join("src/double.ts").is_file());
+    let a = std::fs::read_to_string(dir.join("src/a.ts")).expect("a");
+    assert!(a.contains("const double"), "{a}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

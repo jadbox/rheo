@@ -1368,6 +1368,61 @@ The held-out ledger:
 The **proof-carrying >25% code cut** is still refused: `--core` is a labelled
 lossy spec, not a cut ledger with per-cut proofs. The next law is unchanged.
 
+## Thirtieth stage: a proof-carrying duplicate cut with a suite gate
+
+The quoted-duplicate cut now carries the per-cut proof and a green-suite gate,
+the prose span cut as the model:
+
+- the **proof** is the normalized body digest (`fnv1a`), equal across every
+  member; a different body refuses;
+- the **interior** is measured: N duplicate definitions -> one helper;
+- the **suite** runs before and after; a red baseline refuses before writing,
+  and a red after restores the originals.
+
+On a fresh `etymology-site` clone, the red gate first:
+
+```
+$ rheo-lint --ts-cut-duplicate=daysBetween --write --suite=false .
+refused: suite red: false
+(no shared file; both members unchanged)
+```
+
+Then the real cut, with the project's own gates:
+
+```
+$ rheo-lint --ts-cut-duplicate=daysBetween --write \
+    --suite="npm run typecheck && npm run test:hide-ai" .
+duplicate daysBetween: ./src/recommend.ts:50 (3 lines, 121 chars),
+  ./src/daily.ts:131 (1 line, 103 chars), ./src/paper.ts:35 (1 line, 103 chars)
+  -> ./src/daysBetween.ts
+proof: body 4c95605a67030a3e equal across 3 definitions
+interior: 3 copies -> 1 helper (66.6% fewer duplicate definitions)
+suite before: npm run typecheck && npm run test:hide-ai green
+suite after: npm run typecheck && npm run test:hide-ai green
+wrote ./src/daysBetween.ts
+
+report: 512 accepted (was 514), duplicate groups 6 -> 5; the trio is gone.
+```
+
+**The measured cut is the duplicate interior: 3 copies -> 1 (66.6% fewer
+definitions), every cut proved by the equal digest, the suite green before and
+after.** The **file bytes** do not fall by 25%: the three definitions are 327
+chars, the helper and the three imports replace them, so the file-level >25%
+cut is not claimed. The interior reading is met; the file reading is refused.
+
+The held-out six-step rerun:
+
+| class | TS etymology | Go restic |
+|---|---|---|
+| coherent | 512 bodies, 26 ops | 2092 bodies, 2 ops |
+| gap | guide none, 0 entry points | 2090 non-operation bodies |
+| duplicate | 5 groups; `daysBetween` cut, proof + suite | none |
+| refused | the file-level >25% cut | the file-level >25% cut |
+
+The next law is a **file-level** >25% code cut: a redundant body proved by a
+reference/entailment relation, not another duplicate. No held-out project
+provided one.
+
 ## What the run teaches rheo
 
 1. **A binding is a promise/realization edge.** `BindPFlag(key, Lookup(flag))`

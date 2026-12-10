@@ -776,12 +776,43 @@ fn matching_ts_brace(text: &str, open: usize) -> Option<usize> {
 /// Cut a quoted duplicate: the defs must have the same params and the same
 /// normalized body. The shared module is `<dir>/<name>.ts`; every member keeps
 /// its import and the receipt cites both sides.
-fn cut_ts_duplicate(root: &Path, name: &str, write: bool) -> Result<String, String> {
+fn fnv1a(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn run_suite(root: &Path, command: &str) -> Result<(), String> {
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .current_dir(root)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("suite red: {command}"))
+    }
+}
+
+fn cut_ts_duplicate(
+    root: &Path,
+    name: &str,
+    write: bool,
+    suite: Option<&str>,
+) -> Result<String, String> {
     let mut files = Vec::new();
     walk_ts(root, &mut files);
     let mut found: Vec<(PathBuf, String, TsDuplicate)> = Vec::new();
     for file in files {
-        let file_name = file.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let file_name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if !(file_name.ends_with(".ts") || file_name.ends_with(".tsx"))
             || file_name.contains(".test.")
             || file_name.contains(".spec.")
@@ -819,18 +850,43 @@ fn cut_ts_duplicate(root: &Path, name: &str, write: bool) -> Result<String, Stri
     let helper = format!("export function {name}({params}) {{\n  return {body};\n}}\n");
     let cites: Vec<String> = found
         .iter()
-        .map(|(file, _, definition)| format!("{}:{}", file.display(), definition.line))
+        .map(|(file, text, definition)| {
+            format!(
+                "{}:{} ({} lines, {} chars)",
+                file.display(),
+                definition.line,
+                text[definition.start..definition.end].lines().count(),
+                definition.end - definition.start
+            )
+        })
         .collect();
+    let interior = (found.len() - 1) * 1000 / found.len();
     let mut receipt = format!(
-        "duplicate {name}: {} -> {}\n",
+        "duplicate {name}: {} -> {}\nproof: body {:016x} equal across {} definitions\ninterior: {} copies -> 1 helper ({}.{}% fewer duplicate definitions)\n",
         cites.join(", "),
-        shared.display()
+        shared.display(),
+        fnv1a(&body),
+        found.len(),
+        found.len(),
+        interior / 10,
+        interior % 10
     );
     if !write {
         receipt.push_str(&helper);
+        if let Some(suite) = suite {
+            receipt.push_str(&format!("suite: {suite} (not run; preview)\n"));
+        }
         return Ok(receipt);
     }
+    if let Some(suite) = suite {
+        run_suite(root, suite)?;
+        receipt.push_str(&format!("suite before: {suite} green\n"));
+    }
     std::fs::write(&shared, &helper).map_err(|error| error.to_string())?;
+    let originals: Vec<(PathBuf, String)> = found
+        .iter()
+        .map(|(file, text, _)| (file.clone(), text.clone()))
+        .collect();
     for (file, text, definition) in &found {
         let relative = relative_from(file.parent().unwrap_or(Path::new(".")), &shared);
         let import = format!("import {{ {name} }} from {relative:?};");
@@ -846,6 +902,18 @@ fn cut_ts_duplicate(root: &Path, name: &str, write: bool) -> Result<String, Stri
         lines.insert(at, import);
         std::fs::write(file, lines.join("\n") + "\n").map_err(|error| error.to_string())?;
     }
+    if let Some(suite) = suite
+        && let Err(error) = run_suite(root, suite)
+    {
+        for (file, text) in &originals {
+            let _ = std::fs::write(file, text);
+        }
+        let _ = std::fs::remove_file(&shared);
+        return Err(format!("{error}; the cut was restored"));
+    }
+    if let Some(suite) = suite {
+        receipt.push_str(&format!("suite after: {suite} green\n"));
+    }
     receipt.push_str(&format!("wrote {}\n", shared.display()));
     Ok(receipt)
 }
@@ -854,7 +922,7 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -869,7 +937,7 @@ fn main() -> ExitCode {
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
-             --ts-cut-duplicate=NAME [--write] <dir>: cut a quoted duplicate to one module.\n\
+             --ts-cut-duplicate=NAME [--write] [--suite=CMD] <dir>: cut a quoted duplicate; the suite gates it.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
@@ -902,6 +970,9 @@ fn main() -> ExitCode {
     let cut_duplicate = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--ts-cut-duplicate=").map(str::to_string));
+    let cut_suite = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--suite=").map(str::to_string));
     let bindings = args.iter().any(|arg| arg == "--bindings");
     let witness_spec = args
         .iter()
@@ -930,6 +1001,7 @@ fn main() -> ExitCode {
             && !arg.starts_with("--ts-witness=")
             && !arg.starts_with("--ts-prose=")
             && !arg.starts_with("--ts-cut-duplicate=")
+            && !arg.starts_with("--suite=")
     });
     let Some(root) = args.first().map(PathBuf::from) else {
         eprintln!(
@@ -2290,7 +2362,7 @@ fn main() -> ExitCode {
     }
 
     if let Some(name) = &cut_duplicate {
-        match cut_ts_duplicate(&root, name, write) {
+        match cut_ts_duplicate(&root, name, write, cut_suite.as_deref()) {
             Ok(message) => print!("{message}"),
             Err(error) => {
                 eprintln!("refused: {error}");
