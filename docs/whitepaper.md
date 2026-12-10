@@ -4926,8 +4926,17 @@ an equality assertion, with the **public** implementation), with
 `planned_deletion` and `frozen` as operator facts. A public function's test-only
 caller set is not an oracle: public is API, and a name on the same line is not a
 comparison. A
-function is *perfect for its telos* when its realization is minimal in the
-resource order among those that pass the witnesses **and the role permits it**.
+function is *perfect for its telos* when three conditions hold. **The order is the
+telos's, not a global table**: what counts as a resource follows from what the
+function is for (a pure lookup and a streaming pass are cheap in different
+currencies), so a cheap realization in the wrong order is not perfect, and a
+single global cost ladder is a convention the purpose does not endorse (the
+engine's extractor declares one order per projection today; a telos-specific
+order is a stated boundary, not a measured law). **The witnesses catch a break**: for every deliberate break of the realization
+at least one witness fails, so a body that does nothing cannot be minimal by
+being cheapest; a witness set that survives a revert proves nothing and is
+refused by name. **The role permits it**: an oracle is never folded, a planned
+deletion is never counted, an entry point and a public name are left alone.
 The verdict is four-way: `canonical` (already minimal), `suboptimal` (a cheaper
 realization passes the witnesses; name it), `oracle-refused` (the fold would
 delete the witness; cite the definition and the test), and `unfounded` (no telos
@@ -4937,10 +4946,12 @@ The **partition** is the universal metric: every function row carries a status
 and a citation — `judged`, `independent`, `echo`, `contradicted`,
 `oracle-refused`, `refused`, `silent` — and `judged` is one class, not the
 target. A row is never silently omitted, and a silent row is a stated gap. The
-four-way discernment is gated on a labelled corpus at precision 1.00; the role
-law is mechanical: a test-only caller set whose calls name a production
+four-way discernment is gated on a labelled corpus at precision 1.00, and that
+corpus **grows by the mislabels it finds, never by confirmations it adds**: a
+corpus that can only agree is not a test of the judge. The role law is mechanical: a test-only caller set whose calls name a production
 implementation is an oracle, so the fold is refused by name with both sides
-cited.
+cited. The same shape judges a document: the shortest text that keeps every
+claim, where every removed sentence is derived from the ones kept.
 
 **Reader answers.** A profile answer carries a provenance proof (page, quote)
 and a support obligation (role binding, polarity, attribution, modality).

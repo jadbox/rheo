@@ -3273,7 +3273,6 @@ pub fn removal_impact_indexed(
             detail: "descriptor comment states laws about this function".to_string(),
         });
     }
-    let needle = format!("{name}(");
     let definition = format!("fn {name}(");
     // The owning type of the definition: a call qualified by another type
     // (`Blade::basis_vector`) or a method on another receiver (`mv.set`) is a
