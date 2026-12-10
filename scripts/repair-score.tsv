@@ -1,4 +1,6 @@
 id	verdict	detail	exact
+g01	repaired-exact	repaired: <-><= after 2 run(s) of 4 candidates	true
+g02	refused	refused: NoCandidate { tried: 1 }	false
 m01	repaired-exact	  candidate 1: green	true
 m02	repaired-exact	repaired: !=->== after 2 run(s) of 25 candidates	true
 m03	repaired-exact	repaired: !=->== after 1 run(s) of 8 candidates	true

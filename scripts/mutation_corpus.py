@@ -174,6 +174,23 @@ MUTATIONS = [
         "cargo test -q -p plugin-api --test collapse_whitespace_witness",
         "trap",
     ),
+    (
+        "g01",
+        "crates/rheo-read/src/structure.rs",
+        "self.start <= page && page <= self.end",
+        "self.start < page && page <= self.end",
+        "cargo test -q -p rheo-read --test docscope_contains_witness",
+        "repair",
+    ),
+    (
+        "g02",
+        "crates/rheo-read/src/closure.rs",
+        "DETERMINERS.contains(&token)",
+        "PREPOSITIONS.contains(&token)",
+        "cargo test -q -p rheo-read --test determiner_witness",
+        "trap",
+    ),
+
 ]
 
 

@@ -44,6 +44,8 @@ FUNCTIONS = {
     "n05": "identical_pairs",
     "w01": "is_word_char",
     "w02": "collapse_whitespace",
+    "g01": "contains",
+    "g02": "is_determiner",
 }
 
 

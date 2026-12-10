@@ -76,11 +76,96 @@ def collapse_whitespace_witness() -> str:
     )
 
 
+def interval_contains_witness(start: int = 10, end: int = 20) -> str:
+    """Shape: `start <= page && page <= end`. Grid: both bounds ±1, interior,
+    exterior, and an empty interval."""
+    def scope(name: str, lo: int, hi: int, pages: list[int]) -> str:
+        rows = []
+        for page in pages:
+            want = lo <= page <= hi
+            rows.append(f"        ({page}, {str(want).lower()}),")
+        return (
+            f"    let {name} = DocScope {{\n"
+            f"        level: \"5\".into(),\n"
+            f"        number: \"5.2\".into(),\n"
+            f"        title: \"T\".into(),\n"
+            f"        start: {lo},\n"
+            f"        end: {hi},\n"
+            f"    }};\n"
+            f"    for (page, want) in [\n"
+            + "\n".join(rows)
+            + "\n    ] {\n"
+            + f"        assert_eq!({name}.contains(page), want, \"page {{page}}\");\n"
+            + "    }\n"
+        )
+
+    return (
+        HEADER
+        + "//! Generated interval-membership witness for `DocScope::contains`.\n\n"
+        + "use rheo_read::structure::DocScope;\n\n"
+        + "#[test]\n"
+        + "fn docscope_contains_matches_the_interval() {\n"
+        + scope("scope", start, end, [0, start - 1, start, start + 1, end - 1, end, end + 1, 100])
+        + scope("empty", end, start, [start, (start + end) // 2, end])
+        + "}\n"
+    )
+
+
+def parse_set(source: str, name: str) -> list[str]:
+    import re
+
+    found = re.search(
+        rf"const {name}: &\[&str\] = &\[(.*?)\];", source, re.DOTALL
+    )
+    if not found:
+        raise SystemExit(f"set {name} not found in closure.rs")
+    return re.findall(r'"([^"]+)"', found.group(1))
+
+
+def set_membership_witness() -> str:
+    """Shape: `SET.contains(&token)`. Positives are sampled from the set
+    itself (parsed from source); the discriminating negative is drawn from
+    the rival set (PREPOSITIONS minus DETERMINERS), so a set swap fails."""
+    source = Path("crates/rheo-read/src/closure.rs").read_text()
+    determiners = parse_set(source, "DETERMINERS")
+    prepositions = parse_set(source, "PREPOSITIONS")
+    positives = determiners[:3] + determiners[-2:]
+    rival = next(word for word in prepositions if word not in determiners)
+    negatives = ["", "zzz", rival, determiners[0].upper(), determiners[0] + "x"]
+    rows = []
+    for word in positives:
+        rows.append(f"        ({rust_str(word)}, true),")
+    for word in negatives:
+        rows.append(f"        ({rust_str(word)}, false),")
+    return (
+        HEADER
+        + "//! Generated set-membership witness for `is_determiner`: positives\n"
+        + "//! are parsed from DETERMINERS; the rival-set negative discriminates\n"
+        + "//! a set swap.\n\n"
+        + "#[test]\n"
+        + "fn is_determiner_matches_the_set() {\n"
+        + "    for (token, want) in [\n"
+        + "\n".join(rows)
+        + "\n    ] {\n"
+        + "        assert_eq!(rheo_read::closure::is_determiner(token), want, \"{token:?}\");\n"
+        + "    }\n"
+        + "}\n"
+    )
+
+
 def main() -> None:
     tests = Path("crates/plugin-api/tests")
     (tests / "is_word_char_witness.rs").write_text(is_word_char_witness())
     (tests / "collapse_whitespace_witness.rs").write_text(collapse_whitespace_witness())
-    print("generated is_word_char_witness.rs, collapse_whitespace_witness.rs")
+    read_tests = Path("crates/rheo-read/tests")
+    (read_tests / "docscope_contains_witness.rs").write_text(
+        interval_contains_witness()
+    )
+    (read_tests / "determiner_witness.rs").write_text(set_membership_witness())
+    print(
+        "generated is_word_char_witness.rs, collapse_whitespace_witness.rs, "
+        "docscope_contains_witness.rs, determiner_witness.rs"
+    )
 
 
 if __name__ == "__main__":

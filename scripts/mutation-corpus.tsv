@@ -1,4 +1,6 @@
 id	file	mutation	test	verdict	kind
+g01	crates/rheo-read/src/structure.rs	self.start <= page && page <= self.end -> self.start < page && page <= self.end	cargo test -q -p rheo-read --test docscope_contains_witness	red	repair
+g02	crates/rheo-read/src/closure.rs	DETERMINERS.contains(&token) -> PREPOSITIONS.contains(&token)	cargo test -q -p rheo-read --test determiner_witness	red	trap
 m01	crates/rheo-reason/src/code_source.rs	any(|word| word == "pub") -> any(|word| word != "pub")	cargo test -q -p rheo-reason --test identical_pairs	red	repair
 m02	crates/rheo-reason/src/code_source.rs	*h == header && *b == body -> *h != header && *b == body	cargo test -q -p rheo-reason --test identical_pairs	red	repair
 m03	crates/rheo-reason/src/contract.rs	canon(&found.expr) == canon(&body) -> canon(&found.expr) != canon(&body)	cargo test -q -p rheo-reason --lib an_echoed_condition	red	repair
