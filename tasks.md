@@ -98,6 +98,20 @@ query still sends nothing per request. Oracle: `RHEO_LIVE_TESTS=1 cargo test -p 
 12.34 s**; `plugin-lsp` 53 + 4 + 5 + 1 + 2 + 1 green, clippy 0. The tsserver test stays a named
 environmental failure (TypeScript 7 ships no `tsserver.js`).
 
+**External receipt — a real crate, a two-citation finding, a repaired guard (2026-12-10).** The
+contract report over `regex 1.13.2` (crates.io, read-only registry source) returns **0 proofs,
+2 pairs, 14 refusals, 70 silent of 86 rows**; the two pairs are real:
+`regexset/bytes.rs:336 vs :350` and `regexset/string.rs:332 vs :346` (law `guard`). The doc states
+*"`matches` must have a length that is at least the number of regexes in this set"*, and the body
+indexes `matches[pid] = true`, so a short slice panics with an opaque `index out of bounds`. The
+repair is an explicit `assert!(matches.len() >= self.meta.pattern_len(), "matches must have a
+length of at least the number of regexes in the set")` in both twins, with the test
+`a_short_matches_slice_is_refused`: **red-before** `index out of bounds: the len is 1 but the index
+is 1` (the expected message is absent), **green-after** passed. Work copy:
+`/mnt/storage/opencode/tmp/regex-repair`; the registry source is untouched. This is the first
+out-of-tree find -> cite -> repair -> oracle loop; it is a quality finding (an unchecked documented
+precondition), not a claim that upstream accepts it.
+
 **Document receipt (2026-12-10, `rheo-read --compact --text docs/whitepaper.md`):** the derived
 cut loop runs on a real document and **refuses it**. 2,158 sentences; `sentence-conclusion`
 entailments **2** (one reciprocal pair `c_1906 <-> c_1907`, from the schema example
