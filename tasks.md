@@ -42,7 +42,7 @@ item. P11.3's *prevalence* claim is refused by design (no product with a redunda
 a green suite exists in the scanned set) while its *mechanism* is measured on a synthetic
 product; the trigger for reopening is a user-named product.
 
-**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `b10a512f`; one row
+**Whole-tree code partition** (`RHEO_GRAPH_LSP=1 report ./crates`, commit `64616505`; one row
 per public function, 1,313 unique rows, 0 duplicates; run by a binary built from this tree):
 
 ```
@@ -88,7 +88,7 @@ mis-read as a condition, one of them unprovable). The **pack-bound value law**
 when the pack declares `<prose> -> <symbol>` and the body's tail is exactly the
 bound call; a compound noun, a suffix, a tuple, a wrong symbol, or no pack
 refuses. The workspace declares **0 value bindings**, so the ledger is unchanged
-(`part-67`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313). The Result-condition
+(`part-69`, clean: 61 · 20 · 43 · 0 · 12 · 1,177 · 1,313; the `?` slice moved no row because no doc states its condition yet). The Result-condition
 reader is **landed for the guard-exit class**: `derived_contract` reads **87**
 Result conditions (was 0; 81 still `result_no_readable_guard`), the writer's
 proof gate admits **2**, a `?` body refuses (it needs an `is_ok()` law), and a
