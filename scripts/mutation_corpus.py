@@ -543,6 +543,15 @@ MUTATIONS = [
         "trap",
     ),
 
+    (
+        "w41",
+        "crates/plugin-lp/src/prose.rs",
+        "Finding::Overrun(_) | Finding::DimensionError { .. }",
+        "Finding::DimensionError { .. } | Finding::DimensionError { .. }",
+        "cargo test -q -p plugin-lp --lib one_subject_with_two_counts_contradicts",
+        "trap",
+    ),
+
 ]
 
 

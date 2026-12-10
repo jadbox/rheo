@@ -89,6 +89,7 @@ FUNCTIONS = {
     "w38": "entry_point",
     "w39": "check",
     "w40": "is_async",
+    "w41": "contradicts",
 }
 
 

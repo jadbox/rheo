@@ -617,6 +617,134 @@ fn range_prefix_doc(rest: &str, body: &str) -> bool {
     normalize_atom(&canonical) == normalize_atom(body)
 }
 
+/// `X.iter().any(|B| matches!(B, P1 | P2))` parsed as the variant paths
+/// `[P1, P2]` over the whole body (not the return-predicate join, which
+/// truncates a multi-line closure at its `{`). A guard, a leading `_`, or a
+/// non-path alternative refuses.
+fn matches_set_body(body: &str, receiver: &str) -> Option<Vec<String>> {
+    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let prefix = format!("{receiver}.iter().any(|");
+    let at = collapsed.find(&prefix)?;
+    let rest = &collapsed[at + prefix.len()..];
+    let (binder, rest) = rest.split_once('|')?;
+    let binder = binder.trim();
+    if binder.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let matches_at = rest.find("matches!(")?;
+    let inner = &rest[matches_at + "matches!(".len()..];
+    let mut depth = 0i32;
+    let mut comma = None;
+    for (index, ch) in inner.char_indices() {
+        match ch {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                comma = Some(index);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let comma = comma?;
+    if inner[..comma].trim() != binder {
+        return None;
+    }
+    let patterns = &inner[comma + 1..];
+    let mut depth = 0i32;
+    let mut end = None;
+    for (index, ch) in patterns.char_indices() {
+        match ch {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' if depth == 0 && ch == ')' => {
+                end = Some(index);
+                break;
+            }
+            ')' | '}' | ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    let list = &patterns[..end?];
+    let mut alts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in list.char_indices() {
+        match ch {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            '|' if depth == 0 => {
+                alts.push(list[start..index].trim().to_string());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    alts.push(list[start..].trim().to_string());
+    let mut paths = Vec::new();
+    for alt in alts {
+        if alt.is_empty()
+            || alt.contains(" if ")
+            || alt.starts_with('_')
+            || alt.contains("..=")
+        {
+            return None;
+        }
+        let path: String = alt
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == ':' || *ch == '_')
+            .collect();
+        if path.is_empty() || !path.contains("::") {
+            return None;
+        }
+        paths.push(path);
+    }
+    Some(paths)
+}
+
+/// "some element of `X` is one of `P1`, `P2`" as `(X, [P1, P2])`.
+fn matches_set_phrase(rest: &str) -> Option<(String, Vec<String>)> {
+    let rest = rest.trim().trim_end_matches('.');
+    let after = rest.strip_prefix("some element of `")?;
+    let (receiver, after) = after.split_once("` is one of `")?;
+    let mut paths = Vec::new();
+    let mut tail = after;
+    loop {
+        let (path, after) = tail.split_once('`')?;
+        if path.trim().is_empty() {
+            return None;
+        }
+        paths.push(path.trim().to_string());
+        let after = after.trim();
+        if after.is_empty() {
+            break;
+        }
+        tail = after.strip_prefix(", `")?;
+    }
+    Some((receiver.trim().to_string(), paths))
+}
+
+/// A variant-set doc ("some element of `X` is one of `P`, `Q`") states the
+/// `X.iter().any(|b| matches!(b, P | Q))` body. Both sides are parsed; the
+/// order is a set, so the comparison sorts, and a wrong variant refuses.
+fn matches_set_doc(rest: &str, source: &str, name: &str) -> bool {
+    let Some((receiver, mut doc_paths)) = matches_set_phrase(rest) else {
+        return false;
+    };
+    let Some((_, body)) = fn_signature_and_body(source, name) else {
+        return false;
+    };
+    let Some(mut body_paths) = matches_set_body(&body, &receiver) else {
+        return false;
+    };
+    doc_paths.sort();
+    body_paths.sort();
+    doc_paths == body_paths
+}
+
 /// A digest doc ("`X` is the FNV-1a hash of `Y`") states the
 /// `X == fnv1a64(Y)` body. Both sides are parsed, so a different digest,
 /// field, or argument refuses.
@@ -3216,6 +3344,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if found.partial
         && let Some((rest, _)) = return_cue_rest(doc)
         && range_prefix_doc(&rest, &body_text)
+    {
+        return Some(Verdict::Satisfied);
+    }
+    // A variant-set doc ("some element of `X` is one of `P`, `Q`") is the
+    // `X.iter().any(|b| matches!(b, P | Q))` body.
+    if found.partial
+        && let Some((rest, _)) = return_cue_rest(doc)
+        && matches_set_doc(&rest, source, name)
     {
         return Some(Verdict::Satisfied);
     }
@@ -7995,6 +8131,33 @@ mod tests {
             super::check_in_file_with_pack(wrong, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
         ));
+    }
+
+    /// A variant-set membership: `X.iter().any(|b| matches!(b, P | Q))`
+    /// proves "some element of `X` is one of `P`, `Q`". The set compares
+    /// order-insensitively; a wrong or missing variant refuses.
+    #[test]
+    fn a_variant_set_membership_proves_its_worded_set() {
+        let source = "pub fn contradicts(&self) -> bool {\n    self.findings.iter().any(|finding| {\n        matches!(\n            finding,\n            Finding::Overrun(_) | Finding::DimensionError { .. }\n        )\n    })\n}\n";
+        let doc = "Returns `true` when some element of `self.findings` is one of `Finding::Overrun`, `Finding::DimensionError`.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, source, "contradicts", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!super::is_echo(doc, source, "contradicts"));
+        for wrong in [
+            "Returns `true` when some element of `self.findings` is one of `Finding::Overrun`, `Finding::BoundError`.",
+            "Returns `true` when some element of `self.findings` is one of `Finding::Overrun`.",
+            "Returns `true` when some element of `self.claims` is one of `Finding::Overrun`, `Finding::DimensionError`.",
+        ] {
+            assert!(
+                !matches!(
+                    super::check_in_file_with_pack(wrong, source, "contradicts", "t", None),
+                    super::Verdict::Satisfied
+                ),
+                "{wrong}"
+            );
+        }
     }
 
     /// A Result `?` states its Ok condition: `let n = EXPR?;` contributes

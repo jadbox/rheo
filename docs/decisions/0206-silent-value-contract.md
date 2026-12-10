@@ -120,6 +120,25 @@ unchanged (proofs 119, refusals 10). The remaining Result/unread classes:
 `not_option_bool_or_result` 610, `loop_body` 202, `body_dump` 93,
 `value_is_not_a_condition` 80, `match_body` 74, `no_readable_guard` 3.
 
+### Variant-set membership (landed, 2026-12-10)
+
+The one real `body_dump` predicate is `contradicts`:
+`self.findings.iter().any(|f| matches!(f, Finding::Overrun(_) |
+Finding::DimensionError { .. }))`. The atom is a set, not a call:
+"some element of `X` is one of `P`, `Q`" ↔ `X.iter().any(|b|
+matches!(b, P | Q))`. Both sides are parsed from the body (the return-predicate
+join truncates a multi-line closure at its `{`), the variants compare as a
+sorted set, and a guard, a leading `_`, or a non-path alternative refuses.
+
+Measured: `contradicts` proves with two citations (`prose.rs:312` doc,
+`:314` body), the contract report rises **119 -> 120 proofs** and
+`plain_description` falls 1,180 -> 1,179. It has a production caller
+(`rheo-cli`) and a direct test (`one_subject_with_two_counts_contradicts`);
+corpus **w41** substitutes the second variant and the test is red (a `trap`:
+the search refuses). The remaining 92 `body_dump` rows are dispatch/validation
+bodies (`body_from_ast`, `synth_with`, `update_request`), not boolean tails with
+`let`s; the existing let-expanded conjunction law already covers that shape.
+
 ### Description → effect
 
 A doc states the job: `Parse a feasibility or preference prompt.`,

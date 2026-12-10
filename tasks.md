@@ -102,6 +102,15 @@ report is unchanged (proofs 119, refusals 10), so the ledger stays
 `not_option_bool_or_result` 610, `loop_body` 202, `body_dump` 93,
 `value_is_not_a_condition` 80, `match_body` 74, `no_readable_guard` 3.
 
+**A variant-set atom converts the one real `body_dump` predicate.** `contradicts`
+(`self.findings.iter().any(|f| matches!(f, Finding::Overrun(_) |
+Finding::DimensionError { .. }))`) proves with "some element of `self.findings`
+is one of `Finding::Overrun`, `Finding::DimensionError`"; the variants compare as
+a sorted set, and a guard, a leading `_`, or a wrong variant refuses. The
+contract report rises **119 -> 120 proofs**, `plain_description` 1,180 -> 1,179;
+the corpus **w41** variant substitution is red (a `trap`). The other 92
+`body_dump` rows are dispatch/validation bodies, not lets-tails.
+
 ## Priority 11 — Judgment over the whole (ACTIVE, top priority)
 
 > **Thesis (Bohm, *The Undivided Universe* §15.6/§15.8).** Order is *similar differences and
