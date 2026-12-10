@@ -4063,6 +4063,49 @@ fn histogram_at(window: &[&str]) -> Option<(usize, String)> {
     {
         return None;
     }
+    let block = histogram_block(
+        indent,
+        &HistogramNames {
+            sum,
+            used,
+            inter,
+            union,
+            class,
+            classes,
+            arr_a,
+            arr_b,
+        },
+    );
+    Some((18, block))
+}
+
+/// The names one histogram realization needs. The emitter is one law with two
+/// recognizers: the source-line law (`histogram_at`) and the contract
+/// synthesizer (`feature::histogram_body_from_spec`), so an alternative can be
+/// generated from the Spec even when the source layout differs.
+pub(crate) struct HistogramNames<'a> {
+    pub sum: &'a str,
+    pub used: &'a str,
+    pub inter: &'a str,
+    pub union: &'a str,
+    pub class: &'a str,
+    pub classes: &'a str,
+    pub arr_a: &'a str,
+    pub arr_b: &'a str,
+}
+
+/// Emit the one-pass histogram block for the given names, at `indent`.
+pub(crate) fn histogram_block(indent: &str, n: &HistogramNames<'_>) -> String {
+    let HistogramNames {
+        sum,
+        used,
+        inter,
+        union,
+        class,
+        classes,
+        arr_a,
+        arr_b,
+    } = *n;
     let mut block = String::new();
     for (depth, text) in [
         (
@@ -4118,7 +4161,7 @@ fn histogram_at(window: &[&str]) -> Option<(usize, String)> {
         block.push('\n');
     }
     block.pop();
-    Some((18, block))
+    block
 }
 
 /// Consecutive `let x: f64 = pairs.iter().map(|(a, b)| expr).sum();` runs over

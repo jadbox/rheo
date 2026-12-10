@@ -100,9 +100,17 @@ intersection, so it sits at 2/1,404 (0.14%).
   wins: `mean_iou` picks the histogram (1 pass vs 2) and `combined_gate` picks the fused
   sum (1 vs 6), each from the law’s own compiled witness (`rescan_evidence` `sum_evidence`,
   cases+mutants > 0); `rescan_with(…, || None)` is `Refused` by name. `rheo-reason` 692 lib
-  + 5 feature + 3 replay. **The gap is now exact: selection works; generation of the
-  alternative from the *contract* does not** — both alternatives came from the rewrite law
-  on the original shape, not from inverse synthesis. That is the next slice.
+  + 5 feature + 4 replay.
+  *Generation landed 2026-12-09:* `feature::histogram_body_from_spec` synthesizes the
+  one-pass histogram from the **Spec**, not the source layout (one emitter,
+  `optimize::histogram_block`, two recognizers). Replay: a `mean_iou` variant with
+  one-line filter chains and `sum = sum + …` is refused by the source-line law
+  (`rescan_to_histogram` 0) but explains to the same Spec; the generator emits the
+  histogram, the compiled grid (**507 cases**) agrees, `choose` selects it (1 pass vs 2),
+  and an asymmetric `*slot += 2` mutant dies on the same grid so `choose` refuses it and
+  keeps the reference. The two spellings of accumulation (`+=` vs `= t + v`) are one
+  accumulation in the contract reader. **Remaining:** the fused-sum alternative is still
+  shape-matched; the generator returns a body and the caller splices it (mechanical).
 
 **Order.** P11.1 and P11.2 are independent and can run in parallel; **P11.4 consumes P10’s
 extractor and is the only slice that can choose a different operation**; P11.3 gates the

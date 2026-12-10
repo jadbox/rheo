@@ -117,6 +117,175 @@ pub fn choose(feature: &Feature) -> Choice {
     }
 }
 
+/// A filter-count over one zipped collection: the atom the per-class rescan
+/// repeats per class. Parsed from the Spec's code literal, not from source
+/// layout.
+struct FilterCount {
+    collection: String,
+    collection2: String,
+    left: String,
+    right: String,
+    predicate: String,
+}
+
+fn filter_count(value: &str) -> Option<FilterCount> {
+    let value = value.trim().trim_matches('`').trim();
+    let body = value.strip_suffix(".count()")?;
+    // The filter's own closing paren: `…filter(|(p, q)| PRED).count()`.
+    let body = body.strip_suffix(')')?;
+    let (head, predicate) = body.rsplit_once(".filter(|(")?;
+    let (pattern, predicate) = predicate.split_once(")| ")?;
+    let (left, right) = pattern.split_once(", ")?;
+    let (collection, rest) = head.split_once(".iter().zip(")?;
+    let collection2 = rest.strip_suffix(".iter())")?;
+    Some(FilterCount {
+        collection: collection.to_string(),
+        collection2: collection2.to_string(),
+        left: left.to_string(),
+        right: right.to_string(),
+        predicate: predicate.trim().to_string(),
+    })
+}
+
+impl FilterCount {
+    /// `**p == class && **q == class`, either side first.
+    fn conjunction_of(&self, class: &str) -> bool {
+        let (p, q) = (&self.left, &self.right);
+        self.predicate == format!("**{p} == {class} && **{q} == {class}")
+            || self.predicate == format!("**{q} == {class} && **{p} == {class}")
+    }
+
+    /// `**p == class || **q == class`, either side first.
+    fn disjunction_of(&self, class: &str) -> bool {
+        let (p, q) = (&self.left, &self.right);
+        self.predicate == format!("**{p} == {class} || **{q} == {class}")
+            || self.predicate == format!("**{q} == {class} || **{p} == {class}")
+    }
+}
+
+/// Synthesize the one-pass histogram from the **contract** (`Spec`), not from
+/// the source's line layout. The shape is the per-class rescan:
+///
+/// ```text
+/// loop <class> in 0..<classes>
+///   bind <inter> to <A>.iter().zip(<B>.iter()).filter(… && …).count()
+///   bind <union> to <A>.iter().zip(<B>.iter()).filter(… || …).count()
+///   when <union> > 0
+///     add <inter> / <union> to <sum>
+///     add 1 to <used>
+/// ```
+///
+/// The emitter is the line law's own (`optimize::histogram_block`), so the two
+/// recognizers cannot drift; only the recognition is contract-level. A body
+/// whose filter expressions span one line, or whose accumulator is
+/// `sum = sum + …`, has the same Spec and therefore the same alternative. Any
+/// other shape is `None`.
+pub fn histogram_body_from_spec(spec: &crate::spec::Spec) -> Option<String> {
+    let start = spec.effects.iter().position(|effect| effect.kind == "loop")?;
+    let loop_effect = &spec.effects[start];
+    let (lower, classes) = loop_effect.relation.split_once("..")?;
+    if lower.trim() != "0" || classes.trim().is_empty() {
+        return None;
+    }
+    let class = loop_effect.subject.trim();
+    if class.is_empty() {
+        return None;
+    }
+    // The loop body: until its matching `endloop`, nesting-aware.
+    let mut depth = 0usize;
+    let mut end = None;
+    for (index, effect) in spec.effects.iter().enumerate().skip(start) {
+        match effect.kind {
+            "loop" => depth += 1,
+            "endloop" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    end = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let body = &spec.effects[start + 1..end?];
+    let counts: Vec<(&str, FilterCount)> = body
+        .iter()
+        .filter(|effect| effect.kind == "bind" && effect.object == "let")
+        .filter_map(|effect| {
+            let count = filter_count(&effect.relation)?;
+            Some((effect.subject.trim(), count))
+        })
+        .collect();
+    let mut inter = None;
+    let mut union = None;
+    let mut collection = None;
+    for (name, count) in &counts {
+        if count.conjunction_of(class) {
+            inter = Some(*name);
+            collection = Some((count.collection.clone(), count.collection2.clone()));
+        } else if count.disjunction_of(class) {
+            union = Some(*name);
+            collection = Some((count.collection.clone(), count.collection2.clone()));
+        }
+    }
+    let (inter, union) = (inter?, union?);
+    let (arr_a, arr_b) = collection?;
+    // The guard and the two accumulations, named by the contract.
+    let when = body
+        .iter()
+        .find(|effect| effect.kind == "when" && effect.subject.trim() == format!("{union} > 0"))?;
+    let _ = when;
+    let mut sum = None;
+    let mut used = None;
+    // `t += v` and `t = t + v` are one accumulation in two spellings; the
+    // Spec keeps the clause the source wrote, so the contract reads both.
+    let accumulates = |effect: &crate::spec::Effect, target: &str, value: &str| {
+        let object = effect.object.trim().trim_matches('`').trim();
+        match effect.relation.as_str() {
+            "add" => object == value,
+            "set" => object == format!("{target} + {value}"),
+            _ => false,
+        }
+    };
+    for effect in body {
+        if effect.kind != "state" {
+            continue;
+        }
+        let target = effect.subject.trim();
+        if accumulates(effect, target, &format!("{inter} as f64 / {union} as f64")) {
+            sum = Some(target);
+        } else if accumulates(effect, target, "1") {
+            used = Some(target);
+        }
+    }
+    let (sum, used) = (sum?, used?);
+    // The function's own tail, reused verbatim: the alternative changes the
+    // loop's order, not the answer's shape.
+    let tail = spec
+        .effects
+        .iter()
+        .rev()
+        .find(|effect| effect.kind == "return" || effect.kind == "value")?;
+    let tail = tail.object.trim().trim_matches('`').trim();
+    if tail.is_empty() {
+        return None;
+    }
+    let block = crate::optimize::histogram_block(
+        "",
+        &crate::optimize::HistogramNames {
+            sum,
+            used,
+            inter,
+            union,
+            class,
+            classes: classes.trim(),
+            arr_a: &arr_a,
+            arr_b: &arr_b,
+        },
+    );
+    Some(format!("{block}\n{tail}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
