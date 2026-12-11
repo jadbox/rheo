@@ -51,6 +51,9 @@ pub enum Relation {
 pub struct Passage {
     pub text: String,
     pub cite: Cite,
+    /// The paragraph the sentence belongs to: the enfoldment unit for an
+    /// argument whose premise and conclusion are separate sentences.
+    pub paragraph: usize,
     pub relation: Relation,
 }
 
@@ -137,11 +140,35 @@ fn distinction_re() -> &'static Regex {
     })
 }
 
+/// `X, which we call Y` or `X we call Y`: the term is Y, the concept is X.
+/// A naming is a definition: the text introduces the term and its concept in
+/// one sentence.
+fn naming_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?P<definiens>[A-Za-z][^,;.]{3,120}?)[,]?\s+(?:which\s+)?(?:we\s+)?(?:propose\s+to\s+)?call(?:ed)?\s+(?P<term>[A-Za-z][^,;.]{2,80}?)(?:\s+or\s+[^,;.]+)?(?:[.,;]|$)",
+        )
+        .expect("naming regex")
+    })
+}
+
+/// A naming's term may carry an alias (`or the enfolded order`) or a citation
+/// (`[1]`); the term is the first name.
+fn clean_term(term: &str) -> String {
+    let term = term.split(" or ").next().unwrap_or(term);
+    let term = term.split('[').next().unwrap_or(term);
+    term_of(term.trim())
+}
+
 fn term_of(term: &str) -> String {
     let term = term
-        .trim()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
         .trim_matches(|ch: char| ch == '"' || ch == '\'' || ch == ',')
-        .trim();
+        .to_string();
+    let term = term.trim();
     let lower = term.to_lowercase();
     for article in ["the ", "a ", "an "] {
         if lower.starts_with(article) {
@@ -187,7 +214,8 @@ fn clean_layout(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         let trimmed = line.trim();
-        let page_marker = trimmed.starts_with("=== page ") && trimmed.ends_with("===");
+        let page_marker = (trimmed.starts_with("=== page ") && trimmed.ends_with("==="))
+            || trimmed.starts_with("<!--");
         let words: Vec<&str> = trimmed.split_whitespace().collect();
         let running_head = !trimmed.is_empty()
             && words.len() <= 8
@@ -217,6 +245,8 @@ pub fn sentences(label: &str, text: &str) -> Vec<(String, Cite)> {
                 || raw.starts_with('|')
                 || raw.starts_with("```")
                 || raw.starts_with("<img")
+                || raw.starts_with("- **")
+                || raw.starts_with("* **")
             {
                 return None;
             }
@@ -282,6 +312,7 @@ fn relation_of(sentence: &str) -> Relation {
         "on the other hand",
         "whereas",
         "rather than",
+        "while",
     ] {
         if let Some((left, right)) = split_cue(sentence, &format!(" {cue} "))
             && words(left) >= 2
@@ -305,6 +336,13 @@ fn relation_of(sentence: &str) -> Relation {
             };
         }
     }
+    if let Some(captures) = naming_re().captures(sentence) {
+        let term = clean_term(&captures["term"]);
+        let definiens = captures["definiens"].trim().trim_end_matches(',').to_string();
+        if !term.is_empty() && words(&term) <= 8 && !definiens.is_empty() {
+            return Relation::Definition { term, definiens };
+        }
+    }
     if let Some(captures) = definition_re().captures(sentence) {
         let term = term_of(&captures["term"]);
         let definiens = captures["def"].trim().trim_end_matches('.').to_string();
@@ -325,19 +363,124 @@ fn relation_of(sentence: &str) -> Relation {
 /// Read a text into its discourse graph. The graph is the book's own
 /// relations, in source order; no claim is admitted here.
 pub fn read(label: &str, text: &str) -> DiscourseGraph {
-    let passages = sentences(label, text)
+    // The reader's paragraph blocks are the enfoldment unit. A conclusion cue
+    // at the start of a sentence takes the previous sentence in the same
+    // paragraph as its premise; a one-sentence argument is the degenerate
+    // case the cue parser already handles.
+    let blocks = crate::query::prose::read_document(label, text, &|_| true).blocks;
+    let paragraph_of = |line: usize| {
+        blocks
+            .iter()
+            .position(|(start, end)| (*start..=*end).contains(&line))
+            .unwrap_or(0)
+    };
+    let mut passages: Vec<Passage> = sentences(label, text)
         .into_iter()
         .map(|(sentence, cite)| Passage {
+            paragraph: paragraph_of(cite.line),
             relation: relation_of(&sentence),
             text: sentence,
             cite,
         })
         .collect();
+    for index in 0..passages.len() {
+        let Some(cue) = conclusion_cue(&passages[index].text) else {
+            continue;
+        };
+        let paragraph = passages[index].paragraph;
+        let previous = (0..index).rev().find(|at| {
+            passages[*at].paragraph == paragraph
+                && !matches!(passages[*at].relation, Relation::Question { .. })
+        });
+        let Some(previous) = previous else { continue };
+        let conclusion = strip_cue(&passages[index].text, cue);
+        if words(&conclusion) < 3 || words(&passages[previous].text) < 3 {
+            continue;
+        }
+        passages[index].relation = Relation::Argument {
+            premise: passages[previous]
+                .text
+                .trim_end_matches('.')
+                .to_string(),
+            conclusion,
+            cue: cue.to_string(),
+        };
+    }
+    for index in 0..passages.len() {
+        let Some(cue) = contrast_cue(&passages[index].text) else {
+            continue;
+        };
+        if !matches!(passages[index].relation, Relation::Claim { .. }) {
+            continue;
+        }
+        let paragraph = passages[index].paragraph;
+        let previous = (0..index).rev().find(|at| {
+            passages[*at].paragraph == paragraph
+                && !matches!(passages[*at].relation, Relation::Question { .. })
+        });
+        let Some(previous) = previous else { continue };
+        let right = strip_cue(&passages[index].text, cue);
+        if words(&right) < 3 || words(&passages[previous].text) < 3 {
+            continue;
+        }
+        passages[index].relation = Relation::Contrast {
+            left: passages[previous].text.trim_end_matches('.').to_string(),
+            right,
+            cue: cue.to_string(),
+        };
+    }
     DiscourseGraph { passages }
 }
 
+/// A contrast cue at the start of a sentence: the previous sentence in the
+/// paragraph is the left side.
+fn contrast_cue(text: &str) -> Option<&'static str> {
+    const CUES: [&str; 6] = [
+        "on the other hand",
+        "in contrast",
+        "by contrast",
+        "conversely",
+        "however",
+        "unlike",
+    ];
+    let lower = text.to_ascii_lowercase();
+    CUES.iter().copied().find(|cue| {
+        lower.starts_with(&format!("{cue},"))
+            || lower.starts_with(&format!("{cue} "))
+            || lower.starts_with(&format!("{cue}:"))
+    })
+}
+
+/// The conclusion cue at the start of a sentence, if any.
+fn conclusion_cue(text: &str) -> Option<&'static str> {
+    const CUES: [&str; 7] = [
+        "therefore",
+        "thus",
+        "hence",
+        "consequently",
+        "accordingly",
+        "it follows that",
+        "so",
+    ];
+    let lower = text.to_ascii_lowercase();
+    CUES.iter().copied().find(|cue| {
+        lower.starts_with(&format!("{cue},"))
+            || lower.starts_with(&format!("{cue} "))
+            || lower.starts_with(&format!("{cue}:"))
+    })
+}
+
+fn strip_cue(text: &str, cue: &str) -> String {
+    text[cue.len()..]
+        .trim_start_matches(|ch: char| ch == ',' || ch == ':' || ch.is_whitespace())
+        .trim_end_matches('.')
+        .to_string()
+}
+
 fn normalized(text: &str) -> String {
-    text.trim()
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
         .trim_matches(|ch: char| ch.is_ascii_punctuation() || ch == '\u{2019}')
         .to_lowercase()
 }
@@ -370,6 +513,61 @@ fn key_terms(text: &str) -> Vec<String> {
 fn score(text: &str, terms: &[String]) -> usize {
     let haystack = normalized(text);
     terms.iter().filter(|term| haystack.contains(term.as_str())).count()
+}
+
+/// Whether a contrast names the two sides, in either order. A paragraph
+/// contrast keeps the left side in the relation, not in the cue sentence.
+fn contrast_names(passage: &Passage, left: &str, right: &str) -> bool {
+    match &passage.relation {
+        Relation::Contrast {
+            left: relation_left,
+            right: relation_right,
+            ..
+        } => {
+            (mentions(relation_left, left) && mentions(relation_right, right))
+                || (mentions(relation_left, right) && mentions(relation_right, left))
+                || (mentions(&passage.text, left) && mentions(&passage.text, right))
+        }
+        _ => false,
+    }
+}
+
+/// A meta-discourse frame is not the contrast: `In this way we clarify our
+/// earlier statement that X` states X. The frame stays in the citation.
+fn strip_frame(text: &str) -> &str {
+    const FRAMES: [&str; 6] = [
+        "In this way we clarify our earlier statement that",
+        "We have seen that",
+        "It follows that",
+        "This means that",
+        "In other words,",
+        "As we have said,",
+    ];
+    let lower = text.to_ascii_lowercase();
+    for frame in FRAMES {
+        let mut at = 0usize;
+        let mut matched = true;
+        for word in frame.split_whitespace().map(str::to_ascii_lowercase) {
+            let Some(found) = lower[at..].find(&word) else {
+                matched = false;
+                break;
+            };
+            if !lower[at..at + found]
+                .chars()
+                .all(|ch| ch.is_whitespace() || ch == ',')
+            {
+                matched = false;
+                break;
+            }
+            at += found + word.len();
+        }
+        if matched {
+            return text[at..].trim_start_matches(|ch: char| {
+                ch.is_whitespace() || ch == ',' || ch == ';' || ch == ':'
+            });
+        }
+    }
+    text
 }
 
 fn passage_text(relation: &Relation) -> &str {
@@ -475,13 +673,14 @@ impl DiscourseGraph {
     fn define(&self, term: &str) -> Answer {
         let defs = definitions(self, term);
         if let Some(passage) = defs.first() {
-            let Relation::Definition { term: defined, definiens } = &passage.relation else {
+            let Relation::Definition { term: defined, .. } = &passage.relation else {
                 unreachable!()
             };
             return Answer {
                 kind: AnswerKind::Definition,
                 text: format!(
-                    "The text defines {defined} as: \"{definiens}\"."
+                    "The text defines {defined}: \"{}\"",
+                    passage.text.trim_end_matches('.')
                 ),
                 cites: vec![passage.cite.clone()],
             };
@@ -495,20 +694,8 @@ impl DiscourseGraph {
         let contrast = self
             .passages
             .iter()
-            .find(|passage| {
-                matches!(&passage.relation, Relation::Contrast { .. })
-                    && mentions(&passage.text, left)
-                    && mentions(&passage.text, right)
-            })
-            .or_else(|| {
-                // A comparison needs a sentence that names both terms; one
-                // side is a different contrast.
-                self.passages.iter().find(|passage| {
-                    matches!(&passage.relation, Relation::Contrast { .. })
-                        && mentions(&passage.text, left)
-                        && mentions(&passage.text, right)
-                })
-            })
+            .filter(|passage| contrast_names(passage, left, right))
+            .min_by_key(|passage| words(&passage.text))
             .or_else(|| {
                 self.passages.iter().find(|passage| {
                     matches!(&passage.relation, Relation::Argument { .. })
@@ -528,7 +715,21 @@ impl DiscourseGraph {
             cites.push(def.cite.clone());
         }
         if let Some(passage) = contrast {
-            text.push_str(&format!(" It contrasts them: \"{}\"", passage.text));
+            if let Relation::Contrast { left, right, cue } = &passage.relation {
+                if cue == "distinction between" {
+                    // The sentence itself states both sides and their
+                    // descriptions; the split at `and` cuts the right side.
+                    text.push_str(&format!(" It contrasts them: \"{}\"", passage.text));
+                } else {
+                    text.push_str(&format!(
+                        " It contrasts \"{}\" with \"{}\".",
+                        strip_frame(left),
+                        strip_frame(right)
+                    ));
+                }
+            } else {
+                text.push_str(&format!(" It contrasts them: \"{}\"", passage.text));
+            }
             cites.push(passage.cite.clone());
         }
         Answer {
@@ -687,6 +888,37 @@ Which order is primary?
         let answer = graph.ask("What example shows active information?");
         assert_eq!(answer.kind, AnswerKind::Example, "{answer:?}");
         assert!(answer.text.contains("interference pattern"), "{answer:?}");
+    }
+
+    #[test]
+    fn a_paragraph_conclusion_pairs_with_its_premise() {
+        let text = "The implicate order is universal in quantum fields.\nTherefore, the implicate order is a general order.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("Why is the implicate order a general order?");
+        assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
+        assert!(
+            answer.text.contains("universal in quantum fields"),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn a_we_call_sentence_names_its_term() {
+        let text = "The basic idea is to introduce a new concept of order, which we call the implicate order.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("What is the implicate order?");
+        assert_eq!(answer.kind, AnswerKind::Definition, "{answer:?}");
+        assert!(answer.text.contains("new concept of order"), "{answer:?}");
+    }
+
+    #[test]
+    fn a_paragraph_contrast_pairs_with_the_previous_sentence() {
+        let text = "An explicate structure has parts that are separate and outside each other.\nOn the other hand, an implicate order has the whole enfolded in each part.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("How does an explicate structure differ from an implicate order?");
+        assert_eq!(answer.kind, AnswerKind::Comparison, "{answer:?}");
+        assert!(answer.text.contains("separate and outside"), "{answer:?}");
+        assert!(answer.text.contains("whole enfolded"), "{answer:?}");
     }
 
     #[test]

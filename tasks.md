@@ -42,10 +42,14 @@ kept and labelled, never paraphrased into a fact.
 **Landed.** The one census fact (`rheo-census`); the CLI surface (literal, Go
 `Flags()`, clap derive, short/long, foreign, `MarkHidden`); the HTTP route
 mount graph; the discourse graph (`rheo_read::discourse`, `rheo-discourse`) with
-definition, argument, contrast, example, question, claim.
-**Next.** Paragraph-window arguments (premise and conclusion across sentences);
-the claim reader's definitional cues (`we call`, apposition, the glossary); the
-Rust verb surface; the TS/Go whole-file observe.
+definition, argument, contrast, example, question, claim; **paragraph-window
+arguments and contrasts** (a conclusion cue pairs with the previous sentence in
+the paragraph); `we call` naming; the minimality rule for a contrast (the
+shortest that names both). Nine hermetic tests; the demo is
+[`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
+**Next.** The claim-identity why matcher (form, not key-term score); the claim
+reader's definitional cues (apposition, the glossary); the Rust verb surface;
+the TS/Go whole-file observe.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
 and retrieval with exact cites, or refuses; a codebase reports its surface with
 two citations per row.
@@ -88,8 +92,12 @@ render is the invariance witness; the reading condensation is a labelled lossy
 artifact, never called sound.
 **Landed.** The reading render keeps paragraphs, headings, and antecedents
 (60.2% on the Undivided book, sound); the cited essence returns the source's
-own sentences; the discourse comparison assembles both definitions and the
-text's contrast; a why-question reconstructs an argument or refuses.
+own sentences; the discourse comparison assembles the text's contrast with a
+minimality rule; a why-question reconstructs an argument or refuses. The
+measured demo is
+[`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md):
+a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
+passage (`:337`), and a refusal.
 **Next.** The gold set of supported subgraphs (definition + contrast + argument
 + caveat) with exact cites; the minimality rule; the claim-identity why matcher
 (form, not keyword score).
@@ -150,9 +158,9 @@ body/spec key; a refusal where the spec is outside the fragment.
   dead items, suite green before/after.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, 6 hermetic tests, 255 `rheo-read` lib
-  tests; live comparison and refusal on `docs/philosophy.md`; a cited passage on
-  a 551-line Undivided section (the comparison refuses: OCR).
+- **Summarize:** the discourse graph, **9** hermetic tests, 258 `rheo-read` lib
+  tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
+  Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 255; `rheo-lint` green.
 - **The six-step:** a composite run, not one project. The surface map is
