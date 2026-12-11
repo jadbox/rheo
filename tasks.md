@@ -65,8 +65,15 @@ path are both read, and the file's own contrast/definition answers with its
 cite. Text mode returns passages; JSON mode returns `{status, kind, answer,
 cites}`. Test: `a_named_document_is_removed_from_the_discourse_question`;
 `rheo-serve` 51 + 56.
-**Next.** The claim reader's definitional cues (apposition, the glossary); the
-Rust verb surface.
+**Subject appositive [x].** The claim reader strips a comma-delimited subject
+appositive before the copula: `The implicate order, a holistic order, is
+universal` reads the matrix claim `implicate order is universal`; the
+appositive is a modifier, not part of the subject or a second claim. A
+coordinated subject is not this shape (the matrix copula after the second comma
+is the guard). Test: `a_subject_appositive_is_not_part_of_the_subject`;
+`rheo-read` lib 266; `compact_render` 48; holdouts green.
+**Next.** The non-copular appositive (an event matrix) is a named boundary; the
+glossary is a table, not a claim; the Rust verb surface.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
 + Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
@@ -349,14 +356,14 @@ body/spec key; a refusal where the spec is outside the fragment.
   with the cut page, retained page, zero-diff oracle, and chars removed.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib
+- **Summarize:** the discourse graph, **16** hermetic tests, 266 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
-  265 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
+  266 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 72;
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,

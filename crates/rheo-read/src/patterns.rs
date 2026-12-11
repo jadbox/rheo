@@ -1275,6 +1275,38 @@ fn particular_subject(tokens: &[String]) -> bool {
 /// nouns (`a and b`, not `and b`); otherwise the ordinary noun phrase. A
 /// leading inferential adverb (`Therefore, camels are animals`) is discourse,
 /// not part of the subject.
+/// A comma-delimited subject appositive (`X, a Y, is Z`) is a modifier, not
+/// part of the subject. Only the immediate copular shape is admitted: the
+/// middle starts with a determiner, has at least two words, and the matrix
+/// after the second comma begins with the copula. A coordinated subject
+/// (`a, b, and c are`) is refused.
+fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
+    let first = sentence.find(',')?;
+    let rest = sentence[first + 1..].trim_start();
+    let lower = rest.to_lowercase();
+    if !(lower.starts_with("a ") || lower.starts_with("an ") || lower.starts_with("the ")) {
+        return None;
+    }
+    let second = rest.find(',')?;
+    let middle = rest[..second].trim();
+    if middle.split_whitespace().count() < 2 {
+        return None;
+    }
+    let after = rest[second + 1..].trim_start();
+    let matrix = after.split_whitespace().next()?.to_lowercase();
+    if !matches!(
+        matrix.as_str(),
+        "is" | "are" | "was" | "were" | "be" | "been" | "am"
+    ) {
+        return None;
+    }
+    let left = sentence[..first].trim();
+    if left.is_empty() {
+        return None;
+    }
+    Some(tokenize(left))
+}
+
 fn subject_phrase(tokens: &[String]) -> String {
     let mut start = 0;
     while start < tokens.len()
@@ -1424,7 +1456,9 @@ fn definitions(
         .iter()
         .position(|token| token == "am" || token == "is" || token == "are")
     {
-        let subject = subject_phrase(&tokens[..index]);
+        let subject_tokens =
+            appositive_subject(sentence).unwrap_or_else(|| tokens[..index].to_vec());
+        let subject = subject_phrase(&subject_tokens);
         let object = phrase(&tokens[index + 1..], false);
         let words: Vec<&str> = subject.split_whitespace().collect();
         // A pronoun is a subject, not a clause lead: `It is raining` is a
@@ -2040,9 +2074,8 @@ fn relations(
         // is not the matrix verb (rule 36). With no inflected candidate the
         // homograph stands, so a sentence whose only verb doubles as a noun is
         // not lost (measured: a blanket refusal cost 20 real claims).
-        let inflected = |candidate: &str| {
-            !verbs.contains(candidate) && verb_stem_in(candidate, verbs)
-        };
+        let inflected =
+            |candidate: &str| !verbs.contains(candidate) && verb_stem_in(candidate, verbs);
         if nouns.is_some_and(|wordnet| wordnet.is_noun(verb))
             && !inflected(verb)
             && !tokens[..index].iter().any(|token| is_auxiliary(token))
@@ -2506,6 +2539,32 @@ mod tests {
         .into_iter()
         .map(str::to_string)
         .collect()
+    }
+
+    #[test]
+    fn a_subject_appositive_is_not_part_of_the_subject() {
+        let parsed = parse_sentence(
+            "The implicate order, a holistic order, is universal.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|parse| parse.subject == "implicate order" && parse.object == "universal"),
+            "{parsed:?}"
+        );
+        assert!(
+            parsed
+                .iter()
+                .all(|parse| !parse.subject.contains("holistic")),
+            "{parsed:?}"
+        );
+        // A coordinated subject is not an appositive.
+        assert!(
+            appositive_subject("The cat, the dog, and the bird are animals.").is_none(),
+            "a coordinated subject must not be stripped"
+        );
     }
 
     #[test]
