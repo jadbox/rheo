@@ -284,10 +284,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
     (
-        "recover",
-        "a recovery is not declared for Rust (`synth_rust_body` refuses)",
-    ),
-    (
         "scan",
         "a delimiter scan is a statement run; its oracle is the compiled test, not a body projection",
     ),
@@ -304,6 +300,15 @@ const GAPS: &[(&str, &str)] = &[
         "a JSON key-value recovery is not declared for Rust",
     ),
 ];
+
+/// Accepted operations whose Rust projection is a tested named refusal: the
+/// prose side projects, the adapter refuses, and a real pair would close the
+/// pin (the coverage assertion fails until the refusal is removed).
+const REFUSALS: &[(&str, &str, &str)] = &[(
+    "recover",
+    "a recovery is not declared for Rust (`synth_rust_body` refuses)",
+    "a Rust reader/writer for `Recover`; the prose sentence already projects",
+)];
 
 fn body_key(sentence: &str) -> Result<(String, Result<&'static str, &'static str>), String> {
     let spec = project_prose("body", sentence)?;
@@ -360,14 +365,21 @@ fn a_paired_sentence_and_body_share_one_key() {
     }
     let gap_names: std::collections::BTreeSet<&str> =
         GAPS.iter().map(|(name, _)| *name).collect();
+    let refusal_names: std::collections::BTreeSet<&str> =
+        REFUSALS.iter().map(|(name, _, _)| *name).collect();
     let missing: Vec<&str> = ACCEPTED_OPERATIONS
         .iter()
         .copied()
-        .filter(|operation| !covered.contains(operation) && !gap_names.contains(operation))
+        .filter(|operation| {
+            !covered.contains(operation)
+                && !gap_names.contains(operation)
+                && !refusal_names.contains(operation)
+        })
         .collect();
     let closed: Vec<&str> = GAPS
         .iter()
         .map(|(name, _)| *name)
+        .chain(REFUSALS.iter().map(|(name, _, _)| *name))
         .filter(|name| covered.contains(name))
         .collect();
     eprintln!(
@@ -383,9 +395,35 @@ fn a_paired_sentence_and_body_share_one_key() {
         "named gaps that are now paired: {closed:?}"
     );
     eprintln!(
-        "paired spec: {passed} equal, 0 mismatches; {} operations covered, {} named gaps",
+        "paired spec: {passed} equal, 0 mismatches; {} operations covered, {} named gaps, {} tested refusals",
         covered.len(),
-        GAPS.len()
+        GAPS.len(),
+        REFUSALS.len()
+    );
+}
+
+#[test]
+fn a_recover_is_a_tested_refusal() {
+    let spec = project_prose(
+        "body",
+        "`parse_or_zero` returns `text.parse::<i64>()`, or `0` when the attempt raises `ParseIntError`.",
+    )
+    .expect("recover prose");
+    let body = body_from_spec(&spec).expect("recover body");
+    assert_eq!(body.operation(), Ok("recover"));
+    assert!(
+        REFUSALS
+            .iter()
+            .any(|(name, reason, falsifier)| *name == "recover"
+                && !reason.is_empty()
+                && !falsifier.is_empty()),
+        "the recover refusal is pinned with a reason and a falsifier"
+    );
+    let error = rheo_rust::synth_with(&spec, Some("pub fn parse_or_zero(text: &str) -> i64"))
+        .expect_err("a recovery became writable");
+    assert!(
+        error.contains("recover") || error.contains("recovery"),
+        "the refusal does not name the recovery: {error}"
     );
 }
 

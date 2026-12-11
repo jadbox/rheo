@@ -79,11 +79,12 @@ canonical product.
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
 gold is 6/6; the Undivided book gold is 4/4. The paired table is **35 equal, 0
-mismatches: 20 accepted operations covered, 5 named gaps**.
+mismatches: 20 accepted operations covered, 4 named gaps, 1 tested
+refusal**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
-corpora are **41.9%**. The 5 gaps are `recover`, `scan`, `path_tail`,
-`guarded_join`, `json_pairs`; `filter_map` is paired by the AST lens and
-`fold_by` by the Rust fold reader.
+corpora are **41.9%**. The 4 open gaps are `scan`, `path_tail`, `guarded_join`,
+`json_pairs`; `recover` is a tested refusal; `filter_map` is paired by the AST
+lens and `fold_by` by the Rust fold reader.
 
 ### H1 Heal — [x]
 The miniflux `parseItemIDsFromRequest` defect: a frozen covering test, the
@@ -249,11 +250,16 @@ green.
    one `Body` key. The Rust writer still refuses `FoldBy`
    (`synth_rust_body`); that is a separate round-trip refusal, not a paired
    gap. The paired table is **35 equal, 0 mismatches; 20 operations covered,
-   5 named gaps**. The remaining five are `recover`, `scan`, `path_tail`,
-   `guarded_join`, `json_pairs`. `paired_spec` 7, `round_trip` 2.
-   **Boundary:** the row uses `item`; a one-letter binder (`x`) is unfenced by
-   `harmonize`, so `fold_clause` refuses that spelling. The pair is real; the
-   one-letter spelling is a named parser boundary.
+   4 open gaps, 1 tested refusal**. The open gaps are `scan`, `path_tail`,
+   `guarded_join`, `json_pairs`.
+   **Third gap tested.** `recover` is a tested named refusal: the prose
+   sentence projects to `Body::Recover`, the Rust writer refuses it by name,
+   and `REFUSALS` carries the reason plus a falsifier (a Rust reader/writer for
+   `Recover` would close the pin). Test: `a_recover_is_a_tested_refusal`.
+   `paired_spec` 8, `round_trip` 2.
+   **Boundary:** the `fold_by` row uses `item`; a one-letter binder (`x`) is
+   unfenced by `harmonize`, so `fold_clause` refuses that spelling. The pair is
+   real; the one-letter spelling is a named parser boundary.
    **Next.** The remaining five gaps, one at a time; each closes only when its
    pair is real, not when the gap pin is removed.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
