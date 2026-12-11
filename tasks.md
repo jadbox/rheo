@@ -287,10 +287,10 @@ compiled test; `filter_map`'s sentence reader sees the nested loop as a loop
 and the AST lens pairs it in
 `a_real_filter_map_and_an_authored_claim_share_the_body_key`. The test fails on
 an accepted operation that is neither paired nor named, and on a named gap that
-has closed. New rows: `transform`, `render`, `first_index`, `filter_map` (AST),
-`list_join` (literal), `fallback`, `empty_default`, `utf8_slice`,
-`last_segment`. Tests: `a_paired_sentence_and_body_share_one_key`; `paired_spec`
-7 tests.
+has closed. New rows: `transform`, `render`, `first_index`, `list_join` (literal),
+`fallback`, `empty_default`, `utf8_slice`, `last_segment`. The `filter_map`
+gap's AST witness is the separate real-body test, not a table row. Tests:
+`a_paired_sentence_and_body_share_one_key`; `paired_spec` 7 tests.
 **Next.** A new accepted operation arrives with its pair or a named gap.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
