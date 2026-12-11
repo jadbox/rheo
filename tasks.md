@@ -79,12 +79,13 @@ canonical product.
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
 gold is 6/6; the Undivided book gold is 4/4. The paired table is **36 equal, 0
-mismatches: 21 accepted operations covered, 3 named gaps, 1 tested
-refusal**.
+mismatches: 21 accepted operations covered, 2 named gaps, 2 tested
+refusals**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
-corpora are **41.9%**. The 3 open gaps are `path_tail`, `guarded_join`,
-`json_pairs`; `recover` is a tested refusal; `filter_map` is paired by the AST
-lens, `fold_by` by the Rust fold reader, and `scan` by the Rust scan reader.
+corpora are **41.9%**. The 2 open gaps are `guarded_join`, `json_pairs`;
+`recover` and `path_tail` are tested refusals; `filter_map` is paired by the
+AST lens, `fold_by` by the Rust fold reader, and `scan` by the Rust scan
+reader.
 
 ### H1 Heal — [x]
 The miniflux `parseItemIDsFromRequest` defect: a frozen covering test, the
@@ -260,9 +261,15 @@ green.
    `match_indices` body reads as `counts the ...` and the prose sentence shares
    one `Body` key. The parser now finds the cue boundary instead of
    `strip_owner`, which had read the delimiter's backtick (`"```"`) as the
-   owner's fence. The paired table is **36 equal, 0 mismatches; 21 operations
-   covered, 3 open gaps, 1 tested refusal**. The open gaps are `path_tail`,
-   `guarded_join`, `json_pairs`. `paired_spec` 8, `round_trip` 2.
+   owner's fence.
+   **Fifth gap tested.** `path_tail` is a tested named refusal: the prose
+   sentence projects to `Body::Leaf(PathTail)`, the Rust writer refuses it by
+   name, and `REFUSALS` carries the reason plus a falsifier (a Rust
+   reader/writer for a normalized path name would close the pin). Test:
+   `a_path_tail_is_a_tested_refusal`.
+   The paired table is **36 equal, 0 mismatches; 21 operations covered, 2 open
+   gaps, 2 tested refusals**. The open gaps are `guarded_join`, `json_pairs`.
+   `paired_spec` 9, `round_trip` 2.
    **Boundary:** the `fold_by` row uses `item`; a one-letter binder (`x`) is
    unfenced by `harmonize`, so `fold_clause` refuses that spelling. The pair is
    real; the one-letter spelling is a named parser boundary.

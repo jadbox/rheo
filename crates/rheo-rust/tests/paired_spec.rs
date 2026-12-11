@@ -290,10 +290,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
     (
-        "path_tail",
-        "a normalized path name is not declared for Rust",
-    ),
-    (
         "guarded_join",
         "a guarded list join is not declared for Rust",
     ),
@@ -306,11 +302,18 @@ const GAPS: &[(&str, &str)] = &[
 /// Accepted operations whose Rust projection is a tested named refusal: the
 /// prose side projects, the adapter refuses, and a real pair would close the
 /// pin (the coverage assertion fails until the refusal is removed).
-const REFUSALS: &[(&str, &str, &str)] = &[(
-    "recover",
-    "a recovery is not declared for Rust (`synth_rust_body` refuses)",
-    "a Rust reader/writer for `Recover`; the prose sentence already projects",
-)];
+const REFUSALS: &[(&str, &str, &str)] = &[
+    (
+        "recover",
+        "a recovery is not declared for Rust (`synth_rust_body` refuses)",
+        "a Rust reader/writer for `Recover`; the prose sentence already projects",
+    ),
+    (
+        "path_tail",
+        "a normalized path name is not declared for Rust (`synth_rust_body` refuses)",
+        "a Rust reader/writer for a normalized path name; the prose sentence already projects",
+    ),
+];
 
 fn body_key(sentence: &str) -> Result<(String, Result<&'static str, &'static str>), String> {
     let spec = project_prose("body", sentence)?;
@@ -426,6 +429,34 @@ fn a_recover_is_a_tested_refusal() {
     assert!(
         error.contains("recover") || error.contains("recovery"),
         "the refusal does not name the recovery: {error}"
+    );
+}
+
+#[test]
+fn a_path_tail_is_a_tested_refusal() {
+    let spec = project_prose(
+        "body",
+        "`normalizeModelName` returns the trimmed `modelName`, keeping the two-segment form and otherwise the last path segment",
+    )
+    .expect("path tail prose");
+    let body = body_from_spec(&spec).expect("path tail body");
+    assert_eq!(body.operation(), Ok("path_tail"));
+    assert!(
+        REFUSALS
+            .iter()
+            .any(|(name, reason, falsifier)| *name == "path_tail"
+                && !reason.is_empty()
+                && !falsifier.is_empty()),
+        "the path_tail refusal is pinned with a reason and a falsifier"
+    );
+    let error = rheo_rust::synth_with(
+        &spec,
+        Some("pub fn normalize_model_name(model_name: &str) -> String"),
+    )
+    .expect_err("a path tail became writable");
+    assert!(
+        error.contains("path") || error.contains("normalized"),
+        "the refusal does not name the path: {error}"
     );
 }
 
