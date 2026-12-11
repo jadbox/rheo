@@ -120,7 +120,7 @@ pub fn project_code(
 /// Whether a sentence opens with a backticked name and a statement cue *and*
 /// is a long clause run. A short sentence may be a value in another law; a
 /// long run that the clause grammar declined must not be reinterpreted.
-/// `returns whether any|all <p> in <xs> satisfies <c>`: the clause's own
+/// `returns whether any|all <p> in <xs> satisfies|satisfy <c>`: the clause's own
 /// fields, with or without the sentence's owner. One law; the adapters spell
 /// the call.
 pub(crate) fn quantify_clause(text: &str) -> Option<(bool, String, String, String)> {
@@ -146,7 +146,10 @@ pub(crate) fn quantify_clause(text: &str) -> Option<(bool, String, String, Strin
     };
     let rest = rest.trim_start().strip_prefix("in ")?;
     let (iter, rest) = take_fenced(rest)?;
-    let rest = rest.trim_start().strip_prefix("satisfies ")?;
+    let rest = rest
+        .trim_start()
+        .strip_prefix("satisfies ")
+        .or_else(|| rest.trim_start().strip_prefix("satisfy "))?;
     let (condition, tail) = take_fenced(rest)?;
     if !tail.trim().trim_end_matches('.').trim().is_empty() {
         return None;

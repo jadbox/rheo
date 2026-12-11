@@ -193,10 +193,10 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   document's `explain`/`audit` and its contract `check` with `name:line` cites;
   a codegen add preview/apply with the crate suite, and the suite-gated update
   (a failing test restores the source).
-- **Generate:** the quantifier request (`has_positive` over `xs`) writes the
-  function and a derived covering test (empty false, `[1]` true, `[0]` false)
-  in a new module or an existing file; the applied crate is 2 green; the body
-  is the paired `quantify_any` row.
+- **Generate:** the quantifier requests (`has_positive` any, `all_positive`
+  all) write the function and a derived covering test (empty, satisfying,
+  failing) in a new module or an existing file; the applied crate is 2 green;
+  the bodies are the paired `quantify_any` and `quantify_all` rows.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
   reads the matrix claim `implicate order is universal`; the appositive is not
   part of the subject.

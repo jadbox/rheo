@@ -4132,4 +4132,21 @@ mod quantifier_test {
         assert!(test.contains("has_positive(&[1]), true"), "{test}");
         assert!(test.contains("has_positive(&[0]), false"), "{test}");
     }
+
+    #[test]
+    fn an_all_quantifier_derives_its_test() {
+        let generated = Generated {
+            source: "pub fn all_positive(xs: &[i64]) -> bool {\n    xs.iter().all(|x| *x > 0)\n}\n"
+                .to_string(),
+            name: "all_positive".to_string(),
+            body: "xs.iter().all(|x| *x > 0)".to_string(),
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        };
+        let test = derived_quantifier_test(&generated).expect("test");
+        assert!(test.contains("all_positive(&[]), true"), "{test}");
+        assert!(test.contains("all_positive(&[1]), true"), "{test}");
+        assert!(test.contains("all_positive(&[0]), false"), "{test}");
+    }
 }

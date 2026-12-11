@@ -224,7 +224,7 @@ with the suite and restores a red one. Tests:
 candidate declaratives to the engine's `Spec` and cites the argument's
 sentence. Test:
 `an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
-paired table is **20 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
+paired table is **21 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
 **Service report [x].** `report [<dir>]` over `/v1/chat/completions`
 delegates the CLI's read-only inventory under the root; the JSON mode carries
 `cuts` and `prose_cuts`, the text mode the rendered report. Test:
@@ -343,17 +343,20 @@ total ...`, and a witness expecting `{count: 2, total: 5}`. The route key is
 w`) refuses by name (`the clause needs an operation: ...`), emits no route, and
 names the supported operations; the refusal is a boundary, not a guess. Test:
 `a_spec_outside_the_fragment_refuses_by_name`; `rheo-lint` 35.
-**Quantifier synthesis [x].** A real prose request (`add a function named
-has_positive(xs: &[i64]) -> bool that returns whether any `x` in `xs` satisfies
-`*x > 0` to src/has_positive.rs`) writes the function and a derived
-`has_positive_tests` covering test (empty false, `[1]` true, `[0]` false); the
-new-file construct and the existing-file LSP splice both carry the test. The
-applied `tmpagent/g1-any` existing `src/lib.rs` is 2 tests green. The generated
-body is the paired `quantify_any` row (`paired_spec` 6 equal, 0 gaps). Tests:
+**Quantifier synthesis [x].** The `any` request (`has_positive`) and the `all`
+request (`all_positive`, `returns whether all x in xs satisfy *x > 0`) write
+the function and a derived covering test; the natural plural `satisfy` is the
+same cue as `satisfies`. The new-file construct and the existing-file LSP
+splice both carry the test. The applied `tmpagent/g1-any` existing `src/lib.rs`
+(the `all` shape) is 2 tests green. The generated bodies are the paired
+`quantify_any` and `quantify_all` rows (`paired_spec` **21 + 1 state**, 6
+tests, 0 gaps). Tests:
 `a_quantifier_writes_its_covering_test`,
-`a_quantifier_in_an_existing_file_splices_its_test`; `rheo-cli` write_rs 11.
-**Next.** A second shape (all/group_by/first) or a property test; both add
-paths write the derived test.
+`a_quantifier_in_an_existing_file_splices_its_test`,
+`an_all_quantifier_writes_its_covering_test`,
+`an_all_quantifier_in_an_existing_file_splices_its_test`; `rheo-cli` write_rs
+13.
+**Next.** A second shape beyond any/all (group_by/first) or a property test.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -391,8 +394,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 153; paired spec **20 + 1
-  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 11); `rheo-read`
+- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 153; paired spec **21 + 1
+  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 13); `rheo-read`
   266 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 72. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,

@@ -57,6 +57,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "quantify_all",
+        sentence: "`all_positive` returns whether all `x` in `xs` satisfy `*x > 0`.",
+        source: "pub fn all_positive(xs: &[i64]) -> bool {\n    xs.iter().all(|x| *x > 0)\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",
