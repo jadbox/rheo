@@ -132,6 +132,11 @@ covering-test oracle, the suite, and the measured lines/chars; and one row per
 compacted prose document, naming the first semantic cut's sentence and page,
 the retained first page, the zero-diff render oracle, and the characters
 removed. The ledger is a proposal; the write still needs the oracle.
+The **lossless ceiling** is the measured layout boundary: the whitepaper's safe
+span causes total 8.90%, the 40-doc gold mean 8.18%, and the aggressive
+all-unparsed bound 17.37%; the candidate class is kept by rule 29, so a ≥40%
+lossless render is refused (decision 0191). The larger reading condensation is
+labelled lossy; the core-coverage target, not a ratio, is the direction.
 
 **Summarize.** The reading render keeps paragraphs, headings, and antecedents;
 the essence returns the source's own sentences; the discourse graph answers by

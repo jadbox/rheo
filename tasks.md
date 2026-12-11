@@ -101,20 +101,29 @@ receipts: `contradicted` (a promise plus a refusal realization), `duplicate`
 an undeclared target, with the declaration scope as the second cite).
 `rheo-lint --routes` prints the bind findings. Test:
 `the_surface_classes_are_two_citation_receipts`.
-**Next.** The surface findings in `report`; the lossless cut ceiling. `go list`
-is on hold with the Go adapter.
+**Next.** The surface findings in `report`. `go list` is on hold with the Go
+adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies
 without its shape or obligation.
 
-### C1 Compact — [~]
+### C1 Compact — [x]
 **Goal.** The interior is removed only when the surface and the ledger are
 unchanged. The artifact is logic, code, or prose; the act is one.
 **Landed.** The proof-carrying cut: cockpit `qoder_native_profile.rs`, 227
 lines, **100%**, 6 compiler dead items, suite green before/after; the TS
 duplicate interior (`daysBetween` 3→1); the span cut (40/40 sound, mean 8.18%);
 the condensation (60.2% on the Undivided book, labelled lossy).
+**Single-project 49% cut [x].** `tmpagent/six-step-red`: the duplicate
+`total_duplicate` (report row: retained `total`, suite `cargo test -p
+six-step-red`) plus the LSP-dead `unused`/`orphan` and the duplicate test;
+**25 of 51 source lines (49.0%)** removed as one contiguous block. The cut
+certificate `cut.json` replays verified (removed block absent, `total`
+retained, oracle/suite/digest); the suite is 2 green; the post-cut report is 2
+operations / 100%, 0 duplicates, 0 cuts; the LSP is 0 unreferenced. The
+two-citation defect is the report row (removed/retained) and the LSP dead
+receipt (definition + oracle).
 **Cut ledger [x].** `report` prints one `cuts:` row per redundant duplicate
 body: the removed `file:line name`, the retained `file:line name`, the oracle
 requirement (`a covering test names the retained owner`), the suite
@@ -127,7 +136,14 @@ compacts it read-only and emits a row: the first semantic cut's sentence/page
 oracle (`invariance.sound`), and the total characters removed. A layout-only
 document retains `layout`. The JSON `prose_cuts` block carries the same rows.
 Test: `report_names_the_prose_cut_ledger`.
-**Next.** The lossless cut ceiling (the candidate class is kept by rule 29).
+**Lossless ceiling [x].** The lossless span cut is bounded by the layout
+causes: the whitepaper safe causes **27,800 / 312,384 = 8.90%**; the 40-doc gold
+mean **8.18%**; the aggressive all-unparsed ceiling **17.37%**; the candidate
+class (26.74%) is kept by rule 29. A ≥40% lossless render is **refused** by
+decision 0191; the 60.2% reading condensation is labelled lossy. The
+core-coverage target replaces the ratio. Tests: the span cut 40/40 sound;
+`compact_render` 44.
+**Next.** The core-coverage target (a direction, not a pass/fail).
 **TS/Go are on hold**: the Rust file-level cut is the proof; a prose cut is the
 next target.
 **Acceptance.** A cut names both citations, the oracle, the suite, and the
@@ -228,8 +244,12 @@ proposal, and `... and overwrite` applies it with the suite. Test:
 - Generate: `add count_values ...` -> function + derived test; `cargo check`
   and behavior ok; final suite 2 green.
 The crate and prose are one project; the fixture is local (gitignored).
-**Next.** The >25% proved cut and the two-citation defect inside the same
-project; the repair ledger (frozen paths, digests, covering test); the
+**>25% proved cut [x].** The same fixture: the report's duplicate row
+(`total_duplicate`, retained `total`) and the LSP dead `unused`/`orphan` are
+two-citation defects; the removed block (duplicate function + test + dead
+functions) is **25 of 51 lines (49.0%)**. `cut.json` replays verified; the
+suite is 2 green; the post-cut report/LSP are clean. See C1.
+**Next.** The repair ledger (frozen paths, digests, covering test); the
 platform-specific dead body decision.
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
@@ -296,23 +316,25 @@ body/spec key; a refusal where the spec is outside the fragment.
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (114 bin, cut certificate 1); `rheo-read`
-  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 34.
+  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 34;
+  `rheo-code` 71.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,
   `tmpagent/six-step-red`: a Rust lib + README; observe/report, verify/check +
   LSP dead code, compact/simplify, summarize/definition, heal (red 7 vs 6 ->
   fold, suite green), generate (`count_values` + test, suite 2). The
-  >25% proved cut and the two-citation defect inside this project remain the
-  stricter condition; the cockpit cut is the separate historical receipt.
+  >25% proved cut is now the same fixture: 25 of 51 lines (49.0%) removed
+  with a two-citation report/LSP defect and a verified cut certificate; the
+  cockpit 100% cut remains the separate historical receipt.
 
 ## The open decisions
 
-1. **The six-step condition — single project run; cut/defect open.** The
-   focused single project is `tmpagent/six-step-red` (Rust lib + README) and
-   the six acts run: report, check/LSP, simplify, discourse, red→green heal,
-   generate. The >25% proved cut and a two-citation defect inside that project
-   are the stricter remaining condition; the cockpit 100% cut stays a separate
-   historical receipt.
+1. **The six-step condition — met on the focused single project.** The
+   focused single project is `tmpagent/six-step-red` (Rust lib + README): the
+   six acts run, the red→green heal is recorded, and the same fixture has the
+   **49.0%** proved cut with a two-citation report/LSP defect and a verified
+   cut certificate. The cockpit 100% cut stays a separate historical receipt;
+   the surface map is the report's 2/2 operation ledger, not a CLI flag map.
 2. **TS/Go — on hold (decided).** The focus is human language + Rust. The
    adapters remain; do not extend them. The file-level TS/Go cut target is
    deferred.

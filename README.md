@@ -156,7 +156,13 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   findings.
 - **Six-step:** one project (`tmpagent/six-step-red`, a Rust lib + README)
   ran observe, verify, compact, summarize, heal (red 7 vs 6 -> fold), and
-  generate (`count_values` + test; suite green).
+  generate (`count_values` + test; suite green); the same fixture cut **25 of
+  51 lines (49.0%)** as a duplicate+dead block, with a verified cut certificate
+  and a 2-test green suite.
+- **Lossless ceiling:** the span cut is 8.90% (whitepaper safe causes) /
+  8.18% mean (40 docs), aggressive bound 17.37%; the candidate class is kept,
+  so ≥40% lossless is refused (decision 0191); the 60.2% reading condensation
+  is labelled lossy.
 - **Cut:** cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler
   dead items, suite green before and after; `report` prints the cut ledger —
   removed and retained `file:line` spans, the covering-test oracle, the suite,
