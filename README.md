@@ -64,7 +64,8 @@ verifies the file digest, recomputes the keys, and reports `admitted` or
 `restored`. `receipt --assess FILE --prose --goal CLAIM` is the prose half:
 the goal and each paragraph claim project to `Spec` keys; a mismatch is a
 two-citation finding, and `--heal` prints the goal's sentence and re-projects
-it.
+it. The contract is measured on ten adversarial cases — code heals, prose
+heals, contradictions, and refusals; the table is in `tasks.md`.
 
 ## Two hemispheres, one agent
 

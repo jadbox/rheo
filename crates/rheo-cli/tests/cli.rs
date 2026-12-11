@@ -1897,6 +1897,146 @@ fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
     dir
 }
 
+fn case_crate(name: &str, package: &str, source: &str) -> std::path::PathBuf {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("case src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n"
+        ),
+    )
+    .expect("case manifest");
+    fs::write(dir.join("src/lib.rs"), source).expect("case lib");
+    dir
+}
+
+#[test]
+fn heal_writes_the_remaining_code_cases() {
+    let cases = [
+        (
+            "quant",
+            "case-quant",
+            "/// Returns whether any `x` in `xs` satisfies `*x > 0`.\npub fn has_positive(xs: &[i64]) -> bool {\n    xs.iter().all(|x| *x > 0)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn any_not_all() {\n        assert!(has_positive(&[1, -1]));\n    }\n}\n",
+            "has_positive",
+            "returns whether any `x` in `xs` satisfies `*x > 0`.",
+            ".any(",
+            ".all(",
+        ),
+        (
+            "first",
+            "case-first",
+            "/// Returns the first `x` in `xs` by reference when `*x > 0`, or nothing when there is none.\npub fn first_positive(xs: &[i64]) -> Option<&i64> {\n    xs.iter().rev().find(|&x| *x > 0)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn first_not_last() {\n        assert_eq!(first_positive(&[1, 2]), Some(&1));\n    }\n}\n",
+            "first_positive",
+            "returns the first `x` in `xs` by reference when `*x > 0`, or nothing when there is none.",
+            ".find(",
+            ".rev()",
+        ),
+        (
+            "empty",
+            "case-empty",
+            "/// Returns an empty `String`.\npub fn empty() -> String {\n    String::from(\"x\")\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn is_empty() {\n        assert!(empty().is_empty());\n    }\n}\n",
+            "empty",
+            "returns an empty `String`.",
+            "String::default()",
+            "String::from",
+        ),
+    ];
+    for (name, package, source, function, goal, expected, forbidden) in cases {
+        let dir = case_crate(name, package, source);
+        let file = dir.join("src/lib.rs");
+        let target = format!("{}:{function}", file.display());
+        let output = Command::new(binary())
+            .args(["heal", &target, "--goal", goal, "--write"])
+            .output()
+            .expect("case heal");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{name}: {stdout}");
+        assert!(stdout.contains("heal: admitted"), "{name}: {stdout}");
+        let healed = fs::read_to_string(&file).expect("healed");
+        assert!(healed.contains(expected), "{name}: {healed}");
+        assert!(!healed.contains(forbidden), "{name}: {healed}");
+        let test = Command::new("cargo")
+            .arg("test")
+            .arg("-q")
+            .current_dir(&dir)
+            .output()
+            .expect("case test");
+        assert!(
+            test.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&test.stderr)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn receipt_prose_refuses_no_claim_and_finds_a_different_subject() {
+    let dir = temp("prose-cases");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("prose cases");
+    let no_claim = dir.join("no-claim.md");
+    fs::write(&no_claim, "Hello there.\n").expect("no claim");
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            no_claim.to_str().expect("path"),
+            "--prose",
+            "--goal",
+            "the cat is black.",
+        ])
+        .output()
+        .expect("no claim");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("status: refused"), "{stdout}");
+    assert!(stdout.contains("paragraph states no claim"), "{stdout}");
+    let subject = dir.join("subject.md");
+    fs::write(&subject, "The cat is black.\n").expect("subject");
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            subject.to_str().expect("path"),
+            "--prose",
+            "--goal",
+            "the dog is white.",
+            "--heal",
+        ])
+        .output()
+        .expect("subject");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("status: finding"), "{stdout}");
+    assert!(stdout.contains("claim: The cat is black."), "{stdout}");
+    assert!(stdout.contains("heal: the dog is white."), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn receipt_goal_refuses_a_non_operation_goal() {
+    let dir = temp("goal-non-op");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("non-op");
+    let file = dir.join("area.rs");
+    fs::write(&file, "pub fn area(w: f64, h: f64) -> f64 { w * h }\n").expect("area");
+    let target = format!("{}:area", file.display());
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            &target,
+            "--goal",
+            "the area is nonnegative",
+        ])
+        .output()
+        .expect("non-op goal");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("goal: refused: the goal is not an operation"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn heal_writes_a_group_by_key_mismatch() {
     let dir = temp("heal-group-by");

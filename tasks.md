@@ -162,7 +162,7 @@ green.
    the assess is a finding; `heal --write` writes `x % 3`, the covering test
    passes, and the receipt is admitted. Test:
    `heal_writes_a_group_by_key_mismatch`.
-   **Next.** The remaining cases and the ten-case table.
+   **Next.** The six-act demo and a second real repair.
    **Falsifier:** the heal changes the goal, or the original draft is lost.
 
 3. **Ten adversarial `(goal, change)` cases.**
@@ -174,10 +174,29 @@ green.
    (`Returns 0` vs `returns None`). **Gate:** ten cases, each with a
    red-before or a named refusal, a two-citation diagnosis, and a green-after
    or a restore; the table is reproducible from the commands.
-   **Landed so far:** dedup last-vs-first (admitted, red restore), group_by
-   `% 2` vs `% 3` (admitted), doc contradiction (refused), prose cat-black vs
-   cat-white (finding + heal preview; dog sentence proved). Six more cases and
-   the table.
+   **Ten-case table [x].**
+
+   | # | case | goal vs change | result |
+   |---|---|---|---|
+   | 1 | dedup | first occurrence vs last | finding; heal admitted; an old-behavior test restores |
+   | 2 | group_by | `% 3` vs `% 2` | finding; heal writes `% 3`; test green |
+   | 3 | doc contradiction | `Returns 0` vs `returns None` | contradicted; heal refused; body kept |
+   | 4 | prose cat | cat black vs cat white | finding; heal is the goal sentence; dog sentence proved |
+   | 5 | quantifier | any vs all | finding; heal writes `.any`; test green |
+   | 6 | first | first vs last | finding; heal writes `.find`; test green |
+   | 7 | empty default | empty `String` vs `String::from("x")` | finding; heal writes `String::default()`; test green |
+   | 8 | prose no claim | "Hello there." | refused: the paragraph states no claim |
+   | 9 | prose subject | cat black vs dog white | finding; heal is "the dog is white." |
+   | 10 | non-operation | `the area is nonnegative` | refused: the goal is not an operation |
+
+   Tests: `heal_previews_and_writes_a_goal_mismatch`,
+   `heal_restores_when_the_covering_test_is_red`,
+   `heal_writes_a_group_by_key_mismatch`,
+   `receipt_goal_refuses_a_goal_that_contradicts_the_doc`,
+   `receipt_prose_goal_compares_a_claim_and_heals_it`,
+   `heal_writes_the_remaining_code_cases`,
+   `receipt_prose_refuses_no_claim_and_finds_a_different_subject`,
+   `receipt_goal_refuses_a_non_operation_goal`; `rheo-cli` 74, bin 115.
    **Falsifier:** a case is tuned after the run, or a heal changes the goal.
 
 4. **A second real product repair.**
