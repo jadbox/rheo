@@ -111,6 +111,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "last_segment_both",
+        sentence: "`file_name` returns the last path segment of `path`.",
+        source: "pub fn file_name(path: &str) -> &str {\n    path.rsplit(['/', '\\\\']).next().unwrap_or(\"\")\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback_chain",
         sentence: "`first` returns `a` when present; otherwise `b` when present; otherwise `0`.",
         source: "pub fn first(a: Option<i64>, b: Option<i64>) -> i64 {\n    a.or(b).unwrap_or(0)\n}\n",

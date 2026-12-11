@@ -3689,6 +3689,14 @@ mod tests {
     /// A `min_by_key` inside a statement run is a clause, not the whole
     /// body: the inverse must not treat the prefix as its collection.
     #[test]
+    fn a_rsplit_with_an_escaped_separator_reads() {
+        let source = "pub fn file_name(path: &str) -> &str {\n    path.rsplit(['/', '\\\\']).next().unwrap_or(\"\")\n}\n";
+        let (name, body) = function_body(source).expect("both-separator body");
+        assert_eq!(name, "file_name");
+        assert!(body.contains("rsplit"), "{body}");
+    }
+
+    #[test]
     fn a_min_by_key_inside_a_statement_run_is_not_the_whole_body() {
         let body = "if xs.is_empty() {\n        return None;\n    }\n    let c: Vec<_> = xs.iter().collect();\n    if let Some((x, _)) = c.iter().min_by_key(|(_, k)| *k) {\n        return Some(*x);\n    }\n    None";
         assert!(

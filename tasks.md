@@ -78,7 +78,7 @@ canonical product.
 
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
-gold is 6/6; the Undivided book gold is 4/4. The paired table is **32 equal, 0
+gold is 6/6; the Undivided book gold is 4/4. The paired table is **33 equal, 0
 mismatches: 18 accepted operations covered, 7 named gaps**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
 corpora are **41.9%**. The 7 gaps are `fold_by`, `filter_map` (sentence reader),
@@ -228,9 +228,15 @@ green.
 ### P1 — Close the measured gaps
 
 6. **The `last_segment` escaped-separator lexer.**
-   The writer emits `['/', '\\']`; `function_body` reports `unclosed block`.
-   Fix the mask, add the both-separator paired row, and keep the `/` row.
-   **Gate:** `paired_spec` and `round_trip` green; the writer's body re-reads.
+   **Landed (2026-12-11).** The both-separator source
+   `path.rsplit(['/', '\\']).next().unwrap_or("")` reads; the earlier
+   `unclosed block` was a fixture with a single backslash (`'\'`, not a valid
+   Rust char literal), not a lexer gap. The regression test
+   `a_rsplit_with_an_escaped_separator_reads` pins `function_body`; the paired
+   table keeps `last_segment` (the `/` form) and adds `last_segment_both`.
+   `paired_spec` **33 equal, 0 mismatches; 18 operations, 7 gaps**;
+   `round_trip` 2. The 7 named gaps are unchanged.
+   **Next.** The paired gaps, the composite G1, the toy projects.
 
 7. **The paired table's 7 named gaps.**
    For each gap, either implement the pair or keep the named refusal with a
