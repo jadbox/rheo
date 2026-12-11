@@ -109,13 +109,19 @@ green.
    or **refuse** with the missing link. The goal is the authority; Rheo never
    invents it. Admission needs both comparisons (goal↔change, goal↔complex),
    the laws, and a green oracle; the ledger keeps the original, the diagnosis,
-   each repair, and the admission proof. First slice (measured):
-   `tmpagent/left-right-heal` has a `dedup` whose doc says "first occurrence"
-   and whose body keeps the last; the covering test is red (`[2, 1]` vs
-   `[1, 2]`). `receipt --assess --goal` declares the goal "(not run)", and
-   `check` says `exact` because it is a round-trip of the body, not a
-   comparison with the goal. Make the comparison: one `Spec`/`Body` key for
-   goal and body; a mismatch is a two-citation finding; then the healed body.
+   each repair, and the admission proof.
+   **Landed (2026-12-11).** `receipt --assess FILE:FN --goal CLAIM` projects
+   the goal and the body, compares `Body::key`, and prints `proved`, a
+   two-citation `finding`, or a named refusal. `--heal` synthesizes the goal's
+   body and derived test, re-reads it to the goal key, and prints it read-only.
+   The `tmpagent/left-right-heal` dedup is a finding (`file:2` vs `file:3`);
+   the heal re-reads to `keeps the first occurrence...`; applying the healed
+   body turns the covering test red→green. Tests:
+   `receipt_goal_compares_the_goal_and_the_body`,
+   `receipt_goal_heals_a_mismatch_read_only`; `rheo-cli` 66, bin 115.
+   **Next.** The write/admit path: apply the healed body and its derived test
+   to the source, run the covering test and the suite, and record the receipt;
+   the `--heal` preview stays read-only.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving

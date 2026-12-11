@@ -1,6 +1,7 @@
 # 0212 — The proposal contract: LLMs propose; Rheo heals and admits
 
-Status: accepted (vision). The first slice is P0.1 in `tasks.md`; no code yet.
+Status: accepted (vision). The goal/change comparison and the read-only heal
+preview are landed; the write/admit path is open.
 
 ## Context
 
@@ -83,19 +84,19 @@ contradiction and a next step; it never silently substitutes the goal.
 
 ## First slice
 
-A code proposal with a stated goal and a body that is almost right:
+**Landed 2026-12-11.** `receipt --assess FILE:FN --goal CLAIM` projects the
+goal and the body, compares `Body::key`, and prints `proved`, a two-citation
+`finding`, or a named refusal. `--heal` synthesizes the goal's body and derived
+test, re-reads it to the goal key, and prints it read-only.
 
-```text
-goal:   returns None when x is empty
-change: if x.is_empty() { return 0; }
-```
-
-Rheo reads the goal as a `Spec`, reads the change as a `Body`, finds the
-return mismatch, heals `0` to `None`, derives the covering test
-(`empty -> None`, `non-empty -> value`), runs it red before and green after,
-and admits with two citations. A prose slice follows: a goal sentence and a
-document paragraph that states a different subject or polarity; Rheo names the
-mismatch and refuses or heals the paragraph, never the goal.
+The witness is `tmpagent/left-right-heal`: a `dedup` whose doc says "first
+occurrence" and whose body keeps the last. The covering test is red
+(`[2, 1]` vs `[1, 2]`); the assess is a finding at `file:2` vs `file:3`; the
+heal re-reads to `keeps the first occurrence...`; applying the healed body
+turns the test green. The write/admit path is the next slice. A prose slice
+follows: a goal sentence and a document paragraph that states a different
+subject or polarity; Rheo names the mismatch and refuses or heals the
+paragraph, never the goal.
 
 ## Consequences
 

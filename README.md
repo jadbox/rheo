@@ -53,7 +53,9 @@ change is admitted only when it is the same operation as the goal and the goal
 does not contradict the attested complex. A mismatch is a two-citation finding:
 Rheo completes a missing test, aligns a return or guard, narrows an overbroad
 diff, or repairs a contradiction, and keeps the original proposal in the
-ledger. The goal is the authority; Rheo never invents it.
+ledger. The goal is the authority; Rheo never invents it. `rheo receipt
+--assess FILE:FN --goal CLAIM` compares the goal and the body; `--heal` prints
+the healed body and its derived test, read-only.
 
 ## Two hemispheres, one agent
 

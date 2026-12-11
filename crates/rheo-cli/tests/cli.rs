@@ -87,14 +87,32 @@ fn suggest_subcommand_is_removed_in_favor_of_the_flag() {
 
 #[test]
 fn wrapper_honors_rheo_llm_bin() {
-    let wrapper = root().join("rheo-llm");
-    let output = Command::new(wrapper)
+    // The repository wrapper was removed in the LDE rename; the env-var
+    // contract is tested with a hermetic wrapper, not a stale root file.
+    let dir = temp("wrapper");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("wrapper dir");
+    let wrapper = dir.join("rheo-llm");
+    fs::write(
+        &wrapper,
+        "#!/usr/bin/env bash\nexec \"${RHEO_LLM_BIN:?}\" \"$@\"\n",
+    )
+    .expect("wrapper");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&wrapper).expect("metadata").permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&wrapper, permissions).expect("chmod");
+    }
+    let output = Command::new(&wrapper)
         .env("RHEO_LLM_BIN", binary())
         .arg("--version")
         .output()
         .expect("wrapper");
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "rheo 0.1.0");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1756,10 +1774,99 @@ fn receipt_assesses_a_function_read_only() {
     assert!(stdout.contains("assess:"), "{stdout}");
     assert!(stdout.contains("area"), "{stdout}");
     assert!(
-        stdout.contains("goal: declared: the area is nonnegative"),
+        stdout.contains("goal: refused: the goal is not an operation"),
         "{stdout}"
     );
     assert!(stdout.contains("refusal: none"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn receipt_goal_compares_the_goal_and_the_body() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("goal-check-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("goal root");
+    let file = dir.join("dedup.rs");
+    let target = format!("{}:dedup", file.display());
+    let run = || {
+        Command::new(binary())
+            .args([
+                "receipt",
+                "--assess",
+                &target,
+                "--goal",
+                "keeps the first occurrence of each x in xs",
+            ])
+            .output()
+            .expect("goal receipt")
+    };
+    // The body keeps the last occurrence: a structural mismatch, not a quote.
+    fs::write(
+        &file,
+        "/// Keeps the first occurrence of each `x` in `xs`.\npub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut out = Vec::new();\n    for &x in xs {\n        out.retain(|&y| y != x);\n        out.push(x);\n    }\n    out\n}\n",
+    )
+    .expect("flawed");
+    let output = run();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("goal: finding:"), "{stdout}");
+    assert!(stdout.contains("vs body"), "{stdout}");
+    assert!(stdout.contains("dedup.rs:2"), "{stdout}");
+    assert!(stdout.contains("dedup.rs:3"), "{stdout}");
+    // The BTreeSet body is the goal's operation: one key, proved.
+    fs::write(
+        &file,
+        "/// Keeps the first occurrence of each `x` in `xs`.\npub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut seen = std::collections::BTreeSet::new();\n    let mut out = Vec::new();\n    for &x in xs {\n        if seen.insert(x) {\n            out.push(x);\n        }\n    }\n    out\n}\n",
+    )
+    .expect("correct");
+    let output = run();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("goal: proved"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn receipt_goal_heals_a_mismatch_read_only() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("goal-heal-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("heal root");
+    let file = dir.join("dedup.rs");
+    fs::write(
+        &file,
+        "/// Keeps the first occurrence of each `x` in `xs`.\npub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut out = Vec::new();\n    for &x in xs {\n        out.retain(|&y| y != x);\n        out.push(x);\n    }\n    out\n}\n",
+    )
+    .expect("flawed");
+    let target = format!("{}:dedup", file.display());
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            &target,
+            "--goal",
+            "keeps the first occurrence of each x in xs",
+            "--heal",
+        ])
+        .output()
+        .expect("heal");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("goal: finding:"), "{stdout}");
+    assert!(stdout.contains("heal: ok"), "{stdout}");
+    assert!(stdout.contains("pub fn dedup"), "{stdout}");
+    assert!(stdout.contains("seen.insert(x)"), "{stdout}");
+    assert!(
+        stdout.contains("keeps the first occurrence of each x in `xs`"),
+        "{stdout}"
+    );
+    // The receipt is read-only: the source still has the flawed body.
+    let text = fs::read_to_string(&file).expect("source");
+    assert!(text.contains("retain"), "{text}");
+    assert!(!text.contains("seen.insert"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
 

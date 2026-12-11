@@ -24,6 +24,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut assess: Option<String> = None;
     let mut goal: Option<String> = None;
     let mut core = false;
+    let mut heal = false;
     let mut as_json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -43,6 +44,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 core = true;
                 index += 1;
             }
+            "--heal" => {
+                heal = true;
+                index += 1;
+            }
             "--json" => {
                 as_json = true;
                 index += 1;
@@ -58,7 +63,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         if ledger_path.is_some() {
             return Err("receipt: --assess and --ledger are separate receipts".to_string());
         }
-        return assess_receipt(&target, goal.as_deref(), core, as_json);
+        return assess_receipt(&target, goal.as_deref(), core, heal, as_json);
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
     let ledger = ledger_io::read(Path::new(&path))?;
@@ -192,12 +197,156 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The goal/change comparison: the goal projects to a `Body`, the function's
+/// explanation projects to a `Body`, and the two keys decide. A mismatch is a
+/// two-citation finding; an unreadable goal or body is a named refusal.
+struct GoalCheck {
+    status: &'static str,
+    claim: String,
+    goal_sentence: Option<String>,
+    body_sentence: Option<String>,
+    goal_key: Option<String>,
+    body_key: Option<String>,
+    goal_cite: Option<String>,
+    body_cite: Option<String>,
+    reason: Option<String>,
+}
+
+impl GoalCheck {
+    fn refused(claim: &str, reason: String) -> Self {
+        Self {
+            status: "refused",
+            claim: claim.to_string(),
+            goal_sentence: None,
+            body_sentence: None,
+            goal_key: None,
+            body_key: None,
+            goal_cite: None,
+            body_cite: None,
+            reason: Some(reason),
+        }
+    }
+
+    fn summary(&self) -> String {
+        match self.status {
+            "proved" => "proved".to_string(),
+            "finding" => format!(
+                "finding: goal `{}` vs body `{}` ({} vs {})",
+                self.goal_sentence.as_deref().unwrap_or(""),
+                self.body_sentence.as_deref().unwrap_or(""),
+                self.goal_cite.as_deref().unwrap_or(""),
+                self.body_cite.as_deref().unwrap_or(""),
+            ),
+            _ => format!("refused: {}", self.reason.as_deref().unwrap_or("unknown")),
+        }
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "status": self.status,
+            "claim": self.claim,
+            "goal_sentence": self.goal_sentence,
+            "body_sentence": self.body_sentence,
+            "goal_key": self.goal_key,
+            "body_key": self.body_key,
+            "goal_cite": self.goal_cite,
+            "body_cite": self.body_cite,
+            "reason": self.reason,
+        })
+    }
+}
+
+fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
+    let goal_spec = match rheo_reason::adapter::project_prose("goal", goal) {
+        Ok(spec) => spec,
+        Err(reason) => return GoalCheck::refused(goal, format!("the goal does not project: {reason}")),
+    };
+    let goal_body = match rheo_reason::adapter::body_from_spec(&goal_spec) {
+        Ok(body) => body,
+        Err(reason) => {
+            return GoalCheck::refused(goal, format!("the goal is not an operation: {reason}"))
+        }
+    };
+    let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
+        return GoalCheck::refused(goal, format!("no function `{name}` in {file}"));
+    };
+    let body_sentence = match rheo_rust::code_prose::explain_function(slice) {
+        Ok(sentence) => sentence,
+        Err(reason) => {
+            return GoalCheck::refused(goal, format!("the body does not explain: {reason}"))
+        }
+    };
+    let body_spec = match rheo_reason::adapter::project_prose("body", &body_sentence) {
+        Ok(spec) => spec,
+        Err(reason) => {
+            return GoalCheck::refused(goal, format!("the body does not project: {reason}"))
+        }
+    };
+    let body = match rheo_reason::adapter::body_from_spec(&body_spec) {
+        Ok(body) => body,
+        Err(reason) => {
+            return GoalCheck::refused(goal, format!("the body is not an operation: {reason}"))
+        }
+    };
+    let at = source.find(slice).unwrap_or(0);
+    let line = source[..at].matches('\n').count() + 1;
+    let open = slice.find('{').unwrap_or(0);
+    let body_line = line + slice[..open].matches('\n').count() + 1;
+    let goal_key = goal_body.key();
+    let body_key = body.key();
+    let status = if goal_key == body_key { "proved" } else { "finding" };
+    GoalCheck {
+        status,
+        claim: goal.to_string(),
+        goal_sentence: Some(goal.to_string()),
+        body_sentence: Some(body_sentence),
+        goal_key: Some(goal_key),
+        body_key: Some(body_key),
+        goal_cite: Some(format!("{file}:{line}")),
+        body_cite: Some(format!("{file}:{body_line}")),
+        reason: None,
+    }
+}
+
+/// The read-only heal preview: synthesize the goal's body from the goal, add
+/// the derived test, and re-read the healed body to the same key. The caller
+/// writes nothing; the source is a proposal, not an admission.
+fn heal_goal(goal: &str, signature: &str) -> Result<(String, String), String> {
+    let spec = rheo_reason::adapter::project_prose("goal", goal)?;
+    let generated = rheo_rust::synth_with(&spec, Some(signature))?;
+    let mut source = generated.source.clone();
+    for test in [
+        rheo_rust::derived_quantifier_test(&generated),
+        rheo_rust::derived_first_test(&generated),
+        rheo_rust::derived_group_by_test(&generated),
+        rheo_rust::derived_dedup_test(&generated),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        source.push_str(&test);
+    }
+    let sentence = rheo_rust::code_prose::explain_function(&generated.source)?;
+    let back = rheo_reason::adapter::project_prose("healed", &sentence)?;
+    let back_body = rheo_reason::adapter::body_from_spec(&back)?;
+    let goal_body = rheo_reason::adapter::body_from_spec(&spec)?;
+    if back_body.key() != goal_body.key() {
+        return Err(format!(
+            "the healed body re-reads to `{}`, not the goal `{}`",
+            back_body.key(),
+            goal_body.key()
+        ));
+    }
+    Ok((source, sentence))
+}
+
 /// Read-only assess receipt: the code reader's operation/contract line and the
-/// declared goal. It never writes and never runs the suite.
+/// goal/change comparison. It never writes and never runs the suite.
 fn assess_receipt(
     target: &str,
     goal: Option<&str>,
     core: bool,
+    heal: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
     let (file, name) = match target.rsplit_once(':') {
@@ -230,9 +379,49 @@ fn assess_receipt(
                 .map(|(_, reason)| reason.trim())
         })
         .unwrap_or("none");
-    let goal = goal
-        .map(|claim| format!("declared: {claim} (not run)"))
+    let goal_check = goal.map(|claim| match name {
+        Some(name) => {
+            let source = std::fs::read_to_string(file).unwrap_or_default();
+            goal_check(file, &source, name, claim)
+        }
+        None => GoalCheck::refused(claim, "--goal needs FILE:FN".to_string()),
+    });
+    let goal = goal_check
+        .as_ref()
+        .map(GoalCheck::summary)
         .unwrap_or_else(|| "none declared".to_string());
+    let healed = if heal {
+        match (&goal_check, name) {
+            (Some(check), Some(name)) if check.status == "finding" => {
+                let source = std::fs::read_to_string(file).unwrap_or_default();
+                match rheo_reason::adapter::function_slice(&source, name) {
+                    Some(slice) => {
+                        // `function_slice` starts at `fn`; the visibility and
+                        // any same-line prefix are in the source before it.
+                        let at = source.find(slice).unwrap_or(0);
+                        let line_start =
+                            source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+                        let prefix = &source[line_start..at];
+                        let open = slice.find('{').unwrap_or(0);
+                        let signature =
+                            format!("{prefix}{}", &slice[..open]).trim().to_string();
+                        Some(heal_goal(
+                            goal_check.as_ref().unwrap().claim.as_str(),
+                            &signature,
+                        ))
+                    }
+                    None => Some(Err(format!("no function `{name}` in {file}"))),
+                }
+            }
+            (Some(check), _) if check.status == "proved" => {
+                Some(Err("the goal is already the body".to_string()))
+            }
+            (Some(_), _) => Some(Err("the goal is not an operation".to_string())),
+            (None, _) => Some(Err("--heal needs --goal".to_string())),
+        }
+    } else {
+        None
+    };
     let source_chars = std::fs::read_to_string(file)
         .map(|text| text.chars().count())
         .unwrap_or(0);
@@ -251,6 +440,15 @@ fn assess_receipt(
                 "function": name,
                 "report": selected,
                 "goal": goal,
+                "goal_check": goal_check.as_ref().map(GoalCheck::to_json),
+                "heal": healed.as_ref().map(|result| match result {
+                    Ok((source, sentence)) => json!({
+                        "status": "ok",
+                        "source": source,
+                        "sentence": sentence,
+                    }),
+                    Err(reason) => json!({ "status": "refused", "reason": reason }),
+                }),
                 "refusal": refusal,
                 "read_only": true,
                 "core": core,
@@ -276,6 +474,15 @@ fn assess_receipt(
         }
         print!("{selected}");
         println!("goal: {goal}");
+        if let Some(result) = &healed {
+            match result {
+                Ok((source, sentence)) => {
+                    println!("heal: ok (re-read: {sentence})");
+                    print!("{source}");
+                }
+                Err(reason) => println!("heal: refused: {reason}"),
+            }
+        }
         println!("refusal: {refusal}");
         match &policy {
             Some(policy) => println!("policy: {}", policy.digest()),
