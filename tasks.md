@@ -105,14 +105,15 @@ own sentences; the discourse comparison assembles the text's contrast with a
 minimality rule; a why-question reconstructs an argument by the
 subject+predicate sequence and cites the premise and conclusion; the
 six-question gold set (definition, comparison, argument, example, refusal,
-retrieval; every quote a substring; expected cites) is 6/6. The
+retrieval; every quote a substring; expected cites) is 6/6; the book-scale
+gold over *The Undivided Universe* is 4/4 (definition, comparison, passage,
+refusal), with wrapped OCR hyphens joined as layout. The
 measured demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md):
 a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
 passage (`:337`), and a refusal.
-**Next.** The `Spec` key (the one complex) for the why identity; a book-scale
-gold set (definition + contrast + argument + caveat) with exact cites; the
-minimality rule.
+**Next.** The `Spec` key (the one complex) for the why identity; the service's
+JSON envelope for a discourse answer; the minimality rule.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim

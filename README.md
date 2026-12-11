@@ -122,7 +122,8 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
   `example`, and retrieval with exact cites, or refuses; 14 hermetic tests, 263
   `rheo-read` lib tests; a live two-citation comparison on
-  `docs/philosophy.md`.
+  `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
+  (definition, comparison, passage, refusal).
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 263; `rheo-lint` green.
 

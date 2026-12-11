@@ -210,6 +210,13 @@ fn words(text: &str) -> usize {
 /// The sentence splitter: a boundary is `.`, `?`, or `!` followed by an
 /// uppercase start (or the buffer's end). A markdown heading, table row, and
 /// fence are not prose sentences.
+/// A hyphen at a line end is a wrap, not a word boundary: `neces-\nsary` is
+/// `necessary`. The join is layout, not a paraphrase; the citation line is
+/// unchanged.
+fn join_wrapped_hyphen(text: &str) -> String {
+    text.replace("-\r\n", "").replace("-\n", "")
+}
+
 /// OCR page furniture is not prose: a page marker (`=== page 367 ===`) and a
 /// running head (`Quantum theory and the implicate order 357`) are replaced by
 /// blank lines, preserving the line count so the citation stays exact.
@@ -253,9 +260,10 @@ pub fn sentences(label: &str, text: &str) -> Vec<(String, Cite)> {
             {
                 return None;
             }
+            let raw = join_wrapped_hyphen(raw);
             let line = cleaned[..start].matches('\n').count() + 1;
             Some((
-                raw.to_string(),
+                raw,
                 Cite {
                     source: label.to_string(),
                     line,
