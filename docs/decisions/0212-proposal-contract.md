@@ -2,7 +2,8 @@
 
 Status: accepted (vision). The goal/change comparison, the read-only heal
 preview, the write/admit path, the goal↔complex check, the proposal ledger,
-and the key recomputation are landed; the prose slice is open.
+the key recomputation, and the prose slice are landed; the ten-case table is
+open.
 
 ## Context
 
@@ -109,9 +110,12 @@ the test, and the restore flag; `receipt --ledger` verifies the file digest,
 recomputes the goal/body keys from the source, and prints `admitted` or
 `restored`. A digest-valid receipt with a tampered key refuses.
 
-A prose slice follows: a goal sentence and a document paragraph that states a
-different subject or polarity; Rheo names the mismatch and refuses or heals the
-paragraph, never the goal.
+The prose slice is landed: `receipt --assess FILE --prose --goal CLAIM` splits
+the paragraph with the discourse reader, projects the goal and each sentence to
+`Spec::key`, and prints `proved`, a two-citation `finding`, or a named refusal.
+`--heal` uses the goal's own sentence and re-projects it. The witness is "The
+cat is black." vs "the cat is white."; a matching dog sentence is proved; a
+question refuses. The ten-case table is the next slice.
 
 ## Consequences
 

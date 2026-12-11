@@ -136,8 +136,16 @@ green.
    `receipt --ledger` verifies the file digest and recomputes the goal/body
    keys from the source; a stale file or a digest-valid receipt with a wrong
    key refuses. The heal tests assert both receipts and the tampered-key
-   refusal. **Next.** The prose slice: a goal sentence vs a document
-   paragraph, with the same key/refusal discipline.
+   refusal.
+   **Prose slice [x].** `receipt --assess FILE --prose --goal CLAIM` splits the
+   paragraph with the discourse reader, projects the goal and each sentence to
+   `Spec::key`, and prints `proved`, a two-citation `finding`, or a named
+   refusal. `--heal` uses the goal's own sentence and re-projects it; the
+   preview is read-only. Witness: "The cat is black." vs "the cat is white.";
+   the dog sentence is proved; a question refuses. Test:
+   `receipt_prose_goal_compares_a_claim_and_heals_it`; `rheo-cli` 70, bin 115.
+   **Next.** A second adversarial case (guard-return or `group_by`) and the
+   ten-case table.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving

@@ -61,7 +61,10 @@ suite, and restores on red. A goal that contradicts the function's own doc is
 `contradicted` with both citations, and `heal` refuses without writing. A
 write records `.rheo/heal/heal_<stamp>.json` (`heal/v1`); `receipt --ledger`
 verifies the file digest, recomputes the keys, and reports `admitted` or
-`restored`.
+`restored`. `receipt --assess FILE --prose --goal CLAIM` is the prose half:
+the goal and each paragraph claim project to `Spec` keys; a mismatch is a
+two-citation finding, and `--heal` prints the goal's sentence and re-projects
+it.
 
 ## Two hemispheres, one agent
 

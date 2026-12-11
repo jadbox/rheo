@@ -26,6 +26,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut assess: Option<String> = None;
     let mut goal: Option<String> = None;
     let mut core = false;
+    let mut prose = false;
     let mut heal = false;
     let mut as_json = false;
     let mut index = 0usize;
@@ -46,6 +47,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 core = true;
                 index += 1;
             }
+            "--prose" => {
+                prose = true;
+                index += 1;
+            }
             "--heal" => {
                 heal = true;
                 index += 1;
@@ -64,6 +69,9 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(target) = assess {
         if ledger_path.is_some() {
             return Err("receipt: --assess and --ledger are separate receipts".to_string());
+        }
+        if prose {
+            return prose_assess(&target, goal.as_deref(), heal, as_json);
         }
         return assess_receipt(&target, goal.as_deref(), core, heal, as_json);
     }
@@ -779,6 +787,124 @@ fn split_target(target: &str) -> Result<(String, String), String> {
         }
         _ => Err("heal: the target must be FILE:FN".to_string()),
     }
+}
+
+/// `receipt --assess FILE --prose --goal CLAIM`: the prose half of the
+/// proposal contract. The goal and each paragraph sentence project to a `Spec`;
+/// a matching key is proved, a different claim is a finding, and an unreadable
+/// goal or paragraph is a named refusal. `--heal` renders the goal back to
+/// prose and re-projects it; the preview is read-only.
+fn prose_assess(
+    file: &str,
+    goal: Option<&str>,
+    heal: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let goal = goal.ok_or("prose: --goal <CLAIM> is required")?;
+    let text = fs::read_to_string(file).map_err(|error| format!("prose: {file}: {error}"))?;
+    let goal_spec = match rheo_reason::adapter::project_prose("goal", goal) {
+        Ok(spec) => spec,
+        Err(reason) => {
+            return prose_refused(file, goal, &format!("the goal does not project: {reason}"), as_json)
+        }
+    };
+    let goal_key = goal_spec.key();
+    let claims: Vec<(String, rheo_read::discourse::Cite, String)> =
+        rheo_read::discourse::sentences(file, &text)
+            .into_iter()
+            .filter_map(|(sentence, cite)| {
+                rheo_reason::adapter::project_prose("paragraph", &sentence)
+                    .ok()
+                    .map(|spec| (sentence, cite, spec.key()))
+            })
+            .collect();
+    if claims.is_empty() {
+        return prose_refused(file, goal, "the paragraph states no claim", as_json);
+    }
+    let proved = claims.iter().find(|(_, _, key)| *key == goal_key);
+    let (status, claim, cite, claim_key) = match proved {
+        Some((sentence, cite, key)) => ("proved", sentence.clone(), cite.clone(), key.clone()),
+        None => {
+            let (sentence, cite, key) = &claims[0];
+            ("finding", sentence.clone(), cite.clone(), key.clone())
+        }
+    };
+    let healed = if heal && status == "finding" {
+        // The goal is the authority; the healed paragraph is the goal's own
+        // sentence, not a re-rendered canonical form. Re-project it to prove
+        // the replacement states the goal.
+        match rheo_reason::adapter::project_prose("healed", goal) {
+            Ok(spec) if spec.key() == goal_key => Some(Ok((goal.to_string(), spec.key()))),
+            Ok(spec) => Some(Err(format!(
+                "the healed sentence re-reads to `{}`, not the goal `{goal_key}`",
+                spec.key()
+            ))),
+            Err(reason) => Some(Err(format!("the healed sentence does not project: {reason}"))),
+        }
+    } else {
+        None
+    };
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "prose": file,
+                "goal": goal,
+                "status": status,
+                "goal_key": goal_key,
+                "claim": claim,
+                "claim_cite": cite.to_string(),
+                "claim_key": claim_key,
+                "heal": healed.as_ref().map(|result| match result {
+                    Ok((sentence, key)) => json!({
+                        "status": "ok",
+                        "sentence": sentence,
+                        "key": key,
+                    }),
+                    Err(reason) => json!({ "status": "refused", "reason": reason }),
+                }),
+            }))
+            .map_err(|error| format!("prose: {error}"))?
+        );
+    } else {
+        println!("prose: {file}");
+        println!("goal: {goal}");
+        println!("claim: {claim} ({cite})");
+        println!("status: {status}");
+        if let Some(result) = &healed {
+            match result {
+                Ok((sentence, _)) => println!("heal: {sentence} (re-read: {sentence})"),
+                Err(reason) => println!("heal: refused: {reason}"),
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn prose_refused(
+    file: &str,
+    goal: &str,
+    reason: &str,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "prose": file,
+                "goal": goal,
+                "status": "refused",
+                "reason": reason,
+            }))
+            .map_err(|error| format!("prose: {error}"))?
+        );
+    } else {
+        println!("prose: {file}");
+        println!("goal: {goal}");
+        println!("status: refused");
+        println!("reason: {reason}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Read-only assess receipt: the code reader's operation/contract line and the

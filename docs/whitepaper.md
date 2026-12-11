@@ -276,6 +276,12 @@ labelled `Hypothetical`, never substituted. Admission requires the two
 comparisons, the laws, and a green oracle; the ledger keeps the original
 proposal, the diagnosis, each repair, and the admission proof.
 
+**The prose projection is the same contract.** A goal sentence and each
+paragraph claim project to `Spec` keys; a mismatch is a two-citation finding,
+not a paraphrase. The healed paragraph is the goal's own sentence, re-projected
+to the goal key; a claim that contradicts the paragraph is refused, never
+silently rewritten.
+
 **The division of labor is hemispheric.** As an engineering metaphor, the LLM
 is the right brain: broad, fluent, associative, a proposer of explicate forms.
 Rheo is the left brain: exact, structural, accountable, the keeper of the

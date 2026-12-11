@@ -1003,7 +1003,7 @@ Library:
   rheo rm <name>
   rheo ledger [add <name>|reindex]
   rheo receipt --ledger <path> [--json]
-  rheo receipt --assess <FILE[:FN]> [--core] [--goal CLAIM] [--heal] [--json]
+  rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
 
 Service and recovery:

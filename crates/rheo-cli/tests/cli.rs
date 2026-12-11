@@ -1898,6 +1898,52 @@ fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
 }
 
 #[test]
+fn receipt_prose_goal_compares_a_claim_and_heals_it() {
+    let dir = temp("prose-goal");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("prose dir");
+    let file = dir.join("paragraph.md");
+    fs::write(&file, "The cat is black.\n\nThe dog is brown.\n").expect("prose");
+    let run = |goal: &str, heal: bool| {
+        let mut args = vec![
+            "receipt",
+            "--assess",
+            file.to_str().expect("path"),
+            "--prose",
+            "--goal",
+            goal,
+        ];
+        if heal {
+            args.push("--heal");
+        }
+        Command::new(binary())
+            .args(&args)
+            .output()
+            .expect("prose receipt")
+    };
+    let finding = run("the cat is white.", true);
+    let stdout = String::from_utf8_lossy(&finding.stdout);
+    assert_eq!(finding.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("status: finding"), "{stdout}");
+    assert!(stdout.contains("claim: The cat is black."), "{stdout}");
+    assert!(stdout.contains("heal: the cat is white."), "{stdout}");
+    assert!(stdout.contains("re-read: the cat is white."), "{stdout}");
+    let proved = run("the dog is brown.", false);
+    let stdout = String::from_utf8_lossy(&proved.stdout);
+    assert_eq!(proved.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("status: proved"), "{stdout}");
+    assert!(stdout.contains("claim: The dog is brown."), "{stdout}");
+    let refused = run("is the cat black?", false);
+    let stdout = String::from_utf8_lossy(&refused.stdout);
+    assert_eq!(refused.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("status: refused"), "{stdout}");
+    assert!(stdout.contains("does not project"), "{stdout}");
+    // The prose receipt is read-only.
+    assert!(fs::read_to_string(&file).unwrap().contains("The cat is black."));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn receipt_goal_refuses_a_goal_that_contradicts_the_doc() {
     let dir = temp("goal-contradict");
     let _ = fs::remove_dir_all(&dir);
