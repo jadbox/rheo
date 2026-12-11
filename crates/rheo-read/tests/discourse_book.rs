@@ -41,7 +41,7 @@ fn the_undivided_book_answers_the_discourse_gold() {
         (
             "What does the text say about the holomovement?",
             AnswerKind::Passages,
-            "arises from the holomovement",
+            "call this ground the holomovement",
         ),
         (
             "What is the Riemann hypothesis?",

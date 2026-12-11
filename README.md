@@ -92,7 +92,8 @@ rheo-discourse docs/philosophy.md \
 ```
 
 The shapes are `define`, `compare`, `why`, `example`, and retrieval. A
-comparison is the minimal contrast that names both sides; a why-question
+comparison is the minimal contrast that names both sides; a retrieval is one
+passage, preferring a definition or contrast over a bare claim; a why-question
 projects its candidate declaratives to the engine's `Spec` and matches the
 argument's conclusion by the span-free key; every quote is a span; a question
 the text does not answer is a refusal. The OpenAI service answers the same over
@@ -136,13 +137,13 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
-  `example`, and retrieval with exact cites, or refuses; 15 hermetic tests, 264
+  `example`, and retrieval with exact cites, or refuses; 16 hermetic tests, 265
   `rheo-read` lib tests; a live two-citation comparison on
   `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
   (definition, comparison, passage, refusal), including through
   `/v1/chat/completions`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 264; `rheo-lint` green.
+  6; `rheo-cli` green; `rheo-read` 265; `rheo-lint` green.
 
 **The current focus is human language + Rust; TS/Go are on hold.** The
 historical six-step run is a composite: glow (repair), cockpit (cut), etymology

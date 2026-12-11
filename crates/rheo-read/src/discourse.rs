@@ -641,6 +641,17 @@ fn strip_frame(text: &str) -> &str {
     text
 }
 
+fn relation_rank(relation: &Relation) -> u8 {
+    match relation {
+        Relation::Definition { .. } => 0,
+        Relation::Contrast { .. } => 1,
+        Relation::Argument { .. } => 2,
+        Relation::Example { .. } => 3,
+        Relation::Question { .. } => 4,
+        Relation::Claim { .. } => 5,
+    }
+}
+
 fn passage_text(relation: &Relation) -> &str {
     match relation {
         Relation::Definition { term, definiens } => {
@@ -900,7 +911,7 @@ impl DiscourseGraph {
             "The text does not state an argument for the question \"why {rest}\"; it says:"
         );
         let mut cites = Vec::new();
-        for passage in hits.iter().take(2) {
+        for passage in hits.iter().take(1) {
             text.push_str(&format!(" \"{}\"", passage.text));
             cites.push(passage.cite.clone());
         }
@@ -947,16 +958,16 @@ impl DiscourseGraph {
         if hits.is_empty() {
             return Answer::refused(format!("the text does not name {term}"));
         }
-        let mut text = format!("The text touches on {term}:");
-        let mut cites = Vec::new();
-        for passage in hits.iter().take(3) {
-            text.push_str(&format!(" \"{}\"", passage.text));
-            cites.push(passage.cite.clone());
-        }
+        // Minimality: one supporting passage, preferring a definition or a
+        // contrast over a bare claim, then the shortest.
+        let passage = hits
+            .iter()
+            .min_by_key(|passage| (relation_rank(&passage.relation), words(&passage.text)))
+            .expect("a hit");
         Answer {
             kind: AnswerKind::Passages,
-            text,
-            cites,
+            text: format!("The text touches on {term}: \"{}\"", passage.text),
+            cites: vec![passage.cite.clone()],
         }
     }
 }
@@ -1122,6 +1133,16 @@ Which order is primary?
         let graph = read("book.md", TEXT);
         let answer = graph.ask("Why is the quantum potential not a force?");
         assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
+    }
+
+    #[test]
+    fn a_retrieval_is_the_shortest_supporting_passage() {
+        let text = "The implicate order is a whole. The implicate order is the unbroken wholeness in which each part contains the whole and every region enfolds the entire universe.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("What does the text say about the implicate order?");
+        assert_eq!(answer.kind, AnswerKind::Passages, "{answer:?}");
+        assert_eq!(answer.cites.len(), 1, "{answer:?}");
+        assert!(answer.text.contains("a whole"), "{answer:?}");
     }
 
     #[test]

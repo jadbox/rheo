@@ -4098,9 +4098,10 @@ subject+predicate sequence is the fallback for a conclusion the claim reader
 cannot parse. The answer cites the premise and the conclusion.
 
 **Minimality.** A comparison whose contrast names both sides is the contrast
-alone; the definitions are the fallback when no contrast names both. The
-smallest cited assembly that closes the question is the answer, not the
-largest.
+alone; the definitions are the fallback when no contrast names both. A
+retrieval is one passage, preferring a definition or a contrast over a bare
+claim, then the shortest. The smallest cited assembly that closes the question
+is the answer, not the largest.
 
 **The service.** The OpenAI-compatible `/v1/chat/completions` route answers the
 same shapes over an attached text: the service extracts the document from the

@@ -121,14 +121,16 @@ subject boundary; each candidate is projected with `project_prose`, and the
 conclusion's span-free `Spec` key is the match; the syntactic sequence is the
 fallback. Test: `the_why_identity_uses_the_engine_spec`.
 **Minimality [x].** A comparison whose contrast names both sides is the contrast
-alone; the definitions are the fallback. Test:
-`a_comparison_uses_the_contrast_that_names_both`; the gold comparison cites one
+alone; the definitions are the fallback. A retrieval is one passage, preferring
+a definition or contrast over a bare claim, then the shortest. Tests:
+`a_comparison_uses_the_contrast_that_names_both`,
+`a_retrieval_is_the_shortest_supporting_passage`; the gold comparison cites one
 line.
 **Service book gold [x].** The same four questions over
 `/v1/chat/completions` with the 655-line section attached inline: definition,
 minimal comparison, passage, and refusal, each with `undivided.md:` citations
 (the refusal has none). Test: `the_undivided_book_answers_through_the_service`.
-**Next.** The `Spec` code pairing; the minimality for retrieval.
+**Next.** The `Spec` code pairing; the service JSON envelope for the book.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -186,7 +188,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   dead items, suite green before/after.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **15** hermetic tests, 264 `rheo-read` lib
+- **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
