@@ -545,3 +545,98 @@ fn an_all_quantifier_in_an_existing_file_splices_its_test() {
     assert!(test.status.success(), "{test_err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_first_shape_writes_its_covering_test() {
+    let dir = fixture("first-new");
+    let file = dir.join("src/first_positive.rs");
+    let prompt = format!(
+        "add a function named first_positive(xs: &[i64]) -> Option<&i64> that returns the first `x` in `xs` by reference when `*x > 0`, or nothing when there is none to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("pub fn first_positive(xs: &[i64]) -> Option<&i64>"),
+        "{text}"
+    );
+    assert!(text.contains("xs.iter().find(|&x| *x > 0)"), "{text}");
+    assert!(
+        text.contains("#[cfg(test)]\nmod first_positive_tests"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(first_positive(&[]), None);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(first_positive(&[1]), Some(&1));"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(first_positive(&[0, 1]), Some(&1));"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(first_positive(&[0]), None);"),
+        "{text}"
+    );
+    let test = Command::new("cargo")
+        .arg("test")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    let test_err = String::from_utf8_lossy(&test.stderr);
+    assert!(test.status.success(), "{test_err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_first_shape_in_an_existing_file_splices_its_test() {
+    let dir = fixture("first-existing");
+    let file = dir.join("src/lib.rs");
+    let prompt = format!(
+        "add a function named first_positive(xs: &[i64]) -> Option<&i64> that returns the first `x` in `xs` by reference when `*x > 0`, or nothing when there is none to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("pub fn first_positive(xs: &[i64]) -> Option<&i64>"),
+        "{text}"
+    );
+    assert!(
+        text.contains("#[cfg(test)]\nmod first_positive_tests"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(first_positive(&[0, 1]), Some(&1));"),
+        "{text}"
+    );
+    let test = Command::new("cargo")
+        .arg("test")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    let test_err = String::from_utf8_lossy(&test.stderr);
+    assert!(test.status.success(), "{test_err}");
+    let _ = fs::remove_dir_all(&dir);
+}

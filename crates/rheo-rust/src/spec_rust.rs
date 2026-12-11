@@ -350,7 +350,9 @@ pub(crate) fn synth_rust_body(
                 None => (item.clone(), false),
             };
             let found = if reference {
-                format!("{collection}.iter().find(|{item}| {condition})")
+                // `find` on `iter()` passes `&&T`; `|&x|` gives `x: &T`, so
+                // the source's `*x` condition is the one that compiles.
+                format!("{collection}.iter().find(|&{item}| {condition})")
             } else {
                 format!("{collection}.iter().copied().find(|&{item}| {condition})")
             };
@@ -3482,28 +3484,83 @@ pub fn derived_quantifier_test(generated: &Generated) -> Option<String> {
     let name = &generated.name;
     let empty = if any { "false" } else { "true" };
     let mut tests = format!("        assert_eq!({name}(&[]), {empty});\n");
+    if let Some((sat, fail)) = comparison_samples(pattern, condition) {
+        let unsigned = ["u8", "u16", "u32", "u64", "u128", "usize"]
+            .iter()
+            .any(|ty| generated.source.contains(&format!("&[{ty}]")));
+        if !(unsigned && (sat < 0 || fail < 0)) {
+            tests.push_str(&format!("        assert_eq!({name}(&[{sat}]), true);\n"));
+            tests.push_str(&format!("        assert_eq!({name}(&[{fail}]), false);\n"));
+        }
+    }
+    Some(format!(
+        "#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n\n    #[test]\n    fn {name}_cases() {{\n{tests}    }}\n}}\n"
+    ))
+}
+
+/// A satisfying and a failing sample for `*<pattern> <op> <int>`, or `None`
+/// for a condition the sample law does not cover.
+fn comparison_samples(pattern: &str, condition: &str) -> Option<(i64, i64)> {
     let mut tokens = condition.split_whitespace();
-    let lhs = tokens.next().unwrap_or("");
-    let op = tokens.next();
-    let rhs = tokens.next().and_then(|value| value.parse::<i64>().ok());
-    if lhs == format!("*{pattern}") && tokens.next().is_none() {
-        if let (Some(op), Some(rhs)) = (op, rhs) {
-            let (sat, fail) = match op {
-                ">" => (rhs.saturating_add(1), rhs),
-                "<" => (rhs.saturating_sub(1), rhs),
-                ">=" => (rhs, rhs.saturating_sub(1)),
-                "<=" => (rhs, rhs.saturating_add(1)),
-                "==" => (rhs, rhs.saturating_add(1)),
-                "!=" => (rhs.saturating_add(1), rhs),
-                _ => (rhs, rhs),
+    let lhs = tokens.next()?;
+    if lhs != format!("*{pattern}") {
+        return None;
+    }
+    let op = tokens.next()?;
+    let rhs = tokens.next()?.parse::<i64>().ok()?;
+    if tokens.next().is_some() {
+        return None;
+    }
+    let (sat, fail) = match op {
+        ">" => (rhs.saturating_add(1), rhs),
+        "<" => (rhs.saturating_sub(1), rhs),
+        ">=" => (rhs, rhs.saturating_sub(1)),
+        "<=" => (rhs, rhs.saturating_add(1)),
+        "==" => (rhs, rhs.saturating_add(1)),
+        "!=" => (rhs.saturating_add(1), rhs),
+        _ => return None,
+    };
+    Some((sat, fail))
+}
+
+/// A `first` chain's covering test: the empty and failing cases are `None` (or
+/// the stated default), the satisfying case is the first match; a failing
+/// first element is skipped.
+pub fn derived_first_test(generated: &Generated) -> Option<String> {
+    let body = generated.body.trim();
+    let rest = body.split_once(".find(|")?.1;
+    let (pattern, condition) = rest.split_once("| ")?;
+    let condition = condition.trim().trim_end_matches(')').trim();
+    let name = &generated.name;
+    let default = body
+        .split_once(".unwrap_or(")
+        .and_then(|(_, tail)| tail.trim_end_matches(')').trim().parse::<i64>().ok());
+    let empty = default
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "None".to_string());
+    let mut tests = format!("        assert_eq!({name}(&[]), {empty});\n");
+    if let Some((sat, fail)) = comparison_samples(pattern.trim_start_matches('&'), condition) {
+        let unsigned = ["u8", "u16", "u32", "u64", "u128", "usize"]
+            .iter()
+            .any(|ty| generated.source.contains(&format!("&[{ty}]")));
+        if !(unsigned && (sat < 0 || fail < 0)) {
+            let some = if generated.source.contains("Option<&") {
+                format!("Some(&{sat})")
+            } else if default.is_some() {
+                sat.to_string()
+            } else {
+                format!("Some({sat})")
             };
-            let unsigned = ["u8", "u16", "u32", "u64", "u128", "usize"]
-                .iter()
-                .any(|ty| generated.source.contains(&format!("&[{ty}]")));
-            if !(unsigned && (sat < 0 || fail < 0)) {
-                tests.push_str(&format!("        assert_eq!({name}(&[{sat}]), true);\n"));
-                tests.push_str(&format!("        assert_eq!({name}(&[{fail}]), false);\n"));
-            }
+            let fail_expected = default
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "None".to_string());
+            tests.push_str(&format!("        assert_eq!({name}(&[{sat}]), {some});\n"));
+            tests.push_str(&format!(
+                "        assert_eq!({name}(&[{fail}, {sat}]), {some});\n"
+            ));
+            tests.push_str(&format!(
+                "        assert_eq!({name}(&[{fail}]), {fail_expected});\n"
+            ));
         }
     }
     Some(format!(
@@ -3710,10 +3767,15 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     // The function and its generated test travel together, in an existing file
     // as in a new one. The quoted-source mutation carries layout as `\n`
     // escapes, so the inserted code keeps the lines it was written with.
-    let source = match derived_quantifier_test(&generated) {
-        Some(test) => format!("{}{}", generated.source, test),
-        None => generated.source.clone(),
-    };
+    let mut source = generated.source.clone();
+    for test in [
+        derived_quantifier_test(&generated),
+        derived_first_test(&generated),
+    ] {
+        if let Some(test) = test {
+            source.push_str(&test);
+        }
+    }
     let escaped = source
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -4148,5 +4210,26 @@ mod quantifier_test {
         assert!(test.contains("all_positive(&[]), true"), "{test}");
         assert!(test.contains("all_positive(&[1]), true"), "{test}");
         assert!(test.contains("all_positive(&[0]), false"), "{test}");
+    }
+
+    #[test]
+    fn a_first_shape_derives_its_test() {
+        let generated = Generated {
+            source: "pub fn first_positive(xs: &[i64]) -> Option<&i64> {\n    xs.iter().find(|&x| *x > 0)\n}\n"
+                .to_string(),
+            name: "first_positive".to_string(),
+            body: "xs.iter().find(|&x| *x > 0)".to_string(),
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        };
+        let test = derived_first_test(&generated).expect("test");
+        assert!(test.contains("first_positive(&[]), None"), "{test}");
+        assert!(test.contains("first_positive(&[1]), Some(&1)"), "{test}");
+        assert!(
+            test.contains("first_positive(&[0, 1]), Some(&1)"),
+            "{test}"
+        );
+        assert!(test.contains("first_positive(&[0]), None"), "{test}");
     }
 }
