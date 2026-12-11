@@ -103,9 +103,11 @@ render is the invariance witness; the reading condensation is a labelled lossy
 artifact, never called sound.
 **Landed.** The reading render keeps paragraphs, headings, and antecedents
 (60.2% on the Undivided book, sound); the cited essence returns the source's
-own sentences; the discourse comparison assembles the text's contrast with a
-minimality rule; a why-question reconstructs an argument by the
-subject+predicate sequence and cites the premise and conclusion; the
+own sentences; the comparison is the contrast that names both sides (the
+definitions are the fallback); the why identity projects the question's
+candidate declaratives to the engine's `Spec` and matches the conclusion's
+span-free `Spec` key, with the syntactic sequence as the fallback, and cites
+the premise and conclusion; the
 six-question gold set (definition, comparison, argument, example, refusal,
 retrieval; every quote a substring; expected cites) is 6/6; the book-scale
 gold over *The Undivided Universe* is 4/4 (definition, comparison, passage,
@@ -114,12 +116,16 @@ measured demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md):
 a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
 passage (`:337`), and a refusal.
-**Named gap [x].** `project_prose` parses the declarative conclusion to a
-`predicate` `Spec` (`the quantum potential is not a force`), but the why-question
-form (`is the quantum potential not a force`) refuses; the question-to-claim
-transform is the next `Spec` step. The why identity remains the syntactic
-`claim_words` until then.
-**Next.** The question-to-claim `Spec` transform; the minimality rule.
+**Spec identity [x].** `why_targets` moves the leading auxiliary after each
+subject boundary; each candidate is projected with `project_prose`, and the
+conclusion's span-free `Spec` key is the match; the syntactic sequence is the
+fallback. Test: `the_why_identity_uses_the_engine_spec`.
+**Minimality [x].** A comparison whose contrast names both sides is the contrast
+alone; the definitions are the fallback. Test:
+`a_comparison_uses_the_contrast_that_names_both`; the gold comparison cites one
+line.
+**Next.** The service book gold (the same four questions over
+`/v1/chat/completions`); the `Spec` code pairing; the minimality for retrieval.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -177,7 +183,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   dead items, suite green before/after.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **14** hermetic tests, 263 `rheo-read` lib
+- **Summarize:** the discourse graph, **15** hermetic tests, 264 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface

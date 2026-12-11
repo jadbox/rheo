@@ -8,6 +8,7 @@
 //! text does not answer is a named refusal.
 
 use regex::Regex;
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 /// A source line. The book is the authority; the line is the citation.
@@ -516,11 +517,12 @@ fn mentions(text: &str, term: &str) -> bool {
 /// the first auxiliary/copula is removed (it is leading in a why-question and
 /// the matrix verb in a conclusion). The sequence is order-sensitive, so a
 /// reversed subject and predicate is a different claim.
+const AUX: [&str; 17] = [
+    "is", "are", "was", "were", "has", "have", "had", "does", "do", "did", "can", "could",
+    "will", "would", "should", "must", "may",
+];
+
 fn claim_words(text: &str) -> Vec<String> {
-    const AUX: [&str; 17] = [
-        "is", "are", "was", "were", "has", "have", "had", "does", "do", "did", "can",
-        "could", "will", "would", "should", "must", "may",
-    ];
     let lower = normalized(strip_attribution(text));
     let mut words: Vec<String> = lower
         .split(|ch: char| !ch.is_alphanumeric() && ch != '-')
@@ -531,6 +533,40 @@ fn claim_words(text: &str) -> Vec<String> {
         words.remove(at);
     }
     words
+}
+
+/// The candidate declaratives of a why-question: the leading auxiliary moves
+/// after each possible subject boundary. `is the quantum potential not a
+/// force` yields `the quantum potential is not a force` among the candidates.
+fn why_targets(rest: &str) -> Vec<String> {
+    let lower = normalized(rest);
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let Some(aux) = words.first().copied().filter(|word| AUX.contains(word)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for at in 1..words.len() {
+        let mut candidate: Vec<&str> = words[1..at].to_vec();
+        candidate.push(aux);
+        candidate.extend_from_slice(&words[at..]);
+        out.push(candidate.join(" "));
+    }
+    out
+}
+
+/// The span-free `Spec` key: the claim and its effects, without the citation.
+fn spec_key(spec: &rheo_reason::spec::Spec) -> String {
+    let effects: Vec<String> = spec
+        .effects
+        .iter()
+        .map(|effect| {
+            format!(
+                "{}|{}|{}|{}|{}",
+                effect.kind, effect.subject, effect.relation, effect.object, effect.binders
+            )
+        })
+        .collect();
+    format!("{}::{}", spec.claim, effects.join(";"))
 }
 
 fn key_terms(text: &str) -> Vec<String> {
@@ -763,29 +799,46 @@ impl DiscourseGraph {
                 "the text has no definition or contrast for {left} and {right}"
             ));
         }
+        // Minimality: a contrast that names both sides is the whole answer;
+        // the definitions are only the fallback when no contrast names both.
+        if let Some(passage) = contrast {
+            let text = match &passage.relation {
+                Relation::Contrast {
+                    left: relation_left,
+                    right: relation_right,
+                    cue,
+                } => {
+                    if cue == "distinction between" {
+                        // The sentence states both sides and their descriptions;
+                        // the split at `and` cuts the right side.
+                        format!(
+                            "The text distinguishes {left} and {right}. It contrasts them: \"{}\"",
+                            passage.text
+                        )
+                    } else {
+                        format!(
+                            "The text distinguishes {left} and {right}. It contrasts \"{}\" with \"{}\".",
+                            strip_frame(relation_left),
+                            strip_frame(relation_right)
+                        )
+                    }
+                }
+                _ => format!(
+                    "The text distinguishes {left} and {right}. It contrasts them: \"{}\"",
+                    passage.text
+                ),
+            };
+            return Answer {
+                kind: AnswerKind::Comparison,
+                text,
+                cites: vec![passage.cite.clone()],
+            };
+        }
         let mut text = format!("The text distinguishes {left} and {right}.");
         let mut cites = Vec::new();
         for def in [left_def, right_def].into_iter().flatten() {
             text.push_str(&format!(" \"{}\"", passage_text(&def.relation)));
             cites.push(def.cite.clone());
-        }
-        if let Some(passage) = contrast {
-            if let Relation::Contrast { left, right, cue } = &passage.relation {
-                if cue == "distinction between" {
-                    // The sentence itself states both sides and their
-                    // descriptions; the split at `and` cuts the right side.
-                    text.push_str(&format!(" It contrasts them: \"{}\"", passage.text));
-                } else {
-                    text.push_str(&format!(
-                        " It contrasts \"{}\" with \"{}\".",
-                        strip_frame(left),
-                        strip_frame(right)
-                    ));
-                }
-            } else {
-                text.push_str(&format!(" It contrasts them: \"{}\"", passage.text));
-            }
-            cites.push(passage.cite.clone());
         }
         Answer {
             kind: AnswerKind::Comparison,
@@ -795,13 +848,24 @@ impl DiscourseGraph {
     }
 
     fn explain(&self, rest: &str) -> Answer {
-        let target = claim_words(rest);
-        // A shared word is not the claim. The conclusion's subject+predicate
-        // sequence must equal the question's; a reversed subject and
-        // predicate, or a different predicate, is a different claim.
+        let target_words = claim_words(rest);
+        // The engine's `Spec` is the claim object: project each candidate
+        // declarative of the question and match the conclusion's span-free
+        // `Spec` key. The syntactic sequence is the fallback for a conclusion
+        // the claim reader cannot parse.
+        let target_specs: BTreeSet<String> = why_targets(rest)
+            .into_iter()
+            .filter_map(|candidate| rheo_reason::spec::project_prose("why", &candidate).ok())
+            .map(|spec| spec_key(&spec))
+            .collect();
         let argument = self.passages.iter().find(|passage| match &passage.relation {
             Relation::Argument { conclusion, .. } => {
-                !target.is_empty() && claim_words(conclusion) == target
+                let conclusion = strip_attribution(conclusion);
+                let spec_match = rheo_reason::spec::project_prose("why", conclusion)
+                    .ok()
+                    .is_some_and(|spec| target_specs.contains(&spec_key(&spec)));
+                spec_match
+                    || (!target_words.is_empty() && claim_words(conclusion) == target_words)
             }
             _ => false,
         });
@@ -899,7 +963,7 @@ impl DiscourseGraph {
 
 #[cfg(test)]
 mod tests {
-    use super::{read, AnswerKind};
+    use super::{read, why_targets, AnswerKind};
 
     const TEXT: &str = "\
 The implicate order is defined as an unbroken wholeness in which each part contains the whole.
@@ -926,8 +990,8 @@ Which order is primary?
             (
                 "How does the implicate order differ from the explicate order?",
                 AnswerKind::Comparison,
-                &["unbroken wholeness", "projection"],
-                &[1, 3],
+                &["projection"],
+                &[3],
             ),
             (
                 "Why is the quantum potential not a force?",
@@ -996,12 +1060,12 @@ Which order is primary?
     }
 
     #[test]
-    fn a_comparison_uses_both_definitions_and_the_texts_contrast() {
+    fn a_comparison_uses_the_contrast_that_names_both() {
         let graph = read("book.md", TEXT);
         let answer = graph.ask("How does the implicate order differ from the explicate order?");
         assert_eq!(answer.kind, AnswerKind::Comparison, "{answer:?}");
         assert!(answer.text.contains("projection"), "{answer:?}");
-        assert!(answer.cites.len() >= 2, "{answer:?}");
+        assert_eq!(answer.cites.len(), 1, "minimal: the contrast alone: {answer:?}");
     }
 
     #[test]
@@ -1037,6 +1101,27 @@ Which order is primary?
         assert_eq!(answer.cites.len(), 2, "{answer:?}");
         assert_eq!(answer.cites[0].line, 2);
         assert_eq!(answer.cites[1].line, 1);
+    }
+
+    #[test]
+    fn the_why_identity_uses_the_engine_spec() {
+        let targets = why_targets("is the quantum potential not a force");
+        assert!(
+            targets.iter().any(|target| target == "the quantum potential is not a force"),
+            "{targets:?}"
+        );
+        let spec = rheo_reason::spec::project_prose(
+            "q",
+            "the quantum potential is not a force",
+        )
+        .expect("spec");
+        assert!(
+            spec.effects.iter().any(|effect| effect.kind == "predicate"),
+            "{spec:?}"
+        );
+        let graph = read("book.md", TEXT);
+        let answer = graph.ask("Why is the quantum potential not a force?");
+        assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
     }
 
     #[test]
