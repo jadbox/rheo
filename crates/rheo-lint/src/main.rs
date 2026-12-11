@@ -1348,7 +1348,7 @@ fn ts_function_span(source: &str, name: &str) -> Option<(usize, usize)> {
         escaped
     ))
     .ok()?;
-    for captures in function.captures_iter(source) {
+    if let Some(captures) = function.captures(source) {
         let whole = captures.get(0)?;
         let open = source[whole.end()..].find('{')? + whole.end();
         let close = matching_ts_brace(source, open)?;
@@ -1359,7 +1359,7 @@ fn ts_function_span(source: &str, name: &str) -> Option<(usize, usize)> {
         escaped
     ))
     .ok()?;
-    for captures in arrow.captures_iter(source) {
+    if let Some(captures) = arrow.captures(source) {
         let whole = captures.get(0)?;
         if let Some(relative) = source[whole.end()..].find('{') {
             let open = whole.end() + relative;
