@@ -168,10 +168,12 @@ per-ecosystem receipt called the claim.
 the writer reads the `Spec`, not a cue table.
 **Landed.** The `sum of <field>` route (SQL `SUM(w) AS total`) and its seeded
 witness; the composed spec synthesis (Rust); the snake/wc builders.
+**Codegen certificate [x].** The service chat previews the generated body and
+test; `and overwrite` applies it, the crate suite is the behavior oracle, and
+`check` on the generated body is exact. Test:
+`a_codegen_request_previews_and_applies_with_the_service_root`.
 **Next.** The route `Spec` pairing (the sentence and the synthesized route share
-one key); the generation certificate (the project suite + the paired key); the
-refusal for a spec outside the fragment. The service chat route now previews
-and applies the codegen with the behavior oracle.
+one key); the refusal for a spec outside the fragment.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.

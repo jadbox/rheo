@@ -1617,6 +1617,9 @@ fn a_codegen_request_previews_and_applies_with_the_service_root() {
         fs::read_to_string(&lib).unwrap() + &fs::read_to_string(&module).unwrap_or_default();
     assert!(source.contains("pub fn total"), "{source}");
     assert!(source.contains("total_tests"), "{source}");
+    // The generated body re-reads exactly: the other half of the certificate.
+    let checked = ask("check src/total.rs:total", Duration::from_secs(30));
+    assert!(checked.contains("exact"), "{checked}");
 }
 
 fn webfetch_tools() -> Value {

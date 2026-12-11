@@ -4163,7 +4163,9 @@ to the attachment's name; a violated contract is the envelope, not a missing
 answer. A codegen request (`add a function named ... to <path>`, `update
 function ...`) is the CLI's own synthesis: a preview by default, a write only
 with `overwrite`/`--yes`, and the applied envelope carries the behavior oracle
-(the crate suite). An applied body that disagrees with its covering test is
+(the crate suite); the generated body also re-reads exactly (`check`), so the
+spec-to-body pair has both halves of the certificate. An applied body that
+disagrees with its covering test is
 refused and the source is restored; the suite is the oracle, not a suggestion.
 A chat `update function ...` is the read-only proposal (the derived body and
 its test); the client applies the splice.

@@ -103,8 +103,8 @@ attached code document answers `explain`, `describe`, and `audit` with the
 attachment's name and declaration line (`inc: ... [lib.rs:1]`), and
 `check lib.rs:fn` runs the contract checker with the same cite. A codegen
 request (`add a function named total that returns the sum of xs to src/lib.rs`)
-previews the generated body and its test; `and overwrite` applies it and runs
-the crate suite. An applied body that fails its covering test is refused and
+previews the generated body and its test; `and overwrite` applies it, runs the
+crate suite, and the generated body re-reads exactly (`check`). An applied body that fails its covering test is refused and
 the source is restored; an `update function ...` chat turn is the read-only
 proposal (the derived body and test), not a write.
 
