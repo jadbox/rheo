@@ -157,6 +157,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   and the lines/chars removed; a prose document adds a row with the cut
   sentence/page, the retained first page, the zero-diff render oracle, and the
   chars removed.
+- **Verify:** the Rust LSP reference oracle returns `Live`/`Dead`/`Unknown`
+  for a function, with `audit --dead-code` printing the verdict; a missing
+  rust-analyzer is a named `Unknown`, not a dead guess.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and

@@ -77,9 +77,16 @@ proof, not silence.
 two-citation `IllogicalityReceipt`; the contract checker; the reference verdict
 (`cargo dead_code`, import census, name census); the behavior-oracle gate on
 every cut write; the surface `coherent`/`hidden`/`mount`/`missing`/`foreign`.
-**Next.** The LSP oracle (Rust) behind the same verdict; the cut certificate
-replay; the `contradicted`/`inert`/`duplicate` surface classes with two
-citations. `go list` is on hold with the Go adapter.
+**LSP reference oracle [x].** The Rust oracle asks rust-analyzer for a
+function's references and returns the shared `ReferenceVerdict`: `Live` with
+the reference cites, `Dead` with zero-reference evidence, or `Unknown` with a
+named reason when the server is absent. `audit --dead-code` prints the verdict
+receipt; the name scan is the labelled fallback, never a dead guess. Tests:
+`a_missing_lsp_is_an_unknown_reference_verdict` (always) and
+`the_lsp_reference_verdict_names_a_dead_function`
+(`RHEO_LIVE_TESTS=1`; rust-analyzer 1.100.0).
+**Next.** The cut certificate replay; the `contradicted`/`inert`/`duplicate`
+surface classes with two citations. `go list` is on hold with the Go adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies

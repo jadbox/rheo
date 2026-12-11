@@ -7,6 +7,7 @@
 //! module only routes a prompt and prints the report.
 
 use crate::route::{Target, bare_function_name, resolve_target, unquote};
+use rheo_reason::reference::ReferenceVerdict;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1496,11 +1497,12 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
                 // scan is a guard, not a competitor.
                 let mut kept = Vec::new();
                 let mut guarded = 0usize;
-                for (file, name, references) in candidates {
-                    let bare = name
+                for candidate in candidates {
+                    let bare = candidate
+                        .name
                         .rsplit(['.', ':'])
                         .next()
-                        .unwrap_or(name.as_str())
+                        .unwrap_or(candidate.name.as_str())
                         .trim();
                     let scanned: usize = sources
                         .iter()
@@ -1509,7 +1511,7 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
                     if scanned > 1 {
                         guarded += 1;
                     } else {
-                        kept.push((file, name, references));
+                        kept.push(candidate);
                     }
                 }
                 (
@@ -1521,11 +1523,24 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
             }
             Err(reason) => {
                 eprintln!("note: LSP unavailable for dead-code ({reason}); using the name scan");
+                let fallback = name_scan(&sources, &root)
+                    .into_iter()
+                    .map(|mut candidate| {
+                        candidate.verdict = ReferenceVerdict::unknown(
+                            "lsp",
+                            format!(
+                                "unavailable: {reason}; {}",
+                                candidate.verdict.render().trim_end()
+                            ),
+                        );
+                        candidate
+                    })
+                    .collect();
                 (
-                    name_scan(&sources, &root),
+                    fallback,
                     0,
                     0,
-                    format!("name scan in {}", root.display()),
+                    format!("name scan in {} (LSP unknown)", root.display()),
                 )
             }
         },
@@ -1536,11 +1551,14 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
             format!("name scan in {}", root.display()),
         ),
     };
-    for (file, name, references) in &candidates {
+    for candidate in &candidates {
         println!(
-            "{}:{name}  candidate ({references} reference(s); {mode})",
-            file.display()
+            "{}:{}  candidate ({} reference(s); {mode})",
+            candidate.file.display(),
+            candidate.name,
+            candidate.references
         );
+        print!("{}", candidate.verdict.render());
     }
     if unresolved > 0 {
         println!("{unresolved} function(s) unresolved by the LSP (not called dead)");
@@ -1578,8 +1596,129 @@ fn lsp_project(start: &Path) -> Option<(PathBuf, rheo_code::code_reader::Languag
     None
 }
 
-/// `(file, printed name, references)` for one dead-code candidate.
-type DeadCandidate = (PathBuf, String, usize);
+/// One dead-code candidate with the reference verdict that judges it.
+struct DeadCandidate {
+    file: PathBuf,
+    name: String,
+    references: usize,
+    verdict: ReferenceVerdict,
+}
+
+/// The Rust LSP's reference verdict for one function: `Live` with the
+/// reference cites, `Dead` with the zero-reference evidence, or `Unknown` with
+/// the named reason the server could not answer. The server is the oracle; its
+/// absence is never a dead guess.
+fn lsp_reference_verdict(
+    root: &Path,
+    file: &Path,
+    name: &str,
+    language: rheo_code::code_reader::Language,
+) -> ReferenceVerdict {
+    use rheo_code::code_reader::Language;
+    let profile = match language {
+        Language::Rust => plugin_lsp::RUST,
+        Language::TypeScript => plugin_lsp::TYPESCRIPT,
+        Language::Python => plugin_lsp::PYTHON,
+    };
+    lsp_reference_verdict_with(root, file, name, profile)
+}
+
+/// The same verdict with an explicit profile: the server binary is the
+/// profile's, so a missing server is a named test without an env race.
+fn lsp_reference_verdict_with(
+    root: &Path,
+    file: &Path,
+    name: &str,
+    profile: plugin_lsp::LanguageProfile,
+) -> ReferenceVerdict {
+    let mut session = match plugin_lsp::Session::open_with(root, profile) {
+        Ok(session) => session,
+        Err(reason) => {
+            return ReferenceVerdict::unknown(
+                "lsp",
+                format!("{} unavailable: {reason}", profile.index_label),
+            );
+        }
+    };
+    let symbols = match session.document_symbols(file) {
+        Ok(symbols) => symbols,
+        Err(reason) => {
+            session.shutdown();
+            return ReferenceVerdict::unknown(
+                "lsp",
+                format!(
+                    "{} document symbols unavailable: {reason}",
+                    profile.index_label
+                ),
+            );
+        }
+    };
+    let verdict = lsp_reference_verdict_for(&mut session, root, file, name, &symbols, profile);
+    session.shutdown();
+    verdict
+}
+
+/// The per-symbol reference query, shared by the single-target oracle and the
+/// dead-code audit so both use one session shape.
+fn lsp_reference_verdict_for(
+    session: &mut plugin_lsp::Session,
+    root: &Path,
+    file: &Path,
+    name: &str,
+    symbols: &[plugin_lsp::Symbol],
+    profile: plugin_lsp::LanguageProfile,
+) -> ReferenceVerdict {
+    let (container, bare) = name
+        .rsplit_once(['.', ':'])
+        .map_or((None, name), |(head, tail)| (Some(head), tail));
+    let Some(symbol) = symbols.iter().find(|symbol| {
+        symbol.name == bare
+            && container
+                .map(|head| symbol.container.as_deref() == Some(head))
+                .unwrap_or(true)
+    }) else {
+        return ReferenceVerdict::unknown(
+            "lsp",
+            format!(
+                "{} has no symbol `{name}` in {}",
+                profile.index_label,
+                file.display()
+            ),
+        );
+    };
+    let position = plugin_lsp::Position {
+        line: symbol.line,
+        character: symbol.character,
+    };
+    let definition = format!("{}:{}", file.display(), symbol.line + 1);
+    match session.references(file, position) {
+        Ok(references) if references.is_empty() => ReferenceVerdict::dead(
+            "lsp",
+            definition,
+            vec![format!(
+                "0 references from {} (workspace {})",
+                profile.index_label,
+                root.display()
+            )],
+        ),
+        Ok(references) => ReferenceVerdict::live(
+            "lsp",
+            references
+                .iter()
+                .map(|(path, line, character)| {
+                    format!("{}:{}:{}", path.display(), line + 1, character + 1)
+                })
+                .collect(),
+        ),
+        Err(reason) => ReferenceVerdict::unknown(
+            "lsp",
+            format!(
+                "{} reference query failed for `{name}`: {reason}",
+                profile.index_label
+            ),
+        ),
+    }
+}
 
 /// Workspace references through the language server. A symbol the server
 /// cannot answer is `unresolved`, never a candidate: silence is not evidence.
@@ -1606,45 +1745,28 @@ fn lsp_dead_code(
             }
         };
         for name in rheo_code::code_reader::function_names(language, source) {
-            let (container, bare) = name
-                .rsplit_once(['.', ':'])
-                .map_or((None, name.as_str()), |(head, tail)| (Some(head), tail));
+            let bare = name
+                .rsplit(['.', ':'])
+                .next()
+                .unwrap_or(name.as_str())
+                .trim();
             // An entry point is called from outside the file (the test
             // harness, `main`, a consumer): never a dead candidate. The check
             // uses the bare name so a nested `#[test]` is seen.
             if rheo_code::code_reader::entry_point(language, source, bare) {
                 continue;
             }
-            let symbol = symbols.iter().find(|symbol| {
-                symbol.name == bare
-                    && container
-                        .map(|head| symbol.container.as_deref() == Some(head))
-                        .unwrap_or(true)
-            });
-            let Some(symbol) = symbol else {
-                unresolved += 1;
-                continue;
-            };
-            let position = plugin_lsp::Position {
-                line: symbol.line,
-                character: symbol.character,
-            };
-            match session.rename(file, position, "__rheo_dead_probe__") {
-                Ok(edits) => {
-                    let mut references = 0usize;
-                    for file_edit in &edits {
-                        for edit in &file_edit.edits {
-                            if file_edit.path == *file && edit.range.start.line == symbol.line {
-                                continue;
-                            }
-                            references += 1;
-                        }
-                    }
-                    if references == 0 {
-                        candidates.push((file.clone(), name, references));
-                    }
-                }
-                Err(_) => unresolved += 1,
+            let verdict =
+                lsp_reference_verdict_for(&mut session, root, file, &name, &symbols, profile);
+            match verdict {
+                ReferenceVerdict::Dead { .. } => candidates.push(DeadCandidate {
+                    file: file.clone(),
+                    name,
+                    references: 0,
+                    verdict,
+                }),
+                ReferenceVerdict::Live { .. } => {}
+                ReferenceVerdict::Unknown { .. } => unresolved += 1,
             }
         }
     }
@@ -1681,7 +1803,19 @@ fn name_scan(
                 .map(|(_, _, text)| word_count(text, bare))
                 .sum();
             if references <= 1 {
-                candidates.push((file.clone(), name, references));
+                let verdict = ReferenceVerdict::dead(
+                    "name scan",
+                    format!("{}:{name}", file.display()),
+                    vec![format!(
+                        "{references} name reference(s); a name scan is a candidate, not an LSP proof"
+                    )],
+                );
+                candidates.push(DeadCandidate {
+                    file: file.clone(),
+                    name,
+                    references,
+                    verdict,
+                });
             }
         }
     }
@@ -3514,9 +3648,41 @@ fn flat(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContractLine, contract_line};
+    use super::{ContractLine, ReferenceVerdict, contract_line, lsp_reference_verdict_with};
     use rheo_code::code_reader::Language;
     use std::path::Path;
+
+    #[test]
+    fn a_missing_lsp_is_an_unknown_reference_verdict() {
+        let dir = std::env::temp_dir().join(format!("rheo-missing-lsp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("lib.rs");
+        std::fs::write(&file, "fn f() {}\n").expect("file");
+        let profile = plugin_lsp::LanguageProfile {
+            name: "missing",
+            server: "rheo-missing-lsp",
+            server_args: &[],
+            server_env: "RHEO_MISSING_LSP",
+            language_id: "rust",
+            extension: ".rs",
+            index_label: "missing",
+            symbol_prefix: "#",
+            ready_token: None,
+            probe_open: "fn probe() {",
+            probe_indent: "    ",
+            probe_close: "}",
+        };
+        match lsp_reference_verdict_with(&dir, &file, "f", profile) {
+            ReferenceVerdict::Unknown { oracle, reason } => {
+                assert_eq!(oracle, "lsp");
+                assert!(reason.contains("unavailable"), "{reason}");
+                assert!(reason.contains("missing"), "{reason}");
+            }
+            other => panic!("expected Unknown, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_directory_contract_line_reads_both_adapters() {

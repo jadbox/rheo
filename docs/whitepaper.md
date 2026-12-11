@@ -109,8 +109,12 @@ not admitted; a sentence outside the fragment is `Unknown`, not a fact.
 
 **Verify.** A certificate is checked, not trusted; a finding is a two-citation
 receipt (doc/body, guide/manifest, or a contradiction pair); a satisfied pair is
-a proof, not silence; the reference and behavior oracles are the cut gate. A
-refusal is not a finding; a finding that cites one side is refused.
+a proof, not silence; the reference and behavior oracles are the cut gate. The
+Rust reference oracle asks rust-analyzer for the symbol's references and
+returns `Live` with the cites, `Dead` with zero-reference evidence, or `Unknown`
+with a named reason when the server is absent; a missing server never becomes a
+dead guess, and the name scan is the labelled fallback. A refusal is not a
+finding; a finding that cites one side is refused.
 
 **Compact.** The exact compaction law (above) partitions every unit into
 load-bearing, duplicate/subsumed, dead/scaffolding, or illogical/unwitnessed. A
