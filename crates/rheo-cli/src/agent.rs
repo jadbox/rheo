@@ -2293,14 +2293,18 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
                 generated.name
             ));
         }
-        verify_rust_in_crate(&generated.source, path.as_deref())?;
+        let source = match rheo_rust::derived_quantifier_test(&generated) {
+            Some(test) => format!("{}{}", generated.source, test),
+            None => generated.source.clone(),
+        };
+        verify_rust_in_crate(&source, path.as_deref())?;
         if let Some(code) = construct_preview_gate(
             request,
             &root,
             target.as_deref(),
             &generated.name,
             "rs",
-            &generated.source,
+            &source,
             &explanation,
         ) {
             return Ok(Some(code));
@@ -2309,7 +2313,7 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             &root,
             "rs",
             &generated.name,
-            &generated.source,
+            &source,
             &explanation,
             target.as_deref(),
             request.json,

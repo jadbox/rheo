@@ -3465,6 +3465,52 @@ fn integer_digit_count(clause: &str, signature: &str) -> Option<String> {
     Some(format!("returns `{expression}`."))
 }
 
+/// A quantifier's covering test, derived from its body and its simple
+/// comparison: `any` is false on an empty slice, `all` is true; a satisfying
+/// and a failing non-empty sample come from the condition when it is a
+/// `*x <op> <int>` comparison. A complex condition gets the empty case only.
+pub fn derived_quantifier_test(generated: &Generated) -> Option<String> {
+    let body = generated.body.trim();
+    let rest = body.split_once(".iter().")?.1;
+    let (verb, rest) = rest.split_once("(|")?;
+    if verb != "any" && verb != "all" {
+        return None;
+    }
+    let any = verb == "any";
+    let (pattern, condition) = rest.split_once("| ")?;
+    let condition = condition.trim().trim_end_matches(')').trim();
+    let name = &generated.name;
+    let empty = if any { "false" } else { "true" };
+    let mut tests = format!("        assert_eq!({name}(&[]), {empty});\n");
+    let mut tokens = condition.split_whitespace();
+    let lhs = tokens.next().unwrap_or("");
+    let op = tokens.next();
+    let rhs = tokens.next().and_then(|value| value.parse::<i64>().ok());
+    if lhs == format!("*{pattern}") && tokens.next().is_none() {
+        if let (Some(op), Some(rhs)) = (op, rhs) {
+            let (sat, fail) = match op {
+                ">" => (rhs.saturating_add(1), rhs),
+                "<" => (rhs.saturating_sub(1), rhs),
+                ">=" => (rhs, rhs.saturating_sub(1)),
+                "<=" => (rhs, rhs.saturating_add(1)),
+                "==" => (rhs, rhs.saturating_add(1)),
+                "!=" => (rhs.saturating_add(1), rhs),
+                _ => (rhs, rhs),
+            };
+            let unsigned = ["u8", "u16", "u32", "u64", "u128", "usize"]
+                .iter()
+                .any(|ty| generated.source.contains(&format!("&[{ty}]")));
+            if !(unsigned && (sat < 0 || fail < 0)) {
+                tests.push_str(&format!("        assert_eq!({name}(&[{sat}]), true);\n"));
+                tests.push_str(&format!("        assert_eq!({name}(&[{fail}]), false);\n"));
+            }
+        }
+    }
+    Some(format!(
+        "#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n\n    #[test]\n    fn {name}_cases() {{\n{tests}    }}\n}}\n"
+    ))
+}
+
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
@@ -4060,5 +4106,27 @@ mod argmin_tests {
             Err(error) => panic!("read: {error}\nsource: {}", generated.source),
         };
         assert_eq!(body.key(), read.key(), "source: {}", generated.source);
+    }
+}
+
+#[cfg(test)]
+mod quantifier_test {
+    use super::*;
+
+    #[test]
+    fn a_quantifier_derives_its_test() {
+        let generated = Generated {
+            source: "pub fn has_positive(xs: &[i64]) -> bool {\n    xs.iter().any(|x| *x > 0)\n}\n"
+                .to_string(),
+            name: "has_positive".to_string(),
+            body: "xs.iter().any(|x| *x > 0)".to_string(),
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        };
+        let test = derived_quantifier_test(&generated).expect("test");
+        assert!(test.contains("has_positive(&[]), false"), "{test}");
+        assert!(test.contains("has_positive(&[1]), true"), "{test}");
+        assert!(test.contains("has_positive(&[0]), false"), "{test}");
     }
 }
