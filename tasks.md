@@ -217,7 +217,8 @@ body/spec key; a refusal where the spec is outside the fragment.
 - **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`; an attached code document's
-  `explain`/`audit` and its contract `check` with `name:line` cites.
+  `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
+  add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 49 lib + 55
   integration; `rheo-lint` green.

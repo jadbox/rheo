@@ -146,6 +146,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   dead items, suite green before and after.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
+- **Service:** the discourse book gold through `/v1/chat/completions` (text and
+  the `{status, kind, answer, cites}` JSON envelope); an attached code
+  document's `explain`/`audit` and its contract `check` with `name:line` cites;
+  a codegen add preview/apply with the crate suite, and the suite-gated update
+  (a failing test restores the source).
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
   `example`, and retrieval with exact cites, or refuses; 16 hermetic tests, 265
   `rheo-read` lib tests; a live two-citation comparison on
