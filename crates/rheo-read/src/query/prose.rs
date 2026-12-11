@@ -85,7 +85,10 @@ pub fn read_document_of(
             });
             continue;
         }
-        if trimmed.starts_with('|') {
+        if trimmed.starts_with('|')
+            || trimmed.contains('\t')
+            || crate::ops::has_table_layout(trimmed)
+        {
             flush(&mut document, label, &mut paragraph, owner, is_verb);
             document.skipped.push(Skip {
                 span: span(label, line),
@@ -820,4 +823,28 @@ fn sentence_ranges(text: &str) -> Vec<(usize, usize)> {
         ranges.push((start, bytes.len()));
     }
     ranges
+}
+
+#[cfg(test)]
+mod glossary_tests {
+    use super::read_document;
+
+    #[test]
+    fn a_glossary_table_row_is_a_skip_not_a_claim() {
+        let document = read_document(
+            "glossary",
+            "implicate order\tan unbroken wholeness\n",
+            &|_| true,
+        );
+        assert!(document.specs.is_empty(), "{:?}", document.specs);
+        assert!(
+            document
+                .skipped
+                .iter()
+                .any(|skip| skip.reason == "table row"
+                    && skip.sentence.contains("implicate order")),
+            "{:?}",
+            document.skipped
+        );
+    }
 }

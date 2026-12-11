@@ -204,6 +204,8 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   reads the matrix claim `implicate order is universal`; a content verb does
   the same (`... unfolds the whole` -> `implicate order | whole`); the
   appositive is not part of the subject.
+- **Glossary:** a glossary/definition table row (`term\tdefinition`, or a
+  column gap) is a structural `table row` skip, not a claim.
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
   `example`, and retrieval with exact cites, or refuses; 16 hermetic tests, 265
   `rheo-read` lib tests; a live two-citation comparison on

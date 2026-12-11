@@ -1187,6 +1187,10 @@ order | whole`). The appositive is neither part of the subject nor a second
 claim. A coordinated subject (`the cat, the dog, and the bird are`) is not this
 shape: the matrix verb after the second comma is the guard.
 
+**A glossary/definition table row is a structural skip.** A row separated by a
+tab or a column gap is data, not a clause; the reader records it as `table row`
+and admits no claim. The row is kept in the render, like any other table row.
+
 **A contradiction needs two claims.** One sentence that yields both a positive
 and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two
