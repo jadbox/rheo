@@ -357,7 +357,8 @@ requested`); the attested `find_parse_form` law inserted `_ = r.ParseForm()` at
 passed`, `live: red before; mutant killed`, `unknown: none`. Two citations: the
 frozen covering test and the body. The Go adapter is on hold; this is the
 existing attested law on a real Go product, not a new Go law.
-**Next.** The remaining open acts are O1, S1, and G1.
+**Next.** No open repair; a new fix still needs its two citations and a
+red→green covering test.
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a
@@ -419,9 +420,9 @@ guard and a first-occurrence output, plus a derived property test (the expected
 list is built by the same first-occurrence rule; the empty slice is empty). The
 inverse reader (`dedup_body`) states the sentence, so the generated body
 re-reads and certifies. Tests: `a_dedup_shape_writes_its_covering_test`,
-`a_dedup_shape_in_an_existing_file_splices_its_test`; `paired_spec` 24;
+`a_dedup_shape_in_an_existing_file_splices_its_test`; `paired_spec` 32;
 `rheo-rust` lib 158; `write_rs` 20.
-**Next.** A composite request (two shapes) or the S1 general pairing.
+**Next.** A composite request (two shapes).
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
