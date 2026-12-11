@@ -316,16 +316,31 @@ green.
 ### P2 — Deepen the engine
 
 10. **A feature-level code core.**
-   A 25–50% reduction on a product with a green suite, measured as a real delta
-   and a green covering scope; otherwise record the named refusal and the
-   target. **Gate:** the delta, the suite, and a `check` re-read.
+   **Named refusal (2026-12-11).** Target: the public `jadbox/clifford` crate
+   (green: 1630 lib + 236 doctests). `report crates/clifford` shows **22
+   duplicate groups, 24 redundant, 0 cuts, 5 cross-owner groups**; the groups
+   are API seams and cross-type duplicates (`as_inner`/`as_ref` on eight
+   wrappers, `norm`/`norm_squared`, `from`/`from_*` conversions,
+   `distance`/`dot`/`compose` across dim2/dim3 types, generated
+   `e_origin`/`e_infinity`). No redundant feature exists to delete; a 25–50%
+   cut would remove a public API, not a feature. The target for a real
+   feature-level cut is a product with a redundant feature; the prior
+   generated-code cuts (sandwich −15.8% lines, wrapper delegation −20,581
+   lines) are already landed and are not this claim.
    **Falsifier:** a peephole is sold as a feature deletion.
 
 11. **Natural-prose derivation.**
-   A corpus that states its closure, measured with `UDR = 0`; if none exists,
-   freeze the natural core at 0% and stop claiming general prose reasoning.
-   **Gate:** a corpus, a checked relation, and a report.
-   **Falsifier:** an identity pair is counted as an entailment.
+   **Frozen at 0% (2026-12-11).** `rheo-read --compact --text
+   /mnt/storage/opencode/rheo-llm/undivided/implicate.txt --json --wordnet
+   training/lexicons/wordnet-3.1/dict`: **admitted 2913, entailed 0, roots
+   2913, closure derived 0, status unknown, UDR 0, unparsed frontier 3915**;
+   the lossless render is sound (claims 2792/2792, events 257/257, numbers
+   127/127). The natural-prose derived core is **0%**; the book states
+   definitions but not their closure. The authored closed corpora (41.9%
+   class/property/cue) remain the positive control. The claim stays frozen
+   until a natural corpus states its closure.
+   **Falsifier:** an identity pair is counted as an entailment, or a natural
+   text with a stated chain derives 0.
 
 12. **The remote rename** (owner: user).
    GitHub `jadbox/rheo-llm` → `rheo-lde`, then
