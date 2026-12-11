@@ -200,6 +200,10 @@ code), its oracle, and a unified diff when edits are present. Unproven
 generations and cross-boundary hoists are refused by name rather than guessed.
 A cut write needs a behavior oracle (`--suite=<cmd>`); a preview is free.
 
+An attached document is a session source: a later discourse question reuses it
+when the graph answers from it, a named turn always can, and a stale upload is
+not pulled into an unrelated question.
+
 The service is an OpenAI-compatible endpoint plus MCP over loopback:
 
 ```bash

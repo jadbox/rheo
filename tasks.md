@@ -47,7 +47,9 @@ arguments and contrasts** (a conclusion cue pairs with the previous sentence in
 the paragraph); `we call` naming; the minimality rule for a contrast (the
 shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
-resource report is the fallback). Fourteen discourse tests; the demo is
+resource report is the fallback); **the session source law** (a single saved
+document is inherited for a discourse follow-up only when the graph answers
+from it; a stale upload is not). Fourteen discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The syntactic subject/predicate why identity (the content-term
 identity is landed); the claim reader's definitional cues (apposition, the

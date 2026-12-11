@@ -1226,6 +1226,34 @@ fn a_plain_question_does_not_inherit_a_stale_attachment() {
     );
 }
 
+/// A discourse follow-up uses the session's single source without repeating
+/// its filename; a stale upload is not pulled in.
+#[test]
+fn a_discourse_followup_uses_the_session_source() {
+    let service = Service::start_carrying(
+        "session-source",
+        &[(
+            "philosophy.md",
+            "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.\n",
+        )],
+    );
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":"How does the implicate order differ from the explicate order?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("distinction between"), "{content}");
+    assert!(content.contains("philosophy.md:"), "{content}");
+}
+
 /// The cache still serves its purpose when the turn names the document.
 #[test]
 fn a_named_document_inherits_the_last_attachment() {

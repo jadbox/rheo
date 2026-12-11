@@ -1296,7 +1296,17 @@ impl Server {
                 } else {
                     load_session_documents(&self.host, &session)
                 };
-                if !saved.is_empty() && names_a_document(&prompt, &saved) {
+                if !saved.is_empty()
+                    && (names_a_document(&prompt, &saved)
+                        || (saved.len() == 1
+                            && rheo_read::discourse::is_shaped(&prompt)
+                            && self.discourse_answer(&prompt, &saved).is_some_and(
+                                |answer| answer.kind != rheo_read::discourse::AnswerKind::Refusal,
+                            )))
+                {
+                    // A single session source is inherited for a discourse
+                    // follow-up only when the graph actually answers from it;
+                    // a stale upload is never pulled into an unrelated turn.
                     documents = saved;
                 }
             }
