@@ -98,7 +98,9 @@ passage, preferring a definition or contrast over a bare claim; a why-question
 projects its candidate declaratives to the engine's `Spec` and matches the
 argument's conclusion by the span-free key; every quote is a span; a question
 the text does not answer is a refusal. The OpenAI service answers the same over
-an attached text, with an auto session namespace and a JSON envelope.
+an attached text, with an auto session namespace and a JSON envelope. An
+attached code document answers `explain`, `describe`, and `audit` with the
+attachment's name and declaration line (`inc: ... [lib.rs:1]`).
 
 ## The one complex
 

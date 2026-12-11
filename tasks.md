@@ -49,15 +49,17 @@ shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
 resource report is the fallback); **the JSON envelope** for a discourse answer
 (`response_format: json_object` -> `{status, kind, answer, cites}`); **the
-session source law** (a single saved
-document is inherited for a discourse follow-up only when the graph answers
-from it; a stale upload is not; an absent session id is a stable fingerprint of
-the first user message, and two auto sessions do not share documents). Fourteen
+session source law** (a single saved document is inherited for a discourse
+follow-up only when the graph answers from it, and a single saved **code**
+document when the prompt names one of its functions; a stale upload is not; an
+absent session id is a stable fingerprint of the first user message, and two
+auto sessions do not share documents); **the attached code reader**
+(`explain`/`describe`/`audit` over an uploaded code document, cited by the
+attachment's name and declaration line, not the scratch path). Sixteen
 discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
-**Next.** The syntactic subject/predicate why identity (the content-term
-identity is landed); the claim reader's definitional cues (apposition, the
-glossary); the Rust verb surface.
+**Next.** The claim reader's definitional cues (apposition, the glossary); the
+Rust verb surface.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
 + Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
@@ -133,7 +135,7 @@ minimal comparison, passage, and refusal, each with `undivided.md:` citations
 `{status: supported, kind: comparison, answer, cites}`. Tests:
 `the_undivided_book_answers_through_the_service`,
 `the_book_gold_has_a_json_envelope`.
-**Next.** The `Spec` code pairing; the six acts' docs support.
+**Next.** The `Spec` code pairing.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -193,7 +195,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   `--rebuild` 1 missing → 0.
 - **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
-  Undivided section and `docs/philosophy.md`.
+  Undivided section and `docs/philosophy.md`; an attached code document's
+  `explain`/`audit` with `name:line` cites.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 255; `rheo-lint` green.
 - **The six-step:** the historical run is a composite (glow repair, cockpit

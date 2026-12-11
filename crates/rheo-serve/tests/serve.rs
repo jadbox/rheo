@@ -1428,6 +1428,76 @@ fn an_uploaded_code_document_is_a_read_only_diff() {
     assert!(content.contains("-    let y = x + 1;"), "{content}");
 }
 
+#[test]
+fn an_attached_code_document_is_explained_and_audited() {
+    let source = "pub fn inc(x: i32) -> i32 {\n    let y = x + 1;\n    y\n}\n\npub fn total(xs: &[i32]) -> i32 {\n    let mut sum = 0;\n    for x in xs {\n        sum += x;\n    }\n    sum\n}\n";
+    let service = Service::start_carrying("code-explain", &[("lib.rs", source)]);
+    wait_for_health(&service);
+    let ask = |content: &str| -> String {
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo",
+                "user": "default",
+                "messages": [{"role": "user", "content": content}]
+            })),
+        );
+        assert_eq!(status, 200, "{answer}");
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content")
+            .to_string()
+    };
+    // A bare function name is inherited from the single saved code document
+    // and cited by the attachment's own name and declaration line.
+    let explain = ask("explain inc");
+    assert!(explain.contains("inc:"), "{explain}");
+    assert!(explain.contains("[lib.rs:1]"), "{explain}");
+    let described = ask("describe inc in lib.rs");
+    assert_eq!(described, explain);
+    // The code-reader verb owns the attached code document before the
+    // compaction verb: an audit is a read, not a diff.
+    let audit = ask("audit lib.rs");
+    assert!(
+        audit.contains("lib.rs: 2 functions, 2 explained, 0 refused"),
+        "{audit}"
+    );
+    assert!(audit.contains("inc [lib.rs:1]"), "{audit}");
+    assert!(audit.contains("total [lib.rs:6]"), "{audit}");
+    // The compaction route keeps its citation on the attachment, never on the
+    // scratch upload path.
+    let diff = ask("simplify lib.rs");
+    assert!(diff.contains("--- a/lib.rs"), "{diff}");
+    assert!(!diff.contains("reader/src"), "{diff}");
+    // The JSON envelope is the same contract as the discourse answer.
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "default",
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": "explain lib.rs"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("json envelope");
+    assert_eq!(value["status"], "supported", "{value}");
+    assert_eq!(value["kind"], "code", "{value}");
+    assert!(
+        value["cites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cite| cite == "lib.rs:1"),
+        "{value}"
+    );
+}
+
 fn webfetch_tools() -> Value {
     json!([{
         "type": "function",

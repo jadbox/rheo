@@ -1342,9 +1342,12 @@ impl Server {
                     && (names_a_document(&prompt, &saved)
                         || (saved.len() == 1
                             && rheo_read::discourse::is_shaped(&prompt)
-                            && self.discourse_answer(&prompt, &saved).is_some_and(
-                                |answer| answer.kind != rheo_read::discourse::AnswerKind::Refusal,
-                            )))
+                            && self
+                                .discourse_answer(&prompt, &saved)
+                                .is_some_and(|answer| {
+                                    answer.kind != rheo_read::discourse::AnswerKind::Refusal
+                                }))
+                        || (saved.len() == 1 && code_function_named(&prompt, &saved[0])))
                 {
                     // A single session source is inherited for a discourse
                     // follow-up only when the graph actually answers from it;
@@ -1912,6 +1915,14 @@ impl Server {
             return Ok(Intent::Final(
                 rheo_host::improve::improve(&sentence).to_string(),
             ));
+        }
+        // The code-reader verbs own an attached code document before the
+        // compaction verbs: an audit is a read, not a rewrite.
+        if !documents.is_empty()
+            && self.reader.is_none()
+            && let Some(answer) = self.attached_code_answer(&user, documents, json)
+        {
+            return answer;
         }
         profile_mark("simplify", &intent_t0);
         if let Some(outcome) = self.simplify_for_chat(&user, system_program.as_deref(), documents) {
@@ -5355,20 +5366,91 @@ fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
     if words.iter().any(|word| NOUNS.contains(word)) {
         return true;
     }
-    documents.iter().any(|document| {
-        let name = document.name.to_ascii_lowercase();
-        let stem = name.split('.').next().unwrap_or(&name);
-        stem.chars().count() >= 3 && words.contains(&stem)
+    documents
+        .iter()
+        .any(|document| document_names(&lower, document))
+}
+
+/// The code-reader verbs the service answers over an attached code document.
+/// `simplify` belongs to the compaction route, so it is not here.
+const CODE_VERBS: [&str; 5] = ["code review ", "explain ", "describe ", "audit ", "review "];
+
+/// The rest of a code-reader question (`explain <rest>`), or `None` when the
+/// prompt is not one of the closed code verbs.
+fn code_question(prompt: &str) -> Option<&str> {
+    let text = prompt.trim();
+    let lower = text.to_ascii_lowercase();
+    CODE_VERBS.iter().find_map(|verb| {
+        lower
+            .strip_prefix(verb)
+            .map(|_| text[verb.len()..].trim().trim_matches('"').trim())
     })
+}
+
+fn is_code_document(document: &Document) -> bool {
+    rheo_code::code_reader::adapter_for(Path::new(&document.name)).is_some()
+}
+
+/// Whether a prompt names this document by its stem (or full name). The stem
+/// must be at least three characters, so `a.rs` cannot match the article `a`.
+fn document_names(target: &str, document: &Document) -> bool {
+    let lower = target.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let name = document.name.to_ascii_lowercase();
+    let stem = name.split('.').next().unwrap_or(&name);
+    words.contains(&name.as_str()) || (stem.chars().count() >= 3 && words.contains(&stem))
+}
+
+fn code_document<'a>(target: &str, documents: &[&'a Document]) -> Option<&'a Document> {
+    documents
+        .iter()
+        .copied()
+        .find(|document| document_names(target, document))
+}
+
+/// A code-reader prompt names a function of the single saved code document:
+/// the session-inheritance trigger for a follow-up that drops the file part.
+fn code_function_named(prompt: &str, document: &Document) -> bool {
+    if !is_code_document(document) {
+        return false;
+    }
+    let Some(rest) = code_question(prompt) else {
+        return false;
+    };
+    let (name, target) = match rest.rsplit_once(" in ") {
+        Some((name, target)) if !name.trim().is_empty() => (name.trim(), Some(target.trim())),
+        _ => (rest, None),
+    };
+    if let Some(target) = target
+        && !document_names(target, document)
+    {
+        return false;
+    }
+    if name.is_empty() {
+        return true;
+    }
+    let language = rheo_code::code_reader::language_of(Path::new(&document.name));
+    rheo_code::code_reader::function_names(language, &document.text)
+        .iter()
+        .any(|function| function == name)
 }
 
 /// A full-body unified diff for the service: the old body as `-`, the new as
 /// `+`. The proposal is read-only; a write is named by `code_simplify`.
 fn unified_diff(path: &Path, before: &str, after: &str) -> String {
+    let name = path.display().to_string();
+    unified_diff_named(&name, before, after)
+}
+
+/// The diff under the name the caller cites: a workspace path or an
+/// attachment's own name, never the scratch upload path.
+fn unified_diff_named(name: &str, before: &str, after: &str) -> String {
     let old: Vec<&str> = before.trim_matches('\n').lines().collect();
     let new: Vec<&str> = after.trim_matches('\n').lines().collect();
-    let name = path.display().to_string();
-    let name = name.strip_prefix("/").unwrap_or(&name);
+    let name = name.strip_prefix("/").unwrap_or(name);
     let mut out = format!(
         "--- a/{name}\n+++ b/{name}\n@@ -1,{} +1,{} @@\n",
         old.len(),
@@ -5634,23 +5716,25 @@ impl Server {
             return Some(simplify_rhl_file(None, Some(program.to_string()), prompt));
         }
         if let Some((path, workspace)) = code_path {
-            return Some(self.code_simplify(&path, workspace, prompt));
+            return Some(self.code_simplify(&path, workspace, prompt, None));
         }
 
         // 3. Prose file or uploaded document.
         let doc_target = if let Some(path) = prose_path {
-            Some((path, true))
+            Some((path, true, None))
         } else if !documents.is_empty() {
             match self.upload_paths(documents) {
-                Ok(mut paths) => paths.pop().map(|p| (p, false)),
+                Ok(mut paths) => paths
+                    .pop()
+                    .map(|p| (p, false, documents.last().map(|d| d.name.as_str()))),
                 Err(e) => return Some(Err(e)),
             }
         } else {
             None
         };
-        if let Some((path, is_workspace_file)) = doc_target {
+        if let Some((path, is_workspace_file, display)) = doc_target {
             if rheo_code::code_reader::adapter_for(&path).is_some() {
-                return Some(self.code_simplify(&path, is_workspace_file, prompt));
+                return Some(self.code_simplify(&path, is_workspace_file, prompt, display));
             }
             if path
                 .extension()
@@ -5688,6 +5772,132 @@ impl Server {
         None
     }
 
+    /// A code question over an attached code document: the reader's audit or
+    /// one function's explanation, with the attachment's name and declaration
+    /// line as the citation. The scratch upload is an implementation detail,
+    /// never the cite. The reader owns the law; this only routes and formats.
+    fn attached_code_answer(
+        &self,
+        user: &str,
+        documents: &[Document],
+        json: bool,
+    ) -> Option<Result<Intent, String>> {
+        let rest = code_question(user)?;
+        let code: Vec<&Document> = documents.iter().filter(|d| is_code_document(d)).collect();
+        if code.is_empty() {
+            return None;
+        }
+        let (name, target) = match rest.rsplit_once(" in ") {
+            Some((name, target)) if !name.trim().is_empty() => {
+                (Some(name.trim()), Some(target.trim()))
+            }
+            _ => (None, None),
+        };
+        let identifier = !rest.is_empty()
+            && rest
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':' | '.'));
+        let (function, document) = match target {
+            Some(target) => {
+                // A target that is not an attached code document is another
+                // route's question (a prose document, a workspace path).
+                let Some(document) = code_document(target, &code) else {
+                    return None;
+                };
+                (name, document)
+            }
+            None => {
+                if let Some(document) = code_document(rest, &code) {
+                    (None, document)
+                } else if code.len() == 1 && (rest.is_empty() || identifier) {
+                    (if rest.is_empty() { None } else { Some(rest) }, code[0])
+                } else if code.len() > 1 && identifier {
+                    return Some(Err(format!(
+                        "refused: name the code document: {}",
+                        code.iter()
+                            .map(|document| document.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                } else {
+                    return None;
+                }
+            }
+        };
+        let paths = match self.upload_paths(std::slice::from_ref(document)) {
+            Ok(paths) => paths,
+            Err(reason) => return Some(Err(reason)),
+        };
+        let Some(path) = paths.first() else {
+            return Some(Err(
+                "the attached code document could not be written".to_string()
+            ));
+        };
+        let source = match fs::read_to_string(path) {
+            Ok(source) => source,
+            Err(error) => return Some(Err(format!("{}: {error}", document.name))),
+        };
+        let language = rheo_code::code_reader::language_of(path);
+        let cited = |name: &str| {
+            rheo_code::code_reader::declaration_signature(language, &source, name)
+                .ok()
+                .map(|(_, line)| format!("{}:{line}", document.name))
+                .unwrap_or_else(|| document.name.clone())
+        };
+        let (text, cites) = match function {
+            Some(name) => match rheo_code::code_reader::explain(language, &source, name) {
+                Ok(sentence) => {
+                    let cite = cited(name);
+                    (format!("{name}: {sentence} [{cite}]"), vec![cite])
+                }
+                Err(reason) => return Some(Ok(Intent::Refuse(reason))),
+            },
+            None => {
+                let report = rheo_code::code_reader::audit(language, &source);
+                let explained = report.iter().filter(|f| f.outcome.is_ok()).count();
+                let plural = if report.len() == 1 { "" } else { "s" };
+                let mut text = format!(
+                    "{}: {} function{plural}, {explained} explained, {} refused\n",
+                    document.name,
+                    report.len(),
+                    report.len() - explained
+                );
+                let mut cites = Vec::new();
+                for function in &report {
+                    let cite = cited(&function.name);
+                    match &function.outcome {
+                        Ok(outcome) => {
+                            text.push_str(&format!("  {} [{}]: {outcome}\n", function.name, cite));
+                        }
+                        Err(reason) => {
+                            text.push_str(&format!(
+                                "  {} [{}] refused: {reason}\n",
+                                function.name, cite
+                            ));
+                        }
+                    }
+                    cites.push(cite);
+                }
+                (text, cites)
+            }
+        };
+        let text = text.trim_end().to_string();
+        if json {
+            let status = if cites.is_empty() {
+                "refused"
+            } else {
+                "supported"
+            };
+            return Some(Ok(Intent::Direct(json!({
+                "status": status,
+                "kind": "code",
+                "answer": text,
+                "cites": cites,
+            }))));
+        }
+        Some(Ok(Intent::Observed(text)))
+    }
+
     /// A code document or a named code file: the optimizer's unified diff,
     /// read-only by default. A workspace file is written only with `--write`,
     /// `--yes`, or an overwrite/save word; an uploaded code document has no
@@ -5697,6 +5907,7 @@ impl Server {
         path: &Path,
         workspace: bool,
         prompt: &str,
+        display: Option<&str>,
     ) -> Result<SimplifyOutcome, String> {
         let low = prompt.to_ascii_lowercase();
         let write = low.contains("overwrite")
@@ -5710,16 +5921,18 @@ impl Server {
         } else {
             rheo_host::update::preview_file(path)?
         };
+        let name = display
+            .map(str::to_string)
+            .unwrap_or_else(|| path.display().to_string());
         let mut text = format!(
-            "{}: {} rewrite{} proposed, {} refused\n",
-            path.display(),
+            "{name}: {} rewrite{} proposed, {} refused\n",
             report.edits.len(),
             if report.edits.len() == 1 { "" } else { "s" },
             report.refused.len()
         );
         for edit in &report.edits {
             text.push_str(&format!("  {}\n", edit.name));
-            text.push_str(&unified_diff(path, &edit.before, &edit.after));
+            text.push_str(&unified_diff_named(&name, &edit.before, &edit.after));
         }
         for (name, reason) in &report.refused {
             text.push_str(&format!("  {name:<24} refused: {reason}\n"));
