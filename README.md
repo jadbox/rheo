@@ -1,6 +1,7 @@
 # Rheo — the Language Derivation Engine (LDE)
 
-**Attested reason over prose and code. No language model in the answer path.**
+**Attested reason over prose and code. No language model in the answer path;
+a model may propose, Rheo heals and admits.**
 
 > One complex, two projections, one order, one ledger.
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -37,6 +38,7 @@ that work, `support` is the spans and premises, and `status` is `proved`,
 | **Unit** | next token | next claim / derivation |
 | **Knowledge** | a parametric training distribution | attested sources, read into one complex |
 | **Method** | statistical interpolation | lawful derivation and composition |
+| **Proposal** | a plausible diff | a goal/change pair, healed and admitted with a witness |
 | **Answer** | fluent text | text + support + status |
 | **Evidence** | none by construction | exact spans, proofs, certificates |
 | **Uncertainty** | a confident guess | `Unknown` or a named refusal |
@@ -44,6 +46,14 @@ that work, `support` is the spans and premises, and `status` is `proved`,
 | **Audit** | a token has no source | every claim traces to a span |
 | **Strength** | breadth and fluency | correctness and auditability |
 | **Failure** | confabulation | refusal |
+
+**An LLM can propose; Rheo heals and admits.** A proposal is a `(goal, change)`
+pair ([decision 0212](./docs/decisions/0212-proposal-contract.md)). Rheo reads the goal as a `Spec` and the change as a `Body`/`Spec`; the
+change is admitted only when it is the same operation as the goal and the goal
+does not contradict the attested complex. A mismatch is a two-citation finding:
+Rheo completes a missing test, aligns a return or guard, narrows an overbroad
+diff, or repairs a contradiction, and keeps the original proposal in the
+ledger. The goal is the authority; Rheo never invents it.
 
 The LDE is not better at everything. It is better where a wrong answer is
 expensive and a cited refusal is useful.

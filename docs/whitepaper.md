@@ -258,8 +258,23 @@ complex, a query is answered over that complex, and a missing premise yields
 - the CLI and the service are impure boundaries that read documents, approve
   plans, run commands in a sandbox, and observe effects.
 
-A model may propose; the gate admits; the proof decides. The engine itself is
-CPU-only and executes no process.
+A model may propose; Rheo heals the proposal against its stated goal and the
+complex; the gate admits; the proof decides. The engine itself is CPU-only and
+executes no process.
+
+**The proposal contract.** A proposal is a `(goal, change)` pair. Rheo reads
+the goal as a `Spec`, reads the change as a `Body`/`Spec`, and requires two
+comparisons: the change must be the same operation as the goal (one
+`Spec`/`Body` key, the same laws and effects), and the goal must not contradict
+an attested contract, definition, interval, or frozen path. A mismatch is a
+two-citation finding, not a pass. The goal is the authority: Rheo heals the
+change — complete a missing test or contract, align a return or guard, narrow
+an overbroad diff, repair a contradiction — and never invents the goal. An
+unreadable or ambiguous goal is a typed question, not a guess; a goal that
+contradicts the complex is refused with both spans, and a counter-proposal is
+labelled `Hypothetical`, never substituted. Admission requires the two
+comparisons, the laws, and a green oracle; the ledger keeps the original
+proposal, the diagnosis, each repair, and the admission proof.
 
 **One law, many surfaces.** The engine's object is a requirement folded over
 attested spans — a claim, an effect, a contract, a constraint — not a language.

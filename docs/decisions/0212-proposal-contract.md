@@ -1,0 +1,116 @@
+# 0212 — The proposal contract: LLMs propose; Rheo heals and admits
+
+Status: accepted (vision). The first slice is P0.1 in `tasks.md`; no code yet.
+
+## Context
+
+An LLM is a strong proposer of explicate forms: a function body, a diff, a
+paragraph. It is not a witness. A proposal arrives with two parts that are
+rarely checked against each other:
+
+- a **stated goal** — what the proposer says the change does;
+- a **change** — the code or prose it actually wrote.
+
+Validation is binary: a checker says yes or no. That is too weak. A real
+proposal is often *almost* right: the return value is wrong for the stated
+guard, the test is missing, the doc still states the old contract, the diff
+also touches an unrelated file, or the goal matches the change but contradicts
+the repository. Rejecting it throws away the useful draft; accepting it ships
+a mismatch.
+
+The engine already has the pieces: `Spec`/`Body` keys, contract proofs,
+two-citation findings, red→green covering tests, frozen paths, and a repair
+ledger. The missing contract is the one that binds a proposer's **goal** to its
+**change**.
+
+## Decision
+
+**A model may propose; Rheo heals the proposal against its own stated goal and
+the attested complex; the gate admits; the proof decides.**
+
+```text
+Proposal = (goal, change)
+Heal(Proposal) -> Admitted | Healed(Proposal') | Refused(reason, next)
+```
+
+The **goal is the authority**. Rheo heals the change, never the goal. If the
+goal is unreadable, ambiguous, or contradicts the complex, the answer is a
+named refusal with a typed question — not a silently chosen intent.
+
+Two comparisons, both required:
+
+1. **Goal ↔ change.** The goal projects to a `Spec`; the change projects to a
+   `Body`/`Spec`. The change is admitted only when it is the same operation as
+   the goal: one `Spec`/`Body` key, the same laws, the same effects. A return
+   of `0` for a goal that says `None` is a two-citation finding, not a pass.
+2. **Goal ↔ complex.** A change can match its goal and still violate an
+   attested contract, definition, interval, or frozen path. The goal is then
+   refused with the contract's span and the goal's span; the proposer must
+   revise the goal, not the repository.
+
+## The healing taxonomy
+
+A healing is a labelled edit with a witness, never an unrecorded rewrite.
+
+- **Complete** — add the missing covering test, doc span, contract, or guard
+  that the goal requires.
+- **Align** — change the return, guard, effect, or subject so the change
+  unfolds from the goal.
+- **Narrow** — remove an unrelated file, hunk, or claim that the goal does not
+  license.
+- **Repair** — fix a contradiction with the complex, using the contract proof
+  or the attested law.
+- **Clarify** — an ambiguous goal returns a typed question; the proposer must
+  state the missing term. Rheo does not choose it.
+- **Refuse** — the goal is unreadable, outside the fragment, or contradicts the
+  complex. The refusal names the missing link and one next step.
+
+Each repair carries: the diagnosis (goal span, change span), the before/after
+edit, the witness (a green covering test, a zero-diff re-read, a checked
+contract), and the original proposal. The original is never lost; the healed
+proposal is a new artifact with provenance.
+
+## The boundary
+
+Healing is not intent invention. A proposal outside the fragment is refused,
+not "healed" by a guess. A goal that is a question, a hedge, or a contradiction
+is a typed question, not a rewrite. A green test that does not name the change
+is not a witness. A heal that edits a frozen path refuses by digest.
+
+A goal that contradicts the complex is refused with both spans. Rheo may offer
+a **counter-proposal** for the goal, labelled `Hypothetical`, with the
+contradiction and a next step; it never silently substitutes the goal.
+
+## First slice
+
+A code proposal with a stated goal and a body that is almost right:
+
+```text
+goal:   returns None when x is empty
+change: if x.is_empty() { return 0; }
+```
+
+Rheo reads the goal as a `Spec`, reads the change as a `Body`, finds the
+return mismatch, heals `0` to `None`, derives the covering test
+(`empty -> None`, `non-empty -> value`), runs it red before and green after,
+and admits with two citations. A prose slice follows: a goal sentence and a
+document paragraph that states a different subject or polarity; Rheo names the
+mismatch and refuses or heals the paragraph, never the goal.
+
+## Consequences
+
+- The engine gains a `Proposal` object, a `heal` loop, and a proposal ledger;
+  the six acts are unchanged, but heal gains its inverse: a proposer's draft.
+- The LLM stays outside the answer path: it proposes explicate forms; Rheo
+  keeps the implicate goal and checks the unfoldment.
+- The benchmark scores **healed proposals**, not raw answers: how many
+  proposals are admitted, how many are healed, how many refuse, and whether
+  every admission has a witness.
+- The claim becomes: *an LLM can write the draft; Rheo makes it lawful.*
+
+## Falsifier
+
+A heal that changes the goal; an admission with a surviving goal/change
+mismatch; a proposal outside the fragment that is "healed" by a guess; a green
+test that does not name the change; or a healed proposal that loses the
+original or its citations.

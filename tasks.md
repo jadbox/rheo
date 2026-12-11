@@ -43,7 +43,10 @@ derivation matters: a claim with two citations, a refusal with the missing
 link, a repair with a red→green test, a cut with a zero-diff ledger. On
 fluency and breadth the LLM wins; on auditability, refusal, and cost Rheo can
 win. The world-facing proof is a benchmark that scores the latter, not a claim
-about the former.
+about the former. The higher claim is not "Rheo admits"; it is **"Rheo heals
+the proposal and admits"**: the LLM supplies the explicate draft, Rheo
+reconciles it with the stated goal and the complex, repairs the mismatch, and
+admits only the healed form with its witness.
 
 ## The six acts
 
@@ -92,7 +95,23 @@ green.
 
 ### P0 — The world-facing proof
 
-1. **A held-out benchmark with an LLM baseline.**
+1. **The proposal contract: propose → heal → admit.**
+   A `Proposal` is `(goal, change)` (decision
+   [`0212`](./docs/decisions/0212-proposal-contract.md)). Read the goal as a `Spec` and the change
+   as a `Body`/`Spec`; require one key and the same laws. A mismatch is a
+   two-citation finding: **complete** a missing test or contract, **align** a
+   return or guard, **narrow** an overbroad diff, **repair** a contradiction,
+   or **refuse** with the missing link. The goal is the authority; Rheo never
+   invents it. Admission needs both comparisons (goal↔change, goal↔complex),
+   the laws, and a green oracle; the ledger keeps the original, the diagnosis,
+   each repair, and the admission proof. First slice: goal `returns None when x
+   is empty` + body `return 0`; heal the return, derive the test, red→green,
+   admit. **Gate:** a real diff, a red-before digest, a green covering test,
+   and two citations per row.
+   **Falsifier:** a heal that changes the goal; an admission with a surviving
+   mismatch; a proposal outside the fragment "healed" by a guess.
+
+2. **A held-out benchmark with an LLM baseline.**
    Pin a repo with a green suite and seed defects (contract drift, dead code,
    a guard contradiction, a doc/code mismatch). Run Rheo's `report`, `audit`,
    `check`, and `simplify`; run an LLM on the same prompts. Publish precision,
@@ -102,14 +121,14 @@ green.
    **Falsifier:** Rheo's precision on the seeded set is below the LLM's, or a
    claimed finding cites one side.
 
-2. **A second real product repair.**
+3. **A second real product repair.**
    Find a real defect in a public product (not miniflux), freeze the covering
    test, record the red-before digest, apply the attested fix, and pass the
    suite. **Gate:** a `repair/v1` receipt with two citations, a red→green
    witness, and a clean-clone reproduction.
    **Falsifier:** a fix with no covering test, or a receipt that cites one side.
 
-3. **A one-command six-act demo.**
+4. **A one-command six-act demo.**
    `rheo demo <pinned-repo>` runs observe → verify → compact → summarize → heal
    → generate and prints one ledger with each act's status and citations.
    **Gate:** a test that runs the demo on a fixture and asserts six statuses,
@@ -118,37 +137,37 @@ green.
 
 ### P1 — Close the measured gaps
 
-4. **The `last_segment` escaped-separator lexer.**
+5. **The `last_segment` escaped-separator lexer.**
    The writer emits `['/', '\\']`; `function_body` reports `unclosed block`.
    Fix the mask, add the both-separator paired row, and keep the `/` row.
    **Gate:** `paired_spec` and `round_trip` green; the writer's body re-reads.
 
-5. **The paired table's 7 named gaps.**
+6. **The paired table's 7 named gaps.**
    For each gap, either implement the pair or keep the named refusal with a
    falsifier. `filter_map` is the first: make the AST lens the table's code
    projection, or teach the sentence reader the nested loop.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
-6. **A composite G1 request.**
+7. **A composite G1 request.**
    Two shapes in one function (e.g. filter + sum), two derived tests, applied
    to a crate. **Gate:** `write_rs` + a green suite + `check` exact.
    **Falsifier:** the generator invents a body, or a cue table is the authority.
 
 ### P2 — Deepen the engine
 
-7. **A feature-level code core.**
+8. **A feature-level code core.**
    A 25–50% reduction on a product with a green suite, measured as a real delta
    and a green covering scope; otherwise record the named refusal and the
    target. **Gate:** the delta, the suite, and a `check` re-read.
    **Falsifier:** a peephole is sold as a feature deletion.
 
-8. **Natural-prose derivation.**
+9. **Natural-prose derivation.**
    A corpus that states its closure, measured with `UDR = 0`; if none exists,
    freeze the natural core at 0% and stop claiming general prose reasoning.
    **Gate:** a corpus, a checked relation, and a report.
    **Falsifier:** an identity pair is counted as an entailment.
 
-9. **The remote rename** (owner: user).
+10. **The remote rename** (owner: user).
    GitHub `jadbox/rheo-llm` → `rheo-lde`, then
    `git remote set-url origin https://github.com/jadbox/rheo-lde.git`.
    **Gate:** `git remote -v` and a pushed `HEAD`.
