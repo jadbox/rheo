@@ -4153,8 +4153,9 @@ message history (or the session source), runs the discourse graph, and returns
 the cited assembly or a refusal. With no `user`/`session_id`, the service
 namespaces the chat by a stable fingerprint of the first user message (plus the
 system message); an explicit ID wins. The session file stores documents only;
-soft facts are re-derived from the full history. A JSON-mode request returns
-`{status, kind, answer, cites}`; the text mode returns the rendered answer. An
+soft facts are re-derived from the full history. A JSON-mode discourse answer
+returns `{status, kind, answer, cites}`; the text mode returns the rendered
+answer. An
 attached code document answers the code-reader verbs (`explain`, `describe`,
 `audit`) with the attachment's own name and declaration line as the citation;
 the scratch upload path is never a citation. `check <attachment>:<fn>` runs the
