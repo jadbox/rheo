@@ -307,6 +307,14 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
 /// `PriceCache.put`). The audit prints the qualified name, so a refusal that
 /// names it is the difference between a dead end and the string to type.
 /// Silent when the bare name is itself a function, or nothing ends in it.
+/// A body compiled only under `#[cfg(...)]`: its deadness is target-specific.
+pub fn cfg_gated(language: Language, source: &str, name: &str) -> bool {
+    match language {
+        Language::Rust => rheo_rust::code_prose::cfg_gated(source, name),
+        Language::TypeScript | Language::Python => false,
+    }
+}
+
 pub fn name_hint(language: Language, source: &str, wanted: &str) -> Option<String> {
     let names = function_names(language, source);
     if names.iter().any(|name| name == wanted) {

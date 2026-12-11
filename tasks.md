@@ -295,7 +295,15 @@ The crate and prose are one project; the fixture is local (gitignored).
 two-citation defects; the removed block (duplicate function + test + dead
 functions) is **25 of 51 lines (49.0%)**. `cut.json` replays verified; the
 suite is 2 green; the post-cut report/LSP are clean. See C1.
-**Next.** The platform-specific dead body decision.
+**Platform-gated dead body [x].** A private `#[cfg(...)]` function is
+`Unknown` for deadness, never a candidate: the LSP list excludes it and the
+audit prints `N cfg-gated function(s) are Unknown (platform-specific; not
+called dead)`. `#[cfg(test)]` is the test boundary. Fixture:
+`#[cfg(target_os = "macos")] fn mac_only` + `fn plain` -> 2 functions, 1
+candidate (`plain`), 1 cfg-gated Unknown. Test:
+`a_platform_gated_body_is_not_dead`.
+**Next.** A real product repair through the `repair/v1` ledger with a frozen
+covering test (the six-step fixture is the current proof).
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a

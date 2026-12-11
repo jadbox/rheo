@@ -1584,9 +1584,9 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
     let project = language.filter(|_| homogeneous).and_then(|language| {
         lsp_project(path).filter(|(_, manifest_language)| *manifest_language == language)
     });
-    let (candidates, unresolved, guarded, mode) = match (project, language) {
+    let (candidates, unresolved, guarded, platform, mode) = match (project, language) {
         (Some((project, _)), Some(language)) => match lsp_dead_code(&project, &sources, language) {
-            Ok((candidates, unresolved)) => {
+            Ok((candidates, unresolved, platform)) => {
                 // A file outside the server's project model is invisible to
                 // the LSP. A name the text still references is not dead: the
                 // scan is a guard, not a competitor.
@@ -1613,12 +1613,14 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
                     kept,
                     unresolved,
                     guarded,
+                    platform,
                     format!("LSP workspace + name-scan guard: {}", project.display()),
                 )
             }
             Err(reason) => {
                 eprintln!("note: LSP unavailable for dead-code ({reason}); using the name scan");
-                let fallback = name_scan(&sources, &root)
+                let (fallback, platform) = split_platform(name_scan(&sources, &root), &sources);
+                let fallback = fallback
                     .into_iter()
                     .map(|mut candidate| {
                         candidate.verdict = ReferenceVerdict::unknown(
@@ -1635,16 +1637,21 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
                     fallback,
                     0,
                     0,
+                    platform,
                     format!("name scan in {} (LSP unknown)", root.display()),
                 )
             }
         },
-        _ => (
-            name_scan(&sources, &root),
-            0,
-            0,
-            format!("name scan in {}", root.display()),
-        ),
+        _ => {
+            let (fallback, platform) = split_platform(name_scan(&sources, &root), &sources);
+            (
+                fallback,
+                0,
+                0,
+                platform,
+                format!("name scan in {}", root.display()),
+            )
+        }
     };
     for candidate in &candidates {
         println!(
@@ -1660,6 +1667,11 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
     }
     if guarded > 0 {
         println!("{guarded} LSP candidate(s) reached by the name scan (not called dead)");
+    }
+    if platform > 0 {
+        println!(
+            "{platform} cfg-gated function(s) are Unknown (platform-specific; not called dead)"
+        );
     }
     println!(
         "{total} functions, {} unreferenced candidate(s) ({mode})",
@@ -1821,7 +1833,7 @@ fn lsp_dead_code(
     root: &Path,
     sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
     language: rheo_code::code_reader::Language,
-) -> Result<(Vec<DeadCandidate>, usize), String> {
+) -> Result<(Vec<DeadCandidate>, usize, usize), String> {
     use rheo_code::code_reader::Language;
     let profile = match language {
         Language::Rust => plugin_lsp::RUST,
@@ -1831,6 +1843,7 @@ fn lsp_dead_code(
     let mut session = plugin_lsp::Session::open_with(root, profile)?;
     let mut candidates = Vec::new();
     let mut unresolved = 0usize;
+    let mut platform = 0usize;
     for (file, _, source) in sources {
         let symbols = match session.document_symbols(file) {
             Ok(symbols) => symbols,
@@ -1851,6 +1864,12 @@ fn lsp_dead_code(
             if rheo_code::code_reader::entry_point(language, source, bare) {
                 continue;
             }
+            // A cfg-gated body is compiled on another target: its references
+            // are target-specific, so the current target cannot call it dead.
+            if rheo_code::code_reader::cfg_gated(language, source, bare) {
+                platform += 1;
+                continue;
+            }
             let verdict =
                 lsp_reference_verdict_for(&mut session, root, file, &name, &symbols, profile);
             match verdict {
@@ -1866,7 +1885,37 @@ fn lsp_dead_code(
         }
     }
     session.shutdown();
-    Ok((candidates, unresolved))
+    Ok((candidates, unresolved, platform))
+}
+
+/// Remove a cfg-gated name from a name-scan list; it is target-specific, not
+/// an unreferenced body. The count is the platform boundary the audit names.
+fn split_platform(
+    candidates: Vec<DeadCandidate>,
+    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
+) -> (Vec<DeadCandidate>, usize) {
+    let mut kept = Vec::new();
+    let mut platform = 0usize;
+    for candidate in candidates {
+        let bare = candidate
+            .name
+            .rsplit(['.', ':'])
+            .next()
+            .unwrap_or(candidate.name.as_str())
+            .trim();
+        let gated = sources
+            .iter()
+            .find(|(file, _, _)| *file == candidate.file)
+            .is_some_and(|(_, language, source)| {
+                rheo_code::code_reader::cfg_gated(*language, source, bare)
+            });
+        if gated {
+            platform += 1;
+        } else {
+            kept.push(candidate);
+        }
+    }
+    (kept, platform)
 }
 
 fn word_count(text: &str, needle: &str) -> usize {

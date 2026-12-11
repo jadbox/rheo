@@ -3517,6 +3517,12 @@ function), `export` in TypeScript, `test_` in Python. Only the inert attributes
 (`inline`, `cold`, `must_use`, `allow`, `cfg`, `doc`, …) leave a function called
 by name.
 
+**A cfg-gated body is a target boundary, not a dead body.** A private function
+under `#[cfg(...)]` is compiled on another target; the current target's LSP
+cannot see its references, so `audit --dead-code` reports it as `Unknown`
+(platform-specific) and never as a candidate. `#[cfg(test)]` is the test
+boundary (`entry_point`), not a platform gate.
+
 **A copy is stated, not derived.** `.copied()`/`.cloned()` appear only where the
 sentence says so, or where the element is used *by value* and the return needs
 ownership. A map whose value reads a field or calls a method on the binder

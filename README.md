@@ -173,7 +173,8 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   chars removed.
 - **Verify:** the Rust LSP reference oracle returns `Live`/`Dead`/`Unknown`
   for a function, with `audit --dead-code` printing the verdict; a missing
-  rust-analyzer is a named `Unknown`, not a dead guess. `check cut
+  rust-analyzer is a named `Unknown`, not a dead guess; a `#[cfg(...)]` body is
+  `Unknown` (platform-specific), never dead. `check cut
   <cert.json>` replays a recorded cut's spans, oracle/suite, and digest
   without re-running the cut. `report` prints the surface `contradicted`,
   `duplicate`, and `inert` rows with both cites.

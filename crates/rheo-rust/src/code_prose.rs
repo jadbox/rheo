@@ -406,9 +406,42 @@ pub fn entry_point(source: &str, name: &str) -> bool {
         .any(|word| matches!(word, "pub" | "pub(crate)" | "pub(super)" | "pub(in"))
 }
 
+/// A body compiled only under `#[cfg(...)]`: its references are
+/// target-specific, so the current target's deadness is unknown, never dead.
+/// `#[cfg(test)]` is the test boundary (`entry_point`), not a platform gate.
+pub fn cfg_gated(source: &str, name: &str) -> bool {
+    let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
+        return false;
+    };
+    let at = source.find(slice).unwrap_or(0);
+    let above: String = source[..at]
+        .lines()
+        .rev()
+        .take_while(|line| line.trim_start().starts_with("#["))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let attributes = format!("{above} {slice}");
+    attributes.contains("#[cfg(") && !attributes.contains("#[cfg(test)]")
+}
+
 #[cfg(test)]
 mod entry_point_tests {
     use super::*;
+
+    #[test]
+    fn a_platform_gated_body_is_not_dead() {
+        let source = "#[cfg(target_os = \"macos\")]\nfn mac_only() {}\n\nfn plain() {}\n";
+        assert!(
+            cfg_gated(source, "mac_only"),
+            "a cfg body is a platform gate"
+        );
+        assert!(!cfg_gated(source, "plain"));
+        let test_only = "#[cfg(test)]\nfn helper() {}\n";
+        assert!(
+            !cfg_gated(test_only, "helper"),
+            "cfg(test) is the test boundary"
+        );
+    }
 
     #[test]
     fn a_test_or_public_function_is_an_entry_point() {
