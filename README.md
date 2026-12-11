@@ -104,7 +104,9 @@ attachment's name and declaration line (`inc: ... [lib.rs:1]`), and
 `check lib.rs:fn` runs the contract checker with the same cite. A codegen
 request (`add a function named total that returns the sum of xs to src/lib.rs`)
 previews the generated body and its test; `and overwrite` applies it, runs the
-crate suite, and the generated body re-reads exactly (`check`). An applied body that fails its covering test is refused and
+crate suite, and the generated body re-reads exactly (`check`). The project
+inventory is delegated too: `report <dir>` returns the cut ledger and the prose
+cut rows in text or JSON. An applied body that fails its covering test is refused and
 the source is restored; an `update function ...` chat turn is the read-only
 proposal (the derived body and test), and `... and overwrite` applies it through
 the suite.
@@ -118,7 +120,9 @@ and `Span` carry the claim, its effects, and its source. `Spec::key()` is the
 ordered effects without the span; the claim sentence is provenance. A real
 production map+reduce (`attestation_rows`) and an authored claim share one key
 and one `Body` key; the lint's prose route spec and its SQL body share
-`sum|tiles|page_id|w`. The census fact is one type for every adapter.
+`sum|tiles|page_id|w`. A composed route spec (`kind: composed`, a count+sum
+operation list) synthesizes one SQL statement and one witness from the same
+spec. The census fact is one type for every adapter.
 
 The guarantees:
 

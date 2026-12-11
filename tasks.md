@@ -160,6 +160,10 @@ candidate declaratives to the engine's `Spec` and cites the argument's
 sentence. Test:
 `an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
 paired table is **20 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
+**Service report [x].** `report [<dir>]` over `/v1/chat/completions`
+delegates the CLI's read-only inventory under the root; the JSON mode carries
+`cuts` and `prose_cuts`, the text mode the rendered report. Test:
+`the_service_reports_the_prose_cut_ledger`.
 **General Spec key [x].** `Spec::key()` is the ordered effects, every
 source-shape field, no span; the claim sentence is provenance. The real
 production `rheo-host/src/docdrift.rs::attestation_rows` (a map+reduce) and the
@@ -205,8 +209,14 @@ test; `and overwrite` applies it, the crate suite is the behavior oracle, and
 spec; the prose clause and the synthesized SQL body share the key
 `sum|tiles|page_id|w`. Test:
 `a_prose_sum_clause_and_its_route_share_the_spec_key`.
-**Next.** The composed spec/route beyond the sum clause; the refusal for a spec
-outside the fragment.
+**Composed route [x].** A two-operation clause (`returns the number of tiles and
+the sum of w for the tiles on the page`) compiles to `kind: composed` with a
+count+sum operation list, synthesizes `SELECT COUNT(*) AS count, SUM(w) AS
+total ...`, and a witness expecting `{count: 2, total: 5}`. The route key is
+`composed|count+sum|tiles|page_id|w`. Test:
+`a_composed_prose_clause_synthesizes_count_and_sum`.
+**Next.** The refusal for a spec outside the fragment; the lossless cut
+ceiling; the LSP oracle; the single-project six-step.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.

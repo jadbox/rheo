@@ -139,8 +139,10 @@ side`.
 **Generate.** The inverse is a paired `Spec`/`Body` key: a prose claim and a
 code body are the same operation iff the key is equal. The writer re-reads its
 emission; a generated body without a covering test is a proposal; the composed
-spec and the route are seeds. A generator that invents a body the spec does not
-state refuses.
+spec and the route are seeds. A route spec may compose operations: a
+`kind: composed` spec with a count+sum list synthesizes one SQL statement and
+one witness from the same spec. A generator that invents a body or an operation
+the spec does not state refuses.
 
 **The `Spec` key.** A `Spec`'s identity is its ordered effects, with every
 source-shape field and no span; the claim sentence is provenance, not identity.
@@ -4185,7 +4187,9 @@ disagrees with its covering test is
 refused and the source is restored; the suite is the oracle, not a suggestion.
 A chat `update function ...` is the read-only proposal (the derived body and
 its test); `update function ... and overwrite` applies it through the CLI and
-runs the crate suite, and a failing suite restores the source.
+runs the crate suite, and a failing suite restores the source. The project
+`report` is delegated under the root: the JSON mode carries the same cut and
+prose-cut ledgers, and the text mode the rendered inventory.
 
 **The boundary.** The graph is an **explicate** index of the text, not the
 implicate order: it keeps separate sentences and relations, while the text's

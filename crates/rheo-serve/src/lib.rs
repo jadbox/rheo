@@ -1708,6 +1708,13 @@ impl Server {
                     .to_string(),
             ));
         }
+        // The project inventory is the CLI's read-only `report`; the service
+        // delegates it under the root so the cut ledger is testable here too.
+        if documents.is_empty()
+            && let Some(intent) = self.report_answer(&user, json)
+        {
+            return Ok(intent);
+        }
         // A referential follow-up resolves against the client's own history:
         // the previous construction request plus each intervening revision.
         if let Some(index) = messages
@@ -3417,6 +3424,64 @@ impl Server {
             return None;
         }
         serde_json::from_slice(&output.stdout).ok()
+    }
+
+    /// `report [<dir>]`: the CLI's read-only project inventory, delegated under
+    /// the service root. The JSON mode is the inventory's own JSON; the text
+    /// mode is the rendered report. A target outside the root refuses.
+    fn report_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        let text = user.trim();
+        let lower = text.to_ascii_lowercase();
+        let target = if lower == "report" {
+            "."
+        } else if let Some(rest) = text.get(6..).filter(|_| lower.starts_with("report ")) {
+            rest.trim()
+        } else {
+            return None;
+        };
+        if target.is_empty() {
+            return None;
+        }
+        let root = self.host.root();
+        let candidate = if Path::new(target).is_absolute() {
+            PathBuf::from(target)
+        } else {
+            root.join(target)
+        };
+        let canonical = candidate.canonicalize().ok()?;
+        let root_canonical = root.canonicalize().ok()?;
+        if !canonical.starts_with(&root_canonical) || !canonical.is_dir() {
+            return Some(Intent::Refuse(format!(
+                "report: `{target}` is not a directory under the workspace root"
+            )));
+        }
+        let relative = canonical.strip_prefix(&root_canonical).ok()?;
+        let target = if relative.as_os_str().is_empty() {
+            ".".to_string()
+        } else {
+            format!("./{}", relative.display())
+        };
+        let binary = rheo_binary()?;
+        let mut command = std::process::Command::new(binary);
+        command.current_dir(root).arg("ask");
+        if json {
+            command.arg("--json");
+        }
+        let output = command.arg(format!("report {target}")).output().ok()?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if json {
+            let value = serde_json::from_str(&stdout).ok()?;
+            return Some(Intent::Direct(value));
+        }
+        if stdout.is_empty() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Some(Intent::Refuse(if stderr.is_empty() {
+                "report: no output".to_string()
+            } else {
+                stderr
+            }));
+        }
+        Some(Intent::Observed(stdout))
     }
 
     /// `check <path>:<fn>` delegated to the CLI binary under the service

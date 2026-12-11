@@ -2534,3 +2534,61 @@ fn the_book_gold_has_a_json_envelope() {
         "{value}"
     );
 }
+
+#[test]
+fn the_service_reports_the_prose_cut_ledger() {
+    let service = Service::start("report-prose");
+    wait_for_health(&service);
+    fs::create_dir_all(service.root.join("prose")).expect("prose dir");
+    fs::write(
+        service.root.join("prose").join("prose.md"),
+        "The door is open.\n\n\u{c}\n\nThe door is open.\n\n\u{c}\n\nThe window is closed.\n",
+    )
+    .expect("prose");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "report-prose",
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": "report prose"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("report json");
+    let rows = value["prose_cuts"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("prose cuts rows: {value}"));
+    assert_eq!(rows.len(), 1, "{value}");
+    assert_eq!(rows[0]["document"], "prose.md", "{value}");
+    assert!(
+        rows[0]["removed"]
+            .as_str()
+            .unwrap()
+            .contains("p2 [duplicate]"),
+        "{value}"
+    );
+    assert_eq!(rows[0]["retained"], "p1", "{value}");
+    assert_eq!(rows[0]["oracle"], "zero-diff render (sound)", "{value}");
+    assert_eq!(rows[0]["chars"], 17, "{value}");
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "report-prose",
+            "messages": [{"role": "user", "content": "report prose"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("prose cuts: 1 document"), "{content}");
+    assert!(content.contains("remove p2 [duplicate]"), "{content}");
+}

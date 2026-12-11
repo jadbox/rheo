@@ -362,6 +362,37 @@ fn synth_route(root: &Path, route: &serde_json::Value) -> Result<String, String>
             "sum" => format!(
                 "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    const row = app.db.prepare('SELECT SUM({field}) AS total FROM {table} WHERE {where_col} = ?').get({param})\n    return {{ total: row.total }}\n  }})\n}}\n"
             ),
+            "composed" => {
+                let operations = route["operations"]
+                    .as_array()
+                    .ok_or("route.operations is required")?;
+                let mut select = Vec::new();
+                let mut returns = Vec::new();
+                for operation in operations {
+                    match operation["kind"].as_str() {
+                        Some("count") => {
+                            select.push("COUNT(*) AS count".to_string());
+                            returns.push("count: row.count".to_string());
+                        }
+                        Some("sum") => {
+                            let sum = operation["field"]
+                                .as_str()
+                                .ok_or("a sum operation needs a field")?;
+                            select.push(format!("SUM({sum}) AS total"));
+                            returns.push("total: row.total".to_string());
+                        }
+                        _ => return Err("a composed route supports count and sum".to_string()),
+                    }
+                }
+                if select.is_empty() {
+                    return Err("a composed route needs one operation".to_string());
+                }
+                format!(
+                    "export default async function {module}Routes(app) {{\n  app.{method}('{path}', async (req) => {{\n    const {param} = Number(req.params.{param})\n    const row = app.db.prepare('SELECT {} FROM {table} WHERE {where_col} = ?').get({param})\n    return {{ {} }}\n  }})\n}}\n",
+                    select.join(", "),
+                    returns.join(", ")
+                )
+            }
             "latest" | "oldest" => {
                 let order = if kind == "latest" {
                     "position DESC, id DESC"
@@ -551,7 +582,10 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
     }
     let rest = parts.next().unwrap_or("").trim();
     let lower = rest.to_lowercase();
-    let (kind, cue) = if lower.contains("most recent") {
+    let composed = lower.contains("number of") && lower.contains("sum of");
+    let (kind, cue) = if composed {
+        ("composed", "number of")
+    } else if lower.contains("most recent") {
         ("latest", "most recent")
     } else if lower.contains("latest") {
         ("latest", "latest")
@@ -580,7 +614,51 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         .split_once(cue)
         .map(|(_, tail)| tail.trim())
         .unwrap_or(lower.as_str());
-    let (entity, owner, sum_field) = if kind == "sum" {
+    let (entity, owner, sum_field) = if kind == "composed" {
+        let count_after = lower
+            .split_once("number of")
+            .map(|(_, tail)| tail.trim())
+            .unwrap_or("");
+        let count_entity = count_after
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(',');
+        let sum_after = lower
+            .split_once("sum of")
+            .map(|(_, tail)| tail.trim())
+            .unwrap_or("");
+        let (field, tail) = sum_after
+            .split_once(" for the ")
+            .or_else(|| sum_after.split_once(" over the "))
+            .ok_or("the composed clause needs `number of <entity> and the sum of <field> for the <entity> on the <owner>`")?;
+        let field = field.trim().to_string();
+        let (entity, owner) = tail
+            .split_once(" on the ")
+            .or_else(|| tail.split_once(" in the "))
+            .ok_or("the composed clause needs `<entity> on the <owner>`")?;
+        let entity = entity
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        let owner = owner
+            .trim()
+            .trim_start_matches("the ")
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        if entity.is_empty() || owner.is_empty() || field.is_empty() {
+            return Err("the composed clause needs a field, an entity, and an owner".to_string());
+        }
+        if !count_entity.eq_ignore_ascii_case(entity) {
+            return Err(format!(
+                "the composed clause counts `{count_entity}` and sums `{entity}`; they must be one entity"
+            ));
+        }
+        (entity.to_string(), owner.to_string(), Some(field))
+    } else if kind == "sum" {
         let (field, tail) = after
             .split_once(" for the ")
             .or_else(|| after.split_once(" over the "))
@@ -692,7 +770,7 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         .to_string();
     let child_path = format!("{owner_base}/{{page}}/{table}");
     let request = path.replace(&format!(":{param}"), "{page}");
-    let seed = if kind == "sum" {
+    let seed = if matches!(kind, "sum" | "composed") {
         serde_json::json!([
             {"method": "POST", "path": owner_base, "body": {"name": "rheo"}, "capture": "page"},
             {"method": "POST", "path": child_path, "body": {"title": "A", "url": "https://a.example", "w": 2}},
@@ -708,6 +786,7 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
     let expect = match kind {
         "count" => serde_json::json!({"status": 200, "body": {"count": 2}}),
         "sum" => serde_json::json!({"status": 200, "body": {"total": 5}}),
+        "composed" => serde_json::json!({"status": 200, "body": {"count": 2, "total": 5}}),
         "oldest" => serde_json::json!({"status": 200, "body": {"title": "A"}}),
         _ => serde_json::json!({"status": 200, "body": {"title": "B"}}),
     };
@@ -724,7 +803,15 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
             "table": table,
             "where": where_col,
             "param": param,
-            "field": sum_field.clone().unwrap_or_else(|| "count".to_string())
+            "field": sum_field.clone().unwrap_or_else(|| "count".to_string()),
+            "operations": if kind == "composed" {
+                serde_json::json!([
+                    {"kind": "count", "field": "count"},
+                    {"kind": "sum", "field": sum_field.clone().unwrap_or_default()}
+                ])
+            } else {
+                serde_json::json!([])
+            }
         },
         "cases": [{
             "name": format!("{} {} (prose)", method, path),

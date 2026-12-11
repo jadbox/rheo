@@ -640,6 +640,70 @@ fn a_prose_sum_clause_and_its_route_share_the_spec_key() {
 }
 
 #[test]
+fn a_composed_prose_clause_synthesizes_count_and_sum() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-composed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in [
+        "server.js",
+        "src/routes/tiles.js",
+        "test/helpers/server.mjs",
+    ] {
+        let target = dir.join(name);
+        std::fs::create_dir_all(target.parent().unwrap()).expect("parent");
+        std::fs::copy(format!("tests/fixtures/ts-witness/{name}"), &target).expect("fixture");
+    }
+    let clause = "GET /api/pages/:pageId/tile-stats returns the number of tiles and the sum of w for the tiles on the page";
+    let root = dir.display().to_string();
+    let (code, spec, err) = run(&[&format!("--ts-prose-spec={clause}"), &root]);
+    assert_eq!(code, 0, "{spec}\n{err}");
+    let value: serde_json::Value = serde_json::from_str(spec.trim()).expect("route spec json");
+    let route = &value["route"];
+    assert_eq!(route["kind"], "composed", "{spec}");
+    assert_eq!(route["table"], "tiles", "{spec}");
+    assert_eq!(route["where"], "page_id", "{spec}");
+    assert_eq!(route["field"], "w", "{spec}");
+    let operations = route["operations"].as_array().expect("operations");
+    assert_eq!(operations.len(), 2, "{spec}");
+    assert_eq!(operations[0]["kind"], "count", "{spec}");
+    assert_eq!(operations[1]["kind"], "sum", "{spec}");
+    assert_eq!(operations[1]["field"], "w", "{spec}");
+    let key = format!(
+        "{}|{}+{}|{}|{}|{}",
+        route["kind"].as_str().unwrap(),
+        operations[0]["kind"].as_str().unwrap(),
+        operations[1]["kind"].as_str().unwrap(),
+        route["table"].as_str().unwrap(),
+        route["where"].as_str().unwrap(),
+        route["field"].as_str().unwrap()
+    );
+    assert_eq!(key, "composed|count+sum|tiles|page_id|w", "{spec}");
+    let (code, out, err) = run(&[&format!("--ts-prose={clause}"), &root]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let route =
+        std::fs::read_to_string(dir.join("src/routes/tileStats.js")).expect("composed route");
+    assert!(
+        route.contains("SELECT COUNT(*) AS count, SUM(w) AS total FROM tiles WHERE page_id = ?"),
+        "{route}"
+    );
+    assert!(
+        route.contains("return { count: row.count, total: row.total }"),
+        "{route}"
+    );
+    let witness =
+        std::fs::read_to_string(dir.join("test/route_witness.prose.test.mjs")).expect("witness");
+    assert!(
+        witness.contains("assert.equal(res.body.count, 2)"),
+        "{witness}"
+    );
+    assert!(
+        witness.contains("assert.equal(res.body.total, 5)"),
+        "{witness}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_prose_clause_synthesizes_a_latest_route_and_witness() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-prose-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
