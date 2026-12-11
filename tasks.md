@@ -107,8 +107,13 @@ rows: `contradicted` (a guide promise + a refusal realization), `duplicate`
 declaration scope that lacks its target). Each row names both cites; the JSON
 report carries `surface_findings.rows`. Test:
 `report_names_the_surface_findings`; `report_verb` 5.
-**Next.** The cross-domain holdout (S3.3); `go list` is on hold with the Go
-adapter.
+**Holdouts [x].** The frozen prose holdout (admitted 4, 1 contradiction,
+digest `295153ca1271d509`), the cross-domain prose holdout (admitted 8,
+entailed 2, 1 contradiction, digest `af91c32310ba28d3`), and the Rust/TS/Python
+code holdouts pin their measurements; a drift fails until deliberately
+recorded. Tests: `frozen_holdout`, `frozen_cross_domain`, `code_holdout` (3
+languages).
+**Next.** `go list` is on hold with the Go adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies
