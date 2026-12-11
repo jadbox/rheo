@@ -30,7 +30,7 @@ A(prompt) = (answer, support, status)
 The prompt compiles to a goal; the engine observes, verifies, compacts,
 summarizes, heals, or generates over the complex; `answer` is a projection of
 that work, `support` is the spans and premises, and `status` is `proved`,
-`hypothetical`, or `refused`.
+`supported`, `hypothetical`, or `refused`.
 
 | Dimension | LLM | LDE (Rheo) |
 |---|---|---|
@@ -81,6 +81,22 @@ essence; it is labelled, never the proof. **Heal** is the repair: the lint fix,
 the drift repair, the red→green covering test. **Generate** is the inverse: the
 spec becomes a body, a route, or a sentence, and the same `Spec` key proves the
 pair.
+
+## The discourse graph
+
+A text's own relations answer a question, with exact cites, or refuse:
+
+```bash
+rheo-discourse docs/philosophy.md \
+  "How does the implicate order differ from the explicate order?"
+```
+
+The shapes are `define`, `compare`, `why`, `example`, and retrieval. A
+comparison is the minimal contrast that names both sides; a why-question
+projects its candidate declaratives to the engine's `Spec` and matches the
+argument's conclusion by the span-free key; every quote is a span; a question
+the text does not answer is a refusal. The OpenAI service answers the same over
+an attached text, with an auto session namespace and a JSON envelope.
 
 ## The one complex
 

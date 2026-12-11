@@ -21,7 +21,7 @@ A(prompt) = (answer, support, status)
 The prompt compiles to a goal; the engine observes, verifies, compacts,
 summarizes, heals, or generates over the complex; `answer` is a projection of
 that work, `support` is the spans and premises, and `status` is `proved`,
-`hypothetical`, or `refused`. It predicts the derivation, not the token. No
+`supported`, `hypothetical`, or `refused`. It predicts the derivation, not the token. No
 language model is in the answer path.
 
 An LLM is a large language model: a statistical function from a prompt to a
@@ -4060,6 +4060,63 @@ and `just`/`merely`/`simply` extend the adjective rule.
 Semantic equivalence is refused. "This paragraph says the same as that one" is
 paraphrase, and paraphrase is cross-structure; it needs the translator, not an
 operation on the ledger.
+
+### The discourse graph
+
+A book is a question space, not a database. The reader of section 9 projects a
+text into claims and effects; the **discourse graph** keeps the author's own
+relations, so a question can be answered by assembling attested sentences
+rather than by paraphrasing them.
+
+**The relations.** Each sentence is one of: a definition (`X is defined as Y`,
+`X refers to Y`, `X means Y`, `X is called Y`, and the naming `X, which we call
+Y`), an argument (`because`/`since`: conclusion before, premise after;
+`therefore`/`thus`/`hence`/`consequently`/`so`: premise before, conclusion
+after), a contrast (`but`, `however`, `unlike`, `while`, `in contrast`,
+`on the other hand`, `whereas`, `distinction between A and B`), an example
+(`for example`, `for instance`, `such as`, `consider`), a question, or a claim.
+The **paragraph** is the enfoldment unit: a conclusion cue pairs with the
+previous sentence in the same paragraph, and a leading contrast cue pairs with
+the previous sentence. A wrapped OCR hyphen is layout, not a word boundary:
+`neces-\nsary` is `necessary`, and the citation line is unchanged.
+
+**The question shapes.** The compiler is a closed set: `what is X?` / `define X`
+(a definition, else cited passages, else a refusal), `how does X differ from Y?`
+/ `compare X and Y` (a contrast that names both, else the definitions, else a
+refusal), `why ...?` (an argument whose conclusion is the question's claim,
+else passages, else a refusal), `what example ...?`, and `what does the text say
+about X?` (up to three cited passages). A question outside the set is a
+retrieval or a refusal, never a guess.
+
+**The why identity.** The engine's `Spec` is the claim object. A why-question's
+leading auxiliary is moved after each possible subject boundary
+(`is the quantum potential not a force` yields `the quantum potential is not a
+force` among the candidates); each candidate is projected with `project_prose`,
+and the argument's conclusion is matched by its **span-free `Spec` key** (the
+claim and its effect fields, without the citation). The syntactic
+subject+predicate sequence is the fallback for a conclusion the claim reader
+cannot parse. The answer cites the premise and the conclusion.
+
+**Minimality.** A comparison whose contrast names both sides is the contrast
+alone; the definitions are the fallback when no contrast names both. The
+smallest cited assembly that closes the question is the answer, not the
+largest.
+
+**The service.** The OpenAI-compatible `/v1/chat/completions` route answers the
+same shapes over an attached text: the service extracts the document from the
+message history (or the session source), runs the discourse graph, and returns
+the cited assembly or a refusal. With no `user`/`session_id`, the service
+namespaces the chat by a stable fingerprint of the first user message (plus the
+system message); an explicit ID wins. The session file stores documents only;
+soft facts are re-derived from the full history. A JSON-mode request returns
+`{status, kind, answer, cites}`; the text mode returns the rendered answer.
+
+**The boundary.** The graph is an **explicate** index of the text, not the
+implicate order: it keeps separate sentences and relations, while the text's
+generative whole is the holomovement the graph approximates. The graph does not
+formalize the whole book; an unparsed sentence is a named gap. The measured
+gold sets, the book gold, and the service gold are in `tasks.md`; the `Spec`
+code pairing (a prose predicate and a code contract as one object) is open.
 
 ## 10. Agent and plugin capabilities
 
