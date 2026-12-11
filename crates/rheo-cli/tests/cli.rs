@@ -1989,6 +1989,22 @@ fn heal_previews_and_writes_a_goal_mismatch() {
     let stdout = String::from_utf8_lossy(&verified.stdout);
     assert_eq!(verified.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("status: admitted"), "{stdout}");
+    // A digest-valid receipt with a wrong recorded key must refuse: the keys
+    // are recomputed from the source, not trusted.
+    let mut value: serde_json::Value = serde_json::from_str(&receipt).expect("receipt json");
+    value["body_key_after"] = serde_json::json!("wrong");
+    fs::write(
+        &receipt_path,
+        serde_json::to_string_pretty(&value).expect("tampered json"),
+    )
+    .expect("tamper receipt");
+    let tampered = Command::new(binary())
+        .args(["receipt", "--ledger", receipt_path.to_str().expect("path")])
+        .output()
+        .expect("tampered receipt");
+    assert_ne!(tampered.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&tampered.stderr);
+    assert!(stderr.contains("key"), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
 

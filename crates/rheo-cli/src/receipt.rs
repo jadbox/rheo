@@ -681,6 +681,37 @@ fn verify_heal_receipt(
             "heal receipt: {file} digest {actual} != {expected}; the receipt is stale or the file changed"
         ));
     }
+    let check = goal_check(file, &source, function, goal);
+    let recorded_goal = value
+        .get("goal_key")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let recorded_before = value
+        .get("body_key_before")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let recorded_after = value
+        .get("body_key_after")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    if restored {
+        if check.body_key.as_deref() != Some(recorded_before) {
+            return Err(
+                "heal receipt: the restored body key does not match body_key_before".to_string(),
+            );
+        }
+    } else {
+        if check.status != "proved" {
+            return Err("heal receipt: the source is not the goal's operation".to_string());
+        }
+        if check.goal_key.as_deref() != Some(recorded_goal)
+            || check.body_key.as_deref() != Some(recorded_after)
+        {
+            return Err(
+                "heal receipt: the source re-reads to a different key than the receipt".to_string(),
+            );
+        }
+    }
     let status = if restored { "restored" } else { "admitted" };
     if as_json {
         println!(
@@ -693,6 +724,7 @@ fn verify_heal_receipt(
                 "test": test,
                 "restored": restored,
                 "digest": actual,
+                "keys": "verified",
                 "status": status,
             }))
             .map_err(|error| format!("heal receipt: {error}"))?
@@ -708,6 +740,7 @@ fn verify_heal_receipt(
             "digest: {actual} ({})",
             if restored { "original" } else { "healed" }
         );
+        println!("keys: verified");
         println!("status: {status}");
     }
     Ok(ExitCode::SUCCESS)

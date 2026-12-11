@@ -133,11 +133,11 @@ green.
    **Proposal ledger [x].** `heal --write` records
    `.rheo/heal/heal_<stamp>.json` (`heal/v1`): original and healed digests,
    goal/body keys, citations, diagnosis, `test`, and `restored`.
-   `receipt --ledger` verifies the file digest and prints `admitted` or
-   `restored`; a stale or changed file refuses. The heal tests assert both
-   receipts. **Boundary:** the verifier checks the digest, not the recorded
-   keys; the next slice recomputes the goal/body keys from the healed source.
-   **Next.** Recompute the keys in `receipt --ledger`, then the prose slice.
+   `receipt --ledger` verifies the file digest and recomputes the goal/body
+   keys from the source; a stale file or a digest-valid receipt with a wrong
+   key refuses. The heal tests assert both receipts and the tampered-key
+   refusal. **Next.** The prose slice: a goal sentence vs a document
+   paragraph, with the same key/refusal discipline.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving
