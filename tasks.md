@@ -144,24 +144,26 @@ green.
    mismatch; a proposal outside the fragment "healed" by a guess.
 
 2. **The dual-agent loop on a toy project.**
-   An LLM writes a `(goal, change)` draft; Rheo heals and admits it. Start with
-   `tmpagent/left-right-toy`, where Rheo already wrote `dedup` and
-   `group_by_mod3` (2 tests green). Next: a draft with a deliberate flaw (goal
-   `returns None when x is empty`, body `return 0`); Rheo names the mismatch,
-   heals the return, derives the test, and records the original and the healed
-   form. **Gate:** a real diff, red-before/green-after, two citations, and the
-   toy crate green.
+   **Landed (2026-12-11).** `tmpagent/left-right-heal` is the draft: the goal
+   says "first occurrence", the body keeps the last, and the covering test is
+   red. The assess is a two-citation finding; `heal --write` admits with the
+   covering test green and a `heal/v1` receipt; a test that expects the old
+   behavior restores the source. The assistant is the proposer; the test is
+   the oracle.
+   **Next.** A second adversarial case (a guard-return or a `group_by`) and the
+   ten-case table.
    **Falsifier:** the heal changes the goal, or the original draft is lost.
 
-3. **A held-out benchmark with an LLM baseline.**
-   Pin a repo with a green suite and seed defects (contract drift, dead code,
-   a guard contradiction, a doc/code mismatch). Run Rheo's `report`, `audit`,
-   `check`, and `simplify`; run an LLM on the same prompts. Publish precision,
-   recall, refusal rate, p50/p95 latency, and cost. **Gate:** a script and a
-   reproducible table; a seeded defect is either found with two citations or
-   named as a refusal.
-   **Falsifier:** Rheo's precision on the seeded set is below the LLM's, or a
-   claimed finding cites one side.
+3. **Ten adversarial `(goal, change)` cases.**
+   The proposer (the assistant) writes each case before running Rheo: a goal,
+   a change with a deliberate flaw, and a covering test. Rheo diagnoses and
+   heals; the test decides. No external model, no precision/recall; the table
+   records the raw test, the finding, the heal, and the final test. The first
+   cases are `left-right-heal` (dedup last-vs-first) and the doc contradiction
+   (`Returns 0` vs `returns None`). **Gate:** ten cases, each with a
+   red-before or a named refusal, a two-citation diagnosis, and a green-after
+   or a restore; the table is reproducible from the commands.
+   **Falsifier:** a case is tuned after the run, or a heal changes the goal.
 
 4. **A second real product repair.**
    Find a real defect in a public product (not miniflux), freeze the covering
