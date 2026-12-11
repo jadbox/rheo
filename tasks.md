@@ -260,8 +260,9 @@ green.
    **Boundary:** the `fold_by` row uses `item`; a one-letter binder (`x`) is
    unfenced by `harmonize`, so `fold_clause` refuses that spelling. The pair is
    real; the one-letter spelling is a named parser boundary.
-   **Next.** The remaining five gaps, one at a time; each closes only when its
-   pair is real, not when the gap pin is removed.
+   **Next.** The remaining four open gaps, one at a time; `recover` stays the
+   tested refusal until a Rust reader/writer closes it. Each gap closes only
+   when its pair is real, not when the pin is removed.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
 8. **A composite G1 request.**
