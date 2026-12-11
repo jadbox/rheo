@@ -667,6 +667,10 @@ pub fn lower_body(body: &Body) -> CoreIR {
             }),
             span: None,
         },
+        Body::Dedup { collection, item } => CoreIR::app(
+            "dedup",
+            vec![CoreIR::place(collection.clone()), CoreIR::var(item.clone())],
+        ),
         Body::Transform(transform) => lower_transform(transform),
         Body::FilterMap {
             collection,

@@ -5040,6 +5040,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
         }
         Body::Leaf(leaf) => ts_leaf_statements(leaf),
         Body::GroupBy { .. } => Err("a group-by is an expression, not a statement".to_string()),
+        Body::Dedup { .. } => Err("a dedup is an expression, not a statement".to_string()),
         Body::Sequence {
             stmts,
             tail,
@@ -6241,6 +6242,9 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         Body::Leaf(leaf) => ts_leaf_expression(leaf),
         Body::GroupBy { .. } => {
             Err("a group-by is emitted by its request writer, not the body emitter".to_string())
+        }
+        Body::Dedup { .. } => {
+            Err("a dedup is emitted by its request writer, not the body emitter".to_string())
         }
         Body::ArgMin {
             transform,

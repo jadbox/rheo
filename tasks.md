@@ -240,7 +240,7 @@ with the suite and restores a red one. Tests:
 candidate declaratives to the engine's `Spec` and cites the argument's
 sentence. Test:
 `an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
-paired table is **23 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
+paired table is **24 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
 **Service report [x].** `report [<dir>]` over `/v1/chat/completions`
 delegates the CLI's read-only inventory under the root; the JSON mode carries
 `cuts` and `prose_cuts`, the text mode the rendered report. Test:
@@ -344,7 +344,7 @@ red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a
 per-ecosystem receipt called the claim.
 
-### G1 Generate — [~]
+### G1 Generate — [x]
 **Goal.** The inverse: a claim lowers to the same `Spec` a body projects to;
 the writer reads the `Spec`, not a cue table.
 **Landed.** The `sum of <field>` route (SQL `SUM(w) AS total`) and its seeded
@@ -380,7 +380,7 @@ empty. The property is key-general, not parity-specific: `x % 2`, `x % 3`, and
 `a_group_by_property_follows_a_non_parity_key` (unit and the end-to-end
 `write_rs` add, the fixture crate green). The generated bodies are the
 paired `quantify_any`, `quantify_all`, `first_positive`, and
-`group_by_parity` rows (`paired_spec` **23 + 1 state**, 7 tests, 0 gaps). The
+`group_by_parity` rows (`paired_spec` **24 + 1 state**, 7 tests, 0 gaps). The
 `first` writer's by-reference closure is `|&x| *x > 0`; the old `|x| *x > 0`
 did not compile, and the G1 compile gate caught it. The `group_by` shape added
 the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
@@ -393,8 +393,16 @@ the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
 `a_first_shape_in_an_existing_file_splices_its_test`,
 `a_group_by_shape_writes_its_covering_test`,
 `a_group_by_shape_in_an_existing_file_splices_its_test`,
-`a_group_by_property_follows_a_non_parity_key`; `rheo-cli` write_rs 18.
-**Next.** A second shape beyond group_by.
+`a_group_by_property_follows_a_non_parity_key`; `rheo-cli` write_rs 20.
+**Dedup shape [x].** The `dedup` request (`keeps the first occurrence of each
+`x` in `xs``) writes `pub fn dedup(xs: &[i64]) -> Vec<i64>` with a `BTreeSet`
+guard and a first-occurrence output, plus a derived property test (the expected
+list is built by the same first-occurrence rule; the empty slice is empty). The
+inverse reader (`dedup_body`) states the sentence, so the generated body
+re-reads and certifies. Tests: `a_dedup_shape_writes_its_covering_test`,
+`a_dedup_shape_in_an_existing_file_splices_its_test`; `paired_spec` 24;
+`rheo-rust` lib 158; `write_rs` 20.
+**Next.** A composite request (two shapes) or the S1 general pairing.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -432,8 +440,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 157; paired spec **23 + 1
-  state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 18); `rheo-read`
+- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 158; paired spec **24 + 1
+  state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 20); `rheo-read`
   268 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 74. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,

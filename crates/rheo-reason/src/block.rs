@@ -367,6 +367,7 @@ impl Block {
             | Body::Join { .. }
             | Body::ListJoin { .. }
             | Body::GroupBy { .. }
+            | Body::Dedup { .. }
             | Body::Leaf(_)
             | Body::Fallback { .. }
             | Body::FilterJoin { .. }

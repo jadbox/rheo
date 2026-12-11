@@ -2729,6 +2729,16 @@ spellings the emitter does not write: they stay quotes. A quantifier after
 statements is the sequence's value tail, composed as the mechanism body, so it
 is named like a whole-body one.
 
+**A grouping and a dedup are one fold each.** `groups each <x> in <xs> by <k>`
+is a fold into buckets; `keeps the first occurrence of each <x> in <xs>` is a
+fold that keeps the first item, in source order. Both carry the binder and the
+collection; the group key is the sentence's own expression, and the dedup has
+no key. The derived covering test is a property, not a fixed answer: every
+input appears once and each bucket key is the key expression evaluated on its
+value (so `% 2`, `% 3`, and `/ 10` are the same law); the dedup output is the
+first-occurrence list. A language spells the bucket map or the set guard; the
+operation is the fold.
+
 **A delimiter scan is one body.** `counts the <delimiter> in S and returns the
 index of the last occurrence when the count is odd; otherwise <default>`
 carries `(source, delimiter, default)`. The delimiter is a quoted literal in

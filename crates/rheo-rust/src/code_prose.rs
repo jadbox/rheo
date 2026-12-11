@@ -575,6 +575,42 @@ fn group_by_body(name: &str, body: &str) -> Option<String> {
     ))
 }
 
+/// The inverse of the Rust dedup writer: a `BTreeSet` guard, an output vector,
+/// one `for &item in collection` loop that pushes on the first insert, and the
+/// vector as the tail.
+fn dedup_body(name: &str, body: &str) -> Option<String> {
+    let lines: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.len() != 8 {
+        return None;
+    }
+    let seen = lines[0].strip_prefix("let mut ")?.strip_suffix(
+        " = std::collections::BTreeSet::new();",
+    )?;
+    let out = lines[1]
+        .strip_prefix("let mut ")?
+        .strip_suffix(" = Vec::new();")?;
+    let loop_line = lines[2].strip_prefix("for &")?;
+    let (item, rest) = loop_line.split_once(" in ")?;
+    let collection = rest.strip_suffix(" {")?.trim();
+    let item = item.trim();
+    if lines[3] != format!("if {seen}.insert({item}) {{") {
+        return None;
+    }
+    if lines[4] != format!("{out}.push({item});") || lines[5] != "}" || lines[6] != "}" {
+        return None;
+    }
+    if lines[7] != out {
+        return None;
+    }
+    Some(format!(
+        "`{name}` keeps the first occurrence of each `{item}` in `{collection}`."
+    ))
+}
+
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     if let Some(sentence) = write_backwards_body(name, entered) {
         return Ok(sentence);
@@ -586,6 +622,9 @@ fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     let body = crate::reader_seq::dedented(entered);
     let body = body.as_str();
     if let Some(sentence) = group_by_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = dedup_body(name, body) {
         return Ok(sentence);
     }
     // An empty body (comments are already stripped) is one clause: the
@@ -4435,6 +4474,21 @@ mod group_by_tests {
         assert_eq!(
             sentence,
             "`group_by_parity` groups each x in `xs` by `x % 2`."
+        );
+    }
+}
+
+#[cfg(test)]
+mod dedup_tests {
+    use super::explain_function;
+
+    #[test]
+    fn a_dedup_loop_reads_its_first_occurrences() {
+        let source = "pub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut seen = std::collections::BTreeSet::new();\n    let mut out = Vec::new();\n    for &x in xs {\n        if seen.insert(x) {\n            out.push(x);\n        }\n    }\n    out\n}\n";
+        let sentence = explain_function(source).expect("sentence");
+        assert_eq!(
+            sentence,
+            "`dedup` keeps the first occurrence of each x in `xs`."
         );
     }
 }

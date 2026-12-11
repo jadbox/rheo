@@ -1419,6 +1419,22 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A dedup: keeps the first occurrence of each item in source order.
+    if let Some((binder, collection)) = dedup_clause(text) {
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "dedup",
+                subject: collection_slot(&collection),
+                relation: binder_slot(&binder),
+                object: String::new(),
+                span: span.clone(),
+            }],
+        });
+    }
     if let Some((iter, relation, threshold, var, expr)) = filter_map(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -5870,6 +5886,7 @@ fn is_mechanism(effect: &Effect) -> bool {
             | "insert_front"
             | "state"
             | "transform"
+            | "dedup"
     )
 }
 
@@ -6337,6 +6354,31 @@ fn group_by_clause(text: &str) -> Option<(String, String, String)> {
         return None;
     }
     Some((binder.to_string(), collection.to_string(), key.to_string()))
+}
+
+/// `keeps the first occurrence of each `x` in `xs``: one fold that keeps the
+/// first item, in source order. The cue is the whole clause.
+fn dedup_clause(text: &str) -> Option<(String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let cue = "keeps the first occurrence of each ";
+    let start = lower.find(cue)? + cue.len();
+    let in_at = lower[start..].find(" in ")? + start;
+    let binder = text[start..in_at].trim().trim_matches('`').trim();
+    let collection = text[in_at + 4..]
+        .trim()
+        .trim_end_matches('.')
+        .trim()
+        .trim_matches('`')
+        .trim();
+    if binder.is_empty()
+        || collection.is_empty()
+        || !binder
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((binder.to_string(), collection.to_string()))
 }
 
 /// `keeps the xs when x > 0 and maps each x to x * 2`: filter then map over
@@ -8871,6 +8913,9 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     // A group-by is a partition; its sentence is the claim the clause
     // grammar read, with the terminal period.
     if spec.effects.iter().any(|effect| effect.kind == "group_by") {
+        return Ok(format!("{}.", spec.claim.trim_end_matches('.')));
+    }
+    if spec.effects.iter().any(|effect| effect.kind == "dedup") {
         return Ok(format!("{}.", spec.claim.trim_end_matches('.')));
     }
     let action = spec

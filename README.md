@@ -198,13 +198,14 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   a codegen add preview/apply with the crate suite, and the suite-gated update
   (a failing test restores the source).
 - **Generate:** the quantifier requests (`has_positive` any, `all_positive`
-  all), the `first` shape (`first_positive`), and the `group_by` shape
-  (`group_by_parity`) write the function and a derived covering test (empty,
-  satisfying, failing; a skipped first element; every input once and each
-  bucket key is the key expression evaluated on the value, `% 2` or `/ 10`) in
-  a new module or an existing file; the applied crate is 2 green; the bodies
-  are the paired `quantify_any`, `quantify_all`, `first_positive`, and
-  `group_by_parity` rows.
+  all), the `first` shape (`first_positive`), the `group_by` shape
+  (`group_by_parity`), and the `dedup` shape (`dedup`) write the function and a
+  derived covering test (empty, satisfying, failing; a skipped first element;
+  every input once and each bucket key is the key expression evaluated on the
+  value, `% 2` or `/ 10`; the first occurrence of each value, in source order)
+  in a new module or an existing file; the applied crate is 2 green; the bodies
+  are the paired `quantify_any`, `quantify_all`, `first_positive`,
+  `group_by_parity`, and `dedup` rows.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
   reads the matrix claim `implicate order is universal`; a content verb does
   the same (`... unfolds the whole` -> `implicate order | whole`); the

@@ -75,6 +75,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "dedup",
+        sentence: "`dedup` keeps the first occurrence of each x in `xs`.",
+        source: "pub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut seen = std::collections::BTreeSet::new();\n    let mut out = Vec::new();\n    for &x in xs {\n        if seen.insert(x) {\n            out.push(x);\n        }\n    }\n    out\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",

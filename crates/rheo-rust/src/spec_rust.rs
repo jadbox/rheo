@@ -226,6 +226,29 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::Dedup { collection, item } => {
+            let signature =
+                signature.ok_or("a dedup needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .ok_or("the signature has no function name")?
+                .to_string();
+            let body = format!(
+                "let mut seen = std::collections::BTreeSet::new();\nlet mut out = Vec::new();\nfor &{item} in {collection} {{\n    if seen.insert({item}) {{\n        out.push({item});\n    }}\n}}\nout"
+            );
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: vec![collection.clone()],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::ArgMin {
             transform,
             key,
@@ -3263,9 +3286,12 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // A group-by is one fold into buckets; the sentence path dispatches it to
     // the same writer the `Body` path uses.
     if let Ok(body) = rheo_reason::adapter::body_from_spec(spec)
-        && matches!(body, rheo_reason::adapter::Body::GroupBy { .. })
+        && matches!(
+            body,
+            rheo_reason::adapter::Body::GroupBy { .. } | rheo_reason::adapter::Body::Dedup { .. }
+        )
     {
-        return synth_rust_body(&body, signature, "group_by");
+        return synth_rust_body(&body, signature, &spec.claim);
     }
     let action = spec
         .effects
@@ -3627,6 +3653,19 @@ pub fn derived_group_by_test(generated: &Generated) -> Option<String> {
     ))
 }
 
+/// A dedup's covering test: the output is the first occurrence of each value,
+/// in source order, and the empty slice is empty. The expected list is built
+/// from the same property, not a hard-coded answer.
+pub fn derived_dedup_test(generated: &Generated) -> Option<String> {
+    if !generated.body.contains("seen.insert(") {
+        return None;
+    }
+    let name = &generated.name;
+    Some(format!(
+        "#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n\n    #[test]\n    fn {name}_cases() {{\n        let inputs = [1, 1, 2, 1, 3, 2];\n        let out = {name}(&inputs);\n        let mut expected: Vec<i64> = Vec::new();\n        for &value in &inputs {{\n            if !expected.contains(&value) {{\n                expected.push(value);\n            }}\n        }}\n        assert_eq!(out, expected);\n        assert!( {name}(&[]).is_empty() );\n    }}\n}}\n"
+    ))
+}
+
 /// Replace a whole identifier in a key expression: the binder becomes the
 /// bucket value, so `x % 2` -> `value % 2` and `x / 10` -> `value / 10`.
 fn replace_ident(expr: &str, from: &str, to: &str) -> String {
@@ -3853,6 +3892,7 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
         derived_quantifier_test(&generated),
         derived_first_test(&generated),
         derived_group_by_test(&generated),
+        derived_dedup_test(&generated),
     ] {
         if let Some(test) = test {
             source.push_str(&test);

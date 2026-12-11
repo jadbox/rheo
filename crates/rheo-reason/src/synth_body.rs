@@ -410,6 +410,7 @@ impl Body {
             Body::Reduce { .. } => "reduce",
             Body::Transform(_) => "transform",
             Body::GroupBy { .. } => "group_by",
+            Body::Dedup { .. } => "dedup",
             Body::FilterMap { .. } => "filter_map",
             Body::Quantify { .. } => "quantify",
             Body::First { .. } => "first",
@@ -561,6 +562,9 @@ impl Body {
             }
             Body::GroupBy { item, key, .. } => {
                 *key = rename_binder(key, item, "_0");
+                *item = "_0".to_string();
+            }
+            Body::Dedup { item, .. } => {
                 *item = "_0".to_string();
             }
             Body::FoldBy(fold) => {
@@ -867,6 +871,12 @@ pub enum Body {
         collection: String,
         item: String,
         key: String,
+    },
+    /// A fold that keeps the first occurrence of each item, in source order.
+    /// One operation; a `BTreeSet` guard is one spelling.
+    Dedup {
+        collection: String,
+        item: String,
     },
     Transform(Transform),
     /// A fallible map over a collection: the value is an Option; Some(v) is
@@ -1453,6 +1463,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             collection: effect.subject.trim_matches('\u{60}').to_string(),
             item: effect.relation.trim_matches('\u{60}').to_string(),
             key: effect.object.trim_matches('\u{60}').to_string(),
+        });
+    }
+    // A dedup: one fold that keeps the first occurrence of each item.
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "dedup")
+        && spec.effects.len() == 1
+    {
+        return Ok(Body::Dedup {
+            collection: effect.subject.trim_matches('\u{60}').to_string(),
+            item: effect.relation.trim_matches('\u{60}').to_string(),
         });
     }
     // A value mechanism may be the tail of a clause sequence: the body binds
@@ -3624,6 +3643,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::String)],
             ret: Type::String,
+        },
+        Body::Dedup { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
+            ret: Type::IntSlice,
         },
         Body::Transform(transform) => Signature {
             name: name.to_string(),

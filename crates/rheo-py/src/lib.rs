@@ -2977,6 +2977,9 @@ fn py_source(
         rheo_reason::adapter::Body::GroupBy { .. } => {
             Err("a group-by is not declared for Python".to_string())
         }
+        rheo_reason::adapter::Body::Dedup { .. } => {
+            Err("a dedup is not declared for Python".to_string())
+        }
         rheo_reason::adapter::Body::ArgMin {
             transform,
             key,
