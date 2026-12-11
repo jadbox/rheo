@@ -118,8 +118,10 @@ cut is legal only when the projection's ledger is unchanged; the span cut is
 sound by construction; the reading condensation is labelled lossy; a cut
 without a witness refuses. The project `report` carries the **cut ledger**: one
 row per redundant duplicate body, naming the removed and retained spans, the
-covering-test oracle, the suite, and the measured lines/chars. The ledger is a
-proposal; the write still needs the oracle.
+covering-test oracle, the suite, and the measured lines/chars; and one row per
+compacted prose document, naming the first semantic cut's sentence and page,
+the retained first page, the zero-diff render oracle, and the characters
+removed. The ledger is a proposal; the write still needs the oracle.
 
 **Summarize.** The reading render keeps paragraphs, headings, and antecedents;
 the essence returns the source's own sentences; the discourse graph answers by

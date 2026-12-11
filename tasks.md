@@ -98,10 +98,15 @@ requirement (`a covering test names the retained owner`), the suite
 (`cargo test -p <crate>`), and the measured lines/chars. The JSON `cuts` block
 carries the same rows. Test: `report_names_the_cut_ledger`; the report writes
 nothing.
-**Next.** The lossless cut ceiling (the candidate class is kept by rule 29);
-the prose cut rows (removed page, retained page, zero-diff oracle) on the same
-ledger. **TS/Go are on hold**: the Rust file-level cut is the proof; a prose cut
-is the next target.
+**Prose cut ledger [x].** For each top-level `.md`/`.txt` document, `report`
+compacts it read-only and emits a row: the first semantic cut's sentence/page
+(`p2 [duplicate] "..."`), the retained first page (`p1`), the zero-diff render
+oracle (`invariance.sound`), and the total characters removed. A layout-only
+document retains `layout`. The JSON `prose_cuts` block carries the same rows.
+Test: `report_names_the_prose_cut_ledger`.
+**Next.** The lossless cut ceiling (the candidate class is kept by rule 29).
+**TS/Go are on hold**: the Rust file-level cut is the proof; a prose cut is the
+next target.
 **Acceptance.** A cut names both citations, the oracle, the suite, and the
 measured reduction; a live target refuses.
 **Falsifier.** A cut without the oracle or the suite; a dead target invented; a
@@ -230,7 +235,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   coherent · 88 hidden · 1 mount · 0 missing`.
 - **Cut:** cockpit `qoder_native_profile.rs` 227 lines, **100%**, 6 compiler
   dead items, suite green before/after; `report` lists the duplicate cut rows
-  with both spans, the oracle, the suite, and the reduction.
+  with both spans, the oracle, the suite, and the reduction, and the prose rows
+  with the cut page, retained page, zero-diff oracle, and chars removed.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
 - **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib

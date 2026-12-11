@@ -469,6 +469,121 @@ fn domain_pack() -> Result<Option<rheo_reason::domain_pack::DomainPack>, String>
 /// The machine-readable project core: the cross-projection ledger, computed
 /// from the same checks, with no human preamble. This is the `report --json`
 /// surface; the ledger is a report, not a cut.
+/// One compacted prose document's cut row: the first cut's sentence and page,
+/// the retained first page, the zero-diff render oracle, and the measured
+/// characters of every cut. A document with no cut is absent; the render is
+/// never rewritten.
+struct ProseCutRow {
+    document: String,
+    removed: String,
+    retained: String,
+    oracle: String,
+    chars: usize,
+    cuts: usize,
+}
+
+fn prose_short(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > 80 {
+        format!("{}…", flat.chars().take(79).collect::<String>())
+    } else {
+        flat
+    }
+}
+
+/// The prose cut rows over the top-level `.md`/`.txt` documents of `dir`. The
+/// report is read-only: the compacted render is the invariance witness, not a
+/// written file. The first semantic cut is the row's removed sentence; the
+/// total cut characters are the reduction.
+fn prose_cut_rows(dir: &Path) -> Vec<ProseCutRow> {
+    let mut docs: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.is_file()
+                        && matches!(
+                            path.extension().and_then(|extension| extension.to_str()),
+                            Some("md" | "txt")
+                        )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    docs.sort();
+    if docs.is_empty() {
+        return Vec::new();
+    }
+    let Some((wordnet_dir, _)) = crate::ask::find_lexicons() else {
+        return Vec::new();
+    };
+    let Ok(wordnet) = rheo_read::wordnet::WordNet::load_cached(
+        &wordnet_dir,
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    ) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for path in docs {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(report) = rheo_read::ops::compact_prose(
+            &text,
+            &wordnet,
+            None,
+            rheo_read::ops::CompactOptions::default(),
+        ) else {
+            continue;
+        };
+        if report.cuts.is_empty() {
+            continue;
+        }
+        let cut = report
+            .cuts
+            .iter()
+            .find(|cut| cut.first_page.is_some())
+            .unwrap_or(&report.cuts[0]);
+        let chars: usize = report
+            .cuts
+            .iter()
+            .map(|cut| cut.sentence.chars().count())
+            .sum();
+        let retained = cut
+            .first_page
+            .map(|page| format!("p{page}"))
+            .unwrap_or_else(|| "layout".to_string());
+        let oracle = if report.invariance.sound {
+            "zero-diff render (sound)".to_string()
+        } else {
+            format!(
+                "zero-diff render (unsound: {})",
+                report.refusal.as_deref().unwrap_or("ledger diff")
+            )
+        };
+        rows.push(ProseCutRow {
+            document: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("document")
+                .to_string(),
+            removed: format!(
+                "p{} [{}] \"{}\"",
+                cut.page,
+                cut.class.label(),
+                prose_short(&cut.sentence)
+            ),
+            retained,
+            oracle,
+            chars,
+            cuts: report.cuts.len(),
+        });
+    }
+    rows.sort_by(|a, b| b.chars.cmp(&a.chars).then(a.document.cmp(&b.document)));
+    rows
+}
+
 fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
@@ -501,6 +616,19 @@ fn report_json(dir: &Path) -> Result<(), String> {
         })).collect::<Vec<_>>(),
         "removed_lines": cuts.iter().map(|cut| cut.lines).sum::<usize>(),
         "removed_chars": cuts.iter().map(|cut| cut.chars).sum::<usize>(),
+    });
+    let prose = prose_cut_rows(dir);
+    json["prose_cuts"] = serde_json::json!({
+        "documents": prose.len(),
+        "chars": prose.iter().map(|row| row.chars).sum::<usize>(),
+        "rows": prose.iter().map(|row| serde_json::json!({
+            "document": row.document,
+            "removed": row.removed,
+            "retained": row.retained,
+            "oracle": row.oracle,
+            "chars": row.chars,
+            "cuts": row.cuts,
+        })).collect::<Vec<_>>(),
     });
     let drift = rheo_host::docdrift::report(dir);
     let clarification_prompts = rheo_host::docdrift::clarification_prompts(&drift);
@@ -1332,6 +1460,35 @@ fn report(dir: &Path) -> Result<(), String> {
         }
         if cuts.len() > 20 {
             println!("  (+{} more)", cuts.len() - 20);
+        }
+    }
+    // The prose half of the same ledger: each compacted instance's first cut,
+    // the retained first page, the zero-diff render oracle, and the measured
+    // cut characters. The render is the invariance witness; nothing is written.
+    let prose = prose_cut_rows(dir);
+    if prose.is_empty() {
+        println!("prose cuts: none");
+    } else {
+        let chars: usize = prose.iter().map(|row| row.chars).sum();
+        println!(
+            "prose cuts: {} document{}, {chars} chars removed",
+            prose.len(),
+            if prose.len() == 1 { "" } else { "s" }
+        );
+        for row in prose.iter().take(20) {
+            println!(
+                "  {}: remove {} · retain {} · oracle: {} · {} chars ({} cut{})",
+                row.document,
+                row.removed,
+                row.retained,
+                row.oracle,
+                row.chars,
+                row.cuts,
+                if row.cuts == 1 { "" } else { "s" }
+            );
+        }
+        if prose.len() > 20 {
+            println!("  (+{} more)", prose.len() - 20);
         }
     }
     // The same built body on two or more different owners: the typed key

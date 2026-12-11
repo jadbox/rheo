@@ -148,7 +148,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Cut:** cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler
   dead items, suite green before and after; `report` prints the cut ledger —
   removed and retained `file:line` spans, the covering-test oracle, the suite,
-  and the lines/chars removed.
+  and the lines/chars removed; a prose document adds a row with the cut
+  sentence/page, the retained first page, the zero-diff render oracle, and the
+  chars removed.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and

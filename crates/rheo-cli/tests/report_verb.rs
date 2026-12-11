@@ -126,3 +126,54 @@ fn report_names_the_cut_ledger() {
     assert!(row["removed_lines"].as_u64().unwrap() > 0, "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn report_names_the_prose_cut_ledger() {
+    let dir = std::env::temp_dir().join(format!("rheo-report-prose-cut-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("prose dir");
+    fs::write(
+        dir.join("prose.md"),
+        "The door is open.\n\n\u{c}\n\nThe door is open.\n\n\u{c}\n\nThe window is closed.\n",
+    )
+    .expect("prose");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("prose cuts: 1 document"), "{stdout}");
+    assert!(stdout.contains("remove p2 [duplicate]"), "{stdout}");
+    assert!(stdout.contains("retain p1"), "{stdout}");
+    assert!(
+        stdout.contains("oracle: zero-diff render (sound)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("17 chars"), "{stdout}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", "--json", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let rows = value["prose_cuts"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("prose cuts rows: {stdout}"));
+    assert_eq!(rows.len(), 1, "{stdout}");
+    let row = &rows[0];
+    assert_eq!(row["document"], "prose.md", "{stdout}");
+    assert!(
+        row["removed"].as_str().unwrap().contains("p2 [duplicate]"),
+        "{stdout}"
+    );
+    assert_eq!(row["retained"], "p1", "{stdout}");
+    assert_eq!(row["oracle"], "zero-diff render (sound)", "{stdout}");
+    assert_eq!(row["chars"], 17, "{stdout}");
+    assert_eq!(row["cuts"], 1, "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
