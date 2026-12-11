@@ -99,6 +99,7 @@ fn run() -> Result<ExitCode, String> {
         Some("ls") => return library::ls_command(&raw[1..]),
         Some("ledger") => return library::ledger_command(&raw[1..]),
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
+        Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -1003,6 +1004,7 @@ Library:
   rheo ledger [add <name>|reindex]
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--core] [--goal CLAIM] [--heal] [--json]
+  rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

@@ -1870,6 +1870,93 @@ fn receipt_goal_heals_a_mismatch_read_only() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("heal src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"heal-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("heal manifest");
+    let assertion = if test_expects_first {
+        "assert_eq!(dedup(&[1, 2, 1]), vec![1, 2]);"
+    } else {
+        "assert_eq!(dedup(&[1, 2, 1]), vec![2, 1]);"
+    };
+    fs::write(
+        dir.join("src/lib.rs"),
+        format!(
+            "/// Keeps the first occurrence of each `x` in `xs`.\npub fn dedup(xs: &[i64]) -> Vec<i64> {{\n    let mut out = Vec::new();\n    for &x in xs {{\n        out.retain(|&y| y != x);\n        out.push(x);\n    }}\n    out\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n\n    #[test]\n    fn covering() {{\n        {assertion}\n    }}\n}}\n"
+        ),
+    )
+    .expect("heal lib");
+    dir
+}
+
+#[test]
+fn heal_previews_and_writes_a_goal_mismatch() {
+    let dir = heal_fixture("heal-preview", true);
+    let file = dir.join("src/lib.rs");
+    let target = format!("{}:dedup", file.display());
+    let goal = "keeps the first occurrence of each x in xs";
+    let preview = Command::new(binary())
+        .args(["heal", &target, "--goal", goal])
+        .output()
+        .expect("heal preview");
+    let stdout = String::from_utf8_lossy(&preview.stdout);
+    assert_eq!(preview.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("heal: preview"), "{stdout}");
+    assert!(stdout.contains("-pub fn dedup"), "{stdout}");
+    assert!(stdout.contains("+pub fn dedup"), "{stdout}");
+    assert!(
+        fs::read_to_string(&file).unwrap().contains("retain"),
+        "a preview wrote the file"
+    );
+    let write = Command::new(binary())
+        .args(["heal", &target, "--goal", goal, "--write"])
+        .output()
+        .expect("heal write");
+    let stdout = String::from_utf8_lossy(&write.stdout);
+    assert_eq!(write.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("heal: admitted"), "{stdout}");
+    let healed = fs::read_to_string(&file).unwrap();
+    assert!(healed.contains("seen.insert(x)"), "{healed}");
+    assert!(!healed.contains("retain"), "{healed}");
+    let test = Command::new("cargo")
+        .arg("test")
+        .arg("-q")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn heal_restores_when_the_covering_test_is_red() {
+    let dir = heal_fixture("heal-restore", false);
+    let file = dir.join("src/lib.rs");
+    let target = format!("{}:dedup", file.display());
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            &target,
+            "--goal",
+            "keeps the first occurrence of each x in xs",
+            "--write",
+        ])
+        .output()
+        .expect("heal write");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_ne!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("heal: restored"), "{stdout}");
+    let source = fs::read_to_string(&file).unwrap();
+    assert!(source.contains("retain"), "{source}");
+    assert!(!source.contains("seen.insert"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn receipt_core_is_a_lossy_code_projection() {
     let file = root().join("crates/rheo-read/src/ops.rs");

@@ -114,14 +114,18 @@ green.
    the goal and the body, compares `Body::key`, and prints `proved`, a
    two-citation `finding`, or a named refusal. `--heal` synthesizes the goal's
    body and derived test, re-reads it to the goal key, and prints it read-only.
-   The `tmpagent/left-right-heal` dedup is a finding (`file:2` vs `file:3`);
-   the heal re-reads to `keeps the first occurrence...`; applying the healed
-   body turns the covering test red→green. Tests:
+   `rheo heal FILE:FN --goal CLAIM` previews the diff; `--write` applies the
+   healed function, runs `cargo test -q`, restores on red, and admits on green.
+   The `tmpagent/left-right-heal` dedup is the witness: the preview writes
+   nothing; the write is admitted with the covering test green; a test that
+   expects the old behavior restores the source and exits nonzero. Tests:
    `receipt_goal_compares_the_goal_and_the_body`,
-   `receipt_goal_heals_a_mismatch_read_only`; `rheo-cli` 66, bin 115.
-   **Next.** The write/admit path: apply the healed body and its derived test
-   to the source, run the covering test and the suite, and record the receipt;
-   the `--heal` preview stays read-only.
+   `receipt_goal_heals_a_mismatch_read_only`,
+   `heal_previews_and_writes_a_goal_mismatch`,
+   `heal_restores_when_the_covering_test_is_red`; `rheo-cli` 68, bin 115.
+   **Next.** The goal↔complex comparison (a goal that matches its change but
+   contradicts a contract) and the proposal ledger (original, diagnosis,
+   repair, admission); then the prose slice.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving

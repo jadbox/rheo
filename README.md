@@ -55,7 +55,9 @@ Rheo completes a missing test, aligns a return or guard, narrows an overbroad
 diff, or repairs a contradiction, and keeps the original proposal in the
 ledger. The goal is the authority; Rheo never invents it. `rheo receipt
 --assess FILE:FN --goal CLAIM` compares the goal and the body; `--heal` prints
-the healed body and its derived test, read-only.
+the healed body and its derived test, read-only. `rheo heal FILE:FN --goal
+CLAIM` previews the diff; `--write` applies the healed function, runs the crate
+suite, and restores on red.
 
 ## Two hemispheres, one agent
 

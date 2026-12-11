@@ -5,8 +5,9 @@
 //! step against the `repair/v1` pack, and prints what the proof actually says.
 //! A weak live test is reported as `unknown`, never as a green claim.
 
+use std::fs;
 use std::path::Path;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use serde_json::json;
 
@@ -338,6 +339,188 @@ fn heal_goal(goal: &str, signature: &str) -> Result<(String, String), String> {
         ));
     }
     Ok((source, sentence))
+}
+
+/// `rheo heal <FILE:FN> --goal CLAIM [--write]`: preview the healed function,
+/// and with `--write` replace it and run the crate's suite. A red suite
+/// restores the source; the goal/change comparison is the admission gate.
+pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut target: Option<String> = None;
+    let mut goal: Option<String> = None;
+    let mut write = false;
+    let mut as_json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
+            "--write" => {
+                write = true;
+                index += 1;
+            }
+            "--json" => {
+                as_json = true;
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("heal: unknown argument `{other}`"))
+            }
+            other => {
+                target = Some(other.to_string());
+                index += 1;
+            }
+        }
+    }
+    let target = target.ok_or("heal: <FILE:FN> is required")?;
+    let goal = goal.ok_or("heal: --goal <CLAIM> is required")?;
+    let (file, name) = split_target(&target)?;
+    let source = fs::read_to_string(&file)
+        .map_err(|error| format!("heal: {file}: {error}"))?;
+    let check = goal_check(&file, &source, &name, &goal);
+    if check.status != "finding" {
+        let status = if check.status == "proved" {
+            "none: the goal is already the body"
+        } else {
+            "refused"
+        };
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "status": status,
+                    "file": file,
+                    "function": name,
+                    "goal": goal,
+                    "goal_check": check.to_json(),
+                }))
+                .map_err(|error| format!("heal: {error}"))?
+            );
+        } else {
+            println!("heal: {status}");
+            if check.status != "proved" {
+                println!("reason: {}", check.reason.as_deref().unwrap_or("unknown"));
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let Some(slice) = rheo_reason::adapter::function_slice(&source, &name) else {
+        return Err(format!("heal: no function `{name}` in {file}"));
+    };
+    let at = source
+        .find(slice)
+        .ok_or_else(|| format!("heal: the body of `{name}` is not in {file}"))?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let prefix = &source[line_start..at];
+    let open = slice.find('{').unwrap_or(0);
+    let signature = format!("{prefix}{}", &slice[..open]).trim().to_string();
+    let (healed_source, sentence) = heal_goal(&goal, &signature)?;
+    let healed_function = healed_source
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap_or(&healed_source)
+        .trim_end()
+        .to_string();
+    let end = at + slice.len();
+    let old_function = &source[line_start..end];
+    let line = source[..line_start].matches('\n').count() + 1;
+    let mut healed = String::with_capacity(source.len());
+    healed.push_str(&source[..line_start]);
+    healed.push_str(&healed_function);
+    healed.push('\n');
+    healed.push_str(&source[end..]);
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": if write { "preview-write" } else { "preview" },
+                "file": file,
+                "function": name,
+                "goal": goal,
+                "line": line,
+                "goal_check": check.to_json(),
+                "healed": healed_function,
+                "sentence": sentence,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("heal: preview at {file}:{line}");
+        println!("goal: {}", check.summary());
+        println!("healed: {sentence}");
+        println!("--- {file}:{line}");
+        for line in old_function.lines() {
+            println!("-{line}");
+        }
+        println!("+++ {file}:{line}");
+        for line in healed_function.lines() {
+            println!("+{line}");
+        }
+    }
+    if !write {
+        return Ok(ExitCode::SUCCESS);
+    }
+    fs::write(&file, &healed).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let root = workspace_root(Path::new(&file));
+    let output = Command::new("cargo")
+        .args(["test", "-q"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("heal: cargo test: {error}"))?;
+    let passed = output.status.success();
+    if !passed {
+        fs::write(&file, &source).map_err(|error| format!("heal: restore {file}: {error}"))?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "status": "restored",
+                    "file": file,
+                    "function": name,
+                    "goal": goal,
+                    "test": "failed",
+                    "stderr": stderr,
+                }))
+                .map_err(|error| format!("heal: {error}"))?
+            );
+        } else {
+            println!("heal: restored (cargo test failed)");
+            print!("{stderr}");
+        }
+        return Ok(ExitCode::from(1));
+    }
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": "admitted",
+                "file": file,
+                "function": name,
+                "goal": goal,
+                "test": "passed",
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("heal: admitted (cargo test passed)");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Split `FILE:FN` with the same function-name characters the assess receipt
+/// accepts. The name is required: a file-level heal has no single goal.
+fn split_target(target: &str) -> Result<(String, String), String> {
+    match target.rsplit_once(':') {
+        Some((file, name))
+            if !file.is_empty()
+                && !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '#' | '$' | '.')) =>
+        {
+            Ok((file.to_string(), name.to_string()))
+        }
+        _ => Err("heal: the target must be FILE:FN".to_string()),
+    }
 }
 
 /// Read-only assess receipt: the code reader's operation/contract line and the
