@@ -2278,6 +2278,55 @@ fn heal_restores_when_the_covering_test_is_red() {
 }
 
 #[test]
+fn demo_runs_the_six_acts_on_a_pinned_repo() {
+    let dir = case_crate(
+        "demo-six",
+        "demo-six",
+        "/// Keeps the first occurrence of each `x` in `xs`.\npub fn dedup(xs: &[i64]) -> Vec<i64> {\n    let mut out = Vec::new();\n    for &x in xs {\n        out.retain(|&y| y != x);\n        out.push(x);\n    }\n    out\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn keeps_the_first_occurrence() {\n        assert_eq!(dedup(&[1, 2, 1]), vec![1, 2]);\n    }\n}\n",
+    );
+    fs::write(
+        dir.join("demo.json"),
+        r#"{
+  "file": "src/lib.rs",
+  "function": "dedup",
+  "goal": "keeps the first occurrence of each x in xs",
+  "generate": "add a function named group_by_mod3(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> that groups each x in xs by x % 3 to src/lib.rs"
+}"#,
+    )
+    .expect("demo manifest");
+    let output = Command::new(binary())
+        .args(["demo", dir.to_str().expect("path")])
+        .output()
+        .expect("demo");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    for act in ["observe: ok", "summarize: ok", "compact: canonical"] {
+        assert!(stdout.contains(act), "{stdout}");
+    }
+    assert!(stdout.contains("verify: finding"), "{stdout}");
+    assert!(stdout.contains("heal: admitted"), "{stdout}");
+    assert!(stdout.contains("generate: ok"), "{stdout}");
+    assert!(stdout.contains("unsupported: 0"), "{stdout}");
+    assert!(stdout.contains("acts: 6/6"), "{stdout}");
+    let test = Command::new("cargo")
+        .arg("test")
+        .arg("-q")
+        .current_dir(&dir)
+        .output()
+        .expect("demo suite");
+    assert!(
+        test.status.success(),
+        "{}",
+        String::from_utf8_lossy(&test.stderr)
+    );
+    let healed = fs::read_to_string(dir.join("src/lib.rs")).expect("healed source");
+    assert!(healed.contains("seen.insert(x)"), "{healed}");
+    assert!(healed.contains("group_by_mod3"), "{healed}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn receipt_core_is_a_lossy_code_projection() {
     let file = root().join("crates/rheo-read/src/ops.rs");
     let output = Command::new(binary())

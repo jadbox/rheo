@@ -108,6 +108,12 @@ refusal.
 | **Heal** | What is the minimal repair? | The covering test red before, green after. | `rheo-lint --fix .` |
 | **Generate** | What body realizes the spec? | A paired `Spec`/`Body` key and the project suite. | `rheo ask -p "add a function ..."` |
 
+**One command, one ledger.** `rheo demo <DIR>` reads the pinned repo's
+`demo.json` and runs the six acts through the shipped binary: observe,
+verify, compact, summarize, heal, generate. Each line carries a citation;
+`unsupported: 0` and `acts: 6/6` are the gate. The fixture's verify is a real
+finding, the heal is suite-gated, and the generate adds a tested function.
+
 The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine
 is one complex; the acts are projections of the same law. Each act's law is in

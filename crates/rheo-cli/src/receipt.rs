@@ -1062,13 +1062,16 @@ fn assess_receipt(
 /// The nearest directory with a manifest or `.git`: the policy root.
 fn workspace_root(file: &Path) -> &Path {
     let mut current = file.parent().unwrap_or(Path::new("."));
+    if current.as_os_str().is_empty() {
+        current = Path::new(".");
+    }
     loop {
         if current.join("Cargo.toml").exists() || current.join(".git").exists() {
             return current;
         }
         match current.parent() {
-            Some(parent) if parent != current => current = parent,
-            _ => return file.parent().unwrap_or(Path::new(".")),
+            Some(parent) if !parent.as_os_str().is_empty() => current = parent,
+            _ => return Path::new("."),
         }
     }
 }

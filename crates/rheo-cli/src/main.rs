@@ -27,6 +27,7 @@ mod plugin_host;
 mod policy;
 mod project;
 mod proposal;
+mod demo;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -100,6 +101,7 @@ fn run() -> Result<ExitCode, String> {
         Some("ledger") => return library::ledger_command(&raw[1..]),
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
+        Some("demo") => return demo::demo_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -1005,6 +1007,7 @@ Library:
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
+  rheo demo <DIR> [--json]
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

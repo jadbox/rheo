@@ -214,10 +214,15 @@ green.
    **Falsifier:** a fix with no covering test, or a receipt that cites one side.
 
 5. **A one-command six-act demo.**
-   `rheo demo <pinned-repo>` runs observe → verify → compact → summarize → heal
-   → generate and prints one ledger with each act's status and citations.
-   **Gate:** a test that runs the demo on a fixture and asserts six statuses,
-   at least one real finding, and zero unsupported claims.
+   **Landed (2026-12-11).** `rheo demo <DIR>` reads `demo.json` (file,
+   function, goal, generate), runs the shipped binary for each act, and prints
+   one ledger with a citation per act. The fixture's ledger:
+   `observe: ok`, `summarize: ok`, `verify: finding`, `compact: canonical`,
+   `heal: admitted`, `generate: ok`, `unsupported: 0`, `acts: 6/6`. The verify
+   is the dedup goal/body mismatch; the heal fixes it with the crate suite;
+   the generate adds `group_by_mod3`; the fixture suite is green. Test:
+   `demo_runs_the_six_acts_on_a_pinned_repo`; `rheo-cli` 75, bin 115.
+   **Next.** P1 and P2.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
 ### P1 — Close the measured gaps
