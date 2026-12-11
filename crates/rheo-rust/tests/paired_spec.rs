@@ -272,6 +272,33 @@ fn a_conditional_value_and_a_guard_return_are_a_named_sequence_gap() {
     assert_ne!(prose.key(), code.key(), "the sequence gap is named");
     assert!(prose.key().contains("if_value"), "{}", prose.key());
     assert!(code.key().contains("retif"), "{}", code.key());
+    // The gap is spelling, not value: the early-return chain and the
+    // if/else value compute the same bits over a grid (rule 154).
+    fn early(stored: f32, candidate: f32) -> f32 {
+        if stored <= 0.0 {
+            return 1.0;
+        }
+        (stored - candidate).abs() / stored.max(candidate).max(1.0)
+    }
+    fn value(stored: f32, candidate: f32) -> f32 {
+        if stored <= 0.0 {
+            1.0
+        } else {
+            (stored - candidate).abs() / stored.max(candidate).max(1.0)
+        }
+    }
+    let mut cases = 0usize;
+    for stored in [-1.0f32, 0.0, 1.0, 2.0, 10.0] {
+        for candidate in [-2.0f32, 0.0, 3.0, 8.0] {
+            assert_eq!(
+                early(stored, candidate).to_bits(),
+                value(stored, candidate).to_bits(),
+                "the two spellings differ at stored={stored} candidate={candidate}"
+            );
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 20, "the value grid is 20 cases");
 }
 
 /// The body-state law is a prose/code pair: the prose `returns V when C` and/// The body-state law is a prose/code pair: the prose `returns V when C` and

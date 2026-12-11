@@ -243,8 +243,9 @@ span does not change the key. Tests:
 **Real guard pair [x].** The real `rheo-library/src/ops.rs:avgdl_drift`
 (`if stored <= 0.0 { return 1.0; } ...`) and a state claim
 (`returns 1.0 when stored <= 0.0`) canonicalize to the same guard. The full
-sequence is a **named gap**: the prose conditional is an `if_value`; the code is
-`retif` + `return`. Tests:
+sequence is a **named spelling gap**: the prose conditional is an `if_value`;
+the code is `retif` + `return`; a 20-case value grid proves the same bits, and
+the form is not merged. Tests:
 `a_real_guard_body_and_a_state_claim_share_the_guard`,
 `a_conditional_value_and_a_guard_return_are_a_named_sequence_gap`; paired spec
 **6** tests. The next law is the sequence identity of a conditional value and a
