@@ -18,6 +18,9 @@ pub struct CliSurface {
     pub guides: Vec<String>,
     pub flags_documented: usize,
     pub flags_implemented: usize,
+    /// Realized in the code but absent from the guide: a hidden surface, not a
+    /// missing one. For now the Go flag declarations are the precise set.
+    pub flags_hidden: Vec<String>,
     pub flags_missing: Vec<String>,
     pub verbs_documented: usize,
     pub verbs_implemented: usize,
@@ -262,6 +265,13 @@ pub fn surface(dir: &Path) -> CliSurface {
             surface.flags_missing.push(flag.clone());
         }
     }
+    for flag in go_flags.keys() {
+        let documented = format!("--{flag}");
+        if !flags.contains_key(&documented) {
+            surface.flags_hidden.push(documented);
+        }
+    }
+    surface.flags_hidden.sort();
     for verb in verbs.keys() {
         surface.verbs_documented += 1;
         if sources.contains(&format!("\"{verb}\"")) {
