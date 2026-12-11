@@ -1874,9 +1874,12 @@ fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
     let dir = temp(name);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).expect("heal src");
+    let package = format!("heal-fixture-{name}");
     fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"heal-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        format!(
+            "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n"
+        ),
     )
     .expect("heal manifest");
     let assertion = if test_expects_first {
