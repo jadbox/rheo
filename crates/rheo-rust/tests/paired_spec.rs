@@ -290,10 +290,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
     (
-        "guarded_join",
-        "a guarded list join is not declared for Rust",
-    ),
-    (
         "json_pairs",
         "a JSON key-value recovery is not declared for Rust",
     ),
@@ -312,6 +308,11 @@ const REFUSALS: &[(&str, &str, &str)] = &[
         "path_tail",
         "a normalized path name is not declared for Rust (`synth_rust_body` refuses)",
         "a Rust reader/writer for a normalized path name; the prose sentence already projects",
+    ),
+    (
+        "guarded_join",
+        "a guarded list join is not declared for Rust (`synth_rust_body` refuses)",
+        "a Rust reader/writer for a guarded list join; the prose sentence already projects",
     ),
 ];
 
@@ -457,6 +458,31 @@ fn a_path_tail_is_a_tested_refusal() {
     assert!(
         error.contains("path") || error.contains("normalized"),
         "the refusal does not name the path: {error}"
+    );
+}
+
+#[test]
+fn a_guarded_join_is_a_tested_refusal() {
+    let spec = project_prose(
+        "body",
+        "`f` returns `a` when it is not `\"X\"` and present, `b` when it is not `\"Y\"` and present, joined with a comma",
+    )
+    .expect("guarded join prose");
+    let body = body_from_spec(&spec).expect("guarded join body");
+    assert_eq!(body.operation(), Ok("guarded_join"));
+    assert!(
+        REFUSALS
+            .iter()
+            .any(|(name, reason, falsifier)| *name == "guarded_join"
+                && !reason.is_empty()
+                && !falsifier.is_empty()),
+        "the guarded_join refusal is pinned with a reason and a falsifier"
+    );
+    let error = rheo_rust::synth_with(&spec, Some("pub fn join_guarded(a: &str, b: &str) -> String"))
+        .expect_err("a guarded join became writable");
+    assert!(
+        error.contains("guarded") || error.contains("join"),
+        "the refusal does not name the guarded join: {error}"
     );
 }
 
