@@ -121,7 +121,8 @@ a prose mechanism and a code body can be the same operation. `Spec`, `Effect`,
 and `Span` carry the claim, its effects, and its source. `Spec::key()` is the
 ordered effects without the span; the claim sentence is provenance. A real
 production map+reduce (`attestation_rows`) and an authored claim share one key
-and one `Body` key; a real guard (`avgdl_drift`) and a state claim share the
+and one `Body` key; the real `exclusive::discover` filter_map and an authored
+claim share one `Body` key; a real guard (`avgdl_drift`) and a state claim share the
 guard; a conditional value and a guard-return are one `Body` operation (the key
 folds the guard-return, the emitted body keeps its form; a 20-case differential
 is the value witness);

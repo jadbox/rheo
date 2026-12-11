@@ -264,9 +264,17 @@ first `ReturnIf` plus its tail to `ValueReturn` (key-only; the emitted body
 keeps the guard form, like the integer-literal key law). The **Spec** sentences
 keep their own forms; a 20-case differential is the value witness. Tests:
 `a_real_guard_body_and_a_state_claim_share_the_guard`,
-`a_conditional_value_and_a_guard_return_share_the_key_only`; paired spec **6**
+`a_conditional_value_and_a_guard_return_share_the_key_only`; paired spec **7**
 tests.
-**Next.** The general `Spec` pairing beyond the mapped-sum form.
+**Real filter_map pair [x].** The real `rheo-read/src/exclusive.rs:discover`
+is a nested filter_map; the AST lens (`core_ast::body_from_ast`) reads it, and
+an independently authored claim (`keeps each sentence in ... when ... is
+present, mapping it to ...`) shares one `Body` key. This is the second real
+production body beyond the mapped sum (the first is `attestation_rows`); the
+sentence reader still sees the loop, so the AST lens is the code projection.
+Test: `a_real_filter_map_and_an_authored_claim_share_the_body_key`;
+`paired_spec` 7 tests.
+**Next.** The general pairing across the remaining accepted operation shapes.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -368,7 +376,7 @@ tests green. The group_by test is a **property** over `[0..=7]`: every input
 appears exactly once (the flattened buckets sorted equal the inputs) and each
 bucket key is `value % 2`; the empty map is empty. The generated bodies are the
 paired `quantify_any`, `quantify_all`, `first_positive`, and
-`group_by_parity` rows (`paired_spec` **23 + 1 state**, 6 tests, 0 gaps). The
+`group_by_parity` rows (`paired_spec` **23 + 1 state**, 7 tests, 0 gaps). The
 `first` writer's by-reference closure is `|&x| *x > 0`; the old `|x| *x > 0`
 did not compile, and the G1 compile gate caught it. The `group_by` shape added
 the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
@@ -421,9 +429,9 @@ body/spec key; a refusal where the spec is outside the fragment.
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 156; paired spec **23 + 1
-  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 17); `rheo-read`
+  state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 17); `rheo-read`
   268 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
-  `rheo-code` 72. The round-trip sentence-loss ratchet is **29** (baseline 25
+  `rheo-code` 74. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,
   `reader_envelope_view`; `wrong = 0`).
 - **The six-step:** the historical run is a composite (glow repair, cockpit

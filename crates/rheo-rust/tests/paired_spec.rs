@@ -389,3 +389,24 @@ fn the_rewrite_laws_are_named_differential_gaps() {
         REWRITE_GAPS.len()
     );
 }
+
+/// A second real production body beyond the mapped sum: the nested
+/// `exclusive::discover` filter_map. The sentence reader sees a loop; the AST
+/// lens reads the filter_map; the independently authored claim is the cue.
+#[test]
+fn a_real_filter_map_and_an_authored_claim_share_the_body_key() {
+    let source = include_str!("../../rheo-read/src/exclusive.rs");
+    let code = rheo_rust::core_ast::body_from_ast(source, "discover")
+        .expect("the real filter_map body");
+    let prose = project_prose(
+        "prose",
+        "`discover` keeps each `sentence` in `reader::pages(text).flat_map(|page| reader::sentences(&page.text))` when `from_sentence(&sentence)` is present, mapping it to `from_sentence(&sentence)`.",
+    )
+    .expect("the authored claim");
+    let prose_body = body_from_spec(&prose).expect("prose body");
+    assert_eq!(
+        prose_body.key(),
+        code.key(),
+        "one filter_map, two Body keys"
+    );
+}
