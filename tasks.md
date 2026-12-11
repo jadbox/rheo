@@ -162,7 +162,7 @@ green.
    the assess is a finding; `heal --write` writes `x % 3`, the covering test
    passes, and the receipt is admitted. Test:
    `heal_writes_a_group_by_key_mismatch`.
-   **Next.** The six-act demo and a second real repair.
+   **Next.** The six-act demo.
    **Falsifier:** the heal changes the goal, or the original draft is lost.
 
 3. **Ten adversarial `(goal, change)` cases.**
@@ -200,10 +200,17 @@ green.
    **Falsifier:** a case is tuned after the run, or a heal changes the goal.
 
 4. **A second real product repair.**
-   Find a real defect in a public product (not miniflux), freeze the covering
-   test, record the red-before digest, apply the attested fix, and pass the
-   suite. **Gate:** a `repair/v1` receipt with two citations, a red→green
-   witness, and a clean-clone reproduction.
+   **Landed (2026-12-11).** The public `jadbox/clifford` crate's seven safe
+   `new_unchecked` constructors claimed a `# Safety` contract the body does not
+   enforce. The covering `crates/clifford/tests/api_safety.rs` is red before
+   (lines 139, 378, 606, 761, 905, 1055, 1203) and green after the headings
+   become `# Invariant`. The `repair/v1` receipt
+   (`.rheo/ledger/plan_1797021242043.json`) reports `changed: 1
+   (wrappers.rs:139)`, `frozen: 1 (api_safety.rs, 30965e70948bfe46)`, `tests:
+   passed`, `live: red before; mutant killed`. A clean clone at `df9cf6f` is
+   green: **1630 + 236 doctests**. Branch `rheo/safety-doc`; worktree
+   `~/github/clifford-safety`; clean clone `~/github/clifford-clean`.
+   **Next.** The six-act demo.
    **Falsifier:** a fix with no covering test, or a receipt that cites one side.
 
 5. **A one-command six-act demo.**

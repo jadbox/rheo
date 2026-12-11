@@ -234,7 +234,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0);
   miniflux `parseItemIDsFromRequest` read `r.Form` without `ParseForm`,
-  red→green with the frozen `item_test.go`.
+  red→green with the frozen `item_test.go`; the public `clifford` crate's seven
+  safe `new_unchecked` docs claimed a `# Safety` contract, red→green with the
+  frozen `api_safety.rs`, and the `repair/v1` receipt names `wrappers.rs:139`.
 
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and
   the `{status, kind, answer, cites}` JSON envelope); an attached code
