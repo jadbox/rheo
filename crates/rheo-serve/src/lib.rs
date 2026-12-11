@@ -992,12 +992,54 @@ fn session_slug(raw: &str) -> String {
 }
 
 fn session_id(body: &Value) -> String {
-    let raw = body
+    if let Some(raw) = body
         .get("session_id")
         .and_then(Value::as_str)
-        .or_else(|| body.get("user").and_then(Value::as_str))
-        .unwrap_or("default");
-    session_slug(raw)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            body.get("user")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+        })
+    {
+        return session_slug(raw);
+    }
+    // The Chat Completions API is stateless: it sends no session id. The first
+    // user message is the stable seed (the full history is resent each turn),
+    // so the same conversation gets the same fingerprint and a different one
+    // gets a different session. An explicit `user`/`session_id` wins.
+    let seed = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|messages| {
+            let system = messages
+                .iter()
+                .find(|message| message.get("role").and_then(Value::as_str) == Some("system"))
+                .and_then(|message| message.get("content"));
+            let first_user = messages
+                .iter()
+                .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+                .and_then(|message| message.get("content"))?;
+            let mut seed = String::new();
+            if let Some(system) = system {
+                seed.push_str(&serde_json::to_string(system).unwrap_or_default());
+            }
+            seed.push_str(&serde_json::to_string(first_user).unwrap_or_default());
+            Some(seed)
+        });
+    match seed {
+        Some(seed) if !seed.is_empty() => format!("auto-{:016x}", fnv1a(seed.as_bytes())),
+        _ => "default".to_string(),
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 fn session_path(host: &Host, id: &str) -> std::path::PathBuf {
@@ -6769,6 +6811,18 @@ mod tests {
         let (prompt, document) = split_inline_document("What is Rheo?");
         assert_eq!(prompt, "What is Rheo?");
         assert!(document.is_none());
+    }
+
+    #[test]
+    fn a_conversation_without_an_id_gets_a_stable_fingerprint() {
+        let a = json!({"messages":[{"role":"user","content":"hello"}]});
+        let b = json!({"messages":[{"role":"user","content":"hello"}]});
+        let c = json!({"messages":[{"role":"user","content":"different"}]});
+        assert_eq!(session_id(&a), session_id(&b));
+        assert_ne!(session_id(&a), session_id(&c));
+        assert!(session_id(&a).starts_with("auto-"), "{}", session_id(&a));
+        let explicit = json!({"user":"alice","messages":[{"role":"user","content":"hello"}]});
+        assert_eq!(session_id(&explicit), "alice");
     }
 
     #[test]

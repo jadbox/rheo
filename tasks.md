@@ -49,7 +49,8 @@ shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
 resource report is the fallback); **the session source law** (a single saved
 document is inherited for a discourse follow-up only when the graph answers
-from it; a stale upload is not). Fourteen discourse tests; the demo is
+from it; a stale upload is not; an absent session id is a stable fingerprint of
+the first user message). Fourteen discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The syntactic subject/predicate why identity (the content-term
 identity is landed); the claim reader's definitional cues (apposition, the

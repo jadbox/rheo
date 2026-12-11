@@ -1171,6 +1171,7 @@ fn a_code_request_does_not_inherit_a_stale_attachment() {
         "/v1/chat/completions",
         Some(json!({
             "model":"rheo",
+            "user":"default",
             "messages":[{"role":"user","content":prompt}]
         })),
     );
@@ -1209,6 +1210,7 @@ fn a_plain_question_does_not_inherit_a_stale_attachment() {
         "/v1/chat/completions",
         Some(json!({
             "model":"rheo",
+            "user":"default",
             "messages":[{"role":"user","content":"What is the capital of France?"}]
         })),
     );
@@ -1224,6 +1226,49 @@ fn a_plain_question_does_not_inherit_a_stale_attachment() {
         !content.contains("\"resources\""),
         "invented a resource report: {content}"
     );
+}
+
+/// A stateless client that resends the full history gets a stable session from
+/// the first user message; the attachment is then the source.
+#[test]
+fn an_auto_session_uses_the_first_attachment_on_a_followup() {
+    let service = Service::start("auto-session");
+    wait_for_health(&service);
+    let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
+    let first = format!(
+        "Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nHere is a document."
+    );
+    let (status, first_answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":first}]
+        })),
+    );
+    assert_eq!(status, 200, "{first_answer}");
+    let first_reply = first_answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content")
+        .to_string();
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[
+                {"role":"user","content":first},
+                {"role":"assistant","content":first_reply},
+                {"role":"user","content":"How does the implicate order differ from the explicate order?"}
+            ]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("distinction between"), "{content}");
+    assert!(content.contains("philosophy.md:"), "{content}");
 }
 
 /// A discourse follow-up uses the session's single source without repeating
@@ -1243,6 +1288,7 @@ fn a_discourse_followup_uses_the_session_source() {
         "/v1/chat/completions",
         Some(json!({
             "model":"rheo",
+            "user":"default",
             "messages":[{"role":"user","content":"How does the implicate order differ from the explicate order?"}]
         })),
     );
@@ -1267,6 +1313,7 @@ fn a_named_document_inherits_the_last_attachment() {
         "/v1/chat/completions",
         Some(json!({
             "model":"rheo",
+            "user":"default",
             "messages":[{"role":"user","content":"What is in the attachment?"}]
         })),
     );
@@ -1293,6 +1340,7 @@ fn an_uploaded_code_document_is_a_read_only_diff() {
     wait_for_health(&service);
     let chat = json!({
         "model": "rheo-llm",
+        "user": "default",
         "messages": [{"role": "user", "content": "simplify lib.rs"}]
     });
     let (status, answer) = service.request("POST", "/v1/chat/completions", Some(chat));

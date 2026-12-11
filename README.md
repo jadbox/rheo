@@ -202,7 +202,8 @@ A cut write needs a behavior oracle (`--suite=<cmd>`); a preview is free.
 
 An attached document is a session source: a later discourse question reuses it
 when the graph answers from it, a named turn always can, and a stale upload is
-not pulled into an unrelated question.
+not pulled into an unrelated question. With no `user`/`session_id`, the service
+derives a stable session fingerprint from the first user message.
 
 The service is an OpenAI-compatible endpoint plus MCP over loopback:
 
