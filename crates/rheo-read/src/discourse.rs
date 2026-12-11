@@ -571,9 +571,11 @@ impl DiscourseGraph {
         }
         let hits = passages_with(self, rest);
         if hits.is_empty() {
-            return Answer::refused(format!("no argument or passage names {rest}"));
+            return Answer::refused(format!("no argument or passage states \"why {rest}\""));
         }
-        let mut text = format!("The text does not state an argument for {rest}; it says:");
+        let mut text = format!(
+            "The text does not state an argument for the question \"why {rest}\"; it says:"
+        );
         let mut cites = Vec::new();
         for passage in hits.iter().take(2) {
             text.push_str(&format!(" \"{}\"", passage.text));
