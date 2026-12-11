@@ -23,3 +23,65 @@ fn a_go_flag_is_an_implementation() {
     assert_eq!(surface.flags_hidden, vec!["--debug".to_string()]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_guide_route_is_a_two_citation_promise_and_an_unpromised_route_is_hidden() {
+    let dir = std::env::temp_dir().join(format!("rheo-route-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("README.md"),
+        "Connect `/api/mcp`; the backend serves `/api`, but `/api/gone` is not wired.\n\
+         Deployment lives in `/etc/nginx.conf`.\n",
+    )
+    .expect("guide");
+    std::fs::write(
+        dir.join("src/main.ts"),
+        r#"
+const app = new Hono();
+const mcp = new Hono();
+mcp.post("/", (c) => c.json({}));
+mcp.get("/tools", (c) => c.json([]));
+app.route("/api/mcp", mcp);
+app.get("/api/hidden", (c) => c.json({}));
+"#,
+    )
+    .expect("ts");
+    let surface = rheo_host::surface::routes(&dir);
+    assert_eq!(surface.routes.len(), 3, "{:?}", surface.routes);
+    assert_eq!(surface.promised.len(), 1, "{:?}", surface.promised);
+    assert_eq!(surface.promised[0].0.path, "/api/mcp");
+    assert_eq!(surface.mounts.len(), 1, "{:?}", surface.mounts);
+    assert_eq!(surface.mounts[0].path, "/api");
+    assert_eq!(surface.hidden.len(), 2, "{:?}", surface.hidden);
+    assert_eq!(surface.missing.len(), 1, "{:?}", surface.missing);
+    assert_eq!(surface.missing[0].path, "/api/gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_test_request_witnesses_a_mounted_route() {
+    let dir = std::env::temp_dir().join(format!("rheo-route-witness-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(dir.join("README.md"), "Connect `/api/mcp`.\n").expect("guide");
+    std::fs::write(
+        dir.join("src/main.ts"),
+        r#"
+const app = new Hono();
+const mcp = new Hono();
+mcp.get("/tools", (c) => c.json([]));
+app.route("/api/mcp", mcp);
+"#,
+    )
+    .expect("ts");
+    std::fs::write(
+        dir.join("src/api.test.ts"),
+        r#"test("tools", () => app.request("/api/mcp/tools"));"#,
+    )
+    .expect("test");
+    let surface = rheo_host::surface::routes(&dir);
+    assert_eq!(surface.routes.len(), 1, "{:?}", surface.routes);
+    assert_eq!(surface.witnessed, 1, "{:?}", surface.gaps);
+    let _ = std::fs::remove_dir_all(&dir);
+}

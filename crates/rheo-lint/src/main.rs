@@ -2983,6 +2983,7 @@ fn main() -> ExitCode {
             BTreeMap::new();
         let mut services: BTreeMap<PathBuf, (PathBuf, rheo_code::surface::TsService)> =
             BTreeMap::new();
+        let mut sources: Vec<(String, String)> = Vec::new();
         let mut files = Vec::new();
         walk_ts(&root, &mut files);
         for file in &files {
@@ -3016,10 +3017,21 @@ fn main() -> ExitCode {
                     services.insert(dir.clone(), (file.clone(), service));
                 }
             }
-            let routes = rheo_code::surface::ts_routes(&file.display().to_string(), &text);
-            if !routes.is_empty() {
-                by_dir.entry(dir).or_default().0.extend(routes);
-            }
+            sources.push((file.display().to_string(), text));
+        }
+        // The route surface is one mount graph across files: a router mounted
+        // by an imported parent carries the full prefix.
+        for route in rheo_code::surface::ts_project_routes(&sources) {
+            let path = route
+                .cite
+                .rsplit_once(':')
+                .map(|(path, _)| path)
+                .unwrap_or("");
+            let dir = Path::new(path)
+                .parent()
+                .unwrap_or(Path::new("."))
+                .to_path_buf();
+            by_dir.entry(dir).or_default().0.push(route);
         }
         let mut gaps = Vec::new();
         for (_, (routes, tests)) in &by_dir {

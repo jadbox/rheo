@@ -515,6 +515,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
     // implemented literals. Existence only — a resolved surface is not a
     // proof of matching behaviour, and a miss names which side may be stale.
     let cli_surface = rheo_host::surface::surface(dir);
+    let route_surface = rheo_host::surface::routes(dir);
     let scoped_surface = rheo_host::surface::scoped_surface(dir);
     let capability_claims = rheo_host::surface::capability_claims(dir);
     json["denominators"] = serde_json::json!({
@@ -528,6 +529,33 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "verbs_implemented": cli_surface.verbs_implemented,
             "verbs_missing": cli_surface.verbs_missing,
             "missing_bps": cli_surface.missing_bps(),
+            "http_surface": {
+                "routes": route_surface.routes.len(),
+                "witnessed": route_surface.witnessed,
+                "coherent": route_surface.promised.len(),
+                "mounts": route_surface.mounts.len(),
+                "hidden": route_surface.hidden.len(),
+                "missing": route_surface.missing.len(),
+                "mount_rows": route_surface.mounts.iter().map(|promise| serde_json::json!({
+                    "path": promise.path,
+                    "cite": promise.cite,
+                })).collect::<Vec<_>>(),
+                "hidden_rows": route_surface.hidden.iter().map(|route| serde_json::json!({
+                    "method": route.method,
+                    "path": route.full_path(),
+                    "cite": route.cite,
+                    "refuse": route.refuse,
+                })).collect::<Vec<_>>(),
+                "missing_rows": route_surface.missing.iter().map(|promise| serde_json::json!({
+                    "path": promise.path,
+                    "cite": promise.cite,
+                })).collect::<Vec<_>>(),
+                "unwitnessed": route_surface.gaps.iter().map(|route| serde_json::json!({
+                    "method": route.method,
+                    "path": route.full_path(),
+                    "cite": route.cite,
+                })).collect::<Vec<_>>(),
+            },
             "capability_claims": {
                 "claims": capability_claims.len(),
                 "supported": capability_claims.iter().filter(|claim| claim.supported()).count(),
@@ -676,9 +704,12 @@ fn report(dir: &Path) -> Result<(), String> {
         && drift.refusals.is_empty()
         && drift.skipped == 0);
     let surface = rheo_host::surface::surface(dir);
+    let route_surface = rheo_host::surface::routes(dir);
     let scoped_surface = rheo_host::surface::scoped_surface(dir);
     let capability_claims = rheo_host::surface::capability_claims(dir);
-    let any_denominators = any_denominators || surface.total_documented() > 0;
+    let any_denominators = any_denominators
+        || surface.total_documented() > 0
+        || !route_surface.routes.is_empty();
     if any_denominators {
         println!("denominators:");
         println!(
@@ -985,6 +1016,51 @@ fn report(dir: &Path) -> Result<(), String> {
                     "  configuration-judged {} (proved, with callers in a configuration this host does not build: {configurations})",
                     graph.configured_in_context()
                 );
+            }
+        }
+        if !route_surface.routes.is_empty() {
+            println!(
+                "  http surface {} routes \u{b7} {} coherent \u{b7} {} hidden \u{b7} {} mount \u{b7} {} missing \u{b7} {} test-witnessed",
+                route_surface.routes.len(),
+                route_surface.promised.len(),
+                route_surface.hidden.len(),
+                route_surface.mounts.len(),
+                route_surface.missing.len(),
+                route_surface.witnessed,
+            );
+            for (promise, route) in route_surface.promised.iter().take(6) {
+                let promise_cite = std::path::Path::new(&promise.cite);
+                let route_cite = std::path::Path::new(&route.cite);
+                println!(
+                    "    coherent route: {} {} ({} vs {})",
+                    route.method,
+                    route.full_path(),
+                    promise_cite.display(),
+                    route_cite.display()
+                );
+            }
+            for promise in &route_surface.mounts {
+                let cite = std::path::Path::new(&promise.cite);
+                println!("    mount promise: {} ({})", promise.path, cite.display());
+            }
+            for route in route_surface.hidden.iter().take(12) {
+                let cite = std::path::Path::new(&route.cite);
+                println!(
+                    "    hidden route: {} {} ({})",
+                    route.method,
+                    route.full_path(),
+                    cite.display()
+                );
+            }
+            if route_surface.hidden.len() > 12 {
+                println!(
+                    "    ... {} more hidden routes",
+                    route_surface.hidden.len() - 12
+                );
+            }
+            for promise in &route_surface.missing {
+                let cite = std::path::Path::new(&promise.cite);
+                println!("    missing route: {} ({})", promise.path, cite.display());
             }
         }
         if surface.total_documented() > 0 {

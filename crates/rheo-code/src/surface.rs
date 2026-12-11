@@ -556,6 +556,9 @@ pub struct TsRoute {
     pub path: String,
     pub prefix: String,
     pub app: String,
+    /// The router variable that handles the route. The mount graph resolves
+    /// this name to the full project prefix.
+    pub receiver: String,
     pub stem: String,
     /// The status the handler promises: an exact code, or `2xx`.
     pub expectation: String,
@@ -642,32 +645,10 @@ pub fn ts_service(source: &str) -> Option<TsService> {
 /// and `app.route("/prefix", sub)` mounts. Nested mounts resolve to the
 /// parent's prefix.
 pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
-    let mount_re = Regex::new(r#"\.route\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#)
-        .expect("ts mount regex");
-    let route_re = Regex::new(
-        r#"(?m)([A-Za-z_$][\w$]*)\.(get|post|put|delete|patch|all)\(\s*['"]([^'"]+)['"]"#,
-    )
-    .expect("ts route regex");
-    let mut mounts: BTreeMap<String, String> = BTreeMap::new();
-    for captures in mount_re.captures_iter(source) {
-        let prefix = captures[1].to_string();
-        let receiver = captures[2].to_string();
-        // A nested mount inherits its parent's prefix.
-        let parent = mounts.get(&captures[1]).cloned().unwrap_or_default();
-        let _ = parent;
-        mounts.insert(receiver, prefix);
-    }
-    let app = Regex::new(r"export\s+default\s+([A-Za-z_$][\w$]*)")
-        .ok()
-        .and_then(|re| re.captures(source))
-        .map(|c| c[1].to_string())
-        .or_else(|| {
-            route_re
-                .captures_iter(source)
-                .next()
-                .map(|c| c[1].to_string())
-        })
-        .unwrap_or_else(|| "app".to_string());
+    let route_re = route_re();
+    let routers = hono_routers(source);
+    let app = root_router(source, &routers);
+    let mounts = local_mounts(source, &app);
     let stem = Path::new(path)
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -685,7 +666,7 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
     let mut out = Vec::new();
     for captures in route_re.captures_iter(source) {
         let receiver = captures[1].to_string();
-        if receiver != app && !mounts.contains_key(&receiver) {
+        if receiver != app && !mounts.contains_key(&receiver) && !routers.contains(&receiver) {
             continue;
         }
         let method = match &captures[2] {
@@ -783,6 +764,7 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             path: leaf,
             prefix,
             app: app.clone(),
+            receiver: receiver.clone(),
             stem: stem.clone(),
             expectation,
             fetch,
@@ -791,6 +773,274 @@ pub fn ts_routes(path: &str, source: &str) -> Vec<TsRoute> {
             fs_paths,
             cite: format!("{path}:{}", source[..at].matches('\n').count() + 1),
         });
+    }
+    out
+}
+
+fn mount_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"([A-Za-z_$][\w$]*)\.route\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#)
+            .expect("ts mount regex")
+    })
+}
+
+fn route_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?m)([A-Za-z_$][\w$]*)\.(get|post|put|delete|patch|all)\(\s*['"]([^'"]+)['"]"#,
+        )
+        .expect("ts route regex")
+    })
+}
+
+/// Every `new Hono()` binding in a source. A router is a surface even when the
+/// file mounts it from another file, so the route filter must not depend on a
+/// same-file mount.
+fn hono_routers(source: &str) -> BTreeSet<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Hono")
+            .expect("hono router regex")
+    });
+    re.captures_iter(source)
+        .map(|captures| captures[1].to_string())
+        .collect()
+}
+
+/// The router that owns same-file mounts: a `new Hono` binding no other
+/// router mounts. `app` wins a tie, then the default export, then the first
+/// route receiver. A file with several root routers has no single app; the
+/// first route's receiver is the label the witness uses.
+fn root_router(source: &str, routers: &BTreeSet<String>) -> String {
+    let children: BTreeSet<String> = mount_re()
+        .captures_iter(source)
+        .map(|captures| captures[3].to_string())
+        .collect();
+    let roots: Vec<&String> = routers
+        .iter()
+        .filter(|router| !children.contains(*router))
+        .collect();
+    if let Some(app) = roots.iter().find(|router| router.as_str() == "app") {
+        return (*app).clone();
+    }
+    if let Some(exported) = default_export(source) {
+        if roots.iter().any(|router| router.as_str() == exported) {
+            return exported;
+        }
+    }
+    if let Some(first) = route_re()
+        .captures_iter(source)
+        .next()
+        .map(|captures| captures[1].to_string())
+    {
+        if roots.iter().any(|router| router.as_str() == first) {
+            return first;
+        }
+    }
+    roots
+        .first()
+        .map(|router| (*router).clone())
+        .or_else(|| routers.iter().next().cloned())
+        .unwrap_or_else(|| "app".to_string())
+}
+
+fn join_prefix(base: &str, prefix: &str) -> String {
+    format!("{base}{prefix}").replace("//", "/")
+}
+
+/// Same-file mounts resolved to full prefixes. A mount may appear before its
+/// parent's mount (`admin.route(..)` before `api.route("/admin", admin)`), so
+/// the table is a fixpoint, not one pass.
+fn local_mounts(source: &str, app: &str) -> BTreeMap<String, String> {
+    let mut mounts: BTreeMap<String, String> = BTreeMap::new();
+    let mut rounds = 0;
+    loop {
+        let mut changed = false;
+        rounds += 1;
+        for captures in mount_re().captures_iter(source) {
+            let parent = &captures[1];
+            let prefix = &captures[2];
+            let child = captures[3].to_string();
+            let base = if parent == app {
+                Some(String::new())
+            } else {
+                mounts.get(parent).cloned()
+            };
+            let Some(base) = base else { continue };
+            let full = join_prefix(&base, prefix);
+            if mounts.get(&child) != Some(&full) {
+                mounts.insert(child, full);
+                changed = true;
+            }
+        }
+        if !changed || rounds == 16 {
+            break;
+        }
+    }
+    mounts
+}
+
+/// One mount edge in the project graph: `parent.route(prefix, child)`. The
+/// refs are `(file, variable)`, so an imported child joins its target file.
+#[derive(Clone, Debug)]
+struct MountEdge {
+    parent: (String, String),
+    prefix: String,
+    child: (String, String),
+}
+
+fn default_export(source: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"export\s+default\s+([A-Za-z_$][\w$]*)").expect("default export regex")
+    });
+    re.captures(source).map(|captures| captures[1].to_string())
+}
+
+fn normalize_key(path: &Path) -> String {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out.to_string_lossy().replace('\\', "/")
+}
+
+fn import_target(specifier: &str, from: &str, key_of: &BTreeMap<String, usize>) -> Option<usize> {
+    if !specifier.starts_with('.') {
+        return None;
+    }
+    let base = Path::new(from).parent()?.join(specifier);
+    let base = normalize_key(&base);
+    let mut candidates = vec![base.clone()];
+    for extension in [".ts", ".tsx", ".js", ".mjs", ".cjs"] {
+        candidates.push(format!("{base}{extension}"));
+        candidates.push(format!("{base}/index{extension}"));
+    }
+    candidates
+        .iter()
+        .find_map(|candidate| key_of.get(candidate).copied())
+}
+
+/// The imports that name a router: a local binding to `(target file, exported
+/// name)`. A default import resolves to the target's `export default` binding.
+fn ts_imports(
+    source: &str,
+    from: &str,
+    key_of: &BTreeMap<String, usize>,
+    defaults: &[Option<String>],
+) -> BTreeMap<String, (usize, String)> {
+    let named =
+        Regex::new(r#"import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#).expect("named import");
+    let default =
+        Regex::new(r#"import\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]"#).expect("default import");
+    let mut out = BTreeMap::new();
+    for captures in named.captures_iter(source) {
+        let Some(target) = import_target(&captures[2], from, key_of) else {
+            continue;
+        };
+        for clause in captures[1].split(',') {
+            let clause = clause.trim();
+            if clause.is_empty() {
+                continue;
+            }
+            let (imported, local) = match clause.split_once(" as ") {
+                Some((imported, local)) => (imported.trim(), local.trim()),
+                None => (clause, clause),
+            };
+            out.insert(local.to_string(), (target, imported.to_string()));
+        }
+    }
+    for captures in default.captures_iter(source) {
+        let Some(target) = import_target(&captures[2], from, key_of) else {
+            continue;
+        };
+        let local = captures[1].to_string();
+        let exported = defaults[target]
+            .clone()
+            .unwrap_or_else(|| "default".to_string());
+        out.insert(local, (target, exported));
+    }
+    out
+}
+
+/// The concatenated mount prefixes from the root to a router, or `None` when
+/// the router is a root. A cycle is a refusal, never a hang.
+fn mount_prefix(node: &(String, String), edges: &[MountEdge]) -> Option<String> {
+    let mut chain: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut current = node.clone();
+    while seen.insert(current.clone()) {
+        let Some(edge) = edges.iter().find(|edge| edge.child == current) else {
+            break;
+        };
+        chain.push(edge.prefix.clone());
+        current = edge.parent.clone();
+        if chain.len() > 16 {
+            return None;
+        }
+    }
+    if chain.is_empty() {
+        return None;
+    }
+    chain.reverse();
+    Some(
+        chain
+            .iter()
+            .fold(String::new(), |base, prefix| join_prefix(&base, prefix)),
+    )
+}
+
+/// The project route surface: each route's prefix is its full mount chain,
+/// resolved across files through imports. Same-file and cross-file mounts are
+/// one graph, so a router mounted in another file carries the parent prefix.
+pub fn ts_project_routes(files: &[(String, String)]) -> Vec<TsRoute> {
+    let keys: Vec<String> = files
+        .iter()
+        .map(|(path, _)| normalize_key(Path::new(path)))
+        .collect();
+    let mut key_of: BTreeMap<String, usize> = BTreeMap::new();
+    for (index, key) in keys.iter().enumerate() {
+        key_of.entry(key.clone()).or_insert(index);
+    }
+    let defaults: Vec<Option<String>> = files
+        .iter()
+        .map(|(_, source)| default_export(source))
+        .collect();
+    let mut edges: Vec<MountEdge> = Vec::new();
+    let mut routes: Vec<(String, Vec<TsRoute>)> = Vec::new();
+    for (index, (path, source)) in files.iter().enumerate() {
+        let imports = ts_imports(source, &keys[index], &key_of, &defaults);
+        routes.push((keys[index].clone(), ts_routes(path, source)));
+        for captures in mount_re().captures_iter(source) {
+            let parent = captures[1].to_string();
+            let prefix = captures[2].to_string();
+            let child = captures[3].to_string();
+            let child = match imports.get(&child) {
+                Some((target, exported)) => (keys[*target].clone(), exported.clone()),
+                None => (keys[index].clone(), child),
+            };
+            edges.push(MountEdge {
+                parent: (keys[index].clone(), parent),
+                prefix,
+                child,
+            });
+        }
+    }
+    let mut out = Vec::new();
+    for (file, mut local) in routes {
+        for route in &mut local {
+            route.prefix =
+                mount_prefix(&(file.clone(), route.receiver.clone()), &edges).unwrap_or_default();
+        }
+        out.extend(local);
     }
     out
 }

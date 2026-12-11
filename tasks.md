@@ -44,12 +44,18 @@ The one fact type (`BodyFact`/`Spec`/`Law`) lives with the engine.
 ### I0 Archive and plan — [x]
 Archive the pre-integration ledger; write this ladder. No code claim.
 
-### I1 One complex — [ ]
+### I1 One complex — [~]
 **Goal.** Code and prose lower into one `CoreIR`/`Spec`/`Law`; the string-held
 IR modules retire; the census fact type moves from `rheo-rust::census` to the
 engine (or a shared crate) so Rust, TS, Go, and Python produce one fact.
-**First.** Move `BodyFact`/`Class`/`Summary` to the engine; every adapter
-returns the engine type; the host consumes only it.
+**First slice [x].** `BodyFact`/`Class`/`Effects`/`Summary`, the duplicate
+quotients, `artifact_of`, `crate_root`, and `summarize` live in the new
+`rheo-census` crate (`rheo-reason` only). `rheo-rust::census` re-exports them
+and keeps the Rust reader; the CLI builds the shared type for the TS and Go
+facts. Evidence: `rheo-rust` 150 lib + 5 duplicate-group tests, `rheo-cli`
+`ts_census` 3 tests, clean builds.
+**Next.** Lower the code and prose `Spec`/`Law` into the one `CoreIR`; retire
+the string-held IR modules; the adapter ratchet scans for a second fact type.
 **Acceptance.** One fact type; the four adapters compile against the engine; a
 paired prose↔code fixture has one `Spec` key; the `adapter_ratchet` scans for
 engine names outside the thin API.
@@ -68,10 +74,26 @@ realization). `report` prints the three-class ledger:
 **3 documented · 3 implemented · 0 missing · 10 hidden** (`--all`, `--config`,
 `--debug`, `--line-numbers`, `--mouse`, `--pager`, `--preserve-new-lines`,
 `--style`, `--tui`, `--width`). A Go fixture pins the hidden class.
-**Next.** Add TS/JS routes and Rust verbs; the tombstone marker; the
+**Second slice [x].** The TS/JS HTTP surface: `rheo_code::surface::ts_routes`
+resolves same-file mounts by fixpoint (a nested mount may precede its parent),
+and `ts_project_routes` resolves the mount graph across files through imports.
+`rheo-host::surface::routes` reads the guide paths as promises and reports
+`coherent` (a promise cite and a realization cite), `hidden` (a realization no
+guide names), `mount` (a promised prefix, not a leaf), `missing` (a promise no
+route answers), and test-witnessed routes. The namespace filter (a guide path
+whose first segment is not the program's own route namespace is a file path,
+not a promise) excludes deployment prose. On the held-out etymology backend:
+**91 routes · 3 coherent · 88 hidden · 1 mount · 0 missing · 0 test-witnessed**
+— the three coherent rows are `POST`/`GET`/`DELETE /api/mcp`
+(`README.md:38` vs `src/mcp.ts:256/273/274`), the mount is `/api`
+(`README.md:66`), and the nested admin endpoints resolve to
+`/api/admin/entries/...` (was `/admin/...`). Tests: `rheo-code` `surface_routes`
+3, `rheo-host` `surface` 3 (the route classes and a test witness).
+**Next.** Add Rust verbs; the tombstone marker; the
 `contradicted`/`inert`/`duplicate` classes with two citations.
-**Acceptance.** The held-out glow ledger names the hidden flags; the report
-prints the classes; a row with two citations or a refusal.
+**Acceptance.** The held-out glow ledger names the hidden flags; the etymology
+backend names 88 hidden route endpoints and 3 coherent two-citation rows; a row
+with two citations or a refusal.
 **Falsifier.** A documented flag is reported hidden; a realized flag is dropped;
 a tombstone is reported hidden.
 
@@ -121,7 +143,9 @@ The pre-integration receipts remain evidence of parts: the Rust
 duplicate interior; the Go 2092 bodies/2 operations; the `sum of w` route; the
 Go tag-aware dead bodies (platform-live, no whole file). The six-step test
 refuses at the TS/Go file-level >25% cut and the general generation claim.
-The first integration slice is landed: the surface ledger names the hidden
-classes (glow 3/3/0/10) and the report prints them. The next slices are I1 (one
-fact type), I2 (TS routes, tombstones, the other surface classes), and I3 (the
-oracle trait).
+The first three integration slices are landed: the one census fact
+(`rheo-census`), the hidden CLI flags (glow 3/3/0/10), and the HTTP route
+surface (etymology 91 routes / 3 coherent / 88 hidden / 1 mount / 0 missing,
+with the mount graph resolving across files). The next slices are I2's Rust
+verbs and tombstones, I1's deeper Spec/Law lowering, and I3 (the oracle
+trait).

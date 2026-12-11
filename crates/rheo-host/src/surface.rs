@@ -9,8 +9,9 @@
 //! matches the guide's words, and an unresolved one is named, never silently
 //! dropped — which side is stale is decided at the preview gate, never here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use rheo_code::surface::TsRoute;
 
 /// Documented-vs-implemented surface counts, with every miss named.
 #[derive(Clone, Debug, Default)]
@@ -120,6 +121,224 @@ fn sources_of(dir: &Path) -> String {
         }
     }
     out
+}
+
+/// Every TypeScript/JavaScript source under `dir`, excluding test files.
+fn ts_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if rheo_reason::adapter::skipped_dir(name)
+                || matches!(name, "node_modules" | "dist" | "build" | "testdata" | ".git")
+            {
+                continue;
+            }
+            ts_files(&path, out);
+        } else if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("ts" | "tsx" | "js" | "mjs" | "cjs")
+        ) {
+            out.push(path);
+        }
+    }
+}
+
+/// One HTTP path the guide promises. The cite is the guide line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutePromise {
+    pub path: String,
+    pub cite: String,
+}
+
+/// The HTTP route surface: each route is a promise to the environment, the
+/// handler is its realization, the guide path is the written promise, and a
+/// test request is its witness. The classes are the surface law's: `coherent`
+/// (a promise and a realization cite), `hidden` (a realization with no
+/// promise), and `gap` (a promise with no realization). The mount graph
+/// resolves across files, so a router mounted by an imported parent carries
+/// the full prefix.
+#[derive(Debug, Default)]
+pub struct RouteSurface {
+    pub routes: Vec<TsRoute>,
+    /// Routes a test request names.
+    pub witnessed: usize,
+    /// Coherent routes: a guide promise and its realization, both cited.
+    pub promised: Vec<(RoutePromise, TsRoute)>,
+    /// Guide paths that name a mount prefix (a strict prefix of a route), not
+    /// a leaf route. The promise is the namespace, not the endpoint.
+    pub mounts: Vec<RoutePromise>,
+    /// Realized routes the guide never names.
+    pub hidden: Vec<TsRoute>,
+    /// Guide paths no route answers.
+    pub missing: Vec<RoutePromise>,
+    /// The routes no test request names.
+    pub gaps: Vec<TsRoute>,
+}
+
+/// Guide paths that look like an HTTP route. A URL scheme, an absolute host
+/// path, or a bare number is not a promise; a mount prefix (`/api/mcp`) is.
+fn route_promises(dir: &Path, namespaces: &BTreeSet<String>) -> Vec<RoutePromise> {
+    let mut out = Vec::new();
+    for guide in guides_of(dir) {
+        let Ok(raw) = std::fs::read_to_string(&guide) else {
+            continue;
+        };
+        for (line_index, line) in raw.lines().enumerate() {
+            if !line.contains('/') {
+                continue;
+            }
+            let cite = format!("{}:{}", guide.display(), line_index + 1);
+            for token in line.split(|ch: char| {
+                ch.is_whitespace() || "`(),.;:>|\"\u{ff0c}\u{3002}\u{ff1b}\u{ff1a}".contains(ch)
+            }) {
+                let path = token.trim_matches(|ch: char| {
+                    !ch.is_ascii_alphanumeric()
+                        && ch != '/'
+                        && ch != '-'
+                        && ch != '_'
+                        && ch != ':'
+                        && ch != '*'
+                });
+                if !path.starts_with('/') || path.len() < 2 {
+                    continue;
+                }
+                if path.contains("://")
+                    || path.starts_with("/home/")
+                    || path.starts_with("/mnt/")
+                    || path.starts_with("/tmp/")
+                    || path.starts_with("/usr/")
+                    || path.contains("...")
+                {
+                    continue;
+                }
+                if !path.chars().any(|ch| ch.is_ascii_alphabetic()) {
+                    continue;
+                }
+                // A filesystem path (`/etc/...`, `/opt/...`) or a URL is not
+                // an HTTP promise. The program's own route namespace decides.
+                let namespace = path
+                    .trim_start_matches('/')
+                    .split('/')
+                    .next()
+                    .unwrap_or("");
+                if !namespaces.contains(namespace) {
+                    continue;
+                }
+                out.push(RoutePromise {
+                    path: path.trim_end_matches('/').to_string(),
+                    cite: cite.clone(),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path).then(a.cite.cmp(&b.cite)));
+    out.dedup_by(|a, b| a.path == b.path);
+    out
+}
+
+fn route_answers(promise: &str, route: &str) -> bool {
+    route == promise || route.starts_with(&format!("{promise}/"))
+}
+
+pub fn routes(dir: &Path) -> RouteSurface {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut files = Vec::new();
+    ts_files(&root, &mut files);
+    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut tests: Vec<String> = Vec::new();
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.contains(".test.") || name.contains(".spec.") {
+            tests.extend(rheo_code::surface::ts_requests(&text));
+        } else {
+            sources.push((path.display().to_string(), text));
+        }
+    }
+    let routes = rheo_code::surface::ts_project_routes(&sources);
+    let gaps = rheo_code::surface::unwitnessed_ts_routes(&routes, &tests);
+    let witnessed = routes.len() - gaps.len();
+    // The program's own route namespace: a guide path outside it is a file
+    // path or a URL, not a route promise.
+    let namespaces: BTreeSet<String> = routes
+        .iter()
+        .filter_map(|route| {
+            route
+                .full_path()
+                .trim_start_matches('/')
+                .split('/')
+                .next()
+                .map(str::to_string)
+        })
+        .collect();
+    // A relative `.` has no parent, so the guide search must start at the
+    // canonical directory; a bare `.` would miss the repo README.
+    let guide_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let promises = route_promises(&guide_dir, &namespaces);
+    let mut promised = Vec::new();
+    let mut mounts = Vec::new();
+    let mut missing = Vec::new();
+    for promise in promises {
+        let exact: Vec<&TsRoute> = routes
+            .iter()
+            .filter(|route| route_matches(&promise.path, &route.full_path()))
+            .collect();
+        if exact.is_empty() {
+            if routes
+                .iter()
+                .any(|route| route_answers(&promise.path, &route.full_path()))
+            {
+                mounts.push(promise);
+            } else {
+                missing.push(promise);
+            }
+        } else {
+            for route in exact {
+                promised.push((promise.clone(), route.clone()));
+            }
+        }
+    }
+    let hidden: Vec<TsRoute> = routes
+        .iter()
+        .filter(|route| {
+            !promised
+                .iter()
+                .any(|(_, promised_route)| promised_route.cite == route.cite
+                    && promised_route.method == route.method)
+        })
+        .cloned()
+        .collect();
+    RouteSurface {
+        routes,
+        witnessed,
+        promised,
+        mounts,
+        hidden,
+        missing,
+        gaps,
+    }
+}
+
+/// A guide path names the route when the segments agree; a `:param` on
+/// either side matches any one segment.
+fn route_matches(promise: &str, route: &str) -> bool {
+    let promise: Vec<&str> = promise.trim_matches('/').split('/').collect();
+    let route: Vec<&str> = route.trim_matches('/').split('/').collect();
+    promise.len() == route.len()
+        && promise
+            .iter()
+            .zip(&route)
+            .all(|(a, b)| a == b || a.starts_with(':') || b.starts_with(':'))
 }
 
 /// The Go flag declarations under `dir`: the first string after a
