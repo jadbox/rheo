@@ -78,11 +78,12 @@ canonical product.
 
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
-gold is 6/6; the Undivided book gold is 4/4. The paired table is **33 equal, 0
-mismatches: 18 accepted operations covered, 7 named gaps**.
+gold is 6/6; the Undivided book gold is 4/4. The paired table is **34 equal, 0
+mismatches: 19 accepted operations covered, 6 named gaps**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
-corpora are **41.9%**. The 7 gaps are `fold_by`, `filter_map` (sentence reader),
-`recover`, `scan`, `path_tail`, `guarded_join`, `json_pairs`.
+corpora are **41.9%**. The 6 gaps are `fold_by`, `recover`, `scan`,
+`path_tail`, `guarded_join`, `json_pairs`; `filter_map` is paired by the AST
+lens.
 
 ### H1 Heal — [x]
 The miniflux `parseItemIDsFromRequest` defect: a frozen covering test, the
@@ -234,14 +235,19 @@ green.
    Rust char literal), not a lexer gap. The regression test
    `a_rsplit_with_an_escaped_separator_reads` pins `function_body`; the paired
    table keeps `last_segment` (the `/` form) and adds `last_segment_both`.
-   `paired_spec` **33 equal, 0 mismatches; 18 operations, 7 gaps**;
-   `round_trip` 2. The 7 named gaps are unchanged.
+   `paired_spec` **34 equal, 0 mismatches; 19 operations, 6 gaps**;
+   `round_trip` 2. The 6 named gaps are unchanged.
    **Next.** The paired gaps, the composite G1, the toy projects.
 
-7. **The paired table's 7 named gaps.**
-   For each gap, either implement the pair or keep the named refusal with a
-   falsifier. `filter_map` is the first: make the AST lens the table's code
-   projection, or teach the sentence reader the nested loop.
+7. **The paired table's named gaps.**
+   **First gap closed (2026-12-11).** `filter_map` is now an AST row: the real
+   `exclusive::discover` nested loop is read by `core_ast::body_from_ast`, and
+   the authored sentence shares one `Body` key. The paired table is **34
+   equal, 0 mismatches; 19 operations covered, 6 named gaps**. The remaining
+   six are `fold_by`, `recover`, `scan`, `path_tail`, `guarded_join`,
+   `json_pairs`. `paired_spec` 7, `round_trip` 2.
+   **Next.** The remaining six gaps, one at a time; each closes only when its
+   pair is real, not when the gap pin is removed.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
 8. **A composite G1 request.**

@@ -23,6 +23,22 @@ struct Row {
     render: bool,
 }
 
+/// A row whose code side is the AST lens, not the sentence reader: the nested
+/// `filter_map` is a loop to the sentence reader and one operation to the lens.
+struct AstRow {
+    name: &'static str,
+    sentence: &'static str,
+    source: &'static str,
+    function: &'static str,
+}
+
+static AST_ROWS: &[AstRow] = &[AstRow {
+    name: "filter_map",
+    sentence: "`discover` keeps each `sentence` in `reader::pages(text).flat_map(|page| reader::sentences(&page.text))` when `from_sentence(&sentence)` is present, mapping it to `from_sentence(&sentence)`.",
+    source: include_str!("../../rheo-read/src/exclusive.rs"),
+    function: "discover",
+}];
+
 const FILTER_SOURCE: &str = "pub fn join_positives(xs: &[&str]) -> String {\n    xs.iter().filter(|x| x.len() > 0).cloned().collect::<Vec<_>>().join(\", \")\n}\n";
 
 static ROWS: &[Row] = &[
@@ -266,10 +282,6 @@ const GAPS: &[(&str, &str)] = &[
         "a fold with a stated step has no Rust writer (`synth_rust_body` refuses)",
     ),
     (
-        "filter_map",
-        "the sentence reader explains the nested loop as a loop; the AST lens pairs it in `a_real_filter_map_and_an_authored_claim_share_the_body_key`",
-    ),
-    (
         "recover",
         "a recovery is not declared for Rust (`synth_rust_body` refuses)",
     ),
@@ -322,6 +334,24 @@ fn a_paired_sentence_and_body_share_one_key() {
             }
             (prose, code) => panic!(
                 "{}: one operation, two projections differ\n  prose: {prose:?}\n  code:  {code:?}\n  explained: {explained:?}",
+                row.name
+            ),
+        }
+    }
+    for row in AST_ROWS {
+        let prose = body_key(row.sentence);
+        let code = rheo_rust::core_ast::body_from_ast(row.source, row.function)
+            .map(|body| (body.key(), body.operation()))
+            .map_err(|error| error);
+        match (&prose, &code) {
+            (Ok((a, operation)), Ok((b, _))) if a == b => {
+                passed += 1;
+                if let Ok(name) = operation {
+                    covered.insert(*name);
+                }
+            }
+            (prose, code) => panic!(
+                "{}: one operation, two AST projections differ\n  prose: {prose:?}\n  code:  {code:?}",
                 row.name
             ),
         }
