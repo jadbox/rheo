@@ -149,13 +149,20 @@ is the fact, the verdict is the form.
 with no oracle is a named refusal.
 **Falsifier.** A cut with no oracle; a second oracle per language.
 
-### I4 Proof-carrying cuts — [ ]
+### I4 Proof-carrying cuts — [~]
 **Goal.** The interior partition: dead, duplicate, and unobserved bodies cut
 only with the surface/oracle ledger unchanged; a per-cut receipt and the suite.
 The file-level >25% target is open: no whole dead TS/Go file exists in the held-out
 corpus; a platform-specific target needs the user's decision.
-**First.** Route the Rust dead module, the duplicate-interior cut, and the TS
-dead body through I3; measure the file and project percentages.
+**First slice [x].** The three dead cuts carry the reference verdict
+(`oracle: cargo dead_code | import census | name census`) and the behavior
+oracle (a named suite, green before and after, restored on red), plus the
+measured reduction. Live targets refuse (`still imported by`, `referenced
+by`). The live proof is the cockpit `qoder_native_profile.rs` cut: 227 lines,
+**100%** of the file, 6 compiler dead items, suite green before/after
+(`docs/experiments/2026-12-11-six-step.md`). The TS dead body and the
+duplicate-interior cut carry the suite and the body key; their file-level
+percentage is the named open target.
 **Acceptance.** Each cut names both citations, the oracle, the suite, and the
 measured reduction; a live target refuses.
 **Falsifier.** A cut without the oracle or the suite; a dead target invented.
@@ -203,5 +210,7 @@ coherent / 88 hidden / 1 mount / 0 missing), the clap/foreign CLI classes
 behavior-oracle gate for every cut write, and a UTF-8 reader repair found by
 the held-out cockpit report (red: a Chinese body panicked at
 `code_prose.rs:2976`; green: the report completes, `rheo-rust` 60 suites).
-The next slices are I2's Rust verbs and tombstones, I1's deeper Spec/Law
-lowering, and I3's reference oracle.
+The open slices are I2's Rust verbs and tombstones, I1's deeper Spec/Law
+lowering, I3's LSP/`go list` oracle, I4's TS/Go file-level cut target (a user
+decision), and I5's route `Spec` pairing. The six-step composite is measured;
+a single-project six-step is the falsifier still refused.
