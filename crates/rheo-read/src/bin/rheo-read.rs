@@ -695,10 +695,6 @@ impl Raw {
     }
 }
 
-/// The value of a flag that takes one argument: the next token, with the
-/// flag's own error, and the two-step index advance. One template, one row per
-/// flag (the arm inversion).
-
 fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut options = Options {
         suggest_limit: 5,
@@ -1633,7 +1629,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                     if reply.verdict.status() != "answer" {
                         code = ExitCode::from(1);
                     }
-                    println!("{}", reply.to_string());
+                    println!("{}", reply);
                 }
                 Err(message) => {
                     code = ExitCode::from(1);

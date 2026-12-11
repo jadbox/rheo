@@ -457,12 +457,10 @@ impl OperationGraph {
     /// Complete-context coverage over fn operations only — the honest
     /// denominator, since a module node can never complete.
     pub fn complete_bps_fn(&self) -> usize {
-        let fns = self.fn_operations();
-        if fns == 0 {
-            0
-        } else {
-            self.complete_context() * 10_000 / fns
-        }
+        self.complete_context()
+            .saturating_mul(10_000)
+            .checked_div(self.fn_operations())
+            .unwrap_or(0)
     }
     /// Complete-context coverage in basis points of the operation count.
     pub fn complete_bps(&self) -> usize {
@@ -1184,8 +1182,8 @@ pub fn operation_graph(
             // contains it, only when exactly one doc does.
             let (file, _name) = cited_operation(root, &answer.cite, &mut texts);
             let fragment = flattened(&answer.text);
-            if !fragment.is_empty() {
-                if let Some(text) = texts.get(&file).cloned() {
+            if !fragment.is_empty()
+                && let Some(text) = texts.get(&file).cloned() {
                     let matches: Vec<String> = rheo_read::contracts::located_in(&file, &text)
                         .into_iter()
                         .filter(|located| flattened(&located.doc).contains(&fragment))
@@ -1196,7 +1194,6 @@ pub fn operation_graph(
                         node = graph.operations.iter_mut().find(|op| &op.id == id);
                     }
                 }
-            }
         }
         if let Some(node) = node {
             node.attestations += 1;
@@ -1530,15 +1527,14 @@ fn verb_forms() -> Option<&'static std::collections::BTreeSet<String>> {
                 while let Some(dir) = current {
                     for root in [dir.to_path_buf(), dir.join("training/lexicons")] {
                         let dict = root.join("wordnet-3.1/dict");
-                        if dict.is_dir() {
-                            if let Ok(wordnet) = rheo_read::wordnet::WordNet::load_cached(
+                        if dict.is_dir()
+                            && let Ok(wordnet) = rheo_read::wordnet::WordNet::load_cached(
                                 &dict,
                                 Some(&rheo_read::wordnet::shared_cache_dir()),
                             ) {
                                 found = Some(wordnet.verb_forms().clone());
                                 break 'outer;
                             }
-                        }
                     }
                     current = dir.parent();
                 }
@@ -1696,8 +1692,8 @@ fn sentence_claims(sentence: &str, label: &str, expected: Option<&str>) -> Vec<D
     let mut claims = Vec::new();
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
-        if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb) {
-            if let Some(value) = &ext.value
+        if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+            && let Some(value) = &ext.value
                 && matches!(value.as_str(), "true" | "false")
             {
                 claims.push(DocClaim::Pred {
@@ -1705,7 +1701,6 @@ fn sentence_claims(sentence: &str, label: &str, expected: Option<&str>) -> Vec<D
                     value: value == "true",
                 });
             }
-        }
     }
     let nodes = sentence_law_nodes(sentence, label, expected);
     if !nodes.is_empty() {
@@ -2252,20 +2247,17 @@ fn drifting_sentences_text(
     Ok((drifting, body_sentence, body, located))
 }
 
-/// `drifting_sentences_text` against the file on disk, with its text.
-fn drifting_sentences(
-    file: &Path,
-    name: &str,
-) -> Result<
-    (
-        Vec<String>,
-        String,
-        Vec<CoreIR>,
-        rheo_read::contracts::LocatedFunction,
-        String,
-    ),
+/// A drifting sentence's text, body, clauses, operation, and source.
+type DriftingSentence = (
+    Vec<String>,
     String,
-> {
+    Vec<CoreIR>,
+    rheo_read::contracts::LocatedFunction,
+    String,
+);
+
+/// `drifting_sentences_text` against the file on disk, with its text.
+fn drifting_sentences(file: &Path, name: &str) -> Result<DriftingSentence, String> {
     let text =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let (drifting, body_sentence, body, located) = drifting_sentences_text(&text, file, name)?;
@@ -2353,7 +2345,7 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     );
     let mut after = after_lines.join("\n");
     after.push('\n');
-    let diff = unified_diff(file, &text, &after);
+    let diff = unified_diff(file, text, &after);
     Ok(CommentFix { diff, after })
 }
 
@@ -3683,7 +3675,7 @@ pub fn removal_impact_indexed(
         "call" => 1,
         _ => 2,
     };
-    out.sort_by(|a, b| (rank(a.kind), a.cite.clone()).cmp(&(rank(b.kind), b.cite.clone())));
+    out.sort_by_key(|a| (rank(a.kind), a.cite.clone()));
     Ok(out)
 }
 
@@ -3730,7 +3722,6 @@ mod tests {
         };
         let graph = OperationGraph {
             operations: vec![node(Some("target_arch = \"aarch64\""), "proved")],
-            ..Default::default()
         };
         assert_eq!(graph.configured_in_context(), 1);
         assert_eq!(graph.judged_in_context(), 0, "cfg callers are not exact");
@@ -3740,12 +3731,10 @@ mod tests {
         );
         let unconfigured = OperationGraph {
             operations: vec![node(None, "proved")],
-            ..Default::default()
         };
         assert_eq!(unconfigured.configured_in_context(), 0);
         let refused = OperationGraph {
             operations: vec![node(Some("target_arch = \"aarch64\""), "refused")],
-            ..Default::default()
         };
         assert_eq!(refused.configured_in_context(), 0, "a refusal is not a judgment");
     }
@@ -4113,21 +4102,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn a_derived_contract_previews_one_doc_line() {
-        let dir = std::env::temp_dir().join(format!("rheo-docderived-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp");
-        let file = dir.join("lib.rs");
-        std::fs::write(
-            &file,
-            "/// Finds the first value.\npub fn find(xs: &[i32]) -> Option<i32> {\n    if xs.is_empty() {\n        return None;\n    }\n    Some(xs[0])\n}\n",
-        )
-        .unwrap();
-        let diff = derived_doc_preview(&file).expect("a derived contract");
-        assert!(diff.contains("+/// Returns the value when"), "{diff}");
-        assert!(diff.contains("!(xs.is_empty())"), "{diff}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
+    #[test]
     fn another_types_path_or_receiver_is_not_a_caller() {
         let dir = std::env::temp_dir().join(format!("rheo-owner-{}", std::process::id()));
         let src = dir.join("src");
@@ -4859,7 +4834,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         };
         let is_verb = |word: &str| forms.contains(word);
         let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-        let mut text_of = |texts: &mut BTreeMap<PathBuf, String>, path: &Path| -> String {
+        let text_of = |texts: &mut BTreeMap<PathBuf, String>, path: &Path| -> String {
             texts
                 .entry(path.to_path_buf())
                 .or_insert_with(|| std::fs::read_to_string(path).unwrap_or_default())
@@ -4894,11 +4869,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                     continue;
                 };
                 let slice_start = slice.as_ptr() as usize - text.as_ptr() as usize;
-                if at_byte >= slice_start && at_byte < slice_start + slice.len() {
-                    if best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
+                if at_byte >= slice_start && at_byte < slice_start + slice.len()
+                    && best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
                         best = Some((slice_start, name));
                     }
-                }
             }
             let _ = file;
             best.map(|(_, name)| name)

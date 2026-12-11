@@ -54,8 +54,6 @@ struct Options {
     refresh: bool,
     cache_dir: Option<String>,
     lexicon: Option<String>,
-    /// Write consent carried from `--yes`/`-y`/`--write` (see route::Common).
-    yes: bool,
     through_page: Option<usize>,
     through_scope: Option<String>,
     as_of: Option<usize>,
@@ -3418,7 +3416,6 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut profile: Option<String> = None;
     let mut limit: Option<usize> = None;
     let mut json = common.json;
-    let mut yes = common.yes;
     let mut explain = false;
     let mut why = false;
     let mut refresh = false;
@@ -3561,7 +3558,6 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 1;
             }
             "--yes" | "-y" | "--write" => {
-                yes = true;
                 index += 1;
             }
             "--explain" => {
@@ -3844,7 +3840,6 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         map_path,
         quiet,
         ledger: None,
-        yes,
     })
 }
 

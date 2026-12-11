@@ -25,7 +25,7 @@ fn main() {
         }
     }
     let mut ranked: Vec<_> = counts.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     println!("derived {derived}");
     for (atom, count) in ranked.iter().take(15) {
         println!("  {count:4} {atom}");

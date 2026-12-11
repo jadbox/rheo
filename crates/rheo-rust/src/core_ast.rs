@@ -61,18 +61,16 @@ pub fn guard_span(source: &str, at: usize) -> Option<String> {
         let parent = node.parent()?;
         match parent.kind() {
             "if_expression" | "while_expression" => {
-                if let Some(condition) = parent.child_by_field_name("condition") {
-                    if condition.byte_range().contains(&at) {
+                if let Some(condition) = parent.child_by_field_name("condition")
+                    && condition.byte_range().contains(&at) {
                         return Some(text(source, condition).trim().to_string());
                     }
-                }
             }
             "match_expression" => {
-                if let Some(scrutinee) = parent.child_by_field_name("scrutinee") {
-                    if scrutinee.byte_range().contains(&at) {
+                if let Some(scrutinee) = parent.child_by_field_name("scrutinee")
+                    && scrutinee.byte_range().contains(&at) {
                         return Some(text(source, scrutinee).trim().to_string());
                     }
-                }
             }
             "let_declaration" | "expression_statement" | "return_statement" => {
                 return Some(text(source, parent).trim().to_string());

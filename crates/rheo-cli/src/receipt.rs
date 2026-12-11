@@ -1058,6 +1058,8 @@ fn cite_with_quote(text: &str, cite: &str) -> String {
     }
 }
 
+// One receipt with one field per fact; a struct would only rename the fields.
+#[allow(clippy::too_many_arguments)]
 fn prose_receipt(
     file: &str,
     claim: &str,

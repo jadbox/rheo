@@ -249,13 +249,11 @@ fn guide_term_pack_census() {
             set.insert(op.name.clone());
         }
         for edge in &op.callees {
-            if let Some((_, target)) = edge.detail.rsplit_once("=> ") {
-                if let Some(name) = target.rsplit("::").next() {
-                    if !name.is_empty() {
+            if let Some((_, target)) = edge.detail.rsplit_once("=> ")
+                && let Some(name) = target.rsplit("::").next()
+                    && !name.is_empty() {
                         set.insert(name.trim().to_string());
                     }
-                }
-            }
         }
     }
     eprintln!(

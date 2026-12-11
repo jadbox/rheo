@@ -2464,10 +2464,6 @@ pub fn synthesize_spec_with(
     })
 }
 
-/// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
-
-
-
 /// Compose clause specs about one subject into one Python program (P6.2):
 /// the same `ComposedSpec` the Rust adapter seats as associated functions,
 /// here as `@staticmethod`s of one class, with one carried unittest per

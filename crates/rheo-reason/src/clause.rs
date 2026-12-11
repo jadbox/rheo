@@ -134,7 +134,7 @@ pub fn from_condition(condition: &str) -> Clause {
                 "is" | "are" | "was" | "were" | "has" | "have" | "can" | "does" | "will"
             )
         })
-        .unwrap_or_else(|| tokens.len() / 2);
+        .unwrap_or(tokens.len() / 2);
     Clause {
         subject: tokens[..split].join(" "),
         predicate: tokens[split..].join(" "),
@@ -194,11 +194,10 @@ pub fn corresponds(doc: &Clause, body: &Clause) -> bool {
     if doc.stance != body.stance {
         return false;
     }
-    let role_ok = match (doc.role, body.role) {
-        (Role::Guard, Role::Guard) => true,
-        (_, Role::Refusal) => true,
-        _ => false,
-    };
+    let role_ok = matches!(
+        (doc.role, body.role),
+        (Role::Guard, Role::Guard) | (_, Role::Refusal)
+    );
     if !role_ok {
         return false;
     }

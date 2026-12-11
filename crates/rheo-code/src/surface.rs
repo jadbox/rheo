@@ -919,20 +919,17 @@ fn root_router(source: &str, routers: &BTreeSet<String>) -> String {
     if let Some(app) = roots.iter().find(|router| router.as_str() == "app") {
         return (*app).clone();
     }
-    if let Some(exported) = default_export(source) {
-        if roots.iter().any(|router| router.as_str() == exported) {
+    if let Some(exported) = default_export(source)
+        && roots.iter().any(|router| router.as_str() == exported) {
             return exported;
         }
-    }
     if let Some(first) = route_re()
         .captures_iter(source)
         .next()
         .map(|captures| captures[1].to_string())
-    {
-        if roots.iter().any(|router| router.as_str() == first) {
+        && roots.iter().any(|router| router.as_str() == first) {
             return first;
         }
-    }
     roots
         .first()
         .map(|router| (*router).clone())
@@ -1325,8 +1322,7 @@ fn param_names(list: &str) -> Vec<String> {
     }
     list.split(',')
         .map(|part| {
-            part.trim()
-                .split_whitespace()
+            part.split_whitespace()
                 .next()
                 .unwrap_or("")
                 .to_string()

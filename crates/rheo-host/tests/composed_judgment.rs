@@ -118,11 +118,10 @@ fn enclosing_fn(file: &std::path::Path, at_line: usize) -> Option<String> {
             continue;
         };
         let slice_start = slice.as_ptr() as usize - text.as_ptr() as usize;
-        if at_byte >= slice_start && at_byte < slice_start + slice.len() {
-            if best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
+        if at_byte >= slice_start && at_byte < slice_start + slice.len()
+            && best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
                 best = Some((slice_start, name));
             }
-        }
         let _ = index;
     }
     best.map(|(_, name)| name)
@@ -173,7 +172,7 @@ fn composed_judgment_gain_census() {
             baseline += 1;
         }
         let slice = rheo_reason::code_source::function_slice(&text, &node.name).unwrap_or_default();
-        let params = param_names(&slice);
+        let params = param_names(slice);
         let mut gained = false;
         for caller in node.callers.iter().take(4) {
             let Some(args) = call_args(&caller.detail, &node.name) else {

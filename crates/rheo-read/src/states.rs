@@ -166,10 +166,6 @@ impl States {
 mod tests {
     use super::*;
 
-    fn write(path: &Path, text: &str) {
-        fs::write(path, text).expect("write");
-    }
-
     #[test]
     fn a_declared_group_is_multi_valued_and_exclusive() {
         let dir = rheo_host::test_support::temp_crate(

@@ -21,7 +21,6 @@ fn is_definition_prompt(prompt: &str) -> bool {
     // prompt, and a blanket `?` rule stood it down so the CLI refused where
     // the service previewed.
     let head = prompt
-        .trim_start()
         .split_whitespace()
         .next()
         .unwrap_or_default()

@@ -1714,24 +1714,10 @@ struct DeadCandidate {
 /// The Rust LSP's reference verdict for one function: `Live` with the
 /// reference cites, `Dead` with the zero-reference evidence, or `Unknown` with
 /// the named reason the server could not answer. The server is the oracle; its
-/// absence is never a dead guess.
-fn lsp_reference_verdict(
-    root: &Path,
-    file: &Path,
-    name: &str,
-    language: rheo_code::code_reader::Language,
-) -> ReferenceVerdict {
-    use rheo_code::code_reader::Language;
-    let profile = match language {
-        Language::Rust => plugin_lsp::RUST,
-        Language::TypeScript => plugin_lsp::TYPESCRIPT,
-        Language::Python => plugin_lsp::PYTHON,
-    };
-    lsp_reference_verdict_with(root, file, name, profile)
-}
-
-/// The same verdict with an explicit profile: the server binary is the
-/// profile's, so a missing server is a named test without an env race.
+/// absence is never a dead guess. The profile is explicit: the server binary
+/// is the profile's, so a missing server is a named test without an env race.
+/// Test-only: the production path reads the LSP through `contract_line`.
+#[cfg(test)]
 fn lsp_reference_verdict_with(
     root: &Path,
     file: &Path,
@@ -2480,10 +2466,9 @@ fn parse_fix_drift(prompt: &str) -> Option<(Option<bool>, String, Option<String>
         (Some(false), &trimmed[trimmed.len() - rest.len()..])
     } else if let Some(rest) = lower.strip_prefix("fix drift code ") {
         (Some(false), &trimmed[trimmed.len() - rest.len()..])
-    } else if let Some(rest) = lower.strip_prefix("fix drift ") {
-        (None, &trimmed[trimmed.len() - rest.len()..])
     } else {
-        return None;
+        let rest = lower.strip_prefix("fix drift ")?;
+        (None, &trimmed[trimmed.len() - rest.len()..])
     };
     let rest = rest.trim();
     if rest.is_empty() {

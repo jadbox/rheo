@@ -51,11 +51,7 @@ pub(crate) fn maybe_core(args: &[String]) -> Result<Option<ExitCode>, String> {
 }
 
 fn ratio_bps(part: usize, whole: usize) -> usize {
-    if whole == 0 {
-        0
-    } else {
-        part.saturating_mul(10_000) / whole
-    }
+    part.saturating_mul(10_000).checked_div(whole).unwrap_or(0)
 }
 
 /// The code core: distinct typed bodies over all bodies, in characters.

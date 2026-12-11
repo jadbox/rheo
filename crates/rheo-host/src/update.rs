@@ -3576,7 +3576,8 @@ pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>
                 .cloned()
                 .collect();
             if new_failures.is_empty() {
-                for (path, text) in [(file, &spliced)] {
+                {
+                    let (path, text) = (file, &spliced);
                     let _ = std::fs::write(path, text);
                 }
                 return Ok(Some(ScalarWriterReport {
@@ -3772,11 +3773,10 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
         let slice = rheo_reason::code_source::function_slice(text, &entry.name)
             .unwrap_or_default()
             .to_string();
-        if !slice.starts_with("pub") && !slice.starts_with("pub(crate)") {
-            if let Some(at) = text.find(&format!("fn {}(", entry.name)) {
+        if !slice.starts_with("pub") && !slice.starts_with("pub(crate)")
+            && let Some(at) = text.find(&format!("fn {}(", entry.name)) {
                 text.replace_range(at..at, "pub(crate) ");
             }
-        }
     }
     // The module a kept function lives in, from the crate's `src` root.
     let module_of = |path: &Path| -> Option<String> {

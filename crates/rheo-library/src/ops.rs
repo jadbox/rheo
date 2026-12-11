@@ -184,7 +184,7 @@ fn sync_loaded(
             // library outlasts casual timeouts, and a kill must not lose
             // the embeddings already computed.
             let processed = outcome.embedded + outcome.pending;
-            if processed % 10 == 0 {
+            if processed.is_multiple_of(10) {
                 eprintln!("indexing library: {processed}/{} documents", docs.len());
                 // Merge over the previous records (for documents still
                 // present) so a kill or a concurrent writer can never
@@ -248,7 +248,7 @@ fn sync_loaded(
             }
             // Same contract as the full pass: progress every 10, and a
             // periodic save so a kill keeps embeddings computed so far.
-            if processed % 10 == 0 {
+            if processed.is_multiple_of(10) {
                 eprintln!(
                     "indexing library: {processed}/{} changed documents",
                     changed.len()

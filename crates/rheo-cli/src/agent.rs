@@ -2300,10 +2300,8 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             rheo_rust::derived_group_by_test(&generated),
             rheo_rust::derived_dedup_test(&generated),
             rheo_rust::derived_composite_test(&generated),
-        ] {
-            if let Some(test) = test {
-                source.push_str(&test);
-            }
+        ].into_iter().flatten() {
+            source.push_str(&test);
         }
         verify_rust_in_crate(&source, path.as_deref())?;
         if let Some(code) = construct_preview_gate(

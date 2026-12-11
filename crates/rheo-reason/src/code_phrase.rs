@@ -1260,9 +1260,9 @@ mod naming_generated {
     /// the doc names the phrase, the body tests containment.
     #[test]
     fn is_scan_clause_states_its_contract() {
-        assert_eq!(is_scan_clause(" and returns the index of the last "), true);
-        assert_eq!(is_scan_clause("x and returns the index of the last "), true);
-        assert_eq!(is_scan_clause(" and returns the index of the last x"), true);
-        assert_eq!(is_scan_clause("counts the fence"), false);
+        assert!(is_scan_clause(" and returns the index of the last "));
+        assert!(is_scan_clause("x and returns the index of the last "));
+        assert!(is_scan_clause(" and returns the index of the last x"));
+        assert!(!is_scan_clause("counts the fence"));
     }
 }

@@ -617,27 +617,11 @@ fn clause_key(text: &str) -> Option<(String, String, bool)> {
     // A rule condition keeps its subordinator ("when a dog is an animal");
     // the clause it states is what follows it.
     let without_lead = match lower.split_once(' ') {
-        Some((first, rest))
-            if matches!(
-                first,
-                "when"
-                    | "whenever"
-                    | "if"
-                    | "unless"
-                    | "while"
-                    | "whereas"
-                    | "because"
-                    | "although"
-                    | "though"
-                    | "since"
-                    | "after"
-                    | "before"
-                    | "until"
-                    | "once"
-            ) =>
-        {
-            rest
-        }
+        Some((
+            "when" | "whenever" | "if" | "unless" | "while" | "whereas" | "because"
+            | "although" | "though" | "since" | "after" | "before" | "until" | "once",
+            rest,
+        )) => rest,
         _ => &lower,
     };
     let without_lead = without_lead.strip_prefix("then ").unwrap_or(without_lead);

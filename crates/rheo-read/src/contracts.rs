@@ -568,8 +568,9 @@ fn scan_with_pack(
         } else {
             (doc, doc_span)
         };
-        if disengaged.is_some() && !doc_span.starts_with("guide:") {
-            let cause = disengaged.expect("still disengaged without a guide sentence");
+        if let Some(cause) = disengaged
+            && !doc_span.starts_with("guide:")
+        {
             *report.disengaged_causes.entry(cause).or_default() += 1;
             report.disengaged.push(ContractDisengagement {
                 doc: doc_span.clone(),

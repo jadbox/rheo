@@ -1862,7 +1862,7 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
     let membership = expr.split_once(".contains(").and_then(|(set, rest)| {
         let set = set
             .trim()
-            .rsplit(|ch: char| ch == ' ' || ch == '(' || ch == '!')
+            .rsplit([' ', '(', '!'])
             .next()
             .unwrap_or(set)
             .trim();
@@ -1899,7 +1899,7 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
         expr.split_once(".contains_key(").and_then(|(set, rest)| {
             let set = set
                 .trim()
-                .rsplit(|ch: char| ch == ' ' || ch == '(' || ch == '!')
+                .rsplit([' ', '(', '!'])
                 .next()
                 .unwrap_or(set)
                 .trim()
@@ -3544,7 +3544,7 @@ fn boolean_call_cue(doc: &str) -> bool {
             // (`Returns true when <body>` as an example), not the function's
             // own claim. Measured: the predicate-candidate doc quoted the
             // inferred sentence and the return-type law flagged it.
-            if doc[..at].matches('`').count() % 2 == 0 {
+            if doc[..at].matches('`').count().is_multiple_of(2) {
                 return true;
             }
             from = at + cue.len();
@@ -5503,9 +5503,7 @@ fn delegated_flag_return(doc: &str, source: &str, name: &str) -> Option<Verdict>
     // `let (<v>, <flag>) = self.<callee>::<true>(<args>);`
     let let_at = body.find("let (")?;
     let (value, after_value) = read_ident(&body, let_at + "let (".len())?;
-    if body[after_value..].trim_start().strip_prefix(',') .is_none() {
-        return None;
-    }
+    body[after_value..].trim_start().strip_prefix(',')?;
     let comma = body[after_value..].find(',')? + after_value;
     let flag_at = body[comma + 1..]
         .find(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
@@ -6040,8 +6038,8 @@ fn atom_canonical(text: &str) -> Option<String> {
         }
     }
     // `MAP maps KEY to VAL` is the map-get equality atom.
-    if let Some((receiver, rest)) = core.split_once(" maps ") {
-        if let Some((key, val)) = rest.split_once(" to ") {
+    if let Some((receiver, rest)) = core.split_once(" maps ")
+        && let Some((key, val)) = rest.split_once(" to ") {
             let receiver = receiver.trim().trim_matches('`').trim();
             let key = key.trim().trim_matches('`').trim();
             let val = val.trim().trim_matches('`').trim().trim_end_matches('.');
@@ -6057,7 +6055,6 @@ fn atom_canonical(text: &str) -> Option<String> {
             }
             return None;
         }
-    }
     // `<lhs> is <op-words> <bound>`
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() >= 5 {
@@ -6673,7 +6670,7 @@ fn bound_value_proof(
         };
         let after = &lower[at + format!("returns the {prose}").len()..];
         let tail = after
-            .split(|ch: char| ch == '.' || ch == ';' || ch == '\n')
+            .split(['.', ';', '\n'])
             .next()
             .unwrap_or("");
         if !tail.trim().is_empty() {
@@ -8488,13 +8485,8 @@ mod tests {
         let source = "pub fn is_marks_ts(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    is_marks(request) && (lower.contains(\"typescript\") || lower.ends_with(\" ts\"))\n}\n";
         let doc = "Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
         let bt = super::body_return_predicate(source, "is_marks_ts").unwrap().0;
-        let rest = super::return_cue_rest(doc).unwrap().0;
-        let expanded = super::expand_simple_lets(source, "is_marks_ts", &bt);
-        let c1 = "`request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
-        for (i, c) in super::split_conjuncts(&expanded).iter().enumerate() {
-        }
-        for (i, cl) in rest.split(';').enumerate() {
-        }
+        let _rest = super::return_cue_rest(doc).unwrap().0;
+        let _expanded = super::expand_simple_lets(source, "is_marks_ts", &bt);
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_marks_ts", "t", None),
             super::Verdict::Satisfied
@@ -8576,7 +8568,7 @@ mod tests {
     fn a_mixed_atom_disjunction_proves_each_alternative() {
         let source = "pub fn is_materialized(&self) -> bool {\n    self.materialized.get().is_some()\n        || self.shared.get().is_some_and(|overlay| overlay.is_ok())\n}\n";
         let doc = "Returns `true` when `self.materialized.get()` is present or the value of `self.shared.get()` is ok.";
-        let bt = super::body_return_predicate(source, "is_materialized").unwrap().0;
+        let _bt = super::body_return_predicate(source, "is_materialized").unwrap().0;
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
@@ -9209,7 +9201,7 @@ mod tests {
     fn an_all_over_a_split_proves_every_part() {
         let source = "pub fn is_binder_pattern(text: &str) -> bool {\n    !text.is_empty()\n        && text.split(',').all(|part| plain_ident(part.trim()))\n}\n";
         let doc = "Returns `true` when `text` is not empty; every comma-separated part of `text` is a plain ident.";
-        let bt = super::body_return_predicate(source, "is_binder_pattern").unwrap().0;
+        let _bt = super::body_return_predicate(source, "is_binder_pattern").unwrap().0;
         eprintln!("ATOM2 {:?}", super::atom_canonical("every comma-separated part of `text` is a plain ident"));
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_binder_pattern", "t", None),

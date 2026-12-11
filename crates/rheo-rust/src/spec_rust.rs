@@ -2561,8 +2561,6 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     Ok(made)
 }
 
-/// PascalCase the subject for its struct spelling: `compiler` -> `Compiler`.
-
 /// Compose clause specs about one subject into one program: a marker struct
 /// plus an `impl` block whose associated functions are the clause bodies
 /// verbatim (each clause synthesized by the one clause law, then seated),
@@ -3936,10 +3934,8 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
         derived_group_by_test(&generated),
         derived_dedup_test(&generated),
         derived_composite_test(&generated),
-    ] {
-        if let Some(test) = test {
-            source.push_str(&test);
-        }
+    ].into_iter().flatten() {
+        source.push_str(&test);
     }
     let escaped = source
         .replace('\\', "\\\\")

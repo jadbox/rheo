@@ -3493,10 +3493,9 @@ impl Server {
         let lower = text.to_ascii_lowercase();
         let target = if lower == "report" {
             "."
-        } else if let Some(rest) = text.get(6..).filter(|_| lower.starts_with("report ")) {
-            rest.trim()
         } else {
-            return None;
+            let rest = text.get(6..).filter(|_| lower.starts_with("report "))?;
+            rest.trim()
         };
         if target.is_empty() {
             return None;
@@ -5849,13 +5848,6 @@ fn code_function_named(prompt: &str, document: &Document) -> bool {
         .any(|function| function == name)
 }
 
-/// A full-body unified diff for the service: the old body as `-`, the new as
-/// `+`. The proposal is read-only; a write is named by `code_simplify`.
-fn unified_diff(path: &Path, before: &str, after: &str) -> String {
-    let name = path.display().to_string();
-    unified_diff_named(&name, before, after)
-}
-
 /// The diff under the name the caller cites: a workspace path or an
 /// attachment's own name, never the scratch upload path.
 fn unified_diff_named(name: &str, before: &str, after: &str) -> String {
@@ -6245,9 +6237,7 @@ impl Server {
             Some(target) => {
                 // A target that is not an attached code document is another
                 // route's question (a prose document, a workspace path).
-                let Some(document) = code_document(target, &code) else {
-                    return None;
-                };
+                let document = code_document(target, &code)?;
                 (name, document)
             }
             None => {

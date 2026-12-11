@@ -336,8 +336,7 @@ pub fn reply_with_plugins(
             };
             if matches!(verdict, Verdict::Unknown(_))
                 && let Some(document) = document
-            {
-                if let Some(reply) = definition_passages(&text, document, Some(wordnet)) {
+                && let Some(reply) = definition_passages(&text, document, Some(wordnet)) {
                     return Ok(reply.at(answer_scope));
                 }
                 // A mention is not a definition: a document that never
@@ -345,7 +344,6 @@ pub fn reply_with_plugins(
                 // not with a passage list that reads as if it answered. A
                 // definition keeps its passages as evidence beside the
                 // definition (rule 354), never instead of it.
-            }
             let mut reply = Reply::new(&text, verdict);
             if matches!(reply.verdict, Verdict::Known(_)) {
                 reply.notes.push("mentions, not a definition".to_string());
@@ -4049,14 +4047,16 @@ where
 /// hash: a definition query scans the same sentences once per candidate
 /// term, and re-segmenting + re-folding the whole text per candidate was
 /// the dominant cost of large-document and scope queries. Entries are
-/// `(page, sentence, folded, folded_lowercase)`; bounded (cleared past
-/// eight documents — a scope fold touches its documents in turn, and the
-/// cache only needs the current working set warm).
-fn folded_sentences(document: &str) -> std::sync::Arc<Vec<(usize, String, String, String)>> {
+/// `(page, sentence, folded, folded_lowercase)`.
+type FoldedSentences = std::sync::Arc<Vec<(usize, String, String, String)>>;
+
+/// The folded sentences of one document; bounded (cleared past eight
+/// documents — a scope fold touches its documents in turn, and the cache only
+/// needs the current working set warm).
+fn folded_sentences(document: &str) -> FoldedSentences {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<u64, Arc<Vec<(usize, String, String, String)>>>>> =
-        OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<u64, FoldedSentences>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = crate::index::document_hash(document);
     {

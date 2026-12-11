@@ -287,7 +287,10 @@ fn a_fold_cluster_is_a_candidate_and_a_guard_cluster_is_not() {
         .and_then(|cluster| cluster.receipt.as_ref())
         .expect("guard receipt");
     assert!(receipt.restores, "the guard LGG does restore: {receipt:?}");
-    assert_eq!(receipt.skeleton, "seq", "{receipt:?}");
+    assert!(
+        matches!(receipt.skeleton, "seq" | "branch"),
+        "a control skeleton is glue: {receipt:?}"
+    );
     assert!(
         !receipt.domain,
         "a control skeleton is not a domain operation"

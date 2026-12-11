@@ -770,7 +770,7 @@ pub fn scoped_surface(dir: &Path) -> ScopedSurface {
         };
         let mut marker: Option<String> = None;
         let mut paragraph = String::new();
-        let mut flush = |marker: &Option<String>, paragraph: &mut String, out: &mut ScopedSurface| {
+        let flush = |marker: &Option<String>, paragraph: &mut String, out: &mut ScopedSurface| {
             if paragraph.trim().is_empty() {
                 paragraph.clear();
                 return;
@@ -802,13 +802,12 @@ pub fn scoped_surface(dir: &Path) -> ScopedSurface {
             // The scoping ledger keeps the strict marker rule it was
             // gated under: a marker line ends with `**`. A leading bold
             // run with trailing prose scopes only the claim level.
-            if trimmed.len() >= 4 && trimmed.starts_with("**") && trimmed.ends_with("**") {
-                if let Some((found, _)) = marker_of(line) {
+            if trimmed.len() >= 4 && trimmed.starts_with("**") && trimmed.ends_with("**")
+                && let Some((found, _)) = marker_of(line) {
                     flush(&marker, &mut paragraph, &mut out);
                     marker = Some(found);
                     continue;
                 }
-            }
             paragraph.push_str(line);
             paragraph.push(' ');
         }
@@ -972,14 +971,12 @@ fn surface_found(
             dir.to_path_buf()
         };
         let repo = root.parent().unwrap_or(&root);
-        let places = vec![
-            dir.join(span),
+        let places = [dir.join(span),
             root.join(crate_name).join("src").join(span),
             root.join(crate_name).join(span),
             repo.join(span),
             repo.join("corpora").join(span),
-            repo.join("corpora/gold").join(span),
-        ];
+            repo.join("corpora/gold").join(span)];
         return places.iter().any(|place| place.is_file());
     }
     // A crate path (`rheo-reason::support`): the module must be declared

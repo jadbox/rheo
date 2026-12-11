@@ -5330,9 +5330,6 @@ pub fn synthesize_spec_in(
     Err("an expression-bodied arrow's multi-line body is not declared".to_string())
 }
 
-/// PascalCase the subject for its class spelling: `compiler` -> `Compiler`.
-
-
 /// Compose clause specs about one subject into one TypeScript program
 /// (P6.2): the same `ComposedSpec` the Rust and Python adapters seat,
 /// here as static methods of one exported class, with one carried

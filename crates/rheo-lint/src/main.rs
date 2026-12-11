@@ -1713,8 +1713,12 @@ fn main() -> ExitCode {
                     "# Errors"
                 };
                 let mut heading = None;
-                for i in start..lines.len().min(start + 12) {
-                    let trimmed = lines[i].trim_start();
+                for (offset, line) in lines[start..lines.len().min(start + 12)]
+                    .iter()
+                    .enumerate()
+                {
+                    let i = start + offset;
+                    let trimmed = line.trim_start();
                     if trimmed.starts_with("///") && trimmed.contains(heading_text) {
                         heading = Some(i);
                         break;
@@ -1837,8 +1841,8 @@ fn main() -> ExitCode {
             // documented command must shrink it, or the gate fails by design.
             if let Some(crate_root) = path.parent().and_then(|parent| parent.parent()) {
                 let test = crate_root.join("tests/surface.rs");
-                if let Ok(text) = std::fs::read_to_string(&test) {
-                    if let Ok(re) = regex::Regex::new(
+                if let Ok(text) = std::fs::read_to_string(&test)
+                    && let Ok(re) = regex::Regex::new(
                         r#"(?s)assert_eq!\(\s*hidden\s*,\s*vec!\[[^\]]*\]\s*,\s*"\{bindings:\?\}"\s*\);"#,
                     ) {
                         let replaced = re
@@ -1849,7 +1853,6 @@ fn main() -> ExitCode {
                             eprintln!("ratchet: {}", test.display());
                         }
                     }
-                }
             }
             eprintln!(
                 "repaired {}: documented hidden commands {:?}",
@@ -1925,7 +1928,7 @@ fn main() -> ExitCode {
             }
         }
         let mut outliers = 0usize;
-        for (_, (routes, requests)) in &by_root {
+        for (routes, requests) in by_root.values() {
             if routes.is_empty() {
                 continue;
             }
@@ -2068,12 +2071,11 @@ fn main() -> ExitCode {
                     };
                     let owner = owners[*index].clone();
                     let mut edited = current.clone();
-                    if let Some(owner) = &owner {
-                        if binding.command != *owner {
+                    if let Some(owner) = &owner
+                        && binding.command != *owner {
                             edited =
                                 rewrite_binding_receiver(&edited, &key, &binding.command, owner);
                         }
-                    }
                     let effective = owner.as_deref().unwrap_or(&binding.command);
                     let command = effective.strip_suffix("Cmd").unwrap_or(effective);
                     let new_key = format!("{command}.{key}");
@@ -2115,15 +2117,17 @@ fn main() -> ExitCode {
             let dir = module_root(file);
             by_dir.entry(dir).or_default().push((file.clone(), text));
         }
-        let mut candidates: Vec<(
+        // A surface candidate: its byte span, name, index, calls, and sites.
+        type Candidate = (
             usize,
             usize,
             String,
             usize,
             Vec<rheo_code::surface::CallSite>,
             Vec<rheo_code::surface::CallSite>,
-        )> = Vec::new();
-        for (_, sources) in &by_dir {
+        );
+        let mut candidates: Vec<Candidate> = Vec::new();
+        for sources in by_dir.values() {
             let mut sites = Vec::new();
             for (file, text) in sources {
                 sites.extend(rheo_code::surface::go_call_sites(
@@ -2327,7 +2331,7 @@ fn main() -> ExitCode {
                 let Some(template) = definitions
                     .iter()
                     .filter(|candidate| {
-                        candidate.literal.as_ref().is_some_and(|(_, lit)| lit != "")
+                        candidate.literal.as_ref().is_some_and(|(_, lit)| !lit.is_empty())
                     })
                     .max_by_key(|candidate| candidate.args.len())
                 else {
@@ -2465,7 +2469,7 @@ fn main() -> ExitCode {
             ])
         };
         let mut outliers: Vec<rheo_code::surface::KeyBinding> = Vec::new();
-        for (_, sources) in &by_dir {
+        for sources in by_dir.values() {
             let mut bindings = Vec::new();
             let mut declared = std::collections::BTreeSet::new();
             for (file, text) in sources {
@@ -2810,7 +2814,7 @@ fn main() -> ExitCode {
                 .extend(rheo_code::surface::go_config_runtime(&path, &text));
         }
         let mut findings = Vec::new();
-        for (_, (document, runtime)) in &by_dir {
+        for (document, runtime) in by_dir.values() {
             findings.extend(rheo_code::surface::config_disagreements(document, runtime));
         }
         findings.sort_by(|a, b| a.document_cite.cmp(&b.document_cite));
@@ -3163,11 +3167,10 @@ fn main() -> ExitCode {
                 continue;
             };
             let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-            if let Some(service) = rheo_code::surface::ts_service(&text) {
-                if service.port_env.is_some() {
+            if let Some(service) = rheo_code::surface::ts_service(&text)
+                && service.port_env.is_some() {
                     services.insert(dir.clone(), (file.clone(), service));
                 }
-            }
             sources.push((file.display().to_string(), text));
         }
         // The route surface is one mount graph across files: a router mounted
@@ -3185,7 +3188,7 @@ fn main() -> ExitCode {
             by_dir.entry(dir).or_default().0.push(route);
         }
         let mut gaps = Vec::new();
-        for (_, (routes, tests)) in &by_dir {
+        for (routes, tests) in by_dir.values() {
             gaps.extend(rheo_code::surface::unwitnessed_ts_routes(routes, tests));
         }
         gaps.sort_by(|a, b| a.cite.cmp(&b.cite));
@@ -3207,11 +3210,10 @@ fn main() -> ExitCode {
             } else if let Ok(text) = std::fs::read_to_string(dir.join("route_witness.test.mjs")) {
                 let mut paths = Vec::new();
                 for line in text.lines() {
-                    if let Some(rest) = line.trim().strip_prefix("test('GET ") {
-                        if let Some((path, _)) = rest.split_once('\'') {
+                    if let Some(rest) = line.trim().strip_prefix("test('GET ")
+                        && let Some((path, _)) = rest.split_once('\'') {
                             paths.push(path.to_string());
                         }
-                    }
                 }
                 if !paths.is_empty() {
                     service_dirs.insert(dir.clone());
@@ -3287,8 +3289,8 @@ fn main() -> ExitCode {
                 body.push_str(&format!("import app from './{stem}'\n\n"));
                 for gap in &in_dir {
                     let full = gap.full_path();
-                    if let Some(effect) = &gap.refuse {
-                        if !(effect == "filesystem" && !gap.fs_paths.is_empty()) {
+                    if let Some(effect) = &gap.refuse
+                        && !(effect == "filesystem" && !gap.fs_paths.is_empty()) {
                             eprintln!(
                                 "refused: route {} {} has {effect} effect; no generic stub",
                                 gap.method, full
@@ -3296,7 +3298,6 @@ fn main() -> ExitCode {
                             refused += 1;
                             continue;
                         }
-                    }
                     let request = full
                         .replace(":id", "1")
                         .replace(":slug", "1")
@@ -3387,7 +3388,7 @@ fn main() -> ExitCode {
             }
         }
         let mut gaps = Vec::new();
-        for (_, (routes_in_dir, tests)) in &by_dir {
+        for (routes_in_dir, tests) in by_dir.values() {
             gaps.extend(rheo_code::surface::unwitnessed_routes(routes_in_dir, tests));
         }
         gaps.sort_by(|a, b| a.cite.cmp(&b.cite));
