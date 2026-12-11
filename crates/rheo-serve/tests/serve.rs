@@ -1622,6 +1622,28 @@ fn a_codegen_request_previews_and_applies_with_the_service_root() {
     assert!(checked.contains("exact"), "{checked}");
 }
 
+#[test]
+fn an_attached_text_answers_a_why_question_by_the_spec_identity() {
+    let text = "The implicate order is an unbroken wholeness.\nThe quantum potential is not a force because it guides the particle's motion.\n";
+    let service = Service::start_carrying("why-spec", &[("why.md", text)]);
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "default",
+            "messages": [{"role": "user", "content": "Why is the quantum potential not a force?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("it guides the particle's motion"), "{content}");
+    assert!(content.contains("why.md:2"), "{content}");
+}
+
 fn webfetch_tools() -> Value {
     json!([{
         "type": "function",

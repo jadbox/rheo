@@ -137,10 +137,19 @@ minimal comparison, passage, and refusal, each with `undivided.md:` citations
 `the_undivided_book_answers_through_the_service`,
 `the_book_gold_has_a_json_envelope`.
 **Codegen route [x].** The service previews `add a function named ... to
-<path>` and `update function ...` as the CLI's own synthesis; `and overwrite`
-applies it and the envelope carries the crate suite (the behavior oracle). Test:
-`a_codegen_request_previews_and_applies_with_the_service_root`.
-**Next.** The `Spec` code pairing.
+<path>` and applies it with `and overwrite`; the envelope carries the crate
+suite (the behavior oracle) and `check` on the generated body is exact. A chat
+`update function ...` is the read-only proposal; `... and overwrite` applies it
+with the suite and restores a red one. Tests:
+`a_codegen_request_previews_and_applies_with_the_service_root`,
+`an_update_with_overwrite_runs_the_suite_and_restores_a_red_one`.
+**Service why gold [x].** A why-question over an attached text projects its
+candidate declaratives to the engine's `Spec` and cites the argument's
+sentence. Test:
+`an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
+paired table is **20 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
+**Next.** The general `Spec` key pairing beyond the why/codegen fragments; the
+route `Spec` pairing.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -210,7 +219,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 49 lib + 54
+  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 49 lib + 55
   integration; `rheo-lint` green.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is
