@@ -107,27 +107,22 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess a goal against a code body or prose claim. With `function` and `goal`, preview the healed body; `write` applies it and runs the suite. Without `goal`, assess the contract.",
+            "Assess or heal a goal against a code body or prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body; `write` applies it and runs the suite. Without `goal`, assess the contract.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for a prose claim."},
                 "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
                 "write": {"type": "boolean", "description": "Apply the heal and run the crate suite. The one mutation."},
+                "ledger": {"type": "string", "description": "Verify a persisted receipt instead of a file."},
                 "root": root_property()
             }),
-            &["file"]
+            &[]
         ),
         tool(
             "rheo_demo",
             "Run the six acts over a pinned repo with a demo.json; prints one ledger.",
             json!({"dir": {"type": "string"}}),
             &["dir"]
-        ),
-        tool(
-            "rheo_receipt",
-            "Verify a persisted repair or heal receipt.",
-            json!({"ledger": {"type": "string"}}),
-            &["ledger"]
         )
     ])
 }
@@ -143,6 +138,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let file = text("file");
     let function = text("function");
     let goal = text("goal");
+    let ledger = text("ledger");
     let write = arguments
         .get("write")
         .and_then(Value::as_bool)
@@ -160,55 +156,62 @@ fn call(params: &Value) -> Result<Value, String> {
             }
         }
         "rheo_heal" => {
-            let file = file.ok_or("file is required")?;
-            match (function, goal) {
-                (Some(function), Some(goal)) => {
-                    let mut args = vec![
-                        "heal".to_string(),
-                        format!("{file}:{function}"),
-                        "--goal".to_string(),
-                        goal.to_string(),
-                    ];
-                    if write {
-                        args.push("--write".to_string());
-                    }
-                    args
+            if let Some(ledger) = ledger {
+                if file.is_some() {
+                    return Err("use file or ledger, not both".to_string());
                 }
-                (Some(function), None) => vec![
+                vec![
                     "receipt".to_string(),
-                    "--assess".to_string(),
-                    format!("{file}:{function}"),
-                ],
-                (None, Some(goal)) => {
-                    if write {
-                        return Err(
-                            "prose heal is not declared; the prose assess is read-only".to_string()
-                        );
+                    "--ledger".to_string(),
+                    ledger.to_string(),
+                ]
+            } else {
+                let file = file.ok_or("file or ledger is required")?;
+                match (function, goal) {
+                    (Some(function), Some(goal)) => {
+                        let mut args = vec![
+                            "heal".to_string(),
+                            format!("{file}:{function}"),
+                            "--goal".to_string(),
+                            goal.to_string(),
+                        ];
+                        if write {
+                            args.push("--write".to_string());
+                        }
+                        args
                     }
-                    vec![
+                    (Some(function), None) => vec![
+                        "receipt".to_string(),
+                        "--assess".to_string(),
+                        format!("{file}:{function}"),
+                    ],
+                    (None, Some(goal)) => {
+                        if write {
+                            return Err(
+                                "prose heal is not declared; the prose assess is read-only"
+                                    .to_string(),
+                            );
+                        }
+                        vec![
+                            "receipt".to_string(),
+                            "--assess".to_string(),
+                            file.to_string(),
+                            "--prose".to_string(),
+                            "--goal".to_string(),
+                            goal.to_string(),
+                        ]
+                    }
+                    (None, None) => vec![
                         "receipt".to_string(),
                         "--assess".to_string(),
                         file.to_string(),
-                        "--prose".to_string(),
-                        "--goal".to_string(),
-                        goal.to_string(),
-                    ]
+                    ],
                 }
-                (None, None) => vec![
-                    "receipt".to_string(),
-                    "--assess".to_string(),
-                    file.to_string(),
-                ],
             }
         }
         "rheo_demo" => vec![
             "demo".to_string(),
             text("dir").ok_or("dir is required")?.to_string(),
-        ],
-        "rheo_receipt" => vec![
-            "receipt".to_string(),
-            "--ledger".to_string(),
-            text("ledger").ok_or("ledger is required")?.to_string(),
         ],
         other => return Err(format!("unknown tool `{other}`")),
     };
