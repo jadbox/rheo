@@ -152,11 +152,22 @@ the `Spec`; the projected body has the same key as the sentence.
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
 
-### I6 The six-step gate — [ ]
+### I6 The six-step gate — [~]
 **Goal.** On a fresh TS+Go+Rust held-out, one run: (1) surface map, (2) a defect
 or law with two citations, (3) a red→green repair, (4) an interior cut with
 proved cuts, (5) the ledger, (6) the second domain. The claim is earned only if
 all six pass; otherwise the named missing premise is the next law.
+**First run [~].** The measured state is
+[`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md):
+surface map glow `3/3/0/9`, cockpit `6/5/0/1`, etymology `91/3/88/1/0`; defect
+glow `main.go:486` (binding vs the `main.go:468-479` flag block); red→green
+`rheo-lint --fix` with `binding_test.go` red before and green after; cut
+cockpit `qoder_native_profile.rs` 227 lines, **100%**, suite green before/after;
+ledger the reports; second domain TS routes + Rust clap. **The composite is not
+one project**, the cut is Rust only, and the repair is one line (0.02%), not a
+25% behavior change. Those are the named refusals, not hidden.
+**Next.** A single held-out project with all six (or the explicit composite
+decision) and a TS/Go file-level cut target.
 **Acceptance.** The ledger; the suites; the file-level cut; the generation.
 **Falsifier.** A per-ecosystem receipt is called the claim.
 
