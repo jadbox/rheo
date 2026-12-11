@@ -228,14 +228,15 @@ green.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
 **MCP server [x].** `rheo mcp serve` is the stdio MCP server over the shipped
-CLI (`crates/rheo-cli/src/mcp.rs`). Three tools, all prefixed `rheo_`:
+CLI (`crates/rheo-cli/src/mcp.rs`). Four tools, all prefixed `rheo_`:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_heal` (goal/body or goal/prose assess; `write`
-applies the one mutation; no goal is the contract assess; `ledger` verifies a
-persisted receipt), and `rheo_demo`. The receipt is the proof of the heal, so
-it lives in the same tool. Test: `the_mcp_server_lists_and_calls_rheo_tools`;
-`rheo-cli` mcp 1, bin 115, cli 75. The OpenCode config adds `mcp.rheo` as
-`rheo mcp serve`; no second binary.
+simplify, and prose), `rheo_heal` (goal/body or goal/prose assess; no goal is
+the contract assess; `ledger` verifies a persisted receipt), `rheo_write` (the
+focused write alias: file, function, goal; applies the heal, runs the suite,
+restores on red), and `rheo_demo`. The receipt is the proof of the heal, so it
+lives in `rheo_heal`; the mutation has its own clear name. Test:
+`the_mcp_server_lists_and_calls_rheo_tools`; `rheo-cli` mcp 1, bin 115, cli 75.
+The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second binary.
 
 ### P1 — Close the measured gaps
 

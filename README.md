@@ -114,12 +114,13 @@ verify, compact, summarize, heal, generate. Each line carries a citation;
 `unsupported: 0` and `acts: 6/6` are the gate. The fixture's verify is a real
 finding, the heal is suite-gated, and the generate adds a tested function.
 
-**MCP.** `rheo mcp serve` exposes three `rheo_*` tools over stdio:
+**MCP.** `rheo mcp serve` exposes four `rheo_*` tools over stdio:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_heal` (assess or heal a goal against a code body or
-prose claim; `ledger` verifies a persisted receipt; `write` applies the one
-mutation), and `rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs
-`rheo mcp serve`, so a tool call is visibly Rheo's.
+simplify, and prose), `rheo_heal` (assess or preview a goal against a code body
+or prose claim; `ledger` verifies a persisted receipt), `rheo_write` (the
+explicit mutation: apply the heal, run the suite, restore on red), and
+`rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so
+a tool call is visibly Rheo's.
 
 The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine

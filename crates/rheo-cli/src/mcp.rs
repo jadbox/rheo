@@ -107,16 +107,26 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or heal a goal against a code body or prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body; `write` applies it and runs the suite. Without `goal`, assess the contract.",
+            "Assess or preview a goal against a code body or prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body; use `rheo_write` to apply it. Without `goal`, assess the contract.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for a prose claim."},
                 "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
-                "write": {"type": "boolean", "description": "Apply the heal and run the crate suite. The one mutation."},
                 "ledger": {"type": "string", "description": "Verify a persisted receipt instead of a file."},
                 "root": root_property()
             }),
             &[]
+        ),
+        tool(
+            "rheo_write",
+            "Apply the healed body for a goal mismatch, run the crate suite, and restore on red. The explicit mutation; `rheo_heal` is the assess/preview/verify.",
+            json!({
+                "file": {"type": "string"},
+                "function": {"type": "string"},
+                "goal": {"type": "string"},
+                "root": root_property()
+            }),
+            &["file", "function", "goal"]
         ),
         tool(
             "rheo_demo",
@@ -139,10 +149,6 @@ fn call(params: &Value) -> Result<Value, String> {
     let function = text("function");
     let goal = text("goal");
     let ledger = text("ledger");
-    let write = arguments
-        .get("write")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let cli = match name {
         "rheo_ask" => {
             let question = text("question").ok_or("question is required")?;
@@ -154,6 +160,18 @@ fn call(params: &Value) -> Result<Value, String> {
                 ],
                 None => vec!["ask".to_string(), question.to_string()],
             }
+        }
+        "rheo_write" => {
+            let file = file.ok_or("file is required")?;
+            let function = function.ok_or("function is required")?;
+            let goal = goal.ok_or("goal is required")?;
+            vec![
+                "heal".to_string(),
+                format!("{file}:{function}"),
+                "--goal".to_string(),
+                goal.to_string(),
+                "--write".to_string(),
+            ]
         }
         "rheo_heal" => {
             if let Some(ledger) = ledger {
@@ -168,39 +186,25 @@ fn call(params: &Value) -> Result<Value, String> {
             } else {
                 let file = file.ok_or("file or ledger is required")?;
                 match (function, goal) {
-                    (Some(function), Some(goal)) => {
-                        let mut args = vec![
-                            "heal".to_string(),
-                            format!("{file}:{function}"),
-                            "--goal".to_string(),
-                            goal.to_string(),
-                        ];
-                        if write {
-                            args.push("--write".to_string());
-                        }
-                        args
-                    }
+                    (Some(function), Some(goal)) => vec![
+                        "heal".to_string(),
+                        format!("{file}:{function}"),
+                        "--goal".to_string(),
+                        goal.to_string(),
+                    ],
                     (Some(function), None) => vec![
                         "receipt".to_string(),
                         "--assess".to_string(),
                         format!("{file}:{function}"),
                     ],
-                    (None, Some(goal)) => {
-                        if write {
-                            return Err(
-                                "prose heal is not declared; the prose assess is read-only"
-                                    .to_string(),
-                            );
-                        }
-                        vec![
-                            "receipt".to_string(),
-                            "--assess".to_string(),
-                            file.to_string(),
-                            "--prose".to_string(),
-                            "--goal".to_string(),
-                            goal.to_string(),
-                        ]
-                    }
+                    (None, Some(goal)) => vec![
+                        "receipt".to_string(),
+                        "--assess".to_string(),
+                        file.to_string(),
+                        "--prose".to_string(),
+                        "--goal".to_string(),
+                        goal.to_string(),
+                    ],
                     (None, None) => vec![
                         "receipt".to_string(),
                         "--assess".to_string(),
