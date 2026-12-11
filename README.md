@@ -120,11 +120,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
-  `example`, and retrieval with exact cites, or refuses; 6 hermetic tests, 258
+  `example`, and retrieval with exact cites, or refuses; 12 hermetic tests, 261
   `rheo-read` lib tests; a live two-citation comparison on
   `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 258; `rheo-lint` green.
+  6; `rheo-cli` green; `rheo-read` 261; `rheo-lint` green.
 
 **The current focus is human language + Rust; TS/Go are on hold.** The
 historical six-step run is a composite: glow (repair), cockpit (cut), etymology

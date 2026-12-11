@@ -47,10 +47,11 @@ arguments and contrasts** (a conclusion cue pairs with the previous sentence in
 the paragraph); `we call` naming; the minimality rule for a contrast (the
 shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
-resource report is the fallback). Ten discourse tests; the demo is
+resource report is the fallback). Twelve discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
-**Next.** The claim-identity why matcher (form, not key-term score); the claim
-reader's definitional cues (apposition, the glossary); the Rust verb surface.
+**Next.** The syntactic subject/predicate why identity (the content-term
+identity is landed); the claim reader's definitional cues (apposition, the
+glossary); the Rust verb surface.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
 + Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
@@ -103,8 +104,8 @@ measured demo is
 a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
 passage (`:337`), and a refusal.
 **Next.** The gold set of supported subgraphs (definition + contrast + argument
-+ caveat) with exact cites; the minimality rule; the claim-identity why matcher
-(form, not keyword score).
++ caveat) with exact cites; the syntactic subject/predicate why identity (the
+content-term identity is landed); the minimality rule.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -162,7 +163,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   dead items, suite green before/after.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **9** hermetic tests, 258 `rheo-read` lib
+- **Summarize:** the discourse graph, **12** hermetic tests, 261 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
