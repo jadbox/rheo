@@ -233,6 +233,15 @@ authored mapped-sum claim share one `Spec` key and one `Body` key; moving the
 span does not change the key. Tests:
 `a_real_function_and_an_authored_claim_share_the_spec_key`,
 `a_spec_key_is_the_effects_without_the_span`.
+**Real guard pair [x].** The real `rheo-library/src/ops.rs:avgdl_drift`
+(`if stored <= 0.0 { return 1.0; } ...`) and a state claim
+(`returns 1.0 when stored <= 0.0`) canonicalize to the same guard. The full
+sequence is a **named gap**: the prose conditional is an `if_value`; the code is
+`retif` + `return`. Tests:
+`a_real_guard_body_and_a_state_claim_share_the_guard`,
+`a_conditional_value_and_a_guard_return_are_a_named_sequence_gap`; paired spec
+**6** tests. The next law is the sequence identity of a conditional value and a
+guard-return, or a named refusal.
 **Next.** The general `Spec` pairing beyond the mapped-sum form.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
@@ -346,7 +355,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
-  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
+  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
   265 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 72;
 - **The six-step:** the historical run is a composite (glow repair, cockpit

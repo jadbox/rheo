@@ -201,7 +201,9 @@ fn a_real_function_and_an_authored_claim_share_the_spec_key() {
     .expect("the authored claim");
     assert_eq!(prose.key(), code.key(), "one operation, two Spec keys");
     assert!(
-        prose.key().contains("map|self.operations|op|op.attestations"),
+        prose
+            .key()
+            .contains("map|self.operations|op|op.attestations"),
         "{}",
         prose.key()
     );
@@ -212,7 +214,11 @@ fn a_real_function_and_an_authored_claim_share_the_spec_key() {
     );
     let prose_body = rheo_reason::synth_body::body_from_spec(&prose).expect("prose body");
     let code_body = rheo_reason::synth_body::body_from_spec(&code).expect("code body");
-    assert_eq!(prose_body.key(), code_body.key(), "one operation, two Body keys");
+    assert_eq!(
+        prose_body.key(),
+        code_body.key(),
+        "one operation, two Body keys"
+    );
     // The span is provenance: moving it cannot change the identity.
     let mut moved = code.clone();
     for effect in &mut moved.effects {
@@ -222,7 +228,53 @@ fn a_real_function_and_an_authored_claim_share_the_spec_key() {
     assert_eq!(moved.key(), code.key(), "the key is span-free");
 }
 
-/// The body-state law is a prose/code pair: the prose `returns V when C` and
+/// A real production guard: `avgdl_drift`'s early return and a state claim
+/// name the same guard. The full sequence is a named gap: the prose
+/// conditional is an `if_value`, the code is `retif` + `return`.
+#[test]
+fn a_real_guard_body_and_a_state_claim_share_the_guard() {
+    let source = include_str!("../../rheo-library/src/ops.rs");
+    let slice =
+        rheo_reason::adapter::function_slice(source, "avgdl_drift").expect("the real function");
+    let sentence = rheo_rust::code_prose::explain_function(slice).expect("the adapter's sentence");
+    let mut prose =
+        rheo_reason::spec::project_state_claim("claim", "returns `1.0` when `stored <= 0.0`")
+            .expect("the prose state claim");
+    let mut code = project_prose("code", &sentence).expect("the code's spec");
+    rheo_reason::spec::canonical_state(&mut prose);
+    rheo_reason::spec::canonical_state(&mut code);
+    assert_eq!(
+        rheo_reason::spec::state_guards(&prose),
+        rheo_reason::spec::state_guards(&code),
+        "the real guard pair"
+    );
+    assert!(
+        code.effects.iter().any(|effect| effect.kind == "guard"),
+        "the body retif is canonicalized to guard"
+    );
+}
+
+/// The known sequence difference: the same guard, two spellings. The prose
+/// contract is an `if_value`; the code is a guard then a return. The guard is
+/// the proven pair above; the sequence is a named gap, never a skip.
+#[test]
+fn a_conditional_value_and_a_guard_return_are_a_named_sequence_gap() {
+    let source = include_str!("../../rheo-library/src/ops.rs");
+    let slice =
+        rheo_reason::adapter::function_slice(source, "avgdl_drift").expect("the real function");
+    let sentence = rheo_rust::code_prose::explain_function(slice).expect("the adapter's sentence");
+    let code = project_prose("code", &sentence).expect("the code's spec");
+    let prose = project_prose(
+        "prose",
+        "`avgdl_drift` returns `1.0` when `stored <= 0.0`; otherwise `(stored - candidate).abs() / stored.max(candidate).max(1.0)`",
+    )
+    .expect("the authored claim");
+    assert_ne!(prose.key(), code.key(), "the sequence gap is named");
+    assert!(prose.key().contains("if_value"), "{}", prose.key());
+    assert!(code.key().contains("retif"), "{}", code.key());
+}
+
+/// The body-state law is a prose/code pair: the prose `returns V when C` and/// The body-state law is a prose/code pair: the prose `returns V when C` and
 /// the code `if C { return V; }` share the guard after the body `retif` is
 /// canonicalized to `guard`.
 #[test]
