@@ -2,8 +2,8 @@
 
 Status: accepted (vision). The goal/change comparison, the read-only heal
 preview, the write/admit path, the goal↔complex check, the proposal ledger,
-the key recomputation, and the prose slice are landed; the ten-case table is
-open.
+the key recomputation, the prose slice, and the first two code cases are
+landed; the ten-case table is open.
 
 ## Context
 
@@ -115,7 +115,9 @@ the paragraph with the discourse reader, projects the goal and each sentence to
 `Spec::key`, and prints `proved`, a two-citation `finding`, or a named refusal.
 `--heal` uses the goal's own sentence and re-projects it. The witness is "The
 cat is black." vs "the cat is white."; a matching dog sentence is proved; a
-question refuses. The ten-case table is the next slice.
+question refuses. The first code cases are landed: dedup last-vs-first and
+group_by `% 2` vs `% 3` (both admitted, the dedup with a red restore). The
+ten-case table is the next slice.
 
 ## Consequences
 

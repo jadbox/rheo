@@ -158,8 +158,11 @@ green.
    covering test green and a `heal/v1` receipt; a test that expects the old
    behavior restores the source. The assistant is the proposer; the test is
    the oracle.
-   **Next.** A second adversarial case (a guard-return or a `group_by`) and the
-   ten-case table.
+   **Second case [x].** `group_by_mod3` with a `% 2` body and a `% 3` doc/test:
+   the assess is a finding; `heal --write` writes `x % 3`, the covering test
+   passes, and the receipt is admitted. Test:
+   `heal_writes_a_group_by_key_mismatch`.
+   **Next.** The remaining cases and the ten-case table.
    **Falsifier:** the heal changes the goal, or the original draft is lost.
 
 3. **Ten adversarial `(goal, change)` cases.**
@@ -171,6 +174,10 @@ green.
    (`Returns 0` vs `returns None`). **Gate:** ten cases, each with a
    red-before or a named refusal, a two-citation diagnosis, and a green-after
    or a restore; the table is reproducible from the commands.
+   **Landed so far:** dedup last-vs-first (admitted, red restore), group_by
+   `% 2` vs `% 3` (admitted), doc contradiction (refused), prose cat-black vs
+   cat-white (finding + heal preview; dog sentence proved). Six more cases and
+   the table.
    **Falsifier:** a case is tuned after the run, or a heal changes the goal.
 
 4. **A second real product repair.**

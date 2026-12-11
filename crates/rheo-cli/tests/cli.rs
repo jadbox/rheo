@@ -1898,6 +1898,49 @@ fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
 }
 
 #[test]
+fn heal_writes_a_group_by_key_mismatch() {
+    let dir = temp("heal-group-by");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("group src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"heal-group-by\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("group manifest");
+    let file = dir.join("src/lib.rs");
+    fs::write(
+        &file,
+        "/// Groups each `x` in `xs` by `x % 3`.\npub fn group_by_mod3(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> {\n    let mut groups = std::collections::BTreeMap::new();\n    for &x in xs {\n        groups.entry(x % 2).or_default().push(x);\n    }\n    groups\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn groups_by_three() {\n        let groups = group_by_mod3(&[0, 1, 2, 3]);\n        assert_eq!(groups.get(&0), Some(&vec![0, 3]));\n        assert_eq!(groups.get(&1), Some(&vec![1]));\n        assert_eq!(groups.get(&2), Some(&vec![2]));\n    }\n}\n",
+    )
+    .expect("group lib");
+    let target = format!("{}:group_by_mod3", file.display());
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            &target,
+            "--goal",
+            "groups each x in xs by x % 3",
+            "--write",
+        ])
+        .output()
+        .expect("group heal");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("heal: admitted"), "{stdout}");
+    let healed = fs::read_to_string(&file).expect("healed");
+    assert!(healed.contains("groups.entry(x % 3)"), "{healed}");
+    assert!(!healed.contains("x % 2"), "{healed}");
+    let test = Command::new("cargo")
+        .arg("test")
+        .arg("-q")
+        .current_dir(&dir)
+        .output()
+        .expect("group test");
+    assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn receipt_prose_goal_compares_a_claim_and_heals_it() {
     let dir = temp("prose-goal");
     let _ = fs::remove_dir_all(&dir);
