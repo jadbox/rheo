@@ -1,4 +1,6 @@
-# Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
+# Rheo — The Language Derivation Engine (LDE)
+
+## One complex, two projections, one order, one ledger
 
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -9,10 +11,26 @@
 > abstains. A compaction is the smallest set of distinctions from which the
 > rest is derived, and remains valid only while every witness still stands.
 
-`rheo-reason` is an exact, provenance-native engine over discourse. It reads a
-source into one canonical complex of typed facts, rules, intervals, and proofs,
-answers queries against that complex, and returns `Unknown` when the premises
-are missing.
+**Rheo is a Language Derivation Engine (LDE).** It is a partial function from a
+prompt to a checked answer over one attested complex of prose and code:
+
+```text
+A(prompt) = (answer, support, status)
+```
+
+The prompt compiles to a goal; the engine observes, verifies, compacts,
+summarizes, heals, or generates over the complex; `answer` is a projection of
+that work, `support` is the spans and premises, and `status` is `proved`,
+`hypothetical`, or `refused`. It predicts the derivation, not the token. No
+language model is in the answer path.
+
+An LLM is a large language model: a statistical function from a prompt to a
+likely continuation. An LDE is a language derivation engine: a partial function
+from a prompt to a **checked** answer. The LLM's authority is its training
+distribution; the LDE's authority is the source. The LLM's failure is fluent
+confabulation; the LDE's failure is a named refusal. The LLM generalizes by
+interpolation in a pattern space; the LDE generalizes by lawful composition
+over attested structure. The library is the domain; the laws are the reach.
 
 The stance is **form over magnitude**. Repetition is not truth: a claim attested
 five hundred times is one atom with five hundred spans. Identity is provenance,
@@ -31,6 +49,66 @@ A translator may **propose** a clause; a source/lexicon gate **admits** it; only
 the proof speaks. The engine is CPU-only and executes no process — the CLI is the
 impure boundary that reads documents, approves plans, runs commands in a sandbox,
 and observes effects.
+
+## The LDE contract
+
+The engine answers in one shape, whatever the act:
+
+- **Every claim is a clause with a span.** A fact is a distinction; repetition
+  is not truth.
+- **Every inference is labelled.** `Observed`, `Inferred`, `Predicted`,
+  `Hypothesized`, `Hypothetical`, `Unknown`. Observation never upgrades.
+- **Every act carries a witness.** A proof, a two-citation receipt, a re-read
+  ledger diff of zero, a green suite, a compiled differential, or an oracle
+  verdict. An act without a witness is refused.
+- **The support is part of the answer.** `answer` without `support` is a
+  hypothesis; the caller can reject it.
+- **A prompt outside the declared domain is a refusal.** The engine does not
+  guess to be helpful.
+
+## The six acts
+
+One engine, six acts, one epistemic contract. Each act names its operation, its
+witness, and its refusal.
+
+| Act | The question | The operation | The witness | The refusal |
+|---|---|---|---|---|
+| **Observe** | What does the source say? | Read prose and code into claims, laws, events, definitions, arguments, and spans. | Every clause has a span; unparsed input is kept and labelled. | A sentence outside the fragment is `Unknown`, never paraphrased into a fact. |
+| **Verify** | Is it consistent and supported? | Contracts, contradictions, certificates, reference oracles, surface ledgers. | A two-citation receipt, a checked proof, a green oracle. | A claim without support is refused; a finding cites both sides. |
+| **Compact** | What is the smallest set of distinctions? | Span cuts, duplicate cuts, proof-carrying cuts, condensation. | The re-read ledger diff of zero, or the suite and the oracle. | A cut without a witness is refused. |
+| **Summarize** | What is the essential form? | The reading render, the essence, the discourse assembly. | Exact spans; the summary is a labelled lossy projection, not the invariance witness. | A paraphrase or an invented quote is refused; a summary is never called sound. |
+| **Heal** | What is the minimal repair? | Lint fix, drift repair, red→green, revert on red. | The covering test red before and green after; the suite. | A fix without a test is refused. |
+| **Generate** | What body realizes the spec? | Prose → spec → code or route; spec → prose. | A paired `Spec`/`Body` key and the project suite. | A generator that invents a body is refused. |
+
+**Observe** is the reader and the census: a document becomes claims, events,
+numbers, definitions, and a discourse graph; a codebase becomes functions,
+operations, contracts, and a surface. **Verify** is the contract checker, the
+consistency checker, the certificate checker, and the reference oracle.
+**Compact** is the cut: the interior is removed only when the surface and the
+ledger are unchanged. **Summarize** is the labelled lossy reading render and
+the cited essence; it is a new artifact, never the compact act's invariance
+witness. **Heal** is the repair: the lint fix,
+the drift repair, the red→green covering test. **Generate** is the inverse: the
+spec becomes a body, a route, or a sentence, and the same `Spec` key proves the
+pair.
+
+The acts are not a pipeline. A query may observe and verify in one pass; a
+repair may compact and generate; a summary may observe and assemble. The engine
+is one complex; the acts are projections of the same law.
+
+## What the LDE is not
+
+- It is not a token predictor: no transformer, no embedding retrieval, no
+  sampled paragraph in the answer path.
+- It is not a chatbot that always answers: `Unknown` is an answer, and a
+  refusal names the missing link and the next step.
+- It is not a Prolog runtime or a graph database: one discourse complex, not a
+  federation of stores with manual sync hooks.
+- It is not a per-language linter: an adapter is a lexer, a block splitter, and
+  a statement table; the law lives in the engine.
+- It is not a summarizer that invents: a summary is a labelled lossy
+  projection of attested spans, and the lossless render is the invariance
+  witness.
 
 ## The law of exact compaction
 
@@ -53,8 +131,8 @@ partition:
 The partitions are the whole philosophy:
 
 - **Compaction is not summarization.** The essential form is the minimal subset
-  that preserves the closure; a summary is a new artifact, not a projection of
-  this one.
+  that preserves the closure; a summary is a new, labelled artifact, not the
+  compaction's invariance witness.
 - **Unparsed is not dead.** A sentence outside the extractor's grammar is
   `Unknown`, labelled `unparsed`, and kept. Only proven scaffolding or proven
   duplicates are candidate cuts.
@@ -73,9 +151,9 @@ refuses — while naming its own partitions: `essential` / `duplicate` /
 `scaffolding` / `unparsed` for prose, `load-bearing` / `duplicate` / `redundant`
 / `unwitnessed` for logic, and compiler lints plus reachability for code.
 
-## Unique capabilities
+## The engine's guarantees
 
-| Capability | What it means |
+| Guarantee | What it means |
 |---|---|
 | **Exact finite closure** | A function-free Datalog fragment with a least fixpoint: decidable, reproducible, independent of insertion order. |
 | **Provenance per derivation** | Every answer points at a rule, premise, and span. A fact is an oriented distinction, not a token prediction. |
@@ -88,7 +166,7 @@ refuses — while naming its own partitions: `essential` / `duplicate` /
 
 ## 1. Purpose and boundary
 
-The engine is the one place truth is decided: a source becomes one canonical
+The LDE is the one place truth is decided: a source becomes one canonical
 complex, a query is answered over that complex, and a missing premise yields
 `Unknown`. Everything else is a **proposer** or an **adapter**:
 
@@ -109,9 +187,11 @@ corpus, and falsifier. The judgment is the same in every surface: unify the
 requirement across spans and folds; a contradiction is a counter-fold that
 names the two supports; a missing support refuses.
 
-**North star.** The long-term aim is generalized, Commander Data-inspired
-intelligence over Rust, code in general, and prose — without an LLM or
-transformer in the answer path. Rheo is neither a conventional compiler nor a
+**North star.** The long-term aim is a **domain master**: a Language Derivation
+Engine that observes, verifies, compacts, summarizes, heals, and generates code
+and prose from attested reason — Commander Data-inspired intelligence over
+Rust, code in general, and prose, without an LLM or transformer in the answer
+path. Rheo is neither a conventional compiler nor a
 prose summarizer: when it optimizes or condenses an artifact, the core is not
 "the shortest text," it is the **smallest set of distinctions from which the
 rest is derived**. Prose and code share one relational-equational-inductive

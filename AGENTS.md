@@ -1,11 +1,11 @@
-# Agent wisdom — rheo-llm
+# Agent wisdom — Rheo, the Language Derivation Engine (LDE)
 
 **Before starting work, read every file below in full. Not a skim, not a grep,
 not "the relevant sections".**
 
-- [`tasks.md`](./tasks.md) — the construction ladder and current status.
-- [`README.md`](./README.md) — **required reading**: what the project is, what it is useful for, the CLI surfaces, and how to start the service.
-- [`docs/whitepaper.md`](./docs/whitepaper.md) — the authoritative design.
+- [`tasks.md`](./tasks.md) — the fresh six-act task list and current status.
+- [`README.md`](./README.md) — **required reading**: the LDE vision, the six acts, the CLI surfaces, and how to start the service.
+- [`docs/whitepaper.md`](./docs/whitepaper.md) — the authoritative design: the LDE contract, the six acts, and the laws.
 - [`docs/philosophy.md`](./docs/philosophy.md) — the inherited ontology.
 - [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
 - [`docs/demo.md`](./docs/demo.md) — the counterfactual compliance demo and translator boundary.
@@ -23,6 +23,73 @@ Remember the project motto:
 > abstains.
 </TIP>
 
+## Bootstrap (read this first)
+
+**The category.** Rheo is a **Language Derivation Engine (LDE)**: a partial
+function from a prompt to `(answer, support, status)` over one attested complex
+of prose and code. It predicts the derivation, not the token. The six acts are
+**observe, verify, compact, summarize, heal, generate**. An LLM may propose; the
+gate admits; the proof decides.
+
+**Read in this order.** `README.md` (the vision) → `docs/whitepaper.md` (the LDE
+contract and the six acts) → `docs/philosophy.md` (the ontology) → `tasks.md`
+(the fresh six-act list) → `docs/testing.md` (the gates) → `docs/decisions/*.md`
+(the settled choices) → `training/README.md` (the lexicons) → `skills.md`
+(second opinions). Read `docs/experiments/2026-12-11-six-step.md` and
+`docs/experiments/2026-12-11-discourse.md` for the measured demos.
+
+**Free sources to read and test on.** Use public-domain or openly licensed
+texts; store them under `/mnt/storage/opencode/rheo-llm` (never in the repo,
+never commit a corpus).
+
+- **Project Gutenberg** (`gutenberg.org`) and **Standard Ebooks**
+  (`standardebooks.org`): public-domain prose for the reader and the discourse
+  graph.
+- **Simple English Wikipedia** (`simple.wikipedia.org`): a free, small
+  encyclopedia; a natural-prose holdout (it states facts once, not their
+  closure).
+- **The Rust Reference** (`doc.rust-lang.org/reference`, pinned): normative
+  code prose; the expressions and boolean sections are the measured pair.
+- **OpenStax Biology** (`openstax.org`, CC BY): a closed taxonomy for the
+  chain/closure laws.
+- **forallx** (`forallx.openlogicproject.org`, CC BY 4.0): a logic corpus with
+  stated premises and conclusions.
+- **The local Bohm/Hiley source**: `../The_Undivided_universe.md` and
+  `corpora/text/undivided/implicate.txt` (local, never commit). The
+  active-information and implicate-order passages are the ontology; the
+  discourse graph is an *explicate* index, not the implicate order.
+- **WordNet 3.1 / VerbNet 3.3** under `training/lexicons/`: the declared
+  lexicon; download, do not hand-edit.
+- **This repository**: `docs/philosophy.md`, `docs/whitepaper.md`, the code, and
+  the guides are the first dogfood corpus.
+
+**How to work.**
+
+```bash
+cargo build --workspace
+cargo test -p rheo-reason -p rheo-read -p rheo-rust -p rheo-host -p rheo-cli -p rheo-lint
+RHEO_REQUIRE_INPUTS=1 cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt -p rheo-reason -p rheo-read -p rheo-rust -p rheo-host -p rheo-cli -p rheo-lint
+./target/debug/rheo ask "report ./"
+./target/debug/rheo-discourse docs/philosophy.md \
+  "How does the implicate order differ from the explicate order?"
+```
+
+- **One law, many projections.** A new language is a lexer, a block splitter,
+  and a statement table; no new law in an adapter. The law lives in the engine.
+- **Attested reason.** Every claim carries a span; every inference is labelled;
+  a missing link is `Unknown`, not a guess.
+- **A gate or a refusal.** No "fast", "tiny", or "instant" without a machine,
+  a corpus, and a percentile. A claim without a gate is a hypothesis.
+- **Dogfood.** Run `rheo` on this repository; read the answer before acting.
+  No LLM in the answer path.
+- **The demo.** The six-step held-out ledger is the claim; a per-ecosystem
+  receipt is evidence of a part, never the whole.
+- **The boundary.** Never modify `../dzog3d`; `rheo-algebra` is read-only.
+  Corpora are local and git-ignored. `rheo-llm` is the working name; the
+  category is LDE, and the rename to `rheo` is pending a recorded decision.
+
 ## Project boundary
 
 This is a separate Cargo project at
@@ -38,13 +105,16 @@ This is a separate Cargo project at
 - The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.
 - Corpora (PDFs, ZIM, extracted text, `.rheom` files) are local and git-ignored.
   Never commit them.
-- `rheo-llm` is the working name; `rheo-reason` is an open rename. Do not
-  rename without a decision recorded in `tasks.md`.
+- `rheo-llm` is the working name; the category is **LDE**, the project is
+  **Rheo**, and `rheo-reason` is the engine. Do not rename without a decision
+  recorded in `tasks.md`.
 
-## North star: Data-like reasoning over prose and code
+## North star: a domain master over prose and code
 
-The aim is **generalized intelligence over Rust, code in general, and prose** —
-Commander Data reasoning to the essential function, not a pattern matcher:
+Rheo is a **Language Derivation Engine**: it observes, verifies, compacts,
+summarizes, heals, and generates code and prose from attested reason. The aim is
+**generalized intelligence over Rust, code in general, and prose** — Commander
+Data reasoning to the essential function, not a pattern matcher:
 
 - **Prose → code.** A feature request in prose becomes a spec, and the spec
   becomes code: deterministic synthesis from the IR, tests, and a contract
@@ -73,9 +143,10 @@ the refusal boundary, and the bounded claim in the same work. This supersedes
 the strict "no abstraction without a consumer" for this goal, not for the
 engine's answer path, which still admits only source-attested facts.
 
-The current measured state is in `tasks.md`. None of the north star is met yet:
-the spec loop is a closed-lexicon seed, the evaluator is exact on a subset, and
-external prose is far below general reasoning. Keep the claim bounded.
+The current measured state is in `tasks.md`; the six acts are `[~]` or `[ ]`,
+not met. The spec loop is a closed-lexicon seed, the evaluator is exact on a
+subset, the discourse graph is an explicate index, and external prose is far
+below general reasoning. Keep the claim bounded.
 
 ## Values
 
