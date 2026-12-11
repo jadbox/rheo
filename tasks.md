@@ -290,8 +290,11 @@ count+sum operation list, synthesizes `SELECT COUNT(*) AS count, SUM(w) AS
 total ...`, and a witness expecting `{count: 2, total: 5}`. The route key is
 `composed|count+sum|tiles|page_id|w`. Test:
 `a_composed_prose_clause_synthesizes_count_and_sum`.
-**Next.** The refusal for a spec outside the fragment; the lossless cut
-ceiling.
+**Spec refusal [x].** A clause outside the fragment (`returns the average of
+w`) refuses by name (`the clause needs an operation: ...`), emits no route, and
+names the supported operations; the refusal is a boundary, not a guess. Test:
+`a_spec_outside_the_fragment_refuses_by_name`; `rheo-lint` 35.
+**Next.** The wider synthesis beyond the count/sum/route fragment.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -331,7 +334,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
-  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 34;
+  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 71;
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,

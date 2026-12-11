@@ -81,7 +81,7 @@ and the ledger are unchanged. **Summarize** is the reading render and the cited
 essence; it is labelled, never the proof. **Heal** is the repair: the lint fix,
 the drift repair, the red→green covering test. **Generate** is the inverse: the
 spec becomes a body, a route, or a sentence, and the same `Spec` key proves the
-pair.
+pair; a clause outside the fragment refuses by name.
 
 ## The discourse graph
 

@@ -606,7 +606,7 @@ fn prose_spec(root: &Path, clause: &str) -> Result<serde_json::Value, String> {
         ("sum", "sum of")
     } else {
         return Err(
-            "the clause needs an operation: most recent/latest/newest, oldest/earliest, or number of"
+            "the clause needs an operation: most recent/latest/newest, oldest/earliest, number of, sum of, or number of ... and the sum of ..."
                 .to_string(),
         );
     };

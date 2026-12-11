@@ -640,6 +640,22 @@ fn a_prose_sum_clause_and_its_route_share_the_spec_key() {
 }
 
 #[test]
+fn a_spec_outside_the_fragment_refuses_by_name() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-refusal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let clause =
+        "GET /api/pages/:pageId/tile-average returns the average of w for the tiles on the page";
+    let root = dir.display().to_string();
+    let (code, out, err) = run(&[&format!("--ts-prose-spec={clause}"), &root]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(err.contains("needs an operation"), "{err}");
+    assert!(err.contains("sum of"), "{err}");
+    assert!(!out.contains("\"route\""), "a refusal emits no spec: {out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_composed_prose_clause_synthesizes_count_and_sum() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-composed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -874,8 +890,16 @@ fn a_write_without_a_behavior_oracle_refuses_every_cut() {
     assert!(err.contains("no behavior oracle"), "{err}");
     assert!(ts.join("src/lib.ts").is_file());
 
-    std::fs::write(ts.join("src/a.ts"), "const double = (n: number) => n * 2;\n").expect("a");
-    std::fs::write(ts.join("src/b.ts"), "const double = (n: number) => n * 2;\n").expect("b");
+    std::fs::write(
+        ts.join("src/a.ts"),
+        "const double = (n: number) => n * 2;\n",
+    )
+    .expect("a");
+    std::fs::write(
+        ts.join("src/b.ts"),
+        "const double = (n: number) => n * 2;\n",
+    )
+    .expect("b");
     let (code, _, err) = run(&[
         "--ts-cut-duplicate=double",
         "--write",
@@ -893,9 +917,16 @@ fn a_write_without_a_behavior_oracle_refuses_every_cut() {
         "[package]\nname = \"no-oracle-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
     .expect("manifest");
-    std::fs::write(rust.join("src/lib.rs"), "mod dead;\n\npub fn live() -> i32 { 1 }\n")
-        .expect("lib");
-    std::fs::write(rust.join("src/dead.rs"), "fn unused(x: i32) -> i32 { x + 1 }\n").expect("dead");
+    std::fs::write(
+        rust.join("src/lib.rs"),
+        "mod dead;\n\npub fn live() -> i32 { 1 }\n",
+    )
+    .expect("lib");
+    std::fs::write(
+        rust.join("src/dead.rs"),
+        "fn unused(x: i32) -> i32 { x + 1 }\n",
+    )
+    .expect("dead");
     let (code, _, err) = run(&[
         "--rust-cut-dead=src/dead.rs",
         "--write",
