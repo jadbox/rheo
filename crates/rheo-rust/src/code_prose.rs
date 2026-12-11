@@ -591,6 +591,36 @@ fn last_segment_body(name: &str, body: &str) -> Option<String> {
     Some(format!("`{name}` returns the last path segment of `{source}`."))
 }
 
+/// The inverse of a Rust fold with the source's own step:
+/// `xs.iter().fold(identity, |a, b| value)` is one `FoldBy`.
+fn fold_by_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if flat.contains(';') || flat.contains('{') || flat.contains('}') {
+        return None;
+    }
+    let (collection, rest) = flat.split_once(".iter().fold(")?;
+    let (identity, rest) = rest.split_once(", |")?;
+    let (binders, rest) = rest.split_once("| ")?;
+    let (a, b) = binders.split_once(", ")?;
+    let value = rest.strip_suffix(')')?.trim();
+    if collection.trim().is_empty()
+        || identity.trim().is_empty()
+        || a.trim().is_empty()
+        || b.trim().is_empty()
+        || value.is_empty()
+    {
+        return None;
+    }
+    let value = rheo_reason::adapter::fence(value);
+    Some(format!(
+        "`{name}` folds `{}` from `{}` with `{}` and `{}` giving {value}.",
+        collection.trim(),
+        identity.trim(),
+        a.trim(),
+        b.trim()
+    ))
+}
+
 /// The inverse of a nullish fallback chain: `a.or(b).unwrap_or(0)` is the
 /// first present value, or the default.
 fn fallback_body(name: &str, body: &str) -> Option<String> {
@@ -755,6 +785,9 @@ fn dedup_body(name: &str, body: &str) -> Option<String> {
 }
 
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
+    if let Some(sentence) = fold_by_body(name, entered) {
+        return Ok(sentence);
+    }
     if let Some(sentence) = write_backwards_body(name, entered) {
         return Ok(sentence);
     }

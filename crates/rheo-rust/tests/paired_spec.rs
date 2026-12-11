@@ -151,6 +151,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "fold_by",
+        sentence: "`sum` folds `values` from `0` with `acc` and `item` giving `acc + *item`.",
+        source: "pub fn sum(values: &[i64]) -> i64 {\n    values.iter().fold(0, |acc, item| acc + *item)\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",
@@ -277,10 +283,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// skipped: a new unpaired operation fails the test, and a closed gap fails
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
-    (
-        "fold_by",
-        "a fold with a stated step has no Rust writer (`synth_rust_body` refuses)",
-    ),
     (
         "recover",
         "a recovery is not declared for Rust (`synth_rust_body` refuses)",

@@ -78,12 +78,12 @@ canonical product.
 
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
-gold is 6/6; the Undivided book gold is 4/4. The paired table is **34 equal, 0
-mismatches: 19 accepted operations covered, 6 named gaps**.
+gold is 6/6; the Undivided book gold is 4/4. The paired table is **35 equal, 0
+mismatches: 20 accepted operations covered, 5 named gaps**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
-corpora are **41.9%**. The 6 gaps are `fold_by`, `recover`, `scan`,
-`path_tail`, `guarded_join`, `json_pairs`; `filter_map` is paired by the AST
-lens.
+corpora are **41.9%**. The 5 gaps are `recover`, `scan`, `path_tail`,
+`guarded_join`, `json_pairs`; `filter_map` is paired by the AST lens and
+`fold_by` by the Rust fold reader.
 
 ### H1 Heal — [x]
 The miniflux `parseItemIDsFromRequest` defect: a frozen covering test, the
@@ -242,11 +242,16 @@ green.
 7. **The paired table's named gaps.**
    **First gap closed (2026-12-11).** `filter_map` is now an AST row: the real
    `exclusive::discover` nested loop is read by `core_ast::body_from_ast`, and
-   the authored sentence shares one `Body` key. The paired table is **34
-   equal, 0 mismatches; 19 operations covered, 6 named gaps**. The remaining
-   six are `fold_by`, `recover`, `scan`, `path_tail`, `guarded_join`,
-   `json_pairs`. `paired_spec` 7, `round_trip` 2.
-   **Next.** The remaining six gaps, one at a time; each closes only when its
+   the authored sentence shares one `Body` key.
+   **Second gap closed.** `fold_by` is a Rust fold row:
+   `values.iter().fold(0, |acc, item| acc + *item)` reads as
+   `folds ... from ... with ... giving ...`, and the authored sentence shares
+   one `Body` key. The Rust writer still refuses `FoldBy`
+   (`synth_rust_body`); that is a separate round-trip refusal, not a paired
+   gap. The paired table is **35 equal, 0 mismatches; 20 operations covered,
+   5 named gaps**. The remaining five are `recover`, `scan`, `path_tail`,
+   `guarded_join`, `json_pairs`. `paired_spec` 7, `round_trip` 2.
+   **Next.** The remaining five gaps, one at a time; each closes only when its
    pair is real, not when the gap pin is removed.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
