@@ -4897,8 +4897,8 @@ the typed artifact. The state decides who may compose, not who may serve.
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 
-`./rheo` is the checkout wrapper (`./rheo-llm` remains as an alias). It honors
-`RHEO_LLM_BIN` and `RHEO_LLM_RELEASE`. A `.pdf` positional is routed to `ask`;
+`./rheo` is the short checkout wrapper; `./rheo-lde` is the named wrapper. It honors
+`RHEO_LDE_BIN`/`RHEO_LDE_RELEASE` (and the legacy `RHEO_LLM_*` names). A `.pdf` positional is routed to `ask`;
 `--refresh` re-extracts. Exit codes: `0` proven/valid, `1` unknown, `2`
 contradiction, `3` error.
 

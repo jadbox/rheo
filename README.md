@@ -14,7 +14,7 @@ named refusal when the premises are missing. Every admitted fact carries a
 source span; every inference is labelled; every answer is a set of rows you can
 defend, or an explicit `Unknown`.
 
-This repository is still `rheo-llm`; the project is **Rheo**; the category is
+This repository is `rheo-lde`; the project is **Rheo**; the category is
 **LDE**.
 
 ## What an LDE is
@@ -32,13 +32,21 @@ summarizes, heals, or generates over the complex; `answer` is a projection of
 that work, `support` is the spans and premises, and `status` is `proved`,
 `hypothetical`, or `refused`.
 
-| | LLM | LDE |
+| Dimension | LLM | LDE (Rheo) |
 |---|---|---|
-| unit | next token | next claim / derivation |
-| source | training distribution | attested sources |
-| method | statistical prediction | lawful derivation and assembly |
-| output | text | text + support + status |
-| failure | fluent confabulation | named refusal |
+| **Unit** | next token | next claim / derivation |
+| **Knowledge** | a parametric training distribution | attested sources, read into one complex |
+| **Method** | statistical interpolation | lawful derivation and composition |
+| **Answer** | fluent text | text + support + status |
+| **Evidence** | none by construction | exact spans, proofs, certificates |
+| **Uncertainty** | a confident guess | `Unknown` or a named refusal |
+| **Change** | retrain or replace the model | add or retract a source; the ledger updates |
+| **Audit** | a token has no source | every claim traces to a span |
+| **Strength** | breadth and fluency | correctness and auditability |
+| **Failure** | confabulation | refusal |
+
+The LDE is not better at everything. It is better where a wrong answer is
+expensive and a cited refusal is useful.
 
 It predicts the derivation, not the token. Its generality is the reach of its
 laws, not the breadth of a training corpus: the same engine runs over physics,
@@ -118,12 +126,14 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 258; `rheo-lint` green.
 
-**The six-step held-out run is a composite, not one project.** The surface map
-is glow/cockpit/etymology; the repair is glow; the cut is cockpit; the routes
-are etymology. The file-level cut is Rust only; the repair is one line, not a
-25% behavior change. Those are the named refusals, not hidden. The open
-decisions are a TS/Go file-level cut target, a single-project six-step (or the
-explicit composite), and the rename to `rheo`.
+**The current focus is human language + Rust; TS/Go are on hold.** The
+historical six-step run is a composite: glow (repair), cockpit (cut), etymology
+(routes). The focused composite is cockpit (Rust surface + 100% cut + ledger) +
+the Undivided section (prose observe/summarize/refusal) + a Rust repair (the
+UTF-8 panic or the `--rebuild` drift). The remaining decision is the **six-step
+condition**: one Rust+prose project with all six, or the explicit composite.
+The file-level cut is Rust only; the repair is one line, not a 25% behavior
+change. Those are the named refusals, not hidden.
 
 ## Quick start
 

@@ -31,6 +31,11 @@ of prose and code. It predicts the derivation, not the token. The six acts are
 **observe, verify, compact, summarize, heal, generate**. An LLM may propose; the
 gate admits; the proof decides.
 
+**Current focus.** Human language and Rust. The TypeScript and Go adapters are
+**on hold**: they remain in the tree, but do not extend them or add a TS/Go law
+until the focus changes. The discourse graph, the prose reader, and the Rust
+reader are the active surfaces.
+
 **Read in this order.** `README.md` (the vision) → `docs/whitepaper.md` (the LDE
 contract and the six acts) → `docs/philosophy.md` (the ontology) → `tasks.md`
 (the fresh six-act list) → `docs/testing.md` (the gates) → `docs/decisions/*.md`
@@ -39,8 +44,9 @@ contract and the six acts) → `docs/philosophy.md` (the ontology) → `tasks.md
 `docs/experiments/2026-12-11-discourse.md` for the measured demos.
 
 **Free sources to read and test on.** Use public-domain or openly licensed
-texts; store them under `/mnt/storage/opencode/rheo-llm` (never in the repo,
-never commit a corpus).
+texts; store them under `/mnt/storage/opencode/rheo-llm` (the corpus root; the
+old working title is kept for the data directory, never in the repo, never
+commit a corpus).
 
 - **Project Gutenberg** (`gutenberg.org`) and **Standard Ebooks**
   (`standardebooks.org`): public-domain prose for the reader and the discourse
@@ -87,13 +93,13 @@ cargo fmt -p rheo-reason -p rheo-read -p rheo-rust -p rheo-host -p rheo-cli -p r
 - **The demo.** The six-step held-out ledger is the claim; a per-ecosystem
   receipt is evidence of a part, never the whole.
 - **The boundary.** Never modify `../dzog3d`; `rheo-algebra` is read-only.
-  Corpora are local and git-ignored. `rheo-llm` is the working name; the
-  category is LDE, and the rename to `rheo` is pending a recorded decision.
+  Corpora are local and git-ignored. The repository is `rheo-lde`; the category
+  is LDE; the rename is recorded in decision 0211.
 
 ## Project boundary
 
 This is a separate Cargo project at
-`~/github/jadbox/implicate_order/rheo-llm`. It consumes
+`~/github/jadbox/implicate_order/rheo-lde`. It consumes
 `../dzog3d/crates/rheo-algebra` by path.
 
 - **Never modify `../dzog3d`** — including `rheo-algebra`, `rheo-dzog`, the
@@ -105,9 +111,9 @@ This is a separate Cargo project at
 - The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.
 - Corpora (PDFs, ZIM, extracted text, `.rheom` files) are local and git-ignored.
   Never commit them.
-- `rheo-llm` is the working name; the category is **LDE**, the project is
-  **Rheo**, and `rheo-reason` is the engine. Do not rename without a decision
-  recorded in `tasks.md`.
+- The repository is **`rheo-lde`**; the project is **Rheo**; the category is
+  **LDE**; `rheo-reason` is the engine. The rename is recorded in decision 0211;
+  do not rename again without a decision in `tasks.md`.
 
 ## North star: a domain master over prose and code
 

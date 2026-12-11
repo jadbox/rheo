@@ -48,8 +48,9 @@ the paragraph); `we call` naming; the minimality rule for a contrast (the
 shortest that names both). Nine hermetic tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The claim-identity why matcher (form, not key-term score); the claim
-reader's definitional cues (apposition, the glossary); the Rust verb surface;
-the TS/Go whole-file observe.
+reader's definitional cues (apposition, the glossary); the Rust verb surface.
+**TS/Go adapters are on hold**: do not extend them; the focus is human language
++ Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
 and retrieval with exact cites, or refuses; a codebase reports its surface with
 two citations per row.
@@ -64,9 +65,9 @@ proof, not silence.
 two-citation `IllogicalityReceipt`; the contract checker; the reference verdict
 (`cargo dead_code`, import census, name census); the behavior-oracle gate on
 every cut write; the surface `coherent`/`hidden`/`mount`/`missing`/`foreign`.
-**Next.** The LSP/`go list` oracle behind the same verdict; the cut certificate
+**Next.** The LSP oracle (Rust) behind the same verdict; the cut certificate
 replay; the `contradicted`/`inert`/`duplicate` surface classes with two
-citations.
+citations. `go list` is on hold with the Go adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies
@@ -79,8 +80,9 @@ unchanged. The artifact is logic, code, or prose; the act is one.
 lines, **100%**, 6 compiler dead items, suite green before/after; the TS
 duplicate interior (`daysBetween` 3→1); the span cut (40/40 sound, mean 8.18%);
 the condensation (60.2% on the Undivided book, labelled lossy).
-**Next.** The TS/Go file-level >25% target (a user decision); the cut ledger in
-`report`; the lossless cut ceiling (the candidate class is kept by rule 29).
+**Next.** The cut ledger in `report`; the lossless cut ceiling (the candidate
+class is kept by rule 29). **TS/Go are on hold**: the Rust file-level cut is the
+proof; a prose cut is the next target.
 **Acceptance.** A cut names both citations, the oracle, the suite, and the
 measured reduction; a live target refuses.
 **Falsifier.** A cut without the oracle or the suite; a dead target invented; a
@@ -163,18 +165,26 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 255; `rheo-lint` green.
-- **The six-step:** a composite run, not one project. The surface map is
-  glow/cockpit/etymology; the repair is glow; the cut is cockpit; the routes are
-  etymology. The file-level cut is Rust only; the repair is one line (0.02%),
-  not a 25% behavior change. The single-project six-step is the falsifier still
-  refused.
+- **The six-step:** the historical run is a composite (glow repair, cockpit
+  cut, etymology routes). With TS/Go on hold, the focused composite is
+  **prose + Rust**: cockpit (surface + 100% cut + ledger) + the Undivided
+  section (observe/summarize/refusal) + a Rust repair (the UTF-8 panic or the
+  `--rebuild` drift). The file-level cut is Rust only; the repair is one line
+  (0.02%), not a 25% behavior change. The single-project six-step is the
+  falsifier still refused.
 
 ## The open decisions
 
-1. **A TS/Go file-level cut target.** No whole dead TS/Go file exists in the
-   held-out set; the Go dead bodies are platform-specific. Name a target, or
-   accept a platform-specific body.
-2. **The rename.** Keep `Rheo` as the project; the category is **LDE**. Retire
-   `rheo-llm` when the rename is approved; record the decision in this file.
-3. **The six-step condition.** A single held-out project with all six, or an
-   explicit decision that the composite is the claim.
+1. **The six-step condition.** The six-step test is the demo: surface map, a
+   two-citation defect, a red→green repair, a >25% proved cut, the ledger, a
+   second domain. The **condition** is whether all six must happen in one
+   project, or whether the composite of a Rust project (surface + cut + ledger)
+   and a prose corpus (observe/summarize/refusal) is the claim. Today it is a
+   composite. The focused proposal is the composite; a single Rust+prose
+   project with all six is the stricter alternative. This is the remaining
+   decision.
+2. **TS/Go — on hold (decided).** The focus is human language + Rust. The
+   adapters remain; do not extend them. The file-level TS/Go cut target is
+   deferred.
+3. **The rename — done (decided).** The repository is `rheo-lde`; the project
+   is `Rheo`; the category is LDE. Decision 0211 records it.

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run the rheo-llm CLI from this checkout.
+# Run the rheo-lde CLI from this checkout.
 #
-#   ./rheo-llm --help
-#   RHEO_LLM_RELEASE=1 ./rheo-llm --version
-#   RHEO_LLM_BIN=/path/to/rheo-llm ./rheo-llm ...
+#   ./rheo-lde --help
+#   RHEO_LDE_RELEASE=1 ./rheo-lde --version
+#   RHEO_LDE_BIN=/path/to/rheo ./rheo-lde ...
 #
 # The wrapper resolves its own directory, so it works from any cwd. It execs
-# the binary, so signals and exit codes pass through unchanged.
+# the binary, so signals and exit codes pass through unchanged. The old
+# `RHEO_LLM_*` names are accepted as a fallback for existing scripts.
 set -euo pipefail
 
 resolve_root() {
@@ -22,20 +23,21 @@ resolve_root() {
 
 root=$(resolve_root)
 
-if [[ -n ${RHEO_LLM_BIN:-} ]]; then
-    if [[ ! -x $RHEO_LLM_BIN ]]; then
-        echo "rheo-llm: RHEO_LLM_BIN is not executable: $RHEO_LLM_BIN" >&2
+bin=${RHEO_LDE_BIN:-${RHEO_LLM_BIN:-}}
+if [[ -n $bin ]]; then
+    if [[ ! -x $bin ]]; then
+        echo "rheo-lde: RHEO_LDE_BIN is not executable: $bin" >&2
         exit 3
     fi
-    exec "$RHEO_LLM_BIN" "$@"
+    exec "$bin" "$@"
 fi
 
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "rheo-llm: cargo not found; install Rust or set RHEO_LLM_BIN" >&2
+    echo "rheo-lde: cargo not found; install Rust or set RHEO_LDE_BIN" >&2
     exit 3
 fi
 
-if [[ ${RHEO_LLM_RELEASE:-0} == 1 ]]; then
+if [[ ${RHEO_LDE_RELEASE:-${RHEO_LLM_RELEASE:-0}} == 1 ]]; then
     exec cargo run --quiet --locked --release \
         --manifest-path "$root/crates/rheo-cli/Cargo.toml" --bin rheo -- "$@"
 fi

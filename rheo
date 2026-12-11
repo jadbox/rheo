@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `rheo` — short alias for `rheo-llm` while the rename is pending.
+# `rheo` — short alias for `rheo-lde`.
 # Resolves its own checkout, including through a symlink.
 set -euo pipefail
 
@@ -14,4 +14,4 @@ resolve_root() {
 }
 
 root=$(resolve_root)
-exec "$root/rheo-llm" "$@"
+exec "$root/rheo-lde" "$@"
