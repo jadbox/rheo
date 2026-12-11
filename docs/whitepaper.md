@@ -276,6 +276,14 @@ labelled `Hypothetical`, never substituted. Admission requires the two
 comparisons, the laws, and a green oracle; the ledger keeps the original
 proposal, the diagnosis, each repair, and the admission proof.
 
+**The division of labor is hemispheric.** As an engineering metaphor, the LLM
+is the right brain: broad, fluent, associative, a proposer of explicate forms.
+Rheo is the left brain: exact, structural, accountable, the keeper of the
+implicate goal and the witness. Neither is the whole agent. The LLM without
+Rheo is a draft without a witness; Rheo without the LLM is a gate with nothing
+to admit. The union is the contract: propose, heal, admit. The metaphor is not
+a claim about brains; it names the two strengths the system needs.
+
 **One law, many surfaces.** The engine's object is a requirement folded over
 attested spans — a claim, an effect, a contract, a constraint — not a language.
 Rust is the first code adapter; prose is the first document surface. A rule that

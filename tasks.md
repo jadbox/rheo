@@ -46,7 +46,9 @@ win. The world-facing proof is a benchmark that scores the latter, not a claim
 about the former. The higher claim is not "Rheo admits"; it is **"Rheo heals
 the proposal and admits"**: the LLM supplies the explicate draft, Rheo
 reconciles it with the stated goal and the complex, repairs the mismatch, and
-admits only the healed form with its witness.
+admits only the healed form with its witness. The LLM is the right brain:
+pattern, breadth, the candidate. Rheo is the left brain: structure, derivation,
+the witness. Together: **propose, heal, admit**.
 
 ## The six acts
 
@@ -68,6 +70,9 @@ The lossless render is the invariance witness; the reading condensation is
 labelled lossy. A duplicate operation cut has two citations, a frozen digest,
 and a green suite; the cockpit `qoder_native_profile.rs` is a 100% cut, the
 focused six-step fixture a 49.0% proved cut.
+**Dogfood:** `tmpagent/left-right-toy` has `dedup` and `group_by_mod3` written
+by Rheo (2 tests green); `receipt --assess --core` names both mechanisms, where
+the table previously said `none`.
 **Boundary:** a 25–50% feature-level code core is not yet measured on a
 canonical product.
 
@@ -111,7 +116,17 @@ green.
    **Falsifier:** a heal that changes the goal; an admission with a surviving
    mismatch; a proposal outside the fragment "healed" by a guess.
 
-2. **A held-out benchmark with an LLM baseline.**
+2. **The dual-agent loop on a toy project.**
+   An LLM writes a `(goal, change)` draft; Rheo heals and admits it. Start with
+   `tmpagent/left-right-toy`, where Rheo already wrote `dedup` and
+   `group_by_mod3` (2 tests green). Next: a draft with a deliberate flaw (goal
+   `returns None when x is empty`, body `return 0`); Rheo names the mismatch,
+   heals the return, derives the test, and records the original and the healed
+   form. **Gate:** a real diff, red-before/green-after, two citations, and the
+   toy crate green.
+   **Falsifier:** the heal changes the goal, or the original draft is lost.
+
+3. **A held-out benchmark with an LLM baseline.**
    Pin a repo with a green suite and seed defects (contract drift, dead code,
    a guard contradiction, a doc/code mismatch). Run Rheo's `report`, `audit`,
    `check`, and `simplify`; run an LLM on the same prompts. Publish precision,
@@ -121,14 +136,14 @@ green.
    **Falsifier:** Rheo's precision on the seeded set is below the LLM's, or a
    claimed finding cites one side.
 
-3. **A second real product repair.**
+4. **A second real product repair.**
    Find a real defect in a public product (not miniflux), freeze the covering
    test, record the red-before digest, apply the attested fix, and pass the
    suite. **Gate:** a `repair/v1` receipt with two citations, a red→green
    witness, and a clean-clone reproduction.
    **Falsifier:** a fix with no covering test, or a receipt that cites one side.
 
-4. **A one-command six-act demo.**
+5. **A one-command six-act demo.**
    `rheo demo <pinned-repo>` runs observe → verify → compact → summarize → heal
    → generate and prints one ledger with each act's status and citations.
    **Gate:** a test that runs the demo on a fixture and asserts six statuses,
@@ -137,37 +152,47 @@ green.
 
 ### P1 — Close the measured gaps
 
-5. **The `last_segment` escaped-separator lexer.**
+6. **The `last_segment` escaped-separator lexer.**
    The writer emits `['/', '\\']`; `function_body` reports `unclosed block`.
    Fix the mask, add the both-separator paired row, and keep the `/` row.
    **Gate:** `paired_spec` and `round_trip` green; the writer's body re-reads.
 
-6. **The paired table's 7 named gaps.**
+7. **The paired table's 7 named gaps.**
    For each gap, either implement the pair or keep the named refusal with a
    falsifier. `filter_map` is the first: make the AST lens the table's code
    projection, or teach the sentence reader the nested loop.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
-7. **A composite G1 request.**
+8. **A composite G1 request.**
    Two shapes in one function (e.g. filter + sum), two derived tests, applied
    to a crate. **Gate:** `write_rs` + a green suite + `check` exact.
    **Falsifier:** the generator invents a body, or a cue table is the authority.
 
+9. **Three toy projects, Rheo-first.**
+   Build three small crates in `tmpagent/` using Rheo as the primary tool:
+   codegen (`rheo ask -p "add ..."`), simplify/check, and report. The first is
+   `tmpagent/left-right-toy` (`dedup` + `group_by_mod3`, 2 tests green; the
+   core names both mechanisms). Add a parser and a ledger. **Gate:** each
+   crate's suite green and the Rheo commands recorded; no hand-written body
+   where Rheo can write it.
+   **Falsifier:** a toy is hand-written and called dogfood, or a Rheo write is
+   accepted without its suite.
+
 ### P2 — Deepen the engine
 
-8. **A feature-level code core.**
+10. **A feature-level code core.**
    A 25–50% reduction on a product with a green suite, measured as a real delta
    and a green covering scope; otherwise record the named refusal and the
    target. **Gate:** the delta, the suite, and a `check` re-read.
    **Falsifier:** a peephole is sold as a feature deletion.
 
-9. **Natural-prose derivation.**
+11. **Natural-prose derivation.**
    A corpus that states its closure, measured with `UDR = 0`; if none exists,
    freeze the natural core at 0% and stop claiming general prose reasoning.
    **Gate:** a corpus, a checked relation, and a report.
    **Falsifier:** an identity pair is counted as an entailment.
 
-10. **The remote rename** (owner: user).
+12. **The remote rename** (owner: user).
    GitHub `jadbox/rheo-llm` → `rheo-lde`, then
    `git remote set-url origin https://github.com/jadbox/rheo-lde.git`.
    **Gate:** `git remote -v` and a pushed `HEAD`.

@@ -55,6 +55,25 @@ Rheo completes a missing test, aligns a return or guard, narrows an overbroad
 diff, or repairs a contradiction, and keeps the original proposal in the
 ledger. The goal is the authority; Rheo never invents it.
 
+## Two hemispheres, one agent
+
+The division is not model vs. engine; it is pattern vs. derivation.
+
+- **The LLM is the right brain.** Broad, fluent, associative. It proposes the
+  candidate — the body, the diff, the paragraph — and it is strongest on the
+  explicate surface.
+- **Rheo is the left brain.** Exact, structural, accountable. It reads the
+  goal, checks the change, heals the mismatch, and admits only the lawful
+  form. It is strongest on the implicate order.
+
+Neither is the whole agent. An LLM without Rheo is a confident draft with no
+witness; Rheo without the LLM is a gate with nothing to admit. Together:
+**propose, heal, admit.** The union is the product: a model that can write,
+and an engine that can say *why* the writing is the operation it claims to be.
+
+This is an engineering metaphor, not a claim about brain hemispheres. It names
+the two strengths the system needs.
+
 The LDE is not better at everything. It is better where a wrong answer is
 expensive and a cited refusal is useful.
 

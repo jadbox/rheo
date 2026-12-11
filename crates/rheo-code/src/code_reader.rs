@@ -630,6 +630,18 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             quantifier.subject, quantifier.relation, quantifier.object
         ));
     }
+    if let Some(group) = find(&["group_by"]) {
+        return Ok(format!(
+            "groups each `{}` in `{}` by `{}`",
+            group.relation, group.subject, group.object
+        ));
+    }
+    if let Some(dedup) = find(&["dedup"]) {
+        return Ok(format!(
+            "keeps the first occurrence of each `{}` in `{}`",
+            dedup.relation, dedup.subject
+        ));
+    }
     if let Some(map) = find(&["map", "map_ref"]) {
         return Ok(format!(
             "maps each `{}` in `{}` to `{}`",
@@ -1295,6 +1307,28 @@ mod value_chain_tests {
         assert_eq!(
             mechanism_summary(&spec).as_deref(),
             Ok("composes `read`, `pattern_matches`")
+        );
+    }
+
+    #[test]
+    fn a_group_by_and_a_dedup_are_named_mechanisms() {
+        let group = rheo_reason::spec::project_prose(
+            "x",
+            "`group_by_mod3` groups each x in `xs` by `x % 3`.",
+        )
+        .expect("group spec");
+        assert_eq!(
+            mechanism_summary(&group).as_deref(),
+            Ok("groups each `x` in `xs` by `x % 3`")
+        );
+        let dedup = rheo_reason::spec::project_prose(
+            "x",
+            "`dedup` keeps the first occurrence of each x in `xs`.",
+        )
+        .expect("dedup spec");
+        assert_eq!(
+            mechanism_summary(&dedup).as_deref(),
+            Ok("keeps the first occurrence of each `x` in `xs`")
         );
     }
 
