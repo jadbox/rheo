@@ -1908,6 +1908,16 @@ impl Server {
         // built or refused below by its own path; a resource note must never
         // stand in for code.
         if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
+            // A discourse-shaped question over an attached text is answered by
+            // the text's own definitions, contrasts, arguments, and examples,
+            // with exact cites; the reader remains the fallback for other
+            // questions and for a configured profile.
+            if rheo_read::discourse::is_shaped(&user)
+                && let Some(answer) = self.discourse_answer(&user, documents)
+                && answer.kind != rheo_read::discourse::AnswerKind::Refusal
+            {
+                return Ok(Intent::Observed(answer.render()));
+            }
             return Ok(Intent::Direct(self.document_report(documents)));
         }
         if let Some(query) = research_request(&user)
@@ -2885,6 +2895,19 @@ impl Server {
             );
         }
         value
+    }
+
+    /// The discourse answer for an attached text: a cited assembly or a named
+    /// refusal, rendered as one string. The service is a projection of the
+    /// reader, not a second reader.
+    fn discourse_answer(
+        &self,
+        prompt: &str,
+        documents: &[Document],
+    ) -> Option<rheo_read::discourse::Answer> {
+        let document = documents.first()?;
+        let graph = rheo_read::discourse::read(&document.name, &document.text);
+        Some(graph.ask(prompt))
     }
 
     fn document_report(&self, documents: &[Document]) -> Value {
@@ -6802,6 +6825,45 @@ mod tests {
             ),
             "{content}"
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_attached_text_answers_a_discourse_question() {
+        let dir = rheo_host::test_support::temp_crate("discourse", &[]);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
+        let content = format!(
+            "Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nHow does the implicate order differ from the explicate order?"
+        );
+        let messages = json!([{"role": "user", "content": content}]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("distinction between"), "{content}");
+        assert!(content.contains("philosophy.md:"), "{content}");
         let _ = fs::remove_dir_all(dir);
     }
 

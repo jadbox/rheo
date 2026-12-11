@@ -608,6 +608,26 @@ fn passages_with<'a>(graph: &'a DiscourseGraph, term: &str) -> Vec<&'a Passage> 
         .collect()
 }
 
+/// Whether the question names one of the discourse shapes. A question
+/// outside them is left to the reader; the graph never guesses a shape.
+pub fn is_shaped(question: &str) -> bool {
+    let lower = normalized(question);
+    lower.starts_with("what is ")
+        || lower.starts_with("what are ")
+        || lower.starts_with("define ")
+        || (lower.starts_with("what does ")
+            && (lower.ends_with(" mean") || lower.ends_with(" refer to")))
+        || (lower.starts_with("how does ") && lower.contains(" differ from "))
+        || lower.starts_with("what is the difference between ")
+        || lower.starts_with("compare ")
+        || lower.starts_with("why ")
+        || lower.starts_with("what example ")
+        || lower.starts_with("give an example of ")
+        || lower.starts_with("what does the text say about ")
+        || lower.starts_with("what is said about ")
+        || lower.starts_with("what does the book say about ")
+}
+
 impl DiscourseGraph {
     /// Answer a question by assembling the text's own relations. The question
     /// compiler is a closed lexicon of shapes; an unshaped question is a
@@ -851,6 +871,14 @@ Bohm argues that the quantum potential is not a force because it carries informa
 For example, the interference pattern shows the active information of the slits.
 Which order is primary?
 ";
+
+    #[test]
+    fn a_discourse_question_is_shaped() {
+        assert!(super::is_shaped("What is the implicate order?"));
+        assert!(super::is_shaped("How does X differ from Y?"));
+        assert!(super::is_shaped("Why is the quantum potential not a force?"));
+        assert!(!super::is_shaped("who was possessed?"));
+    }
 
     #[test]
     fn a_definition_is_quoted_with_its_line() {

@@ -45,7 +45,9 @@ mount graph; the discourse graph (`rheo_read::discourse`, `rheo-discourse`) with
 definition, argument, contrast, example, question, claim; **paragraph-window
 arguments and contrasts** (a conclusion cue pairs with the previous sentence in
 the paragraph); `we call` naming; the minimality rule for a contrast (the
-shortest that names both). Nine hermetic tests; the demo is
+shortest that names both); **the OpenAI service route** for an attached text
+(`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
+resource report is the fallback). Ten discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The claim-identity why matcher (form, not key-term score); the claim
 reader's definitional cues (apposition, the glossary); the Rust verb surface.
