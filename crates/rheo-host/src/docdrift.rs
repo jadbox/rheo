@@ -5528,6 +5528,15 @@ pub fn load(x: Option<u32>) -> Option<u32> {
 
     #[test]
     fn fragment_roles_are_surface_shapes() {
+        // The imperative class needs the verb lexicon; a clean checkout has
+        // no `training/lexicons`, so the absence is a skip (a failure under
+        // the strict gate).
+        if verb_forms().is_none() {
+            if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+                panic!("fragment roles: WordNet is required");
+            }
+            return;
+        }
         assert_eq!(fragment_role(""), "empty");
         assert_eq!(fragment_role("The Implicate Order."), "heading");
         assert_eq!(
@@ -5963,6 +5972,15 @@ pub fn load(x: Option<u32>) -> Option<u32> {
 
     #[test]
     fn clarification_consumption_is_gated_by_alignment_and_mutants() {
+        // The alignment reads the verb lexicon; a clean checkout has no
+        // `training/lexicons`, so the absence is a skip (a failure under the
+        // strict gate).
+        if verb_forms().is_none() {
+            if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+                panic!("clarification consumption: WordNet is required");
+            }
+            return;
+        }
         // A fragment-main fn whose body states a guard the attested
         // condition quad-matches consumes; mutants must die.
         let source = "/// Returns `true` when the cache is present.\npub fn ready(cache: Option<i32>) -> bool {\n    cache.is_some()\n}\n";
