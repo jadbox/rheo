@@ -130,8 +130,14 @@ green.
    otherwise x[0]` vs goal `returns None...`; the body matches the doc and is
    not rewritten. Test:
    `receipt_goal_refuses_a_goal_that_contradicts_the_doc`.
-   **Next.** The proposal ledger (original, diagnosis, repair, admission) and
-   the prose slice.
+   **Proposal ledger [x].** `heal --write` records
+   `.rheo/heal/heal_<stamp>.json` (`heal/v1`): original and healed digests,
+   goal/body keys, citations, diagnosis, `test`, and `restored`.
+   `receipt --ledger` verifies the file digest and prints `admitted` or
+   `restored`; a stale or changed file refuses. The heal tests assert both
+   receipts. **Boundary:** the verifier checks the digest, not the recorded
+   keys; the next slice recomputes the goal/body keys from the healed source.
+   **Next.** Recompute the keys in `receipt --ledger`, then the prose slice.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving

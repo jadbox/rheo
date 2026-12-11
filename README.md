@@ -58,7 +58,9 @@ ledger. The goal is the authority; Rheo never invents it. `rheo receipt
 the healed body and its derived test, read-only. `rheo heal FILE:FN --goal
 CLAIM` previews the diff; `--write` applies the healed function, runs the crate
 suite, and restores on red. A goal that contradicts the function's own doc is
-`contradicted` with both citations, and `heal` refuses without writing.
+`contradicted` with both citations, and `heal` refuses without writing. A
+write records `.rheo/heal/heal_<stamp>.json` (`heal/v1`); `receipt --ledger`
+verifies the file digest and reports `admitted` or `restored`.
 
 ## Two hemispheres, one agent
 

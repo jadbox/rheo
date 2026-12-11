@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
@@ -67,6 +68,12 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         return assess_receipt(&target, goal.as_deref(), core, heal, as_json);
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
+    let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    if value.get("semantics").and_then(|value| value.as_str()) == Some("heal/v1") {
+        return verify_heal_receipt(Path::new(&path), &value, as_json);
+    }
     let ledger = ledger_io::read(Path::new(&path))?;
     let pack = match ledger.semantics.as_str() {
         "repair/v1" => crate::repair_ledger::pack()?,
@@ -540,6 +547,26 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     if !passed {
         fs::write(&file, &source).map_err(|error| format!("heal: restore {file}: {error}"))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
+        let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
+        let record = json!({
+            "semantics": "heal/v1",
+            "file": file,
+            "function": name,
+            "goal": goal,
+            "line": line,
+            "goal_key": check.goal_key,
+            "body_key_before": check.body_key,
+            "body_key_after": check.goal_key,
+            "original_digest": original_digest,
+            "healed_digest": healed_digest,
+            "diagnosis": check.summary(),
+            "goal_cite": check.goal_cite,
+            "body_cite": check.body_cite,
+            "test": "failed",
+            "restored": true,
+        });
+        let receipt = write_heal_receipt(root, record).unwrap_or_default();
         if as_json {
             println!(
                 "{}",
@@ -550,15 +577,46 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "goal": goal,
                     "test": "failed",
                     "stderr": stderr,
+                    "receipt": receipt,
                 }))
                 .map_err(|error| format!("heal: {error}"))?
             );
         } else {
             println!("heal: restored (cargo test failed)");
+            if !receipt.is_empty() {
+                println!("receipt: {receipt}");
+            }
             print!("{stderr}");
         }
         return Ok(ExitCode::from(1));
     }
+    let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
+    let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
+    let record = json!({
+        "semantics": "heal/v1",
+        "file": file,
+        "function": name,
+        "goal": goal,
+        "line": line,
+        "goal_key": check.goal_key,
+        "body_key_before": check.body_key,
+        "body_key_after": check.goal_key,
+        "original_digest": original_digest,
+        "healed_digest": healed_digest,
+        "diagnosis": check.summary(),
+        "goal_cite": check.goal_cite,
+        "body_cite": check.body_cite,
+        "test": "passed",
+        "restored": false,
+    });
+    let receipt = match write_heal_receipt(root, record) {
+        Ok(path) => path,
+        Err(error) => {
+            fs::write(&file, &source)
+                .map_err(|restore| format!("heal: receipt: {error}; restore: {restore}"))?;
+            return Err(format!("heal: receipt: {error}; source restored"));
+        }
+    };
     if as_json {
         println!(
             "{}",
@@ -568,13 +626,109 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "function": name,
                 "goal": goal,
                 "test": "passed",
+                "receipt": receipt,
             }))
             .map_err(|error| format!("heal: {error}"))?
         );
     } else {
         println!("heal: admitted (cargo test passed)");
+        println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Verify a `heal/v1` receipt: the source must still match the digest the
+/// receipt recorded. A restored receipt is a verified refusal, not a failure.
+fn verify_heal_receipt(
+    path: &Path,
+    value: &serde_json::Value,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let file = value
+        .get("file")
+        .and_then(|value| value.as_str())
+        .ok_or("heal receipt: missing file")?;
+    let function = value
+        .get("function")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let goal = value
+        .get("goal")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let test = value
+        .get("test")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let restored = value
+        .get("restored")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let original = value
+        .get("original_digest")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let healed = value
+        .get("healed_digest")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("heal receipt: {file}: {error}"))?;
+    let actual = format!("{:016x}", rheo_read::index::document_hash(&source));
+    let expected = if restored { original } else { healed };
+    if actual != expected {
+        return Err(format!(
+            "heal receipt: {file} digest {actual} != {expected}; the receipt is stale or the file changed"
+        ));
+    }
+    let status = if restored { "restored" } else { "admitted" };
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "semantics": "heal/v1",
+                "file": file,
+                "function": function,
+                "goal": goal,
+                "test": test,
+                "restored": restored,
+                "digest": actual,
+                "status": status,
+            }))
+            .map_err(|error| format!("heal receipt: {error}"))?
+        );
+    } else {
+        println!("heal receipt: {}", path.display());
+        println!("file: {file}");
+        println!("function: {function}");
+        println!("goal: {goal}");
+        println!("test: {test}");
+        println!("restored: {restored}");
+        println!(
+            "digest: {actual} ({})",
+            if restored { "original" } else { "healed" }
+        );
+        println!("status: {status}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Write the heal receipt under `<root>/.rheo/heal/`. A receipt is part of
+/// the admission: a failed write restores the source at the call site.
+fn write_heal_receipt(root: &Path, record: serde_json::Value) -> Result<String, String> {
+    let dir = root.join(".rheo").join("heal");
+    fs::create_dir_all(&dir).map_err(|error| format!("heal receipt dir: {error}"))?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("heal_{stamp}.json"));
+    fs::write(
+        &path,
+        serde_json::to_string_pretty(&record).map_err(|error| format!("heal receipt: {error}"))?,
+    )
+    .map_err(|error| format!("heal receipt write: {error}"))?;
+    Ok(path.display().to_string())
 }
 
 /// Split `FILE:FN` with the same function-name characters the assess receipt

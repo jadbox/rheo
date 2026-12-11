@@ -1,8 +1,8 @@
 # 0212 — The proposal contract: LLMs propose; Rheo heals and admits
 
 Status: accepted (vision). The goal/change comparison, the read-only heal
-preview, the write/admit path, and the goal↔complex check are landed; the
-proposal ledger is open.
+preview, the write/admit path, the goal↔complex check, and the proposal ledger
+are landed; the key recomputation and the prose slice are open.
 
 ## Context
 
@@ -103,9 +103,15 @@ doc is `contradicted` with the goal and doc citations, and `heal` refuses
 without writing. The witness is a doc `Returns 0 when x is empty; otherwise
 x[0]` and a goal `returns None...`; the body matches the doc and is kept.
 
-The next slice is the proposal ledger. A prose slice follows: a goal sentence
-and a document paragraph that states a different subject or polarity; Rheo
-names the mismatch and refuses or heals the paragraph, never the goal.
+The proposal ledger is landed: `heal --write` records `heal/v1` with the
+original and healed digests, the goal/body keys, the citations, the diagnosis,
+the test, and the restore flag; `receipt --ledger` verifies the file digest and
+prints `admitted` or `restored`. The verifier currently checks the digest, not
+the recorded keys; the next slice recomputes them from the healed source.
+
+A prose slice follows: a goal sentence and a document paragraph that states a
+different subject or polarity; Rheo names the mismatch and refuses or heals the
+paragraph, never the goal.
 
 ## Consequences
 

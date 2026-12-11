@@ -1970,6 +1970,25 @@ fn heal_previews_and_writes_a_goal_mismatch() {
         .output()
         .expect("cargo test");
     assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    let receipt_path = fs::read_dir(dir.join(".rheo/heal"))
+        .expect("heal receipt dir")
+        .next()
+        .expect("heal receipt")
+        .expect("heal receipt entry")
+        .path();
+    let receipt = fs::read_to_string(&receipt_path).expect("heal receipt text");
+    assert!(receipt.contains("\"semantics\": \"heal/v1\""), "{receipt}");
+    assert!(receipt.contains("\"test\": \"passed\""), "{receipt}");
+    assert!(receipt.contains("\"restored\": false"), "{receipt}");
+    assert!(receipt.contains("\"goal_key\""), "{receipt}");
+    assert!(receipt.contains("\"body_key_before\""), "{receipt}");
+    let verified = Command::new(binary())
+        .args(["receipt", "--ledger", receipt_path.to_str().expect("path")])
+        .output()
+        .expect("verify receipt");
+    let stdout = String::from_utf8_lossy(&verified.stdout);
+    assert_eq!(verified.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("status: admitted"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1994,6 +2013,22 @@ fn heal_restores_when_the_covering_test_is_red() {
     let source = fs::read_to_string(&file).unwrap();
     assert!(source.contains("retain"), "{source}");
     assert!(!source.contains("seen.insert"), "{source}");
+    let receipt_path = fs::read_dir(dir.join(".rheo/heal"))
+        .expect("heal receipt dir")
+        .next()
+        .expect("heal receipt")
+        .expect("heal receipt entry")
+        .path();
+    let receipt = fs::read_to_string(&receipt_path).expect("heal receipt text");
+    assert!(receipt.contains("\"test\": \"failed\""), "{receipt}");
+    assert!(receipt.contains("\"restored\": true"), "{receipt}");
+    let verified = Command::new(binary())
+        .args(["receipt", "--ledger", receipt_path.to_str().expect("path")])
+        .output()
+        .expect("verify receipt");
+    let stdout = String::from_utf8_lossy(&verified.stdout);
+    assert_eq!(verified.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("status: restored"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 
