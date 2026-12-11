@@ -118,16 +118,6 @@ pub fn bind_findings(promises: &[Promise], realizations: &[Realization]) -> Vec<
             .or_default()
             .push(promise);
     }
-    for (key, list) in &promises_by_key {
-        if list.len() > 1 {
-            out.push(SurfaceFinding {
-                class: "duplicate",
-                left: list[0].cite.clone(),
-                right: list[1].cite.clone(),
-                detail: format!("the guide promises `{key}` more than once"),
-            });
-        }
-    }
     let mut realizations_by_key: BTreeMap<&str, Vec<&Realization>> = BTreeMap::new();
     for realization in realizations {
         realizations_by_key
@@ -1569,6 +1559,16 @@ pub fn cli_promises(path: &str, source: &str) -> Vec<Promise> {
     out
 }
 
+/// A CLI entry file: `main.rs` or a `bin/` source. A test fixture's
+/// `fn run()` string is a fixture, not a program.
+pub fn is_cli_entry(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    path.file_name().is_some_and(|name| name == "main.rs")
+        || path
+            .components()
+            .any(|component| component.as_os_str() == "bin")
+}
+
 /// The CLI's realized verbs: a top-level `match raw.first()` arm
 /// `Some("verb") => ...`. A body that only returns `Err(...)` is a refusal.
 pub fn cli_realizations(path: &str, source: &str) -> Vec<Realization> {
@@ -1610,10 +1610,11 @@ pub fn cli_realizations(path: &str, source: &str) -> Vec<Realization> {
             } else {
                 "command"
             };
+        let base = source[..start].matches('\n').count();
         out.push(Realization {
             key: key.to_string(),
             kind,
-            cite: format!("{path}:{}", index + 1),
+            cite: format!("{path}:{}", base + index + 1),
         });
     }
     out
@@ -1689,6 +1690,22 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
     }
 
     #[test]
+    fn a_realization_cite_is_the_file_line_and_only_an_entry_is_a_program() {
+        let source = format!("// header\n// header\n{DISPATCH}");
+        let realizations = cli_realizations("crates/cli/src/main.rs", &source);
+        assert!(
+            realizations
+                .iter()
+                .any(|realization| realization.key == "tool"
+                    && realization.cite == "crates/cli/src/main.rs:6"),
+            "{realizations:?}"
+        );
+        assert!(is_cli_entry("crates/cli/src/main.rs"));
+        assert!(is_cli_entry("crates/cli/src/bin/rheo.rs"));
+        assert!(!is_cli_entry("crates/rheo-code/src/surface.rs"));
+    }
+
+    #[test]
     fn the_surface_classes_are_two_citation_receipts() {
         let promises = vec![
             Promise {
@@ -1725,10 +1742,12 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             },
         ];
         let findings = bind_findings(&promises, &realizations);
+        // A repeated promise is one atom with many spans, not a finding.
         assert!(
-            findings.iter().any(|finding| finding.class == "duplicate"
-                && finding.left == "guide.md:10"
-                && finding.right == "guide.md:20"),
+            !findings
+                .iter()
+                .any(|finding| finding.class == "duplicate"
+                    && finding.left == "guide.md:10"),
             "{findings:?}"
         );
         assert!(

@@ -192,6 +192,12 @@ fn report_names_the_surface_findings() {
         "# Fixture\n\nUsage:\n\n  rheo tool run\n  rheo old run\n  rheo tool again\n",
     )
     .expect("guide");
+    // A test fixture's `fn run()` string is not a second CLI.
+    fs::write(
+        dir.join("src/surface.rs"),
+        "#[cfg(test)]\nmod tests {\n    const DISPATCH: &str = r#\"fn run() { match raw { Some(\\\"tool\\\") => {}, Some(\\\"tool\\\") => {} } }\"#;\n}\n",
+    )
+    .expect("fixture");
     fs::write(
         dir.join("main.go"),
         "package main\n\nfunc main() {\n    viper.BindPFlag(\"timeout\", cmd.Flags().Lookup(\"missing\"))\n}\n",
@@ -204,12 +210,9 @@ fn report_names_the_surface_findings() {
         .expect("rheo runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{stdout}");
-    assert!(stdout.contains("surface findings: 4"), "{stdout}");
-    assert!(stdout.contains("duplicate: README.md:"), "{stdout}");
-    assert!(
-        stdout.contains("the guide promises `tool` more than once"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("surface findings: 3"), "{stdout}");
+    // The guide repeats `tool`, but repetition is one atom with many spans.
+    assert!(!stdout.contains("the guide promises `tool` more than once"), "{stdout}");
     assert!(stdout.contains("duplicate: src/main.rs:"), "{stdout}");
     assert!(
         stdout.contains("the program answers `tool` more than once"),
@@ -237,7 +240,7 @@ fn report_names_the_surface_findings() {
     let rows = value["surface_findings"]["rows"]
         .as_array()
         .unwrap_or_else(|| panic!("surface rows: {stdout}"));
-    assert_eq!(rows.len(), 4, "{stdout}");
+    assert_eq!(rows.len(), 3, "{stdout}");
     let classes: Vec<&str> = rows
         .iter()
         .filter_map(|row| row["class"].as_str())

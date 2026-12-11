@@ -103,16 +103,18 @@ changed source `Stale`, a missing oracle/suite `Refused`. Tests:
 `a_recorded_cut_replays_and_tampering_goes_stale`.
 **Surface classes [x].** The code surface binder returns two-citation
 receipts: `contradicted` (a promise plus a refusal realization), `duplicate`
-(two promises or two non-refusal realizations), and `inert` (a key binding to
-an undeclared target, with the declaration scope as the second cite).
-`rheo-lint --routes` prints the bind findings. Test:
-`the_surface_classes_are_two_citation_receipts`.
+(two non-refusal realizations for one key), and `inert` (a key binding to an
+undeclared target, with the declaration scope as the second cite). A repeated
+guide promise is one atom with many spans, not a finding. `rheo-lint --routes`
+prints the bind findings. Test: `the_surface_classes_are_two_citation_receipts`.
 **Surface findings in report [x].** `report <dir>` prints `surface findings:`
 rows: `contradicted` (a guide promise + a refusal realization), `duplicate`
-(two promises or two realizations), and `inert` (a key binding + the
-declaration scope that lacks its target). Each row names both cites; the JSON
-report carries `surface_findings.rows`. Test:
-`report_names_the_surface_findings`; `report_verb` 5.
+(two realizations for one key; a repeated guide promise is one atom with many
+spans), and `inert` (a key binding + the declaration scope that lacks its
+target). A realization cite is the file line, and a test fixture's `fn run()`
+string is not a CLI. Each row names both cites; the JSON report carries
+`surface_findings.rows`. Test: `report_names_the_surface_findings`;
+`report_verb` 5.
 **Holdouts [x].** The frozen prose holdout (admitted 4, 1 contradiction,
 digest `295153ca1271d509`), the cross-domain prose holdout (admitted 8,
 entailed 2, 1 contradiction, digest `af91c32310ba28d3`), and the Rust/TS/Python
@@ -346,7 +348,7 @@ body/spec key; a refusal where the spec is outside the fragment.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
   265 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
-  `rheo-code` 71;
+  `rheo-code` 72;
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,
   `tmpagent/six-step-red`: a Rust lib + README; observe/report, verify/check +

@@ -609,7 +609,7 @@ fn surface_receipts(dir: &Path) -> Vec<rheo_code::surface::SurfaceFinding> {
             continue;
         };
         let cite = relative(&path);
-        if extension == "rs" && text.contains("fn run()") {
+        if extension == "rs" && surface::is_cli_entry(&cite) && text.contains("fn run()") {
             realizations.extend(surface::cli_realizations(&cite, &text));
         }
         if extension == "go" {

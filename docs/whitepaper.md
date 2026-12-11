@@ -121,8 +121,11 @@ sources without re-running the detector, the LSP, or the suite; a changed
 record is `Tampered`, a changed source `Stale`, and a missing oracle or suite
 `Refused`. The project `report` prints the same surface classes over the guide
 and code: `contradicted`, `duplicate`, and `inert`, each with the promise and
-realization/declaration cites. A refusal is not a finding; a finding that cites
-one side is refused.
+realization/declaration cites. A repeated guide promise is one atom with many
+spans, not a finding; `duplicate` is two non-refusal realizations for one key.
+A realization cite is the file line, and a test fixture's `fn run()` string is
+not a CLI. A refusal is not a finding; a finding that cites one side is
+refused.
 
 **Compact.** The exact compaction law (above) partitions every unit into
 load-bearing, duplicate/subsumed, dead/scaffolding, or illogical/unwitnessed. A
