@@ -347,13 +347,13 @@ names the supported operations; the refusal is a boundary, not a guess. Test:
 has_positive(xs: &[i64]) -> bool that returns whether any `x` in `xs` satisfies
 `*x > 0` to src/has_positive.rs`) writes the function and a derived
 `has_positive_tests` covering test (empty false, `[1]` true, `[0]` false); the
-applied crate `tmpagent/g1-any` is 2 tests green. The generated body is the
-paired `quantify_any` row (`paired_spec` 6 equal, 0 gaps). Test:
-`a_quantifier_writes_its_covering_test`; `rheo-cli` write_rs 10. The old add
-path wrote the function only; the derived test is the new shape.
-**Next.** The existing-file `add` path (the LSP mutation) still writes the
-function without the derived test; a second shape or the existing-file test
-splice is next.
+new-file construct and the existing-file LSP splice both carry the test. The
+applied `tmpagent/g1-any` existing `src/lib.rs` is 2 tests green. The generated
+body is the paired `quantify_any` row (`paired_spec` 6 equal, 0 gaps). Tests:
+`a_quantifier_writes_its_covering_test`,
+`a_quantifier_in_an_existing_file_splices_its_test`; `rheo-cli` write_rs 11.
+**Next.** A second shape (all/group_by/first) or a property test; both add
+paths write the derived test.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -392,7 +392,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 153; paired spec **20 + 1
-  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 10); `rheo-read`
+  state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 11); `rheo-read`
   266 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 72. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,

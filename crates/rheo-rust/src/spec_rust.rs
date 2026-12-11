@@ -3707,11 +3707,14 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     // and only the full text lets the clause stripper find the real target.
     let _ = head;
     let (generated, _, _) = request_loop(trimmed)?;
-    // The function and its generated test travel together. The quoted-source
-    // mutation carries layout as `\n` escapes, so the inserted code keeps the
-    // lines it was written with instead of one long line.
-    let escaped = generated
-        .source
+    // The function and its generated test travel together, in an existing file
+    // as in a new one. The quoted-source mutation carries layout as `\n`
+    // escapes, so the inserted code keeps the lines it was written with.
+    let source = match derived_quantifier_test(&generated) {
+        Some(test) => format!("{}{}", generated.source, test),
+        None => generated.source.clone(),
+    };
+    let escaped = source
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")

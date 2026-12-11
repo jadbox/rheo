@@ -412,3 +412,45 @@ fn a_quantifier_writes_its_covering_test() {
     assert!(test.status.success(), "{test_err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_quantifier_in_an_existing_file_splices_its_test() {
+    let dir = fixture("quant-existing");
+    let file = dir.join("src/lib.rs");
+    let prompt = format!(
+        "add a function named has_positive(xs: &[i64]) -> bool that returns whether any `x` in `xs` satisfies `*x > 0` to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("pub fn has_positive(xs: &[i64]) -> bool"),
+        "{text}"
+    );
+    assert!(text.contains("xs.iter().any(|x| *x > 0)"), "{text}");
+    assert!(
+        text.contains("#[cfg(test)]\nmod has_positive_tests"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(has_positive(&[]), false);"),
+        "{text}"
+    );
+    let test = Command::new("cargo")
+        .arg("test")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    let test_err = String::from_utf8_lossy(&test.stderr);
+    assert!(test.status.success(), "{test_err}");
+    let _ = fs::remove_dir_all(&dir);
+}
