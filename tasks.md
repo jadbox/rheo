@@ -200,8 +200,9 @@ decision) and a TS/Go file-level cut target.
 The dream: a book is a question space, not a database. The engine keeps the
 author's relations — definition, argument, contrast, example, question — with
 the span that carries them, and answers by cited assembly or by a named
-refusal. The book is the authority; the graph is the implicate order, the
-answer the explicate projection.
+refusal. The book is the authority; the graph is an **explicate** index, the
+answer an explicate unfoldment. The implicate order is the text's generative
+whole, not the graph (Bohm, *The Undivided Universe*, pp. 354, 361).
 
 ### D1 The discourse graph — [~]
 **Goal.** `read` a text into its relations; `ask` the five question shapes

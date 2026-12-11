@@ -132,6 +132,34 @@ finding about the corpus, not a failure of the law.
 5. **Minimality.** The planner chooses the smallest cited assembly that closes
    the question; a bibliography line or a heading is not evidence.
 
-The active-information reading: the book's form organizes the answer. The graph
-is the implicate order; the cited assembly is the explicate projection. The
-user's question selects the region; the answer is the unfolding, or a refusal.
+## The ontology is literal: the graph is explicate
+
+Bohm is explicit that enfoldment "is not merely a metaphor, but ... has to be
+taken fairly literally" (p. 354). An explicate structure is one whose "basic
+parts are separate and distinct and outside of each other" (p. 361); a square
+grid is his example. The implicate order is the whole enfolded in each region
+(the hologram, the glycerine, the quantum field), with the parts internally
+related. The holomovement is the ground; explicate forms are sustained by
+recurrent enfoldment and unfoldment (pp. 357-359).
+
+By that definition the discourse graph is an **explicate** structure: nodes
+and edges are separate and externally related. It is not the implicate order,
+and calling it so was an abstraction of exactly the kind Bohm warns against.
+The text is the holomovement; the graph is a partial explication of it; the
+cited answer is another explication. The implicate order is the generative
+whole the graph approximates, not the graph.
+
+What a literal implicate representation would require: (1) each part enfolds
+the whole (the paragraph's argument, not an isolated sentence), (2) internal
+relations (a term's identity is its place in the whole), (3) the whole prior
+to the parts, (4) order as a process of enfoldment and unfoldment. The current
+single-sentence relations fail all four; the paragraph-window argument reader
+is the first step toward (1) and (2).
+
+Active information: a form with little energy in-forms a greater energy
+(p. 35); the form, not the amplitude, matters. The question is the low-energy
+form; the engine's search is the greater energy; the answer is the explicate
+unfoldment. A keyword score is magnitude, not form: the `why` matcher must
+select by the claim's identity, not by shared words. Potential, active, and
+inactive information (pp. 79-82) are the three states of a passage: retrieved,
+cited, and closed.
