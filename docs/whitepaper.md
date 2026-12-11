@@ -983,6 +983,12 @@ because a requirement is not an observed event. The candidate class itself
 stays visible, not admitted (rule 29); this law only refines which sentences
 are speculative.
 
+**A public function's name verb is a promise.** Its body is the realization:
+a `get`/`read`/`find`/`is`/`count` name over a writing body, or an
+`add`/`remove`/`set` name over a read body, is a two-citation `contradicted`
+row. A local accumulator (`sum +=`) is a reduce, not an external add. The
+declaration line and the first body line are the two citations.
+
 **Public-function coverage is the CLI's code scan.** `report <dir>` reads the policy's “every public function must have a test” obligation, scans the workspace through the LSP code model, and joins each untested function at `file:line`. The reader does not link `plugin-lsp`: `rheo-read --public-tested` refuses and points to `report <dir>`. A cross-file call with several definitions is ambiguous and refused, never resolved by coincidence; a scoped obligation is refused rather than widened.
 
 **Essential signatures across prose and code.** A documentation sentence

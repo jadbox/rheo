@@ -612,6 +612,9 @@ fn surface_receipts(dir: &Path) -> Vec<rheo_code::surface::SurfaceFinding> {
         if extension == "rs" && surface::is_cli_entry(&cite) && text.contains("fn run()") {
             realizations.extend(surface::cli_realizations(&cite, &text));
         }
+        if extension == "rs" {
+            findings.extend(surface::rust_verb_surface(&cite, &text));
+        }
         if extension == "go" {
             let bindings = surface::go_bindings(&cite, &text);
             let declared: BTreeSet<String> = surface::go_flag_names(&text);

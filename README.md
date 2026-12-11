@@ -156,7 +156,10 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `91 routes · 3 coherent · 88 hidden · 1 mount · 0 missing`.
 - **Surface classes:** the code binder returns two-citation `contradicted`,
   `duplicate` (two realizations, not a repeated guide line), and `inert`
-  receipts; `rheo-lint --routes` prints the bind findings.
+  receipts; `rheo-lint --routes` prints the bind findings. The Rust verb
+  surface reads a public function's name verb as its promise and its body as
+  the realization: `add_item` with a read body is a two-citation
+  `contradicted` row; a local sum is coherent.
 - **Six-step:** one project (`tmpagent/six-step-red`, a Rust lib + README)
   ran observe, verify, compact, summarize, heal (red 7 vs 6 -> fold), and
   generate (`count_values` + test; suite green); the same fixture cut **25 of

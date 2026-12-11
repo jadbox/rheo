@@ -2005,3 +2005,164 @@ func f() {
         assert!(matches!(&bindings[0], Binding::PromisedOnly { key, .. } if key == "ghost"));
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VerbClass {
+    Read,
+    Write,
+    Add,
+    Remove,
+    Predicate,
+    Reduce,
+}
+
+impl VerbClass {
+    fn name(self) -> &'static str {
+        match self {
+            VerbClass::Read => "read",
+            VerbClass::Write => "write",
+            VerbClass::Add => "add",
+            VerbClass::Remove => "remove",
+            VerbClass::Predicate => "predicate",
+            VerbClass::Reduce => "reduce",
+        }
+    }
+}
+
+fn promise_class(name: &str) -> Option<VerbClass> {
+    match name.split('_').next().unwrap_or(name) {
+        "get" | "read" | "fetch" | "load" | "lookup" | "find" | "first" => Some(VerbClass::Read),
+        "set" | "write" | "update" | "store" | "put" => Some(VerbClass::Write),
+        "add" | "push" | "insert" | "append" => Some(VerbClass::Add),
+        "remove" | "delete" | "drop" | "pop" => Some(VerbClass::Remove),
+        "is" | "has" | "can" | "should" => Some(VerbClass::Predicate),
+        "sum" | "total" | "count" | "len" | "length" | "average" | "mean" => {
+            Some(VerbClass::Reduce)
+        }
+        _ => None,
+    }
+}
+
+fn effect_class(sentence: &str, params: &[String]) -> VerbClass {
+    let lower = sentence.to_lowercase();
+    let cue = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let target = lower
+        .split(" to ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or("")
+        .trim_matches('`');
+    if cue(&["appends", "pushes", "inserts", "adds"]) {
+        // An add to a parameter is a state; an add to a local accumulator is a
+        // reduce (`sum += value` is not `items.push`).
+        if params.iter().any(|param| param == target) {
+            VerbClass::Add
+        } else {
+            VerbClass::Reduce
+        }
+    } else if cue(&["removes", "deletes", "drops", "pops"]) {
+        VerbClass::Remove
+    } else if cue(&["sets ", "writes", "updates", "stores"]) {
+        VerbClass::Write
+    } else {
+        VerbClass::Read
+    }
+}
+
+/// A public Rust function's name verb is its promise; the body explanation is
+/// its realization. A mismatch is a two-citation `contradicted` receipt: the
+/// declaration line and the first body line.
+pub fn rust_verb_surface(path: &str, source: &str) -> Vec<SurfaceFinding> {
+    let mut out = Vec::new();
+    for name in crate::code_reader::function_names(crate::code_reader::Language::Rust, source) {
+        let bare = name
+            .rsplit(['.', ':'])
+            .next()
+            .unwrap_or(name.as_str())
+            .trim();
+        let Some(slice) = rheo_reason::adapter::function_slice(source, &name) else {
+            continue;
+        };
+        let at = source.find(slice).unwrap_or(0);
+        let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let prefix = &source[line_start..at];
+        if !prefix.trim_start().starts_with("pub") {
+            continue;
+        }
+        let Some(promise) = promise_class(bare) else {
+            continue;
+        };
+        let Ok(sentence) = rheo_rust::code_prose::explain_function(slice) else {
+            continue;
+        };
+        let params: Vec<String> = slice
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(params, _)| {
+                params
+                    .split(',')
+                    .filter_map(|param| param.split(':').next())
+                    .map(|name| {
+                        name.trim()
+                            .trim_start_matches("&mut ")
+                            .trim_start_matches('&')
+                            .trim_matches('`')
+                            .to_string()
+                    })
+                    .filter(|name| !name.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let effect = effect_class(&sentence, &params);
+        let coherent = match promise {
+            VerbClass::Read | VerbClass::Predicate | VerbClass::Reduce => {
+                matches!(effect, VerbClass::Read | VerbClass::Reduce)
+            }
+            VerbClass::Add => effect == VerbClass::Add,
+            VerbClass::Remove => effect == VerbClass::Remove,
+            VerbClass::Write => effect == VerbClass::Write,
+        };
+        if coherent {
+            continue;
+        }
+        let line = source[..at].matches('\n').count() + 1;
+        let open = slice.find('{').unwrap_or(0);
+        let body_line = line + slice[..open].matches('\n').count() + 1;
+        out.push(SurfaceFinding {
+            class: "contradicted",
+            left: format!("{path}:{line}"),
+            right: format!("{path}:{body_line}"),
+            detail: format!(
+                "`{bare}` promises `{}`; the body is {}",
+                promise.name(),
+                effect.name()
+            ),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod rust_verb_tests {
+    use super::rust_verb_surface;
+
+    #[test]
+    fn a_public_function_verb_and_body_are_two_citations() {
+        let source = "pub fn add_item(items: &mut Vec<i64>, item: i64) -> usize {\n    items.len()\n}\n";
+        let findings = rust_verb_surface("lib.rs", source);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        let finding = &findings[0];
+        assert_eq!(finding.class, "contradicted");
+        assert_eq!(finding.left, "lib.rs:1");
+        assert_eq!(finding.right, "lib.rs:2");
+        assert!(finding.detail.contains("add"), "{}", finding.detail);
+        assert!(finding.receipt().contains("lib.rs:1"));
+        assert!(finding.receipt().contains("lib.rs:2"));
+    }
+
+    #[test]
+    fn a_coherent_verb_and_body_have_no_finding() {
+        let source = "pub fn get_total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
+        assert!(rust_verb_surface("lib.rs", source).is_empty());
+    }
+}

@@ -35,7 +35,7 @@
 
 ## The six acts
 
-### O1 Observe — [~]
+### O1 Observe — [x]
 **Goal.** Read prose and code into one attested complex: claims, laws, events,
 numbers, definitions, arguments, contracts, surfaces, spans. Unparsed input is
 kept and labelled, never paraphrased into a fact.
@@ -81,7 +81,15 @@ the second comma is the guard). Tests:
 skip. The query reader uses the one table-layout law. Test:
 `a_glossary_table_row_is_a_skip_not_a_claim`; `rheo-read` lib 268;
 `compact_render` 48; holdouts green.
-**Next.** The Rust verb surface.
+**Rust verb surface [x].** A public Rust function's name verb is its promise;
+the body explanation is its realization. A mismatch is a two-citation
+`contradicted` row: `pub fn add_item(...)` with a `len` body is `lib.rs:1` vs
+`lib.rs:2` (`promises add; the body is read`). A local accumulator (`get_total`
+summing values) is a reduce, not an add, and is coherent. `report` uses the
+rows for `.rs` files. Tests:
+`a_public_function_verb_and_body_are_two_citations`,
+`a_coherent_verb_and_body_have_no_finding`; `rheo-code` 74; `rheo-rust` lib
+156; `rheo-read` lib 268; `rheo-cli` 115.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
 + Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
