@@ -238,6 +238,13 @@ impl GoalCheck {
                 self.goal_cite.as_deref().unwrap_or(""),
                 self.body_cite.as_deref().unwrap_or(""),
             ),
+            "contradicted" => format!(
+                "contradicted: goal `{}` vs doc `{}` ({} vs {})",
+                self.goal_sentence.as_deref().unwrap_or(""),
+                self.body_sentence.as_deref().unwrap_or(""),
+                self.goal_cite.as_deref().unwrap_or(""),
+                self.body_cite.as_deref().unwrap_or(""),
+            ),
             _ => format!("refused: {}", self.reason.as_deref().unwrap_or("unknown")),
         }
     }
@@ -271,6 +278,30 @@ fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
     let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
         return GoalCheck::refused(goal, format!("no function `{name}` in {file}"));
     };
+    let at = source.find(slice).unwrap_or(0);
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let line = source[..line_start].matches('\n').count() + 1;
+    let goal_key = goal_body.key();
+    // The goal must not contradict the function's own doc contract.
+    if let Some((doc, doc_line)) = doc_comment(source, line_start)
+        && let Ok(doc_spec) = rheo_reason::adapter::project_prose("doc", &lower_first(&doc))
+        && let Ok(doc_body) = rheo_reason::adapter::body_from_spec(&doc_spec)
+    {
+        let doc_key = doc_body.key();
+        if doc_key != goal_key {
+            return GoalCheck {
+                status: "contradicted",
+                claim: goal.to_string(),
+                goal_sentence: Some(goal.to_string()),
+                body_sentence: Some(doc),
+                goal_key: Some(goal_key),
+                body_key: Some(doc_key),
+                goal_cite: Some(format!("{file}:{line}")),
+                body_cite: Some(format!("{file}:{doc_line}")),
+                reason: Some("the goal contradicts the doc comment".to_string()),
+            };
+        }
+    }
     let body_sentence = match rheo_rust::code_prose::explain_function(slice) {
         Ok(sentence) => sentence,
         Err(reason) => {
@@ -289,11 +320,8 @@ fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
             return GoalCheck::refused(goal, format!("the body is not an operation: {reason}"))
         }
     };
-    let at = source.find(slice).unwrap_or(0);
-    let line = source[..at].matches('\n').count() + 1;
     let open = slice.find('{').unwrap_or(0);
     let body_line = line + slice[..open].matches('\n').count() + 1;
-    let goal_key = goal_body.key();
     let body_key = body.key();
     let status = if goal_key == body_key { "proved" } else { "finding" };
     GoalCheck {
@@ -339,6 +367,42 @@ fn heal_goal(goal: &str, signature: &str) -> Result<(String, String), String> {
         ));
     }
     Ok((source, sentence))
+}
+
+/// A doc sentence starts with a capital; the clause grammar's cues are
+/// lowercase. Lower only the first character, never the quoted code.
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The contiguous `///` block immediately above the function: its text and
+/// the top line number. A blank line ends the block; an attribute is not a
+/// doc sentence.
+fn doc_comment(source: &str, line_start: usize) -> Option<(String, usize)> {
+    let before = &source[..line_start];
+    let mut lines: Vec<&str> = before.lines().collect();
+    let mut collected = Vec::new();
+    let mut doc_line = 0usize;
+    while let Some(line) = lines.pop() {
+        let trimmed = line.trim_start();
+        if let Some(text) = trimmed.strip_prefix("///") {
+            collected.push(text.trim().to_string());
+            doc_line = lines.len() + 1;
+        } else if trimmed.is_empty() && collected.is_empty() {
+            continue;
+        } else {
+            break;
+        }
+    }
+    if collected.is_empty() {
+        return None;
+    }
+    collected.reverse();
+    Some((collected.join(" "), doc_line))
 }
 
 /// `rheo heal <FILE:FN> --goal CLAIM [--write]`: preview the healed function,
@@ -400,7 +464,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 println!("reason: {}", check.reason.as_deref().unwrap_or("unknown"));
             }
         }
-        return Ok(ExitCode::SUCCESS);
+        return Ok(if check.status == "proved" {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        });
     }
     let Some(slice) = rheo_reason::adapter::function_slice(&source, &name) else {
         return Err(format!("heal: no function `{name}` in {file}"));

@@ -1,8 +1,8 @@
 # 0212 — The proposal contract: LLMs propose; Rheo heals and admits
 
 Status: accepted (vision). The goal/change comparison, the read-only heal
-preview, and the write/admit path are landed; the goal↔complex check and the
-proposal ledger are open.
+preview, the write/admit path, and the goal↔complex check are landed; the
+proposal ledger is open.
 
 ## Context
 
@@ -96,10 +96,16 @@ occurrence" and whose body keeps the last. The covering test is red
 heal re-reads to `keeps the first occurrence...`; `rheo heal --write` applies
 the healed function, runs the crate suite, and admits on green. A test that
 expects the old behavior is red after the heal, so the source is restored and
-the command exits nonzero. The next slice is goal↔complex and the proposal
-ledger. A prose slice follows: a goal sentence and a document paragraph that
-states a different subject or polarity; Rheo names the mismatch and refuses or
-heals the paragraph, never the goal.
+the command exits nonzero.
+
+The goal↔complex check is landed: a goal that contradicts the function's own
+doc is `contradicted` with the goal and doc citations, and `heal` refuses
+without writing. The witness is a doc `Returns 0 when x is empty; otherwise
+x[0]` and a goal `returns None...`; the body matches the doc and is kept.
+
+The next slice is the proposal ledger. A prose slice follows: a goal sentence
+and a document paragraph that states a different subject or polarity; Rheo
+names the mismatch and refuses or heals the paragraph, never the goal.
 
 ## Consequences
 

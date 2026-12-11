@@ -122,10 +122,16 @@ green.
    `receipt_goal_compares_the_goal_and_the_body`,
    `receipt_goal_heals_a_mismatch_read_only`,
    `heal_previews_and_writes_a_goal_mismatch`,
-   `heal_restores_when_the_covering_test_is_red`; `rheo-cli` 68, bin 115.
-   **Next.** The goal↔complex comparison (a goal that matches its change but
-   contradicts a contract) and the proposal ledger (original, diagnosis,
-   repair, admission); then the prose slice.
+   `heal_restores_when_the_covering_test_is_red`; `rheo-cli` 69, bin 115.
+   **Goal↔complex [x].** The assess and heal read the function's contiguous
+   `///` doc, project it to a `Body`, and refuse a goal that names a different
+   operation: `goal: contradicted` with the goal and doc citations, and
+   `heal: refused` with no write. Witness: doc `Returns 0 when x is empty;
+   otherwise x[0]` vs goal `returns None...`; the body matches the doc and is
+   not rewritten. Test:
+   `receipt_goal_refuses_a_goal_that_contradicts_the_doc`.
+   **Next.** The proposal ledger (original, diagnosis, repair, admission) and
+   the prose slice.
    **Gate:** a real diff, a red-before digest, a green covering test, and two
    citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving

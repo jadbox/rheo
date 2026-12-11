@@ -1895,6 +1895,43 @@ fn heal_fixture(name: &str, test_expects_first: bool) -> std::path::PathBuf {
 }
 
 #[test]
+fn receipt_goal_refuses_a_goal_that_contradicts_the_doc() {
+    let dir = temp("goal-contradict");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("contradict src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"contradict-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("contradict manifest");
+    let file = dir.join("src/lib.rs");
+    fs::write(
+        &file,
+        "/// Returns `0` when `x` is empty; otherwise `x[0]`.\npub fn first(x: &[i64]) -> i64 {\n    if x.is_empty() {\n        return 0;\n    }\n    x[0]\n}\n",
+    )
+    .expect("contradict lib");
+    let target = format!("{}:first", file.display());
+    let goal = "returns None when x is empty; otherwise x[0]";
+    let assess = Command::new(binary())
+        .args(["receipt", "--assess", &target, "--goal", goal])
+        .output()
+        .expect("assess");
+    let stdout = String::from_utf8_lossy(&assess.stdout);
+    assert!(stdout.contains("goal: contradicted:"), "{stdout}");
+    assert!(stdout.contains("vs doc"), "{stdout}");
+    let heal = Command::new(binary())
+        .args(["heal", &target, "--goal", goal, "--write"])
+        .output()
+        .expect("heal");
+    let stdout = String::from_utf8_lossy(&heal.stdout);
+    assert_ne!(heal.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("heal: refused"), "{stdout}");
+    assert!(stdout.contains("contradicts the doc"), "{stdout}");
+    assert!(fs::read_to_string(&file).unwrap().contains("return 0"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn heal_previews_and_writes_a_goal_mismatch() {
     let dir = heal_fixture("heal-preview", true);
     let file = dir.join("src/lib.rs");
