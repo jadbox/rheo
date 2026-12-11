@@ -96,6 +96,50 @@ The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine
 is one complex; the acts are projections of the same law.
 
+## The six acts' laws
+
+Each act is one law with a witness and a refusal. The detailed sections follow;
+the measured receipts are in `tasks.md`.
+
+**Observe.** A clause is a sentence-span claim; a code body is a `Spec` of
+effects; the discourse graph keeps the author's relations (definition,
+argument, contrast, example, question, claim) with the paragraph as the
+enfoldment unit. Unparsed input is kept and labelled; a clause without a span is
+not admitted; a sentence outside the fragment is `Unknown`, not a fact.
+
+**Verify.** A certificate is checked, not trusted; a finding is a two-citation
+receipt (doc/body, guide/manifest, or a contradiction pair); a satisfied pair is
+a proof, not silence; the reference and behavior oracles are the cut gate. A
+refusal is not a finding; a finding that cites one side is refused.
+
+**Compact.** The exact compaction law (above) partitions every unit into
+load-bearing, duplicate/subsumed, dead/scaffolding, or illogical/unwitnessed. A
+cut is legal only when the projection's ledger is unchanged; the span cut is
+sound by construction; the reading condensation is labelled lossy; a cut
+without a witness refuses.
+
+**Summarize.** The reading render keeps paragraphs, headings, and antecedents;
+the essence returns the source's own sentences; the discourse graph answers by
+the minimal cited assembly (a definition, a contrast that names both, an
+argument whose conclusion is the question's `Spec`, an example, or one
+supporting passage) or refuses. The lossless render is the invariance witness;
+the condensation is labelled lossy.
+
+**Heal.** A finding is not a rewrite: a rewrite needs a covering test and an
+oracle. The repair is the minimal edit; the covering test is red before and
+green after; a frozen path is a digest commitment; a real finding without a
+covering test is the named refusal `no covering test names the authoritative
+side`.
+
+**Generate.** The inverse is a paired `Spec`/`Body` key: a prose claim and a
+code body are the same operation iff the key is equal. The writer re-reads its
+emission; a generated body without a covering test is a proposal; the composed
+spec and the route are seeds. A generator that invents a body the spec does not
+state refuses.
+
+The acts share one complex and one ledger; a change to one law lands in this
+whitepaper and its measured receipt in `tasks.md`.
+
 ## What the LDE is not
 
 - It is not a token predictor: no transformer, no embedding retrieval, no

@@ -69,7 +69,8 @@ refusal.
 
 The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine
-is one complex; the acts are projections of the same law.
+is one complex; the acts are projections of the same law. Each act's law is in
+the whitepaper; the measured receipts are in `tasks.md`.
 
 **Observe** is the reader and the census: a document becomes claims, events,
 numbers, definitions, arguments, and a discourse graph; a codebase becomes
