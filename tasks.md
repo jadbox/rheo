@@ -374,7 +374,11 @@ the new-file construct and the existing-file LSP splice both carry it. The
 applied `tmpagent/g1-any` existing `src/lib.rs` (the `group_by` shape) is 2
 tests green. The group_by test is a **property** over `[0..=7]`: every input
 appears exactly once (the flattened buckets sorted equal the inputs) and each
-bucket key is `value % 2`; the empty map is empty. The generated bodies are the
+bucket key is the key expression evaluated on the value; the empty map is
+empty. The property is key-general, not parity-specific: `x % 2`, `x % 3`, and
+`x / 10` all derive `assert_eq!(key, value <key>)`. Tests:
+`a_group_by_property_follows_a_non_parity_key` (unit and the end-to-end
+`write_rs` add, the fixture crate green). The generated bodies are the
 paired `quantify_any`, `quantify_all`, `first_positive`, and
 `group_by_parity` rows (`paired_spec` **23 + 1 state**, 7 tests, 0 gaps). The
 `first` writer's by-reference closure is `|&x| *x > 0`; the old `|x| *x > 0`
@@ -388,9 +392,9 @@ the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
 `a_first_shape_writes_its_covering_test`,
 `a_first_shape_in_an_existing_file_splices_its_test`,
 `a_group_by_shape_writes_its_covering_test`,
-`a_group_by_shape_in_an_existing_file_splices_its_test`; `rheo-cli` write_rs
-17.
-**Next.** A second shape beyond group_by or a second property (`% n`).
+`a_group_by_shape_in_an_existing_file_splices_its_test`,
+`a_group_by_property_follows_a_non_parity_key`; `rheo-cli` write_rs 18.
+**Next.** A second shape beyond group_by.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -428,8 +432,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 156; paired spec **23 + 1
-  state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 17); `rheo-read`
+- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 157; paired spec **23 + 1
+  state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 18); `rheo-read`
   268 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 74. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,

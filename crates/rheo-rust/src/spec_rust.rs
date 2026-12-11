@@ -3601,24 +3601,52 @@ pub fn derived_first_test(generated: &Generated) -> Option<String> {
     ))
 }
 
-/// A group-by's covering test: the `% 2` key derives even/odd buckets; any
-/// other key keeps the empty-map case. The map is the function's return.
+/// A group-by's covering test is a property over the key, not a parity
+/// special case: every input appears once and every bucket key is the key
+/// expression evaluated on its value. `% n`, `/ n`, `abs()`, and a helper all
+/// derive the same shape; only an empty key keeps the empty-map case alone.
 pub fn derived_group_by_test(generated: &Generated) -> Option<String> {
     let body = generated.body.trim();
     let key = body.split_once(".entry(")?.1.split_once(')')?.0.trim();
+    let binder = body
+        .split_once("for &")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("x");
     let name = &generated.name;
     let mut tests = String::new();
-    if let Some((_, rhs)) = key.split_once(" % ")
-        && let Ok(modulus) = rhs.trim().parse::<i64>()
-    {
+    if !key.is_empty() {
+        let evaluated = replace_ident(key, binder, "value");
         tests.push_str(&format!(
-            "        let inputs = [0, 1, 2, 3, 4, 5, 6, 7];\n        let groups = {name}(&inputs);\n        let mut seen = Vec::new();\n        for (&key, bucket) in &groups {{\n            for &value in bucket {{\n                assert_eq!(key, value % {modulus});\n                seen.push(value);\n            }}\n        }}\n        seen.sort_unstable();\n        let mut expected = inputs.to_vec();\n        expected.sort_unstable();\n        assert_eq!(seen, expected);\n"
+            "        let inputs = [0, 1, 2, 3, 4, 5, 6, 7];\n        let groups = {name}(&inputs);\n        let mut seen = Vec::new();\n        for (&key, bucket) in &groups {{\n            for &value in bucket {{\n                assert_eq!(key, {evaluated});\n                seen.push(value);\n            }}\n        }}\n        seen.sort_unstable();\n        let mut expected = inputs.to_vec();\n        expected.sort_unstable();\n        assert_eq!(seen, expected);\n"
         ));
     }
     tests.push_str(&format!("        assert!( {name}(&[]).is_empty() );\n"));
     Some(format!(
         "#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n\n    #[test]\n    fn {name}_cases() {{\n{tests}    }}\n}}\n"
     ))
+}
+
+/// Replace a whole identifier in a key expression: the binder becomes the
+/// bucket value, so `x % 2` -> `value % 2` and `x / 10` -> `value / 10`.
+fn replace_ident(expr: &str, from: &str, to: &str) -> String {
+    let is_ident = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    let mut out = String::with_capacity(expr.len());
+    let mut rest = expr;
+    while let Some(index) = rest.find(from) {
+        let before_ok = rest[..index].chars().next_back().is_none_or(|ch| !is_ident(ch));
+        let after = &rest[index + from.len()..];
+        let after_ok = after.chars().next().is_none_or(|ch| !is_ident(ch));
+        out.push_str(&rest[..index]);
+        if before_ok && after_ok {
+            out.push_str(to);
+        } else {
+            out.push_str(from);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
@@ -4302,5 +4330,21 @@ mod quantifier_test {
         assert!(test.contains("assert_eq!(key, value % 2)"), "{test}");
         assert!(test.contains("seen.sort_unstable()"), "{test}");
         assert!(test.contains("group_by_parity(&[]).is_empty()"), "{test}");
+    }
+
+    #[test]
+    fn a_group_by_property_follows_a_non_parity_key() {
+        let generated = Generated {
+            source: String::new(),
+            name: "group_by_decade".to_string(),
+            body: "let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\nfor &x in xs {\n    groups.entry(x / 10).or_default().push(x);\n}\ngroups".to_string(),
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        };
+        let test = derived_group_by_test(&generated).expect("test");
+        assert!(test.contains("assert_eq!(key, value / 10)"), "{test}");
+        assert!(test.contains("assert_eq!(seen, expected)"), "{test}");
+        assert!(test.contains("group_by_decade(&[]).is_empty()"), "{test}");
     }
 }

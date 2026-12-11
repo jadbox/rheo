@@ -731,3 +731,36 @@ fn a_group_by_shape_in_an_existing_file_splices_its_test() {
     assert!(test.status.success(), "{test_err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_group_by_property_follows_a_non_parity_key() {
+    let dir = fixture("group-decade");
+    let file = dir.join("src/group_by_decade.rs");
+    let prompt = format!(
+        "add a function named group_by_decade(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> that groups each x in xs by x / 10 to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("groups.entry(x / 10).or_default().push(x);"), "{text}");
+    assert!(text.contains("assert_eq!(key, value / 10);"), "{text}");
+    assert!(text.contains("assert_eq!(seen, expected);"), "{text}");
+    assert!(text.contains("group_by_decade(&[]).is_empty()"), "{text}");
+    let test = Command::new("cargo")
+        .arg("test")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    let test_err = String::from_utf8_lossy(&test.stderr);
+    assert!(test.status.success(), "{test_err}");
+    let _ = fs::remove_dir_all(&dir);
+}

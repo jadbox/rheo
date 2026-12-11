@@ -201,9 +201,10 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   all), the `first` shape (`first_positive`), and the `group_by` shape
   (`group_by_parity`) write the function and a derived covering test (empty,
   satisfying, failing; a skipped first element; every input once and each
-  bucket key `value % 2`) in a new module or an existing file; the applied
-  crate is 2 green; the bodies are the paired `quantify_any`, `quantify_all`,
-  `first_positive`, and `group_by_parity` rows.
+  bucket key is the key expression evaluated on the value, `% 2` or `/ 10`) in
+  a new module or an existing file; the applied crate is 2 green; the bodies
+  are the paired `quantify_any`, `quantify_all`, `first_positive`, and
+  `group_by_parity` rows.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
   reads the matrix claim `implicate order is universal`; a content verb does
   the same (`... unfolds the whole` -> `implicate order | whole`); the
