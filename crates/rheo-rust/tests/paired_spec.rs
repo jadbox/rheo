@@ -81,6 +81,54 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "transform",
+        sentence: "maps each `x` in `xs` to `x * 2`",
+        source: "pub fn double(xs: &[i64]) -> Vec<i64> {\n    xs.iter().map(|x| x * 2).collect()\n}\n",
+        render: false,
+    },
+    Row {
+        name: "list_join_literal_list",
+        sentence: "`join` returns the `a`, `b` and `c` joined by `\", \"`.",
+        source: "pub fn join(a: &str, b: &str, c: &str) -> String {\n    [a, b, c].join(\", \")\n}\n",
+        render: false,
+    },
+    Row {
+        name: "empty_default",
+        sentence: "`default_value` returns an empty `String`.",
+        source: "pub fn default_value() -> String {\n    String::default()\n}\n",
+        render: false,
+    },
+    Row {
+        name: "utf8_slice",
+        sentence: "`to_text` returns the string formed by the bytes of `buf`, or the UTF-8 error.",
+        source: "pub fn to_text(buf: &[u8]) -> Result<&str, std::str::Utf8Error> {\n    core::str::from_utf8(buf)\n}\n",
+        render: false,
+    },
+    Row {
+        name: "last_segment",
+        sentence: "`file_name` returns the last path segment of `path`.",
+        source: "pub fn file_name(path: &str) -> &str {\n    path.rsplit('/').next().unwrap_or(\"\")\n}\n",
+        render: false,
+    },
+    Row {
+        name: "fallback_chain",
+        sentence: "`first` returns `a` when present; otherwise `b` when present; otherwise `0`.",
+        source: "pub fn first(a: Option<i64>, b: Option<i64>) -> i64 {\n    a.or(b).unwrap_or(0)\n}\n",
+        render: false,
+    },
+    Row {
+        name: "render",
+        sentence: "`names` maps each `x` in `xs` to `x.name.clone()`, then joins the results with `\", \"`.",
+        source: "pub fn names(xs: &[Person]) -> String {\n    xs.iter().map(|x| x.name.clone()).collect::<Vec<_>>().join(\", \")\n}\n",
+        render: true,
+    },
+    Row {
+        name: "first_index",
+        sentence: "returns the index of the first `x` in `xs` when `*x > 0`, or `0` when there is none",
+        source: "pub fn first_positive_index(xs: &[i64]) -> usize {\n    xs.iter().position(|x| *x > 0).unwrap_or(0)\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",
@@ -175,15 +223,79 @@ static ROWS: &[Row] = &[
     },
 ];
 
-fn body_key(sentence: &str) -> Result<String, String> {
+const ACCEPTED_OPERATIONS: &[&str] = &[
+    "fold_by",
+    "reduce",
+    "transform",
+    "group_by",
+    "dedup",
+    "filter_map",
+    "quantify",
+    "first",
+    "first_index",
+    "argmin",
+    "recover",
+    "render",
+    "join",
+    "list_join",
+    "scan",
+    "last_segment",
+    "path_tail",
+    "guarded_join",
+    "json_pairs",
+    "empty_default",
+    "utf8_slice",
+    "quotient_remainder",
+    "digit_count",
+    "fallback",
+    "filter_join",
+];
+
+/// Accepted operations with no paired sentence yet. A gap is named, not
+/// skipped: a new unpaired operation fails the test, and a closed gap fails
+/// until its pin is removed.
+const GAPS: &[(&str, &str)] = &[
+    (
+        "fold_by",
+        "a fold with a stated step has no Rust writer (`synth_rust_body` refuses)",
+    ),
+    (
+        "filter_map",
+        "the sentence reader explains the nested loop as a loop; the AST lens pairs it in `a_real_filter_map_and_an_authored_claim_share_the_body_key`",
+    ),
+    (
+        "recover",
+        "a recovery is not declared for Rust (`synth_rust_body` refuses)",
+    ),
+    (
+        "scan",
+        "a delimiter scan is a statement run; its oracle is the compiled test, not a body projection",
+    ),
+    (
+        "path_tail",
+        "a normalized path name is not declared for Rust",
+    ),
+    (
+        "guarded_join",
+        "a guarded list join is not declared for Rust",
+    ),
+    (
+        "json_pairs",
+        "a JSON key-value recovery is not declared for Rust",
+    ),
+];
+
+fn body_key(sentence: &str) -> Result<(String, Result<&'static str, &'static str>), String> {
     let spec = project_prose("body", sentence)?;
     let body = body_from_spec(&spec)?;
-    Ok(body.key())
+    let operation = body.operation();
+    Ok((body.key(), operation))
 }
 
 #[test]
 fn a_paired_sentence_and_body_share_one_key() {
     let mut passed = 0usize;
+    let mut covered: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
     for row in ROWS {
         let prose = body_key(row.sentence);
         let explained = if row.render {
@@ -196,14 +308,47 @@ fn a_paired_sentence_and_body_share_one_key() {
             .map_err(|e| e.clone())
             .and_then(|text| body_key(text));
         match (&prose, &code) {
-            (Ok(a), Ok(b)) if a == b => passed += 1,
+            (Ok((a, operation)), Ok((b, _))) if a == b => {
+                passed += 1;
+                if let Ok(name) = operation {
+                    covered.insert(*name);
+                }
+            }
             (prose, code) => panic!(
                 "{}: one operation, two projections differ\n  prose: {prose:?}\n  code:  {code:?}\n  explained: {explained:?}",
                 row.name
             ),
         }
     }
-    eprintln!("paired spec: {passed} equal, 0 named gaps");
+    let gap_names: std::collections::BTreeSet<&str> =
+        GAPS.iter().map(|(name, _)| *name).collect();
+    let missing: Vec<&str> = ACCEPTED_OPERATIONS
+        .iter()
+        .copied()
+        .filter(|operation| !covered.contains(operation) && !gap_names.contains(operation))
+        .collect();
+    let closed: Vec<&str> = GAPS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| covered.contains(name))
+        .collect();
+    eprintln!(
+        "paired spec: {passed} equal, 0 mismatches; covered {:?}; missing {missing:?}; closed {closed:?}",
+        covered
+    );
+    assert!(
+        missing.is_empty(),
+        "accepted operations with no pair and no named gap: {missing:?}"
+    );
+    assert!(
+        closed.is_empty(),
+        "named gaps that are now paired: {closed:?}"
+    );
+    eprintln!(
+        "paired spec: {passed} equal, 0 mismatches; {} operations covered, {} named gaps",
+        covered.len(),
+        GAPS.len()
+    );
 }
 
 /// The general one-complex pair on a real production function: the adapter's

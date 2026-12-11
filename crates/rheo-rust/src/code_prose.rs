@@ -540,6 +540,149 @@ fn argmin_body(name: &str, body: &str) -> Option<String> {
     None
 }
 
+/// A chain is the whole body, or it is a clause inside a statement run.
+fn whole_body(text: &str) -> bool {
+    !text.contains(';') && !text.contains('{') && !text.contains('}')
+}
+
+/// The inverse of `Ty::default()`: an empty value of the declared type.
+fn empty_default_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let ty = flat.trim_end_matches(';').trim().strip_suffix("::default()")?;
+    if ty.is_empty() || !ty.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return None;
+    }
+    Some(format!("`{name}` returns an empty `{ty}`."))
+}
+
+/// The inverse of `core::str::from_utf8(buf)`: the bytes as text, or the
+/// UTF-8 error.
+fn utf8_slice_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let source = flat
+        .strip_prefix("core::str::from_utf8(")?
+        .strip_suffix(')')?
+        .trim();
+    if source.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "`{name}` returns the string formed by the bytes of `{source}`, or the UTF-8 error."
+    ))
+}
+
+/// The inverse of the last-segment split: the path's last piece.
+fn last_segment_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let rest = flat.strip_suffix(".next().unwrap_or(\"\")")?;
+    let (source, _) = rest.split_once(".rsplit(")?;
+    if source.is_empty() {
+        return None;
+    }
+    Some(format!("`{name}` returns the last path segment of `{source}`."))
+}
+
+/// The inverse of a nullish fallback chain: `a.or(b).unwrap_or(0)` is the
+/// first present value, or the default.
+fn fallback_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let (head, default) = flat.rsplit_once(".unwrap_or(")?;
+    let default = default.strip_suffix(')')?.trim();
+    let (first, mut tail) = head.split_once(".or(")?;
+    let mut values = vec![first.trim()];
+    loop {
+        match tail.split_once(").or(") {
+            Some((value, rest)) => {
+                values.push(value.trim());
+                tail = rest;
+            }
+            None => {
+                values.push(tail.strip_suffix(')')?.trim());
+                break;
+            }
+        }
+    }
+    if values.iter().any(|value| value.is_empty()) || default.is_empty() {
+        return None;
+    }
+    let mut sentence = format!("`{name}` returns `{}` when present", values[0]);
+    for value in &values[1..] {
+        sentence.push_str(&format!("; otherwise `{value}` when present"));
+    }
+    sentence.push_str(&format!("; otherwise `{default}`."));
+    Some(sentence)
+}
+
+/// The inverse of a literal list join: `[a, b, c].join(sep)` is the values
+/// joined by the separator. A slice join (`parts.join(sep)`) is the collection
+/// form, not this one.
+fn list_join_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let inner = flat.strip_prefix('[')?;
+    let (list, rest) = inner.split_once("].join(")?;
+    let separator = rest.strip_suffix(')')?;
+    let values: Vec<&str> = list.split(',').map(str::trim).collect();
+    if values.len() < 2 || values.iter().any(|value| value.is_empty()) {
+        return None;
+    }
+    let joined = match values.as_slice() {
+        [first, second] => format!("{first} and {second}"),
+        _ => format!(
+            "{} and {}",
+            values[..values.len() - 1].join(", "),
+            values[values.len() - 1]
+        ),
+    };
+    Some(format!(
+        "`{name}` returns the {joined} joined by `{separator}`."
+    ))
+}
+
+/// The inverse of the `position` chain: the first index satisfying a
+/// condition, or the stated default. A different chain stays a quote.
+fn first_index_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    if !whole_body(flat) {
+        return None;
+    }
+    let (collection, rest) = flat.split_once(".iter().position(|")?;
+    let (item, rest) = rest.split_once("| ")?;
+    let (condition, rest) = rest.split_once(").unwrap_or(")?;
+    let default = rest.strip_suffix(')')?.trim();
+    let whole = |text: &str| !text.contains(';') && !text.contains('{') && !text.contains('}');
+    if collection.trim().is_empty()
+        || item.trim().is_empty()
+        || condition.trim().is_empty()
+        || default.is_empty()
+        || !whole(collection)
+        || !whole(condition)
+    {
+        return None;
+    }
+    Some(format!(
+        "`{name}` returns the index of the first `{}` in `{}` when `{}`, or `{}` when there is none.",
+        item.trim(),
+        collection.trim(),
+        condition.trim(),
+        default
+    ))
+}
+
 /// The inverse of the Rust group-by writer: a map seeded empty, one
 /// `for &item in collection` loop that pushes the item into
 /// `entry(key).or_default()`, and the map as the tail.
@@ -621,6 +764,24 @@ fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     // One body, one dedent: a clause span is carried relative to its block.
     let body = crate::reader_seq::dedented(entered);
     let body = body.as_str();
+    if let Some(sentence) = empty_default_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = utf8_slice_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = last_segment_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = fallback_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = list_join_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = first_index_body(name, body) {
+        return Ok(sentence);
+    }
     if let Some(sentence) = group_by_body(name, body) {
         return Ok(sentence);
     }

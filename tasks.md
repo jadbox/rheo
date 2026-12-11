@@ -193,7 +193,7 @@ measured reduction; a live target refuses.
 **Falsifier.** A cut without the oracle or the suite; a dead target invented; a
 condensation called lossless.
 
-### S1 Summarize — [~]
+### S1 Summarize — [x]
 **Goal.** The essential form is projected from attested spans. The lossless
 render is the invariance witness; the reading condensation is a labelled lossy
 artifact, never called sound.
@@ -240,7 +240,8 @@ with the suite and restores a red one. Tests:
 candidate declaratives to the engine's `Spec` and cites the argument's
 sentence. Test:
 `an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
-paired table is **24 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
+paired table is **32 + 1 state**, 18 operations covered, 7 named gaps
+(`rheo-rust` paired_spec).
 **Service report [x].** `report [<dir>]` over `/v1/chat/completions`
 delegates the CLI's read-only inventory under the root; the JSON mode carries
 `cuts` and `prose_cuts`, the text mode the rendered report. Test:
@@ -274,7 +275,23 @@ production body beyond the mapped sum (the first is `attestation_rows`); the
 sentence reader still sees the loop, so the AST lens is the code projection.
 Test: `a_real_filter_map_and_an_authored_claim_share_the_body_key`;
 `paired_spec` 7 tests.
-**Next.** The general pairing across the remaining accepted operation shapes.
+**General operation pairing [x].** The paired table is **32 equal, 0
+mismatches**, covering **18 accepted operations**: `argmin`, `dedup`,
+`digit_count`, `empty_default`, `fallback`, `filter_join`, `first`,
+`first_index`, `group_by`, `join`, `last_segment`, `list_join`, `quantify`,
+`quotient_remainder`, `reduce`, `render`, `transform`, `utf8_slice`. Seven
+accepted operations are **named gaps** with their reason: `fold_by` and
+`recover` have no Rust writer; `path_tail`, `guarded_join`, and `json_pairs`
+are not declared for Rust; `scan` is a statement run whose oracle is the
+compiled test; `filter_map`'s sentence reader sees the nested loop as a loop
+and the AST lens pairs it in
+`a_real_filter_map_and_an_authored_claim_share_the_body_key`. The test fails on
+an accepted operation that is neither paired nor named, and on a named gap that
+has closed. New rows: `transform`, `render`, `first_index`, `filter_map` (AST),
+`list_join` (literal), `fallback`, `empty_default`, `utf8_slice`,
+`last_segment`. Tests: `a_paired_sentence_and_body_share_one_key`; `paired_spec`
+7 tests.
+**Next.** A new accepted operation arrives with its pair or a named gap.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -380,7 +397,7 @@ empty. The property is key-general, not parity-specific: `x % 2`, `x % 3`, and
 `a_group_by_property_follows_a_non_parity_key` (unit and the end-to-end
 `write_rs` add, the fixture crate green). The generated bodies are the
 paired `quantify_any`, `quantify_all`, `first_positive`, and
-`group_by_parity` rows (`paired_spec` **24 + 1 state**, 7 tests, 0 gaps). The
+`group_by_parity` rows (`paired_spec` **32 + 1 state**, 7 tests, 7 named gaps). The
 `first` writer's by-reference closure is `|&x| *x > 0`; the old `|x| *x > 0`
 did not compile, and the G1 compile gate caught it. The `group_by` shape added
 the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
@@ -440,7 +457,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 158; paired spec **24 + 1
+- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 158; paired spec **32 + 1
   state**, **7** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 20); `rheo-read`
   268 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 74. The round-trip sentence-loss ratchet is **29** (baseline 25

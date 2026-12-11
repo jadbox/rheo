@@ -1602,7 +1602,9 @@ plus a separate code optimizer; each is the same order projected onto code:
 The adapter is a lexer, a block splitter, and a statement table; the mechanism
 (definition, chain, reduction, example) lives in the engine. A paired fixture is
 the proof: a prose sentence and its adapter body are the same operation iff
-`Body::key()` / `Spec` is equal. A second code optimizer is not the design.
+`Body::key()` / `Spec` is equal. Every accepted operation is either paired or a
+named gap with its reason; the table fails on an unpaired operation and on a
+gap that has closed. A second code optimizer is not the design.
 
 **One synthesis driver, four theories, one certificate.** A synthesis request is
 a `Shape` — `Table` (a finite branch cascade), `EGraph` (a proof-producing
