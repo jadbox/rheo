@@ -201,8 +201,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   crate is 2 green; the bodies are the paired `quantify_any`, `quantify_all`,
   `first_positive`, and `group_by_parity` rows.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
-  reads the matrix claim `implicate order is universal`; the appositive is not
-  part of the subject.
+  reads the matrix claim `implicate order is universal`; a content verb does
+  the same (`... unfolds the whole` -> `implicate order | whole`); the
+  appositive is not part of the subject.
 - **Summarize:** the discourse graph answers `define`, `compare`, `why`,
   `example`, and retrieval with exact cites, or refuses; 16 hermetic tests, 265
   `rheo-read` lib tests; a live two-citation comparison on

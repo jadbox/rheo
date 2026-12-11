@@ -66,14 +66,16 @@ cite. Text mode returns passages; JSON mode returns `{status, kind, answer,
 cites}`. Test: `a_named_document_is_removed_from_the_discourse_question`;
 `rheo-serve` 51 + 56.
 **Subject appositive [x].** The claim reader strips a comma-delimited subject
-appositive before the copula: `The implicate order, a holistic order, is
-universal` reads the matrix claim `implicate order is universal`; the
-appositive is a modifier, not part of the subject or a second claim. A
-coordinated subject is not this shape (the matrix copula after the second comma
-is the guard). Test: `a_subject_appositive_is_not_part_of_the_subject`;
-`rheo-read` lib 266; `compact_render` 48; holdouts green.
-**Next.** The non-copular appositive (an event matrix) is a named boundary; the
-glossary is a table, not a claim; the Rust verb surface.
+appositive before the copula and before a content matrix verb: `The implicate
+order, a holistic order, is universal` reads `implicate order is universal`;
+`The implicate order, a holistic order, unfolds the whole` reads `implicate
+order | whole`. The appositive is a modifier, not part of the subject or a
+second claim. A coordinated subject is not this shape (the matrix verb after
+the second comma is the guard). Tests:
+`a_subject_appositive_is_not_part_of_the_subject`,
+`a_non_copular_subject_appositive_is_not_part_of_the_subject`; `rheo-read` lib
+267; `compact_render` 48; holdouts green.
+**Next.** The glossary is a table, not a claim; the Rust verb surface.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
 + Rust.
 **Acceptance.** A held-out text answers `define`, `compare`, `why`, `example`,
@@ -399,14 +401,14 @@ body/spec key; a refusal where the spec is outside the fragment.
   with the cut page, retained page, zero-diff oracle, and chars removed.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **16** hermetic tests, 266 `rheo-read` lib
+- **Summarize:** the discourse graph, **16** hermetic tests, 267 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (lib 156; paired spec **23 + 1
   state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17, write_rs 17); `rheo-read`
-  266 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
+  267 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 72. The round-trip sentence-loss ratchet is **29** (baseline 25
   plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,
   `reader_envelope_view`; `wrong = 0`).

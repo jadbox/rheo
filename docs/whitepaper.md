@@ -1182,9 +1182,10 @@ a prefix of convenience.
 
 **A subject appositive is a modifier, not the subject.** In `The implicate
 order, a holistic order, is universal`, the matrix subject is `implicate
-order`; the appositive is neither part of the subject nor a second claim. A
-coordinated subject (`the cat, the dog, and the bird are`) is not this shape:
-the matrix copula after the second comma is the guard.
+order`; a content verb does the same (`... unfolds the whole` -> `implicate
+order | whole`). The appositive is neither part of the subject nor a second
+claim. A coordinated subject (`the cat, the dog, and the bird are`) is not this
+shape: the matrix verb after the second comma is the guard.
 
 **A contradiction needs two claims.** One sentence that yields both a positive
 and a negative fact (a `no` subject and an affirmative clause) is not evidence

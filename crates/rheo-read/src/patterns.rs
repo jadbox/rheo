@@ -1280,7 +1280,10 @@ fn particular_subject(tokens: &[String]) -> bool {
 /// middle starts with a determiner, has at least two words, and the matrix
 /// after the second comma begins with the copula. A coordinated subject
 /// (`a, b, and c are`) is refused.
-fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
+fn appositive_subject_with(
+    sentence: &str,
+    is_matrix: &dyn Fn(&str) -> bool,
+) -> Option<Vec<String>> {
     let first = sentence.find(',')?;
     let rest = sentence[first + 1..].trim_start();
     let lower = rest.to_lowercase();
@@ -1294,10 +1297,7 @@ fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
     }
     let after = rest[second + 1..].trim_start();
     let matrix = after.split_whitespace().next()?.to_lowercase();
-    if !matches!(
-        matrix.as_str(),
-        "is" | "are" | "was" | "were" | "be" | "been" | "am"
-    ) {
+    if !is_matrix(&matrix) {
         return None;
     }
     let left = sentence[..first].trim();
@@ -1305,6 +1305,15 @@ fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(tokenize(left))
+}
+
+fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
+    appositive_subject_with(sentence, &|word| {
+        matches!(
+            word,
+            "is" | "are" | "was" | "were" | "be" | "been" | "am"
+        )
+    })
 }
 
 fn subject_phrase(tokens: &[String]) -> String {
@@ -2103,7 +2112,10 @@ fn relations(
         {
             continue;
         }
-        let subject = subject_phrase(&tokens[..index]);
+        let is_matrix = |word: &str| verbs.contains(word) || verb_stem_in(word, verbs);
+        let subject_tokens = appositive_subject_with(sentence, &is_matrix)
+            .unwrap_or_else(|| tokens[..index].to_vec());
+        let subject = subject_phrase(&subject_tokens);
         let object = phrase(&tokens[index + 1..], false);
         if subject.is_empty() || object.is_empty() {
             continue;
@@ -2517,6 +2529,8 @@ mod tests {
             "mean",
             "means",
             "possess",
+            "unfold",
+            "unfolds",
             "be",
             "is",
             "are",
@@ -2563,6 +2577,37 @@ mod tests {
         // A coordinated subject is not an appositive.
         assert!(
             appositive_subject("The cat, the dog, and the bird are animals.").is_none(),
+            "a coordinated subject must not be stripped"
+        );
+    }
+
+    #[test]
+    fn a_non_copular_subject_appositive_is_not_part_of_the_subject() {
+        let parsed = parse_sentence(
+            "The implicate order, a holistic order, unfolds the whole.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|parse| parse.subject == "implicate order" && parse.object == "whole"),
+            "{parsed:?}"
+        );
+        assert!(
+            parsed
+                .iter()
+                .all(|parse| !parse.subject.contains("holistic")),
+            "{parsed:?}"
+        );
+        // A coordinated subject is not an appositive, even before a content
+        // matrix verb.
+        assert!(
+            appositive_subject_with(
+                "The cat, the dog, and the bird run.",
+                &|word| word == "run"
+            )
+            .is_none(),
             "a coordinated subject must not be stripped"
         );
     }
