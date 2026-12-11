@@ -196,12 +196,13 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 
 **The current focus is human language + Rust; TS/Go are on hold.** The
 historical six-step run is a composite: glow (repair), cockpit (cut), etymology
-(routes). The focused composite is cockpit (Rust surface + 100% cut + ledger) +
-the Undivided section (prose observe/summarize/refusal) + a Rust repair (the
-UTF-8 panic or the `--rebuild` drift). The remaining decision is the **six-step
-condition**: one Rust+prose project with all six, or the explicit composite.
-The file-level cut is Rust only; the repair is one line, not a 25% behavior
-change. Those are the named refusals, not hidden.
+(routes). The focused single project is `tmpagent/six-step-red` (Rust lib +
+README): report, check + LSP, simplify, discourse, a red→green heal to the
+fold, and `count_values` generation; the same fixture takes a **49.0%**
+duplicate+dead cut (`cut.json` replays, suite green). The **open acts** are
+O1's apposition/glossary and Rust verb surface, S1's general `Spec` pairing
+beyond the mapped sum, H1's platform-specific dead body, and G1's synthesis
+beyond the count/sum/route fragment. Those are named, not hidden.
 
 ## Quick start
 
