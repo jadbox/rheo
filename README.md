@@ -151,6 +151,12 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **Surface:** glow `6 documented · 6 implemented · 0 missing · 5 hidden`;
   cockpit `6 · 5 · 0 missing · 1 foreign · 0 hidden`; an etymology backend
   `91 routes · 3 coherent · 88 hidden · 1 mount · 0 missing`.
+- **Surface classes:** the code binder returns two-citation `contradicted`,
+  `duplicate`, and `inert` receipts; `rheo-lint --routes` prints the bind
+  findings.
+- **Six-step:** one project (`tmpagent/six-step-red`, a Rust lib + README)
+  ran observe, verify, compact, summarize, heal (red 7 vs 6 -> fold), and
+  generate (`count_values` + test; suite green).
 - **Cut:** cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler
   dead items, suite green before and after; `report` prints the cut ledger —
   removed and retained `file:line` spans, the covering-test oracle, the suite,

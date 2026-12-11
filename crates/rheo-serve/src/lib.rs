@@ -1407,12 +1407,20 @@ impl Server {
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
         let user = last_user_content(messages).unwrap_or_default();
-        let json_answer = rheo_host::reflect::wants_json(&user)
-            || body
-                .get("response_format")
-                .and_then(|format| format.get("type"))
-                .and_then(Value::as_str)
-                == Some("json_object");
+        let wanted_json = rheo_host::reflect::wants_json(&user);
+        let format_json = body
+            .get("response_format")
+            .and_then(|format| format.get("type"))
+            .and_then(Value::as_str)
+            == Some("json_object");
+        let json_answer = wanted_json || format_json;
+        if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
+            eprintln!(
+                "chat response_format={:?} wants_json={wanted_json} json_answer={json_answer} user={:?}",
+                body.get("response_format"),
+                user.chars().take(160).collect::<String>()
+            );
+        }
         // S12.3: a clarification answer converts the pending disconnect
         // before the bare soft-fact recording would swallow the turn.
         let continuation = if documents.is_empty() {
@@ -3178,7 +3186,11 @@ impl Server {
                     .cloned()
                     .collect();
                 if std::env::var_os("RHEO_PROFILE").is_some() {
-                    eprintln!("profile form_answer doc {}: {:?}", doc.relpath, profile_t0.elapsed());
+                    eprintln!(
+                        "profile form_answer doc {}: {:?}",
+                        doc.relpath,
+                        profile_t0.elapsed()
+                    );
                 }
                 let Some((title, body)) = rheo_host::form::select(&text, &topic) else {
                     continue;
@@ -4321,21 +4333,16 @@ impl Server {
                     .get("mechanism")
                     .and_then(Value::as_str)
                     .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
-                let signature = args
-                    .get("signature")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let signature = args.get("signature").and_then(Value::as_str).unwrap_or("");
                 let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
-                let relative = self.codegen_gate(
-                    path,
-                    rheo_code::code_reader::Verb::Synthesize,
-                )?;
+                let relative = self.codegen_gate(path, rheo_code::code_reader::Verb::Synthesize)?;
                 let mechanism = match mechanism.strip_prefix("return ") {
                     Some(rest) => format!("returns {rest}"),
                     None => mechanism.to_string(),
                 };
-                let prompt =
-                    format!("add a function named {name}{signature} that {mechanism} to {relative}");
+                let prompt = format!(
+                    "add a function named {name}{signature} that {mechanism} to {relative}"
+                );
                 self.run_cli_ask(&prompt, apply)
             }
             TOOL_MODIFY_FN => {
@@ -4352,10 +4359,7 @@ impl Server {
                     .and_then(Value::as_str)
                     .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
                 let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
-                let relative = self.codegen_gate(
-                    path,
-                    rheo_code::code_reader::Verb::Synthesize,
-                )?;
+                let relative = self.codegen_gate(path, rheo_code::code_reader::Verb::Synthesize)?;
                 let prompt = format!("update function {name} in {relative} to {mechanism}");
                 self.run_cli_ask(&prompt, apply)
             }
@@ -6760,12 +6764,16 @@ mod tests {
             .codegen_gate("notes.txt", rheo_code::code_reader::Verb::Synthesize)
             .expect_err("text is not code");
         assert!(txt.1.contains("no code adapter"), "{txt:?}");
-        assert!(service
-            .codegen_gate("words.py", rheo_code::code_reader::Verb::Synthesize)
-            .is_ok());
-        assert!(service
-            .codegen_gate("../outside.py", rheo_code::code_reader::Verb::Synthesize)
-            .is_err());
+        assert!(
+            service
+                .codegen_gate("words.py", rheo_code::code_reader::Verb::Synthesize)
+                .is_ok()
+        );
+        assert!(
+            service
+                .codegen_gate("../outside.py", rheo_code::code_reader::Verb::Synthesize)
+                .is_err()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -7148,10 +7156,7 @@ mod tests {
     #[test]
     fn an_update_request_returns_a_proposal_without_writing() {
         let original = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
-        let dir = rheo_host::test_support::temp_crate(
-            "serve-update",
-            &[("src/lib.rs", original)],
-        );
+        let dir = rheo_host::test_support::temp_crate("serve-update", &[("src/lib.rs", original)]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -7203,7 +7208,10 @@ mod tests {
         let dir = rheo_host::test_support::temp_crate(
             "serve-heal",
             &[
-                ("Cargo.toml", &rheo_host::test_support::cargo_toml("serve-heal")),
+                (
+                    "Cargo.toml",
+                    &rheo_host::test_support::cargo_toml("serve-heal"),
+                ),
                 ("src/lib.rs", original),
             ],
         );
@@ -7240,15 +7248,13 @@ mod tests {
                 .expect("content")
                 .to_string()
         };
-        let applied = chat(
-            "update function total in src/lib.rs to return the sum of xs and overwrite",
-        );
+        let applied =
+            chat("update function total in src/lib.rs to return the sum of xs and overwrite");
         assert!(applied.contains("updated `total`"), "{applied}");
         let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
         assert!(after.contains("values.iter().copied().sum()"), "{after}");
-        let refused = chat(
-            "update function total in src/lib.rs to return the product of xs and overwrite",
-        );
+        let refused =
+            chat("update function total in src/lib.rs to return the product of xs and overwrite");
         assert!(refused.contains("cargo test failed"), "{refused}");
         let restored = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
         assert!(restored.contains(".sum()"), "{restored}");
@@ -7360,12 +7366,15 @@ mod tests {
     fn simplify_prompt_in_chat_returns_full_text_and_ask_user_save_flow() {
         let dir = rheo_host::test_support::temp_crate(
             "serve-simplify",
-            &[("logic.rhl", "sort item.\n\
+            &[(
+                "logic.rhl",
+                "sort item.\n\
              pred p(item).\n\
              pred q(item).\n\
              fact @src(\"f1\") p(a).\n\
              rule @src(\"r1\") q(?x) :- p(?x).\n\
-             rule @src(\"r2\") q(?y) :- p(?y).\n")],
+             rule @src(\"r2\") q(?y) :- p(?y).\n",
+            )],
         );
         let rhl = dir.join("logic.rhl");
 
@@ -8157,10 +8166,8 @@ mod tests {
 
     #[test]
     fn the_debug_clear_endpoint_drops_the_document_cache() {
-        let dir = rheo_host::test_support::temp_crate(
-            "serve-clear",
-            &[("cache/reader/index", "x")],
-        );
+        let dir =
+            rheo_host::test_support::temp_crate("serve-clear", &[("cache/reader/index", "x")]);
         let cache = dir.join("cache");
         fs::write(cache.join(LAST_DOCUMENTS), "[]").unwrap();
         let service = Server {

@@ -5191,7 +5191,10 @@ verbs and flags, HTTP methods and paths, public API signatures, game inputs. The
 declared grammar is a **promise**; the dispatch and handlers are the
 **realization**; a realization that only refuses is a **tombstone**, maintained
 surface rather than a hidden command. Binding the two yields `coherent`,
-`promised-only`, `hidden`, `contradicted`, `inert`, and `duplicate`. The interior
+`promised-only`, `hidden`, `contradicted`, `inert`, and `duplicate`; each
+finding is a two-citation receipt: a promise plus a refusal is `contradicted`,
+a repeated promise or realization is `duplicate`, and a key bound to an
+undeclared target is `inert`. The interior
 is essential only when some promise's behavior observes it: reference
 reachability (and LSP dead code) is the floor, not the judgment. Condensation
 removes the unobserved interior; healing a promise or a contradiction is a

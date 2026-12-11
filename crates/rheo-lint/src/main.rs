@@ -1797,6 +1797,9 @@ fn main() -> ExitCode {
         let realizations =
             rheo_code::surface::cli_realizations(&path.display().to_string(), &source);
         let bindings = rheo_code::surface::bind(&promises, &realizations);
+        for finding in rheo_code::surface::bind_findings(&promises, &realizations) {
+            println!("{}", finding.receipt());
+        }
         let hidden: Vec<&str> = bindings
             .iter()
             .filter_map(|binding| match binding {

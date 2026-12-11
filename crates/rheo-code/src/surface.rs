@@ -84,6 +84,110 @@ pub fn bind(promises: &[Promise], realizations: &[Realization]) -> Vec<Binding> 
     out
 }
 
+/// A two-citation surface finding: a promise and a realization (or two
+/// promises/realizations) that disagree, duplicate, or leave a binding inert.
+/// The receipt names both sides; it never edits either.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurfaceFinding {
+    /// `contradicted`, `inert`, or `duplicate`.
+    pub class: &'static str,
+    pub left: String,
+    pub right: String,
+    pub detail: String,
+}
+
+impl SurfaceFinding {
+    pub fn receipt(&self) -> String {
+        format!(
+            "{}: {} vs {} — {}",
+            self.class, self.left, self.right, self.detail
+        )
+    }
+}
+
+/// The contradicted and duplicate classes over promises and realizations. A
+/// refusal for a promised key is a tombstone that contradicts the guide; a
+/// repeated promise or a repeated (non-refusal) realization is a duplicate.
+/// Each finding carries the two citations.
+pub fn bind_findings(promises: &[Promise], realizations: &[Realization]) -> Vec<SurfaceFinding> {
+    let mut out = Vec::new();
+    let mut promises_by_key: BTreeMap<&str, Vec<&Promise>> = BTreeMap::new();
+    for promise in promises {
+        promises_by_key
+            .entry(promise.key.as_str())
+            .or_default()
+            .push(promise);
+    }
+    for (key, list) in &promises_by_key {
+        if list.len() > 1 {
+            out.push(SurfaceFinding {
+                class: "duplicate",
+                left: list[0].cite.clone(),
+                right: list[1].cite.clone(),
+                detail: format!("the guide promises `{key}` more than once"),
+            });
+        }
+    }
+    let mut realizations_by_key: BTreeMap<&str, Vec<&Realization>> = BTreeMap::new();
+    for realization in realizations {
+        realizations_by_key
+            .entry(realization.key.as_str())
+            .or_default()
+            .push(realization);
+    }
+    for (key, list) in &realizations_by_key {
+        let real: Vec<&&Realization> = list.iter().filter(|r| r.kind != "refusal").collect();
+        if real.len() > 1 {
+            out.push(SurfaceFinding {
+                class: "duplicate",
+                left: real[0].cite.clone(),
+                right: real[1].cite.clone(),
+                detail: format!("the program answers `{key}` more than once"),
+            });
+        }
+        let refusals: Vec<&&Realization> = list.iter().filter(|r| r.kind == "refusal").collect();
+        if let Some(promise) = promises_by_key.get(key).and_then(|list| list.first())
+            && let Some(refusal) = refusals.first()
+        {
+            out.push(SurfaceFinding {
+                class: "contradicted",
+                left: promise.cite.clone(),
+                right: refusal.cite.clone(),
+                detail: format!("the guide promises `{key}`; the program refuses it"),
+            });
+        }
+    }
+    out.sort_by(|a, b| {
+        a.class
+            .cmp(b.class)
+            .then(a.left.cmp(&b.left))
+            .then(a.right.cmp(&b.right))
+    });
+    out
+}
+
+/// The inert class over declared key bindings: a target absent from the
+/// package's declarations. The left cite is the binding; the right cite is
+/// the declaration scope that does not contain the target.
+pub fn inert_findings(
+    bindings: &[KeyBinding],
+    declared: &BTreeSet<String>,
+    declared_cite: &str,
+) -> Vec<SurfaceFinding> {
+    inert(bindings, declared)
+        .into_iter()
+        .map(|binding| SurfaceFinding {
+            class: "inert",
+            left: binding.cite,
+            right: declared_cite.to_string(),
+            detail: format!(
+                "`{}` binds to undeclared target `{}`",
+                binding.key, binding.target
+            ),
+        })
+        .collect()
+}
+
 /// One declared binding: a key the interior wires to a target it looks up.
 /// The shape is language-neutral; the extractor is the adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -939,8 +1043,8 @@ fn ts_imports(
 ) -> BTreeMap<String, (usize, String)> {
     let named =
         Regex::new(r#"import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#).expect("named import");
-    let default =
-        Regex::new(r#"import\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]"#).expect("default import");
+    let default = Regex::new(r#"import\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]"#)
+        .expect("default import");
     let mut out = BTreeMap::new();
     for captures in named.captures_iter(source) {
         let Some(target) = import_target(&captures[2], from, key_of) else {
@@ -1588,6 +1692,79 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             })
             .collect();
         assert_eq!(hidden, vec!["hidden"]);
+    }
+
+    #[test]
+    fn the_surface_classes_are_two_citation_receipts() {
+        let promises = vec![
+            Promise {
+                key: "tool".to_string(),
+                kind: "command",
+                cite: "guide.md:10".to_string(),
+            },
+            Promise {
+                key: "tool".to_string(),
+                kind: "command",
+                cite: "guide.md:20".to_string(),
+            },
+            Promise {
+                key: "old".to_string(),
+                kind: "command",
+                cite: "guide.md:30".to_string(),
+            },
+        ];
+        let realizations = vec![
+            Realization {
+                key: "tool".to_string(),
+                kind: "command",
+                cite: "main.rs:5".to_string(),
+            },
+            Realization {
+                key: "tool".to_string(),
+                kind: "command",
+                cite: "main.rs:6".to_string(),
+            },
+            Realization {
+                key: "old".to_string(),
+                kind: "refusal",
+                cite: "main.rs:9".to_string(),
+            },
+        ];
+        let findings = bind_findings(&promises, &realizations);
+        assert!(
+            findings.iter().any(|finding| finding.class == "duplicate"
+                && finding.left == "guide.md:10"
+                && finding.right == "guide.md:20"),
+            "{findings:?}"
+        );
+        assert!(
+            findings.iter().any(|finding| finding.class == "duplicate"
+                && finding.left == "main.rs:5"
+                && finding.right == "main.rs:6"),
+            "{findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.class == "contradicted"
+                    && finding.left == "guide.md:30"
+                    && finding.right == "main.rs:9"),
+            "{findings:?}"
+        );
+        for finding in &findings {
+            assert!(finding.receipt().contains(" vs "), "{finding:?}");
+        }
+        let inert = inert_findings(
+            &[KeyBinding {
+                key: "timeout".to_string(),
+                target: "missing".to_string(),
+                cite: "main.go:10".to_string(),
+            }],
+            &BTreeSet::new(),
+            "main.go",
+        );
+        assert_eq!(inert.len(), 1, "{inert:?}");
+        assert!(inert[0].receipt().contains("main.go:10 vs main.go"));
     }
 
     #[test]

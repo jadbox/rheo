@@ -95,9 +95,14 @@ changed source `Stale`, a missing oracle/suite `Refused`. Tests:
 `a_post_cut_certificate_replays_without_rerunning_the_cut`,
 `a_changed_record_is_tampered_and_a_changed_source_is_stale`,
 `a_recorded_cut_replays_and_tampering_goes_stale`.
-**Next.** The `contradicted`/`inert`/`duplicate` surface classes with two
-citations; the lossless cut ceiling; the single-project six-step. `go list` is
-on hold with the Go adapter.
+**Surface classes [x].** The code surface binder returns two-citation
+receipts: `contradicted` (a promise plus a refusal realization), `duplicate`
+(two promises or two non-refusal realizations), and `inert` (a key binding to
+an undeclared target, with the declaration scope as the second cite).
+`rheo-lint --routes` prints the bind findings. Test:
+`the_surface_classes_are_two_citation_receipts`.
+**Next.** The surface findings in `report`; the lossless cut ceiling. `go list`
+is on hold with the Go adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies
@@ -193,8 +198,7 @@ authored mapped-sum claim share one `Spec` key and one `Body` key; moving the
 span does not change the key. Tests:
 `a_real_function_and_an_authored_claim_share_the_spec_key`,
 `a_spec_key_is_the_effects_without_the_span`.
-**Next.** The general `Spec` pairing beyond the mapped-sum form; the LSP
-oracle; the single-project six-step.
+**Next.** The general `Spec` pairing beyond the mapped-sum form.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -210,9 +214,23 @@ the service codegen apply runs the crate suite, refuses a failing covering
 test, and restores the source; a chat `update function ...` is the read-only
 proposal, and `... and overwrite` applies it with the suite. Test:
 `an_update_with_overwrite_runs_the_suite_and_restores_a_red_one`.
-**Next.** A single held-out project with all six steps; the repair ledger (the
-frozen paths, the digests, the covering test); the platform-specific dead body
-decision.
+**Single-project six-step [x].** `tmpagent/six-step-red` (Rust lib + README):
+- Observe: `report` -> guide `README.md`, 2 bodies / 1 operation, 0 duplicate,
+  prose cut 1 (65 chars, duplicate gate sentence, zero-diff sound).
+- Verify: `check src/lib.rs:total` exact; `audit --dead-code` LSP proves
+  `unused` dead (0 references from rust-analyzer).
+- Compact: `simplify src/lib.rs` -> already canonical (the red function is
+  canonical; the repair is Heal).
+- Summarize: `rheo-discourse README "What is the gate?"` -> definition at
+  `README.md:3`.
+- Heal: red `sums` (`left 7, right 6`) -> `update function total ... to return
+  the sum of xs` -> fold; suite 1 green.
+- Generate: `add count_values ...` -> function + derived test; `cargo check`
+  and behavior ok; final suite 2 green.
+The crate and prose are one project; the fixture is local (gitignored).
+**Next.** The >25% proved cut and the two-citation defect inside the same
+project; the repair ledger (frozen paths, digests, covering test); the
+platform-specific dead body decision.
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a
@@ -238,7 +256,7 @@ total ...`, and a witness expecting `{count: 2, total: 5}`. The route key is
 `composed|count+sum|tiles|page_id|w`. Test:
 `a_composed_prose_clause_synthesizes_count_and_sum`.
 **Next.** The refusal for a spec outside the fragment; the lossless cut
-ceiling; the LSP oracle; the single-project six-step.
+ceiling.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -278,25 +296,23 @@ body/spec key; a refusal where the spec is outside the fragment.
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (114 bin, cut certificate 1); `rheo-read`
-  265 lib; `rheo-serve` 49 lib + 55 integration; `rheo-lint` 33.
+  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 34.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
-  cut, etymology routes). With TS/Go on hold, the focused composite is
-  **prose + Rust**: cockpit (surface + 100% cut + ledger) + the Undivided
-  section (observe/summarize/refusal) + a Rust repair (the UTF-8 panic or the
-  `--rebuild` drift). The file-level cut is Rust only; the repair is one line
-  (0.02%), not a 25% behavior change. The single-project six-step is the
-  falsifier still refused.
+  cut, etymology routes). The focused composite is now **one project**,
+  `tmpagent/six-step-red`: a Rust lib + README; observe/report, verify/check +
+  LSP dead code, compact/simplify, summarize/definition, heal (red 7 vs 6 ->
+  fold, suite green), generate (`count_values` + test, suite 2). The
+  >25% proved cut and the two-citation defect inside this project remain the
+  stricter condition; the cockpit cut is the separate historical receipt.
 
 ## The open decisions
 
-1. **The six-step condition.** The six-step test is the demo: surface map, a
-   two-citation defect, a red→green repair, a >25% proved cut, the ledger, a
-   second domain. The **condition** is whether all six must happen in one
-   project, or whether the composite of a Rust project (surface + cut + ledger)
-   and a prose corpus (observe/summarize/refusal) is the claim. Today it is a
-   composite. The focused proposal is the composite; a single Rust+prose
-   project with all six is the stricter alternative. This is the remaining
-   decision.
+1. **The six-step condition — single project run; cut/defect open.** The
+   focused single project is `tmpagent/six-step-red` (Rust lib + README) and
+   the six acts run: report, check/LSP, simplify, discourse, red→green heal,
+   generate. The >25% proved cut and a two-citation defect inside that project
+   are the stricter remaining condition; the cockpit 100% cut stays a separate
+   historical receipt.
 2. **TS/Go — on hold (decided).** The focus is human language + Rust. The
    adapters remain; do not extend them. The file-level TS/Go cut target is
    deferred.
