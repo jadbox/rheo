@@ -109,10 +109,15 @@ green.
    or **refuse** with the missing link. The goal is the authority; Rheo never
    invents it. Admission needs both comparisons (goal↔change, goal↔complex),
    the laws, and a green oracle; the ledger keeps the original, the diagnosis,
-   each repair, and the admission proof. First slice: goal `returns None when x
-   is empty` + body `return 0`; heal the return, derive the test, red→green,
-   admit. **Gate:** a real diff, a red-before digest, a green covering test,
-   and two citations per row.
+   each repair, and the admission proof. First slice (measured):
+   `tmpagent/left-right-heal` has a `dedup` whose doc says "first occurrence"
+   and whose body keeps the last; the covering test is red (`[2, 1]` vs
+   `[1, 2]`). `receipt --assess --goal` declares the goal "(not run)", and
+   `check` says `exact` because it is a round-trip of the body, not a
+   comparison with the goal. Make the comparison: one `Spec`/`Body` key for
+   goal and body; a mismatch is a two-citation finding; then the healed body.
+   **Gate:** a real diff, a red-before digest, a green covering test, and two
+   citations per row.
    **Falsifier:** a heal that changes the goal; an admission with a surviving
    mismatch; a proposal outside the fragment "healed" by a guess.
 
