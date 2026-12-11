@@ -504,6 +504,27 @@ fn mentions(text: &str, term: &str) -> bool {
     haystack.contains(&format!("{term}s")) || haystack.contains(&format!("{term}es"))
 }
 
+/// The subject+predicate word sequence of a claim: articles are dropped, and
+/// the first auxiliary/copula is removed (it is leading in a why-question and
+/// the matrix verb in a conclusion). The sequence is order-sensitive, so a
+/// reversed subject and predicate is a different claim.
+fn claim_words(text: &str) -> Vec<String> {
+    const AUX: [&str; 17] = [
+        "is", "are", "was", "were", "has", "have", "had", "does", "do", "did", "can",
+        "could", "will", "would", "should", "must", "may",
+    ];
+    let lower = normalized(strip_attribution(text));
+    let mut words: Vec<String> = lower
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '-')
+        .filter(|word| !word.is_empty() && !matches!(*word, "the" | "a" | "an"))
+        .map(str::to_string)
+        .collect();
+    if let Some(at) = words.iter().position(|word| AUX.contains(&word.as_str())) {
+        words.remove(at);
+    }
+    words
+}
+
 fn key_terms(text: &str) -> Vec<String> {
     const STOP: [&str; 24] = [
         "what", "which", "who", "whom", "whose", "why", "how", "does", "did", "do", "is",
@@ -766,16 +787,13 @@ impl DiscourseGraph {
     }
 
     fn explain(&self, rest: &str) -> Answer {
-        let terms = key_terms(rest);
-        // A shared word is not the claim. The argument's conclusion must name
-        // the same content terms as the question; a partial overlap is a
-        // different claim, so it falls through to the passages or a refusal.
+        let target = claim_words(rest);
+        // A shared word is not the claim. The conclusion's subject+predicate
+        // sequence must equal the question's; a reversed subject and
+        // predicate, or a different predicate, is a different claim.
         let argument = self.passages.iter().find(|passage| match &passage.relation {
             Relation::Argument { conclusion, .. } => {
-                let conclusion = key_terms(strip_attribution(conclusion));
-                !terms.is_empty()
-                    && terms.iter().all(|term| conclusion.contains(term))
-                    && conclusion.iter().all(|term| terms.contains(term))
+                !target.is_empty() && claim_words(conclusion) == target
             }
             _ => false,
         });
@@ -885,6 +903,74 @@ Which order is primary?
 ";
 
     #[test]
+    fn the_discourse_gold_answers_are_supported() {
+        // The gold set: one text, six questions, each a cited assembly or a
+        // named refusal. Every quote must be a substring of the source and
+        // every expected line must be cited.
+        let graph = read("book.md", TEXT);
+        let gold: [(&str, AnswerKind, &[&str], &[usize]); 6] = [
+            (
+                "What is the implicate order?",
+                AnswerKind::Definition,
+                &["unbroken wholeness"],
+                &[1],
+            ),
+            (
+                "How does the implicate order differ from the explicate order?",
+                AnswerKind::Comparison,
+                &["unbroken wholeness", "projection"],
+                &[1, 3],
+            ),
+            (
+                "Why is the quantum potential not a force?",
+                AnswerKind::Argument,
+                &["carries information rather than energy"],
+                &[4],
+            ),
+            (
+                "What example shows active information?",
+                AnswerKind::Example,
+                &["interference pattern"],
+                &[5],
+            ),
+            (
+                "What is the holomovement?",
+                AnswerKind::Refusal,
+                &["does not"],
+                &[],
+            ),
+            (
+                "What does the text say about the explicate order?",
+                AnswerKind::Passages,
+                &["unfolded order"],
+                &[2],
+            ),
+        ];
+        for (question, kind, phrases, lines) in gold {
+            let answer = graph.ask(question);
+            assert_eq!(answer.kind, kind, "{question}: {answer:?}");
+            for phrase in phrases {
+                assert!(
+                    answer.text.to_lowercase().contains(&phrase.to_lowercase()),
+                    "{question}: {answer:?}"
+                );
+            }
+            for line in lines {
+                assert!(
+                    answer.cites.iter().any(|cite| cite.line == *line),
+                    "{question}: expected line {line}: {answer:?}"
+                );
+            }
+            for quote in answer.text.split('"').skip(1).step_by(2) {
+                assert!(
+                    TEXT.to_lowercase().contains(&quote.to_lowercase()),
+                    "{question}: invented quote {quote:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_discourse_question_is_shaped() {
         assert!(super::is_shaped("What is the implicate order?"));
         assert!(super::is_shaped("How does X differ from Y?"));
@@ -953,6 +1039,16 @@ Which order is primary?
         assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
         assert!(answer.text.contains("a field"), "{answer:?}");
         assert!(!answer.text.contains("implicate"), "{answer:?}");
+    }
+
+    #[test]
+    fn a_why_question_does_not_match_a_reversed_subject_and_predicate() {
+        let text = "The quantum potential is a field.\nTherefore, the quantum potential is a force.\nThe force is the quantum potential.\nTherefore, the force is the quantum potential.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("Why is the quantum potential a force?");
+        assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
+        assert!(answer.text.contains("a field"), "{answer:?}");
+        assert!(!answer.text.contains("The force is the quantum potential"), "{answer:?}");
     }
 
     #[test]

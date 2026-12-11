@@ -47,7 +47,7 @@ arguments and contrasts** (a conclusion cue pairs with the previous sentence in
 the paragraph); `we call` naming; the minimality rule for a contrast (the
 shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
-resource report is the fallback). Twelve discourse tests; the demo is
+resource report is the fallback). Fourteen discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The syntactic subject/predicate why identity (the content-term
 identity is landed); the claim reader's definitional cues (apposition, the
@@ -98,14 +98,17 @@ artifact, never called sound.
 **Landed.** The reading render keeps paragraphs, headings, and antecedents
 (60.2% on the Undivided book, sound); the cited essence returns the source's
 own sentences; the discourse comparison assembles the text's contrast with a
-minimality rule; a why-question reconstructs an argument or refuses. The
+minimality rule; a why-question reconstructs an argument by the
+subject+predicate sequence and cites the premise and conclusion; the
+six-question gold set (definition, comparison, argument, example, refusal,
+retrieval; every quote a substring; expected cites) is 6/6. The
 measured demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md):
 a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
 passage (`:337`), and a refusal.
-**Next.** The gold set of supported subgraphs (definition + contrast + argument
-+ caveat) with exact cites; the syntactic subject/predicate why identity (the
-content-term identity is landed); the minimality rule.
+**Next.** The `Spec` key (the one complex) for the why identity; a book-scale
+gold set (definition + contrast + argument + caveat) with exact cites; the
+minimality rule.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -163,7 +166,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   dead items, suite green before/after.
 - **Repair:** glow `main.go:486` inert binding, red→green; whitepaper
   `--rebuild` 1 missing → 0.
-- **Summarize:** the discourse graph, **12** hermetic tests, 261 `rheo-read` lib
+- **Summarize:** the discourse graph, **14** hermetic tests, 263 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
