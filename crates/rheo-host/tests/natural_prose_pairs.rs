@@ -5,6 +5,10 @@
 //! paraphrase), or a genuinely different proposition? Nothing is wired: the
 //! labels measure what any future reader must beat.
 
+// A recorded lab experiment: the labelled test is the result, the helpers are
+// the trials that produced it. They are kept as the record, not called.
+#![allow(dead_code)]
+
 use rheo_host::docdrift::report;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -99,7 +103,6 @@ fn comparator_against_the_labels() {
     let wordnet = rheo_read::wordnet::WordNet::load(&dict).expect("wordnet");
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
-    let (mut mapped, mut mapped_equivalent) = (0usize, 0usize);
     for doc in drift.candidate_docs() {
         if index >= 30 {
             break;

@@ -355,8 +355,7 @@ fn a_paired_sentence_and_body_share_one_key() {
     for row in AST_ROWS {
         let prose = body_key(row.sentence);
         let code = rheo_rust::core_ast::body_from_ast(row.source, row.function)
-            .map(|body| (body.key(), body.operation()))
-            .map_err(|error| error);
+            .map(|body| (body.key(), body.operation()));
         match (&prose, &code) {
             (Ok((a, operation)), Ok((b, _))) if a == b => {
                 passed += 1;

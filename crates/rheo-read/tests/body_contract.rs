@@ -11,22 +11,7 @@
 //! Run with `RHEO_BODY_CONTRACT_DIR=<crate src> cargo test -p rheo-read --test
 //! body_contract -- --ignored --nocapture`.
 
-use std::path::{Path, PathBuf};
-
-fn resolve(cite: &str) -> Option<PathBuf> {
-    let cited = cite.rsplit_once(':')?.0;
-    let rest = cited.strip_prefix("registry/")?;
-    let (crate_name, rel) = rest.split_once('/')?;
-    let home = std::env::var("HOME").ok()?;
-    let base = std::path::Path::new(&home).join(".cargo/registry/src");
-    for entry in std::fs::read_dir(base).ok()? {
-        let candidate = entry.ok()?.path().join(crate_name).join(rel);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
+use std::path::Path;
 
 fn flip_comparison(condition: &str) -> Option<String> {
     for (from, to) in [

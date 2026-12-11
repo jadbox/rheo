@@ -1427,6 +1427,10 @@ fn mentions(text: &str, needle: &str) -> bool {
 
 /// Go: `var <name> = &cobra.Command{ Use: "...", Hidden: ... }`.
 pub fn go_commands(path: &str, source: &str) -> Vec<GoCommand> {
+    // The three patterns are fixed; compile them once, not per command block.
+    let use_re = regex::Regex::new(r#"Use:\s*"([^"]+)""#).ok();
+    let hidden_re = regex::Regex::new(r"Hidden:\s*true").ok();
+    let call_re = regex::Regex::new(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(").ok();
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(found) = source[from..].find("= &cobra.Command{") {
@@ -1444,20 +1448,18 @@ pub fn go_commands(path: &str, source: &str) -> Vec<GoCommand> {
             break;
         };
         let block = &source[open..=close];
-        let use_name = regex::Regex::new(r#"Use:\s*"([^"]+)""#)
-            .ok()
+        let use_name = use_re
+            .as_ref()
             .and_then(|re| re.captures(block))
             .map(|c| c[1].to_string())
             .unwrap_or_default();
         let hidden = block.contains("Hidden:                true")
             || block.contains("Hidden:  true")
             || block.contains("Hidden: true")
-            || regex::Regex::new(r"Hidden:\s*true")
-                .ok()
-                .is_some_and(|re| re.is_match(block));
+            || hidden_re.as_ref().is_some_and(|re| re.is_match(block));
         if let Some(var) = var {
             let mut effects = Vec::new();
-            if let Ok(call) = regex::Regex::new(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(") {
+            if let Some(call) = &call_re {
                 for captures in call.captures_iter(block) {
                     let name = captures[1].to_string();
                     if matches!(

@@ -3644,7 +3644,6 @@ pub fn removal_impact_indexed(
             detail: "descriptor comment states laws about this function".to_string(),
         });
     }
-    let definition = format!("fn {name}(");
     // The owning type of the definition: a call qualified by another type
     // (`Blade::basis_vector`) or a method on another receiver (`mv.set`) is a
     // different operation, not a caller of this one.
@@ -3884,7 +3883,6 @@ mod tests {
         assert!(calls.iter().all(|call| !call.detail.contains("b.scale()")));
     }
 
-    #[test]
     #[test]
     #[ignore = "corpus heal: set RHEO_HEAL_DIR"]
     fn the_repair_queue_over_a_tree() {

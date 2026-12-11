@@ -510,10 +510,6 @@ pub fn check_surface(dir: &Path, surface: &Path) -> Vec<SurfaceRow> {
     rows
 }
 
-fn scan(path: &Path, report: &mut ContractReport) {
-    scan_with_pack(path, report, None, None);
-}
-
 fn scan_with_pack(
     path: &Path,
     report: &mut ContractReport,

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
-    CoreIR, CoreNode, EGraph, FusionGuards, Guards, Spec, apply_lgg, body_from_spec, code_mask,
+    CoreIR, CoreNode, EGraph, Guards, Spec, apply_lgg, body_from_spec, code_mask,
     fusion_site, generalize_with, project_prose, site_term, skipped_dir,
 };
 

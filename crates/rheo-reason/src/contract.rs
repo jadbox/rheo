@@ -8095,9 +8095,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    #[test]
-    #[test]
     /// Dotted field bounds are identifiers, not sentence ends: the
     /// conjunction reader must not cut `self.start` at its dot, and a
     /// non-numeric bound still canonicalizes exactly.

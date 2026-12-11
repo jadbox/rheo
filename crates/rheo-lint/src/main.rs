@@ -1379,7 +1379,7 @@ fn cut_rust_dead(
         verdict.render()
     );
     match (&mod_file, mod_line.is_empty()) {
-        (Some(file), false) => receipt.push_str(&format!("mod: {mod_line}\n")),
+        (Some(_), false) => receipt.push_str(&format!("mod: {mod_line}\n")),
         _ => receipt.push_str("mod: none (an orphan; not compiled)\n"),
     }
     receipt.push_str("cut: 100.0% of the file\n");

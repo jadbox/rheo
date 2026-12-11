@@ -1,8 +1,6 @@
 //! P11.6 witness leg: a word that is a token of an admitted alias, but not a
 //! match on its own.
 
-use std::path::Path;
-
 #[test]
 fn an_alias_token_is_not_a_whole_name_match() {
     let dir = std::env::temp_dir().join(format!("rheo-alias-{}", std::process::id()));

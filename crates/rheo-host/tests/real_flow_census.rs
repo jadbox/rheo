@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn caller_guards(file: &Path, name: &str, callers: &[rheo_host::docdrift::ImpactCitation]) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(file) else {
+    let Ok(_text) = std::fs::read_to_string(file) else {
         return Vec::new();
     };
     let mut out = Vec::new();
