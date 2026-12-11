@@ -31,6 +31,9 @@ pub enum Relation {
         premise: String,
         conclusion: String,
         cue: String,
+        /// The premise's own line when it is a separate sentence; `None` when
+        /// the premise and conclusion share one sentence.
+        premise_cite: Option<Cite>,
     },
     Contrast {
         left: String,
@@ -288,6 +291,7 @@ fn relation_of(sentence: &str) -> Relation {
                 premise: premise.trim().trim_end_matches('.').to_string(),
                 conclusion: conclusion.trim().to_string(),
                 cue: cue.to_string(),
+                premise_cite: None,
             };
         }
     }
@@ -300,6 +304,7 @@ fn relation_of(sentence: &str) -> Relation {
                 premise: premise.trim().to_string(),
                 conclusion: conclusion.trim().trim_end_matches('.').to_string(),
                 cue: cue.to_string(),
+                premise_cite: None,
             };
         }
     }
@@ -404,6 +409,7 @@ pub fn read(label: &str, text: &str) -> DiscourseGraph {
                 .to_string(),
             conclusion,
             cue: cue.to_string(),
+            premise_cite: Some(passages[previous].cite.clone()),
         };
     }
     for index in 0..passages.len() {
@@ -761,33 +767,39 @@ impl DiscourseGraph {
 
     fn explain(&self, rest: &str) -> Answer {
         let terms = key_terms(rest);
-        let argument = self
-            .passages
-            .iter()
-            .filter_map(|passage| match &passage.relation {
-                Relation::Argument { premise, conclusion, cue } => {
-                    let conclusion_score = score(conclusion, &terms);
-                    // The conclusion, not the premise, must answer the
-                    // question; a shared premise word is not the claim.
-                    (conclusion_score > 0).then_some((
-                        conclusion_score * 2 + score(premise, &terms),
-                        passage,
-                        premise,
-                        conclusion,
-                        cue,
-                    ))
-                }
-                _ => None,
-            })
-            .max_by_key(|(score, ..)| *score);
-        if let Some((_, passage, premise, conclusion, cue)) = argument {
+        // A shared word is not the claim. The argument's conclusion must name
+        // the same content terms as the question; a partial overlap is a
+        // different claim, so it falls through to the passages or a refusal.
+        let argument = self.passages.iter().find(|passage| match &passage.relation {
+            Relation::Argument { conclusion, .. } => {
+                let conclusion = key_terms(strip_attribution(conclusion));
+                !terms.is_empty()
+                    && terms.iter().all(|term| conclusion.contains(term))
+                    && conclusion.iter().all(|term| terms.contains(term))
+            }
+            _ => false,
+        });
+        if let Some(passage) = argument
+            && let Relation::Argument {
+                premise,
+                conclusion,
+                cue,
+                premise_cite,
+            } = &passage.relation
+        {
+            let mut cites = vec![passage.cite.clone()];
+            if let Some(cite) = premise_cite
+                && cite != &passage.cite
+            {
+                cites.push(cite.clone());
+            }
             return Answer {
                 kind: AnswerKind::Argument,
                 text: format!(
-                    "The text argues that {} because {premise} (cue: \"{cue}\").",
+                    "The text argues that {} because \"{premise}\" (cue: \"{cue}\").",
                     strip_attribution(conclusion)
                 ),
-                cites: vec![passage.cite.clone()],
+                cites,
             };
         }
         let hits = passages_with(self, rest);
@@ -928,6 +940,27 @@ Which order is primary?
             answer.text.contains("universal in quantum fields"),
             "{answer:?}"
         );
+        assert_eq!(answer.cites.len(), 2, "{answer:?}");
+        assert_eq!(answer.cites[0].line, 2);
+        assert_eq!(answer.cites[1].line, 1);
+    }
+
+    #[test]
+    fn a_why_question_matches_the_conclusion_terms_not_a_shared_word() {
+        let text = "The quantum potential is a field.\nTherefore, the quantum potential is not a force.\nThe implicate order is general.\nTherefore, the implicate order is universal.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("Why is the quantum potential not a force?");
+        assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
+        assert!(answer.text.contains("a field"), "{answer:?}");
+        assert!(!answer.text.contains("implicate"), "{answer:?}");
+    }
+
+    #[test]
+    fn a_why_question_with_no_matching_conclusion_is_not_an_argument() {
+        let text = "The quantum potential is a field.\nTherefore, the quantum potential is local.\n";
+        let graph = read("book.md", text);
+        let answer = graph.ask("Why is the quantum potential not a force?");
+        assert_ne!(answer.kind, AnswerKind::Argument, "{answer:?}");
     }
 
     #[test]
