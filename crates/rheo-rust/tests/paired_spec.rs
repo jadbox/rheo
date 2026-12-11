@@ -69,6 +69,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "group_by_parity",
+        sentence: "`group_by_parity` groups each x in `xs` by `x % 2`.",
+        source: "pub fn group_by_parity(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> {\n    let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\n    for &x in xs {\n        groups.entry(x % 2).or_default().push(x);\n    }\n    groups\n}\n",
+        render: false,
+    },
+    Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",

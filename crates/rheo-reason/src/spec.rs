@@ -5696,6 +5696,7 @@ pub fn request_clause_declared(clause: &str) -> bool {
             "runs ",
             "evicts ",
             "reports ",
+            "groups ",
             "for each ",
             "when ",
             "does nothing",
@@ -8866,6 +8867,11 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             .map(|effect| format!("returns `{}`", effect.object))
             .unwrap_or_default();
         return Ok(format!("{binds}; {tail}."));
+    }
+    // A group-by is a partition; its sentence is the claim the clause
+    // grammar read, with the terminal period.
+    if spec.effects.iter().any(|effect| effect.kind == "group_by") {
+        return Ok(format!("{}.", spec.claim.trim_end_matches('.')));
     }
     let action = spec
         .effects

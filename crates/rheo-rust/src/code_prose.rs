@@ -540,6 +540,41 @@ fn argmin_body(name: &str, body: &str) -> Option<String> {
     None
 }
 
+/// The inverse of the Rust group-by writer: a map seeded empty, one
+/// `for &item in collection` loop that pushes the item into
+/// `entry(key).or_default()`, and the map as the tail.
+fn group_by_body(name: &str, body: &str) -> Option<String> {
+    let lines: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.len() != 5 {
+        return None;
+    }
+    let first = lines[0].strip_prefix("let mut ")?;
+    let (groups, rest) = first.split_once(':')?;
+    let groups = groups.trim();
+    if groups.is_empty() || !rest.trim().ends_with("= std::collections::BTreeMap::new();") {
+        return None;
+    }
+    let loop_line = lines[1].strip_prefix("for &")?;
+    let (item, rest) = loop_line.split_once(" in ")?;
+    let collection = rest.strip_suffix(" {")?.trim();
+    let entry = lines[2].strip_prefix(&format!("{groups}.entry("))?;
+    let (key, rest) = entry.split_once(").or_default().push(")?;
+    let pushed = rest.strip_suffix(");")?.trim();
+    if pushed != item.trim() || lines[3] != "}" || lines[4] != groups {
+        return None;
+    }
+    Some(format!(
+        "`{name}` groups each `{}` in `{}` by `{}`.",
+        item.trim(),
+        collection,
+        key.trim()
+    ))
+}
+
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     if let Some(sentence) = write_backwards_body(name, entered) {
         return Ok(sentence);
@@ -550,6 +585,9 @@ fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     // One body, one dedent: a clause span is carried relative to its block.
     let body = crate::reader_seq::dedented(entered);
     let body = body.as_str();
+    if let Some(sentence) = group_by_body(name, body) {
+        return Ok(sentence);
+    }
     // An empty body (comments are already stripped) is one clause: the
     // function does nothing.
     if body.trim().is_empty() {
@@ -4383,5 +4421,20 @@ mod tests {
         assert_eq!(arms.len(), 2, "{arms:?}");
         assert!(arms[0].contains("comma"));
         assert!(arms[1].contains("space"));
+    }
+}
+
+#[cfg(test)]
+mod group_by_tests {
+    use super::explain_function;
+
+    #[test]
+    fn a_group_by_loop_reads_its_buckets() {
+        let source = "pub fn group_by_parity(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> {\n    let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\n    for &x in xs {\n        groups.entry(x % 2).or_default().push(x);\n    }\n    groups\n}\n";
+        let sentence = explain_function(source).expect("read");
+        assert_eq!(
+            sentence,
+            "`group_by_parity` groups each x in `xs` by `x % 2`."
+        );
     }
 }

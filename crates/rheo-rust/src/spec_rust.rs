@@ -199,7 +199,33 @@ pub(crate) fn synth_rust_body(
     match body {
         Body::Leaf(leaf) => synth_rust_leaf(leaf, signature),
         Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
-        Body::GroupBy { .. } => Err("a group-by is not declared for Rust".to_string()),
+        Body::GroupBy {
+            collection,
+            item,
+            key,
+        } => {
+            let signature =
+                signature.ok_or("a group-by needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .ok_or("the signature has no function name")?
+                .to_string();
+            let body = format!(
+                "let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\nfor &{item} in {collection} {{\n    groups.entry({key}).or_default().push({item});\n}}\ngroups"
+            );
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: vec![collection.clone()],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::ArgMin {
             transform,
             key,
@@ -3234,6 +3260,13 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             expected: true,
         });
     }
+    // A group-by is one fold into buckets; the sentence path dispatches it to
+    // the same writer the `Body` path uses.
+    if let Ok(body) = rheo_reason::adapter::body_from_spec(spec)
+        && matches!(body, rheo_reason::adapter::Body::GroupBy { .. })
+    {
+        return synth_rust_body(&body, signature, "group_by");
+    }
     let action = spec
         .effects
         .iter()
@@ -3568,6 +3601,26 @@ pub fn derived_first_test(generated: &Generated) -> Option<String> {
     ))
 }
 
+/// A group-by's covering test: the `% 2` key derives even/odd buckets; any
+/// other key keeps the empty-map case. The map is the function's return.
+pub fn derived_group_by_test(generated: &Generated) -> Option<String> {
+    let body = generated.body.trim();
+    let key = body.split_once(".entry(")?.1.split_once(')')?.0.trim();
+    let name = &generated.name;
+    let mut tests = String::new();
+    if let Some((_, rhs)) = key.split_once(" % ")
+        && rhs.trim() == "2"
+    {
+        tests.push_str(&format!(
+            "        let groups = {name}(&[1, 2, 3, 4]);\n        assert_eq!(groups.get(&0).map(Vec::as_slice), Some(&[2, 4][..]));\n        assert_eq!(groups.get(&1).map(Vec::as_slice), Some(&[1, 3][..]));\n"
+        ));
+    }
+    tests.push_str(&format!("        assert!( {name}(&[]).is_empty() );\n"));
+    Some(format!(
+        "#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n\n    #[test]\n    fn {name}_cases() {{\n{tests}    }}\n}}\n"
+    ))
+}
+
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
@@ -3771,6 +3824,7 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     for test in [
         derived_quantifier_test(&generated),
         derived_first_test(&generated),
+        derived_group_by_test(&generated),
     ] {
         if let Some(test) = test {
             source.push_str(&test);
@@ -4231,5 +4285,24 @@ mod quantifier_test {
             "{test}"
         );
         assert!(test.contains("first_positive(&[0]), None"), "{test}");
+    }
+
+    #[test]
+    fn a_group_by_derives_its_test() {
+        let generated = Generated {
+            source: "pub fn group_by_parity(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>> {\n    let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\n    for &x in xs {\n        groups.entry(x % 2).or_default().push(x);\n    }\n    groups\n}\n"
+                .to_string(),
+            name: "group_by_parity".to_string(),
+            body: "let mut groups: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();\nfor &x in xs {\n    groups.entry(x % 2).or_default().push(x);\n}\ngroups".to_string(),
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        };
+        let test = derived_group_by_test(&generated).expect("test");
+        assert!(
+            test.contains("groups.get(&0).map(Vec::as_slice), Some(&[2, 4][..])"),
+            "{test}"
+        );
+        assert!(test.contains("group_by_parity(&[]).is_empty()"), "{test}");
     }
 }
