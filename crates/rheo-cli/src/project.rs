@@ -489,6 +489,19 @@ fn report_json(dir: &Path) -> Result<(), String> {
         "generate": generate,
         "refused": proposal.refused,
     });
+    let cuts = crate::proposal::cut_rows(&root, &facts);
+    json["cuts"] = serde_json::json!({
+        "rows": cuts.iter().map(|cut| serde_json::json!({
+            "removed": cut.removed,
+            "retained": cut.retained,
+            "oracle": cut.oracle,
+            "suite": cut.suite,
+            "removed_lines": cut.lines,
+            "removed_chars": cut.chars,
+        })).collect::<Vec<_>>(),
+        "removed_lines": cuts.iter().map(|cut| cut.lines).sum::<usize>(),
+        "removed_chars": cuts.iter().map(|cut| cut.chars).sum::<usize>(),
+    });
     let drift = rheo_host::docdrift::report(dir);
     let clarification_prompts = rheo_host::docdrift::clarification_prompts(&drift);
     let retained_answers = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
@@ -1294,6 +1307,31 @@ fn report(dir: &Path) -> Result<(), String> {
                 "  {} ret={} owner={}: {shown}{suffix}",
                 group.artifact, group.ret, group.owner
             );
+        }
+    }
+    // The cut ledger: one row per redundant duplicate body, naming the
+    // removed span, the retained span, the oracle requirement, the suite, and
+    // the measured reduction. A read-only ledger; the write still needs the
+    // covering test.
+    let cuts = crate::proposal::cut_rows(&root, &facts);
+    if cuts.is_empty() {
+        println!("cuts: none");
+    } else {
+        let lines: usize = cuts.iter().map(|cut| cut.lines).sum();
+        let chars: usize = cuts.iter().map(|cut| cut.chars).sum();
+        println!(
+            "cuts: {} row{}, {lines} lines / {chars} chars removable",
+            cuts.len(),
+            if cuts.len() == 1 { "" } else { "s" }
+        );
+        for cut in cuts.iter().take(20) {
+            println!(
+                "  remove {} ({} lines) · retain {} · oracle: {} · suite: {}",
+                cut.removed, cut.lines, cut.retained, cut.oracle, cut.suite
+            );
+        }
+        if cuts.len() > 20 {
+            println!("  (+{} more)", cuts.len() - 20);
         }
     }
     // The same built body on two or more different owners: the typed key

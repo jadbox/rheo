@@ -146,7 +146,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   cockpit `6 · 5 · 0 missing · 1 foreign · 0 hidden`; an etymology backend
   `91 routes · 3 coherent · 88 hidden · 1 mount · 0 missing`.
 - **Cut:** cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler
-  dead items, suite green before and after.
+  dead items, suite green before and after; `report` prints the cut ledger —
+  removed and retained `file:line` spans, the covering-test oracle, the suite,
+  and the lines/chars removed.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and

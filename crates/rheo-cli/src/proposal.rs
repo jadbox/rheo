@@ -195,6 +195,78 @@ enum DuplicateClass {
     Refused(&'static str),
 }
 
+/// One cut the report can propose: the removed body, the retained body, the
+/// oracle requirement, the suite, and the measured reduction. The row is a
+/// ledger entry, not an applied edit: the report writes nothing.
+#[derive(Clone, Debug)]
+pub(crate) struct CutRow {
+    /// `file:line `name`` of the body to remove.
+    pub removed: String,
+    /// `file:line `name`` of the body to keep.
+    pub retained: String,
+    /// The oracle that must name the retained side before a write.
+    pub oracle: String,
+    /// The suite that gates the cut.
+    pub suite: String,
+    /// The removed body's source lines and characters.
+    pub lines: usize,
+    pub chars: usize,
+}
+
+/// The duplicate cut rows over a root: one row per redundant body, retaining
+/// the first sorted member. A named refusal (constructors, trait scaffolding,
+/// private state, quotes) is not a row.
+pub(crate) fn cut_rows(root: &Path, facts: &[BodyFact]) -> Vec<CutRow> {
+    let mut rows = Vec::new();
+    for group in rheo_rust::census::duplicate_groups(facts) {
+        if !matches!(duplicate_class(&group, facts), DuplicateClass::Real) {
+            continue;
+        }
+        let retained = &group.members[0];
+        for member in &group.members[1..] {
+            let Some(fact) = find_fact(facts, member) else {
+                continue;
+            };
+            rows.push(CutRow {
+                removed: cited(root, member),
+                retained: cited(root, retained),
+                oracle: "a covering test names the retained owner".to_string(),
+                suite: format!("cargo test -p {}", group.artifact),
+                lines: fact.source_lines,
+                chars: fact.chars,
+            });
+        }
+    }
+    rows.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.removed.cmp(&b.removed)));
+    rows
+}
+
+/// `file:line `name`` for a census member (`file:name`). The line is the
+/// function slice's start; a member the source no longer holds cites the file
+/// and name without a fabricated line.
+fn cited(root: &Path, member: &str) -> String {
+    let (file, name) = member.rsplit_once(':').unwrap_or((member, ""));
+    let path = root.join(file);
+    let path = if path.is_file() {
+        path
+    } else {
+        PathBuf::from(file)
+    };
+    let display = path
+        .strip_prefix(root)
+        .map(|relative| relative.display().to_string())
+        .unwrap_or_else(|_| file.to_string());
+    let Ok(source) = std::fs::read_to_string(&path) else {
+        return format!("{display} `{name}`");
+    };
+    let Some(slice) = rheo_reason::adapter::function_slice(&source, name) else {
+        return format!("{display} `{name}`");
+    };
+    let offset = slice.as_ptr() as usize - source.as_ptr() as usize;
+    let line = source[..offset].matches('\n').count() + 1;
+    format!("{display}:{line} `{name}`")
+}
+
 fn duplicate_class(group: &DuplicateGroup, facts: &[BodyFact]) -> DuplicateClass {
     if group.ret == "Self" && !group.owner.is_empty() {
         return DuplicateClass::Refused("named constructors; the names carry intent");

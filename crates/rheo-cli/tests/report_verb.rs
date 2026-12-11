@@ -70,3 +70,59 @@ fn condense_a_directory_refuses_with_both_remedies() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn report_names_the_cut_ledger() {
+    let dir = scratch("cut-ledger");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn total_a(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\npub fn total_b(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n",
+    )
+    .expect("source");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("duplicates: 1 groups"), "{stdout}");
+    assert!(stdout.contains("cuts: 1 row"), "{stdout}");
+    assert!(stdout.contains("remove src/lib.rs:"), "{stdout}");
+    assert!(stdout.contains("retain src/lib.rs:"), "{stdout}");
+    assert!(stdout.contains("oracle:"), "{stdout}");
+    assert!(stdout.contains("suite:"), "{stdout}");
+    assert!(stdout.contains("total_b"), "{stdout}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", "--json", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let rows = value["cuts"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("cuts rows: {stdout}"));
+    assert_eq!(rows.len(), 1, "{stdout}");
+    let row = &rows[0];
+    assert!(
+        row["removed"].as_str().unwrap().contains("total_b"),
+        "{stdout}"
+    );
+    assert!(
+        row["retained"].as_str().unwrap().contains("total_a"),
+        "{stdout}"
+    );
+    assert_eq!(
+        row["oracle"], "a covering test names the retained owner",
+        "{stdout}"
+    );
+    assert!(
+        row["suite"].as_str().unwrap().contains("cargo test"),
+        "{stdout}"
+    );
+    assert!(row["removed_lines"].as_u64().unwrap() > 0, "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
