@@ -254,11 +254,11 @@ fn a_real_guard_body_and_a_state_claim_share_the_guard() {
     );
 }
 
-/// The known sequence difference: the same guard, two spellings. The prose
-/// contract is an `if_value`; the code is a guard then a return. The guard is
-/// the proven pair above; the sequence is a named gap, never a skip.
+/// The same guard, two spellings: the prose contract is an `if_value`, the
+/// code is a guard-return sequence. The key folds the guard-return to the
+/// value-return operation; the emitted body keeps the guard form.
 #[test]
-fn a_conditional_value_and_a_guard_return_are_a_named_sequence_gap() {
+fn a_conditional_value_and_a_guard_return_share_the_key_only() {
     let source = include_str!("../../rheo-library/src/ops.rs");
     let slice =
         rheo_reason::adapter::function_slice(source, "avgdl_drift").expect("the real function");
@@ -269,9 +269,25 @@ fn a_conditional_value_and_a_guard_return_are_a_named_sequence_gap() {
         "`avgdl_drift` returns `1.0` when `stored <= 0.0`; otherwise `(stored - candidate).abs() / stored.max(candidate).max(1.0)`",
     )
     .expect("the authored claim");
-    assert_ne!(prose.key(), code.key(), "the sequence gap is named");
-    assert!(prose.key().contains("if_value"), "{}", prose.key());
-    assert!(code.key().contains("retif"), "{}", code.key());
+    let prose_body = body_from_spec(&prose).expect("prose body");
+    let code_body = body_from_spec(&code).expect("code body");
+    assert_ne!(prose.key(), code.key(), "the sentence forms differ");
+    assert_eq!(
+        prose_body.key(),
+        code_body.key(),
+        "the guard-return is the value-return operation"
+    );
+    assert!(
+        matches!(
+            prose_body,
+            rheo_reason::synth_body::Body::ValueReturn { .. }
+        ),
+        "the prose body is a value return"
+    );
+    assert!(
+        matches!(code_body, rheo_reason::synth_body::Body::Sequence { .. }),
+        "the code body keeps the guard-return statements"
+    );
     // The gap is spelling, not value: the early-return chain and the
     // if/else value compute the same bits over a grid (rule 154).
     fn early(stored: f32, candidate: f32) -> f32 {

@@ -506,6 +506,47 @@ impl Body {
     }
 
     fn clear_spelling(&mut self) {
+        // A guard-return is the value-return operation in the key only: the
+        // emitted body keeps the source's `if C { return V; } T` form. A
+        // sequence with any other statement is not this value.
+        if let Body::Sequence {
+            stmts, tail: None, ..
+        } = self
+            && stmts.len() == 2
+            && let (
+                crate::block::Stmt::ReturnIf { cond, value, .. },
+                crate::block::Stmt::Return {
+                    value: otherwise, ..
+                },
+            ) = (&stmts[0], &stmts[1])
+            && !cond.trim().is_empty()
+            && !value.trim().is_empty()
+            && !otherwise.trim().is_empty()
+        {
+            *self = Body::ValueReturn {
+                arms: vec![(cond.clone(), value.clone())],
+                default: otherwise.clone(),
+            };
+            return;
+        }
+        // The same operation with the tail as the else: `if C { return V; } T`.
+        if let Body::Sequence {
+            stmts,
+            tail: Some(tail),
+            ..
+        } = self
+            && stmts.len() == 1
+            && let crate::block::Stmt::ReturnIf { cond, value, .. } = &stmts[0]
+            && !cond.trim().is_empty()
+            && !value.trim().is_empty()
+            && !tail.trim().is_empty()
+        {
+            *self = Body::ValueReturn {
+                arms: vec![(cond.clone(), value.clone())],
+                default: tail.clone(),
+            };
+            return;
+        }
         match self {
             Body::Reduce { transform, .. } => transform.clear_spelling(),
             Body::ArgMin { transform, key, .. } => {

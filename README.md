@@ -122,8 +122,9 @@ and `Span` carry the claim, its effects, and its source. `Spec::key()` is the
 ordered effects without the span; the claim sentence is provenance. A real
 production map+reduce (`attestation_rows`) and an authored claim share one key
 and one `Body` key; a real guard (`avgdl_drift`) and a state claim share the
-guard, while a conditional value and a guard-return are a named spelling gap
-(value-identical on a 20-case grid);
+guard; a conditional value and a guard-return are one `Body` operation (the key
+folds the guard-return, the emitted body keeps its form; a 20-case differential
+is the value witness);
 the lint's prose route spec and its SQL body share `sum|tiles|page_id|w`. A composed route spec (`kind: composed`, a count+sum
 operation list) synthesizes one SQL statement and one witness from the same
 spec. The census fact is one type for every adapter.

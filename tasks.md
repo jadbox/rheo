@@ -243,13 +243,13 @@ span does not change the key. Tests:
 **Real guard pair [x].** The real `rheo-library/src/ops.rs:avgdl_drift`
 (`if stored <= 0.0 { return 1.0; } ...`) and a state claim
 (`returns 1.0 when stored <= 0.0`) canonicalize to the same guard. The full
-sequence is a **named spelling gap**: the prose conditional is an `if_value`;
-the code is `retif` + `return`; a 20-case value grid proves the same bits, and
-the form is not merged. Tests:
+and the code `retif` + `return` are one **Body operation**: `Body::key` folds a
+first `ReturnIf` plus its tail to `ValueReturn` (key-only; the emitted body
+keeps the guard form, like the integer-literal key law). The **Spec** sentences
+keep their own forms; a 20-case differential is the value witness. Tests:
 `a_real_guard_body_and_a_state_claim_share_the_guard`,
-`a_conditional_value_and_a_guard_return_are_a_named_sequence_gap`; paired spec
-**6** tests. The next law is the sequence identity of a conditional value and a
-guard-return, or a named refusal.
+`a_conditional_value_and_a_guard_return_share_the_key_only`; paired spec **6**
+tests.
 **Next.** The general `Spec` pairing beyond the mapped-sum form.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
@@ -373,7 +373,9 @@ body/spec key; a refusal where the spec is outside the fragment.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **6** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
   266 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
-  `rheo-code` 72;
+  `rheo-code` 72. The round-trip sentence-loss ratchet is **29** (baseline 25
+  plus the named `codegen_text`, `conclusion_cue`, `contrast_cue`,
+  `reader_envelope_view`; `wrong = 0`).
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,
   `tmpagent/six-step-red`: a Rust lib + README; observe/report, verify/check +

@@ -496,11 +496,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         .into_iter()
         // A test helper is not a production body (the census rule): the
         // workspace round trip measures shipped bodies, never `tests/`.
-        .filter(|file| {
-            !file
-                .components()
-                .any(|part| part.as_os_str() == "tests")
-        })
+        .filter(|file| !file.components().any(|part| part.as_os_str() == "tests"))
         .filter(|file| {
             only.as_ref()
                 .is_none_or(|needle| file.to_string_lossy().contains(needle))
@@ -1021,9 +1017,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // The UTF-8 else-offset fix leaves the count at 25 (verified before and
     // after), and each is a sentence-form difference, not a lost clause
     // (wrong = 0). A fix lowers the number; a further new body is named here.
+    // Baseline 29 (2026-12-11): four bodies landed after the baseline-25
+    // measurement: `codegen_text`, `conclusion_cue`, `contrast_cue`,
+    // `reader_envelope_view`. Each re-explains to a different sentence form,
+    // not a lost clause (`wrong = 0`); the count is 29. A fix lowers the
+    // number; a further new body is named here, never silent.
     assert!(
-        lossy <= 25,
-        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 25)"
+        lossy <= 29,
+        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 29)"
     );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",

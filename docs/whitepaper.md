@@ -1761,8 +1761,10 @@ differing claim remains a named semantic gap.
 The glue procedure is the code projection of the prose state claim: the body's
 guard is the pre-condition, the body's binds and returns are the post-state. A
 real guard body (`avgdl_drift`) and a state claim share the guard; a conditional
-value (`if_value`) and a guard-return (`retif` + `return`) are a named spelling
-gap, value-identical on a 20-case grid and never a merged identity. A
+value (`if_value`) and a guard-return (`retif` + `return`) are one operation in
+the `Body` key (the guard-return folds to the value return in the key only; the
+emitted body keeps its guard form; the `Spec` sentences keep their own forms),
+and a 20-case differential is the value witness. A
 claim law needs both sides to state the same guard; a body law needs only the
 body, because the guide's silence is not a contradiction.
 
