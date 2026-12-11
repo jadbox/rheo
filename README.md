@@ -114,8 +114,11 @@ the suite.
 Prose and code share one contract IR. `CoreIR` lowers every body to eight
 primitives — `Atom`, `App`, `Let`, `Branch`, `Fold`, `Loop`, `Seq`, `Law` — so
 a prose mechanism and a code body can be the same operation. `Spec`, `Effect`,
-and `Span` carry the claim, its effects, and its source. The census fact is one
-type for every adapter.
+and `Span` carry the claim, its effects, and its source. `Spec::key()` is the
+ordered effects without the span; the claim sentence is provenance. A real
+production map+reduce (`attestation_rows`) and an authored claim share one key
+and one `Body` key; the lint's prose route spec and its SQL body share
+`sum|tiles|page_id|w`. The census fact is one type for every adapter.
 
 The guarantees:
 

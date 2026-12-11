@@ -182,6 +182,46 @@ fn a_paired_sentence_and_body_share_one_key() {
     eprintln!("paired spec: {passed} equal, 0 named gaps");
 }
 
+/// The general one-complex pair on a real production function: the adapter's
+/// rendered sentence for `attestation_rows` and an authored prose claim state
+/// the same map+reduce, so their span-free `Spec` keys are equal. The body key
+/// is equal too: both sides lower to the same operation.
+#[test]
+fn a_real_function_and_an_authored_claim_share_the_spec_key() {
+    let source = include_str!("../../rheo-host/src/docdrift.rs");
+    let slice = rheo_reason::adapter::function_slice(source, "attestation_rows")
+        .expect("the real function");
+    let sentence = rheo_rust::code_prose::explain_function_with_render(slice)
+        .expect("the adapter's own sentence");
+    let code = project_prose("code", &sentence).expect("the code's spec");
+    let prose = project_prose(
+        "prose",
+        "maps each `op` in `self.operations` to `op.attestations` and returns the sum of them",
+    )
+    .expect("the authored claim");
+    assert_eq!(prose.key(), code.key(), "one operation, two Spec keys");
+    assert!(
+        prose.key().contains("map|self.operations|op|op.attestations"),
+        "{}",
+        prose.key()
+    );
+    assert!(
+        prose.key().contains("reduce|self.operations|sum|value"),
+        "{}",
+        prose.key()
+    );
+    let prose_body = rheo_reason::synth_body::body_from_spec(&prose).expect("prose body");
+    let code_body = rheo_reason::synth_body::body_from_spec(&code).expect("code body");
+    assert_eq!(prose_body.key(), code_body.key(), "one operation, two Body keys");
+    // The span is provenance: moving it cannot change the identity.
+    let mut moved = code.clone();
+    for effect in &mut moved.effects {
+        effect.span.source = "elsewhere.rs".to_string();
+        effect.span.line = 999;
+    }
+    assert_eq!(moved.key(), code.key(), "the key is span-free");
+}
+
 /// The body-state law is a prose/code pair: the prose `returns V when C` and
 /// the code `if C { return V; }` share the guard after the body `retif` is
 /// canonicalized to `guard`.

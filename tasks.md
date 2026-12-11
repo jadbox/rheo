@@ -148,8 +148,15 @@ candidate declaratives to the engine's `Spec` and cites the argument's
 sentence. Test:
 `an_attached_text_answers_a_why_question_by_the_spec_identity`. The engine's
 paired table is **20 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
-**Next.** The general `Spec` key pairing beyond the why/codegen fragments; the
-route `Spec` pairing.
+**General Spec key [x].** `Spec::key()` is the ordered effects, every
+source-shape field, no span; the claim sentence is provenance. The real
+production `rheo-host/src/docdrift.rs::attestation_rows` (a map+reduce) and the
+authored mapped-sum claim share one `Spec` key and one `Body` key; moving the
+span does not change the key. Tests:
+`a_real_function_and_an_authored_claim_share_the_spec_key`,
+`a_spec_key_is_the_effects_without_the_span`.
+**Next.** The general `Spec` pairing beyond the mapped-sum form; the LSP
+oracle; the single-project six-step.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
@@ -173,7 +180,7 @@ red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a
 per-ecosystem receipt called the claim.
 
-### G1 Generate — [ ]
+### G1 Generate — [~]
 **Goal.** The inverse: a claim lowers to the same `Spec` a body projects to;
 the writer reads the `Spec`, not a cue table.
 **Landed.** The `sum of <field>` route (SQL `SUM(w) AS total`) and its seeded
@@ -182,8 +189,12 @@ witness; the composed spec synthesis (Rust); the snake/wc builders.
 test; `and overwrite` applies it, the crate suite is the behavior oracle, and
 `check` on the generated body is exact. Test:
 `a_codegen_request_previews_and_applies_with_the_service_root`.
-**Next.** The route `Spec` pairing (the sentence and the synthesized route share
-one key); the refusal for a spec outside the fragment.
+**Route Spec key [x].** `rheo-lint --ts-prose-spec` prints the compiled route
+spec; the prose clause and the synthesized SQL body share the key
+`sum|tiles|page_id|w`. Test:
+`a_prose_sum_clause_and_its_route_share_the_spec_key`.
+**Next.** The composed spec/route beyond the sum clause; the refusal for a spec
+outside the fragment.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -219,9 +230,9 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 49 lib + 55
-  integration; `rheo-lint` green.
+- **Tests:** `rheo-reason` lib 752; `rheo-rust` 60 suites (paired spec **20 + 1
+  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green; `rheo-read`
+  265 lib; `rheo-serve` 49 lib + 55 integration; `rheo-lint` 33.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is
   **prose + Rust**: cockpit (surface + 100% cut + ledger) + the Undivided

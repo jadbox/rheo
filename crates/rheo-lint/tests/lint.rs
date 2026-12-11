@@ -588,6 +588,58 @@ fn a_prose_sum_clause_synthesizes_an_aggregate_route() {
 }
 
 #[test]
+fn a_prose_sum_clause_and_its_route_share_the_spec_key() {
+    let dir = std::env::temp_dir().join(format!("rheo-lint-ts-route-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for name in [
+        "server.js",
+        "src/routes/tiles.js",
+        "test/helpers/server.mjs",
+    ] {
+        let target = dir.join(name);
+        std::fs::create_dir_all(target.parent().unwrap()).expect("parent");
+        std::fs::copy(format!("tests/fixtures/ts-witness/{name}"), &target).expect("fixture");
+    }
+    let clause =
+        "GET /api/pages/:pageId/tile-width-sum returns the sum of w for the tiles on the page";
+    let root = dir.display().to_string();
+    let (code, spec, err) = run(&[&format!("--ts-prose-spec={clause}"), &root]);
+    assert_eq!(code, 0, "{spec}\n{err}");
+    let value: serde_json::Value = serde_json::from_str(spec.trim()).expect("route spec json");
+    let route = &value["route"];
+    let key = format!(
+        "{}|{}|{}|{}",
+        route["kind"].as_str().expect("kind"),
+        route["table"].as_str().expect("table"),
+        route["where"].as_str().expect("where"),
+        route["field"].as_str().expect("field")
+    );
+    assert_eq!(key, "sum|tiles|page_id|w", "{spec}");
+    let (code, out, err) = run(&[&format!("--ts-prose={clause}"), &root]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let route = std::fs::read_to_string(dir.join("src/routes/tileWidthSum.js")).expect("route");
+    let field = route
+        .split("SELECT SUM(")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("sum field");
+    let table = route
+        .split(" FROM ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("table");
+    let where_col = route
+        .split(" WHERE ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("where");
+    let sql_key = format!("sum|{table}|{where_col}|{field}");
+    assert_eq!(key, sql_key, "the prose spec and the route body differ");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_prose_clause_synthesizes_a_latest_route_and_witness() {
     let dir = std::env::temp_dir().join(format!("rheo-lint-ts-prose-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -1483,6 +1483,7 @@ fn main() -> ExitCode {
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
+             --ts-prose-spec=<clause> <dir>: print the compiled route spec without writing.\n\
              --ts-cut-duplicate=NAME [--write --suite=CMD] <dir>: cut a quoted duplicate; a write needs a behavior oracle.\n\
              --ts-cut-dead=PATH [--write --suite=CMD] <dir>: cut an unimported file; a write needs a behavior oracle.\n\
              --rust-cut-dead=FILE [--write --suite=CMD] [--cargo-args=ARGS] <crate>: cut a compiler-dead module; a write needs a behavior oracle.\n\
@@ -1516,6 +1517,9 @@ fn main() -> ExitCode {
     let ts_prose = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--ts-prose=").map(str::to_string));
+    let ts_prose_spec = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ts-prose-spec=").map(str::to_string));
     let cut_duplicate = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--ts-cut-duplicate=").map(str::to_string));
@@ -1562,6 +1566,7 @@ fn main() -> ExitCode {
             && !arg.starts_with("--shape=")
             && !arg.starts_with("--ts-witness=")
             && !arg.starts_with("--ts-prose=")
+            && !arg.starts_with("--ts-prose-spec=")
             && !arg.starts_with("--ts-cut-duplicate=")
             && !arg.starts_with("--suite=")
             && !arg.starts_with("--ts-cut-dead=")
@@ -1575,6 +1580,18 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     };
+    if let Some(clause) = &ts_prose_spec {
+        return match prose_spec(&root, clause) {
+            Ok(spec) => {
+                println!("{spec}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("refused: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if rust_contracts {
         if repair {
             let mut repaired = 0usize;

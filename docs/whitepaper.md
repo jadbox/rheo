@@ -137,6 +137,16 @@ emission; a generated body without a covering test is a proposal; the composed
 spec and the route are seeds. A generator that invents a body the spec does not
 state refuses.
 
+**The `Spec` key.** A `Spec`'s identity is its ordered effects, with every
+source-shape field and no span; the claim sentence is provenance, not identity.
+A prose claim and a code body's own rendered sentence are the same operation
+when their effect keys are equal, and the `Body` key is the lowered
+realization. A real production map+reduce
+(`rheo-host/src/docdrift.rs::attestation_rows`) and an authored mapped-sum
+claim share one `Spec` key and one `Body` key. The route compiler's prose
+clause and the synthesized SQL body share a route key
+(`sum|tiles|page_id|w`). The fixtures and the measured gate are in `tasks.md`.
+
 The acts share one complex and one ledger; a change to one law lands in this
 whitepaper and its measured receipt in `tasks.md`.
 

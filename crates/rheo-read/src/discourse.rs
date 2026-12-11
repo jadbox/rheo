@@ -554,21 +554,6 @@ fn why_targets(rest: &str) -> Vec<String> {
     out
 }
 
-/// The span-free `Spec` key: the claim and its effects, without the citation.
-fn spec_key(spec: &rheo_reason::spec::Spec) -> String {
-    let effects: Vec<String> = spec
-        .effects
-        .iter()
-        .map(|effect| {
-            format!(
-                "{}|{}|{}|{}|{}",
-                effect.kind, effect.subject, effect.relation, effect.object, effect.binders
-            )
-        })
-        .collect();
-    format!("{}::{}", spec.claim, effects.join(";"))
-}
-
 fn key_terms(text: &str) -> Vec<String> {
     const STOP: [&str; 24] = [
         "what", "which", "who", "whom", "whose", "why", "how", "does", "did", "do", "is",
@@ -867,14 +852,14 @@ impl DiscourseGraph {
         let target_specs: BTreeSet<String> = why_targets(rest)
             .into_iter()
             .filter_map(|candidate| rheo_reason::spec::project_prose("why", &candidate).ok())
-            .map(|spec| spec_key(&spec))
+            .map(|spec| spec.key())
             .collect();
         let argument = self.passages.iter().find(|passage| match &passage.relation {
             Relation::Argument { conclusion, .. } => {
                 let conclusion = strip_attribution(conclusion);
                 let spec_match = rheo_reason::spec::project_prose("why", conclusion)
                     .ok()
-                    .is_some_and(|spec| target_specs.contains(&spec_key(&spec)));
+                    .is_some_and(|spec| target_specs.contains(&spec.key()));
                 spec_match
                     || (!target_words.is_empty() && claim_words(conclusion) == target_words)
             }

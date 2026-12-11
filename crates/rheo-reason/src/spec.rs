@@ -47,6 +47,35 @@ pub struct Spec {
     pub effects: Vec<Effect>,
 }
 
+impl Spec {
+    /// The claim's identity without a citation: the ordered effects, with
+    /// every source-shape field and no span. The claim sentence is provenance,
+    /// not identity; a prose claim and a code body's own sentence are the same
+    /// operation when their effect sequences are. A spec with no effects is
+    /// identified by its claim, so two bare claims cannot collide.
+    pub fn key(&self) -> String {
+        if self.effects.is_empty() {
+            return format!("claim:{}", self.claim);
+        }
+        self.effects
+            .iter()
+            .map(|effect| {
+                format!(
+                    "{}|{}|{}|{}|{}|{}|{}",
+                    effect.kind,
+                    effect.subject,
+                    effect.relation,
+                    effect.object,
+                    effect.declaration,
+                    effect.form,
+                    effect.binders
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
     Satisfies,
@@ -11359,5 +11388,63 @@ mod finite_clause_quad_tests {
         .expect("negated membership decomposes");
         assert!(neg.negated);
         assert_ne!(neg, membership);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::{Effect, Spec, Span};
+
+    fn effect() -> Effect {
+        Effect {
+            kind: "reduce",
+            subject: "values".to_string(),
+            relation: "sum".to_string(),
+            object: "value".to_string(),
+            declaration: String::new(),
+            form: String::new(),
+            binders: String::new(),
+            span: Span {
+                source: "a.rs".to_string(),
+                line: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn a_spec_key_is_the_effects_without_the_span() {
+        let spec = Spec {
+            claim: "returns the sum of `values`".to_string(),
+            effects: vec![effect()],
+        };
+        let mut moved = spec.clone();
+        moved.effects[0].span = Span {
+            source: "b.rs".to_string(),
+            line: 9,
+        };
+        assert_eq!(spec.key(), moved.key(), "the key is span-free");
+        assert!(
+            spec.key().contains("reduce|values|sum|value"),
+            "{}",
+            spec.key()
+        );
+        // The claim sentence is provenance, not identity.
+        let mut renamed = spec.clone();
+        renamed.claim = "a different sentence".to_string();
+        assert_eq!(spec.key(), renamed.key());
+        // A different effect is a different key.
+        let mut other = effect();
+        other.subject = "items".to_string();
+        let other = Spec {
+            claim: spec.claim.clone(),
+            effects: vec![other],
+        };
+        assert_ne!(spec.key(), other.key());
+        // A spec with no effects cannot collide with another bare claim.
+        let bare = Spec {
+            claim: "bare".to_string(),
+            effects: Vec::new(),
+        };
+        assert_eq!(bare.key(), "claim:bare");
     }
 }
