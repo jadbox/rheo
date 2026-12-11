@@ -4168,7 +4168,8 @@ spec-to-body pair has both halves of the certificate. An applied body that
 disagrees with its covering test is
 refused and the source is restored; the suite is the oracle, not a suggestion.
 A chat `update function ...` is the read-only proposal (the derived body and
-its test); the client applies the splice.
+its test); `update function ... and overwrite` applies it through the CLI and
+runs the crate suite, and a failing suite restores the source.
 
 **The boundary.** The graph is an **explicate** index of the text, not the
 implicate order: it keeps separate sentences and relations, while the text's

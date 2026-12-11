@@ -153,8 +153,9 @@ test is refused; a red suite restores the source.
 `binding_test.go`; the whitepaper `--rebuild` drift (1 missing → 0); the UTF-8
 reader panic (red before, report completes after); the `rheo-lint --fix` gate;
 the service codegen apply runs the crate suite, refuses a failing covering
-test, and restores the source; the chat update is the read-only proposal (the
-derived body and test).
+test, and restores the source; a chat `update function ...` is the read-only
+proposal, and `... and overwrite` applies it with the suite. Test:
+`an_update_with_overwrite_runs_the_suite_and_restores_a_red_one`.
 **Next.** A single held-out project with all six steps; the repair ledger (the
 frozen paths, the digests, the covering test); the platform-specific dead body
 decision.
@@ -209,7 +210,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 48 lib + 54
+  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 49 lib + 54
   integration; `rheo-lint` green.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is

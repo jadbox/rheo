@@ -106,7 +106,8 @@ request (`add a function named total that returns the sum of xs to src/lib.rs`)
 previews the generated body and its test; `and overwrite` applies it, runs the
 crate suite, and the generated body re-reads exactly (`check`). An applied body that fails its covering test is refused and
 the source is restored; an `update function ...` chat turn is the read-only
-proposal (the derived body and test), not a write.
+proposal (the derived body and test), and `... and overwrite` applies it through
+the suite.
 
 ## The one complex
 

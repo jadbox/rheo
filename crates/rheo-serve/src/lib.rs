@@ -1768,7 +1768,22 @@ impl Server {
         // An update request is a proposal: read the named file under the root,
         // synthesize the replacement, and return the function with its derived
         // test. The service does not write; the client applies the splice.
+        // An explicit `overwrite`/`--yes` is the write: the CLI applies it and
+        // the crate suite is the oracle (a failing suite restores the source).
         if let Some(rest) = user.trim_start().strip_prefix("update function ") {
+            if wants_write(&user) {
+                let prompt = strip_write_suffix(&user);
+                return Ok(match self.run_cli_ask(&prompt, true) {
+                    Ok(value) => Intent::Observed(
+                        value
+                            .get("output")
+                            .and_then(Value::as_str)
+                            .unwrap_or("applied")
+                            .to_string(),
+                    ),
+                    Err((_, reason)) => Intent::Refuse(reason),
+                });
+            }
             let (name, rest) = rest
                 .split_once(" in ")
                 .ok_or("update: an update needs `in <file>`")?;
@@ -5324,6 +5339,25 @@ fn split_help(text: &str) -> (String, String) {
 /// A revision verb opens an imperative on the previous artifact. A prose
 /// question in the same session is not a revision and still reaches the
 /// reader.
+/// A prompt that explicitly asks for a write (`overwrite`, `--yes`, `save`).
+fn wants_write(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["and overwrite", " overwrite", "and save", "--yes"]
+        .iter()
+        .any(|suffix| lower.contains(suffix))
+}
+
+/// Remove the write suffix so the mechanism parser sees only the mechanism.
+fn strip_write_suffix(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    for suffix in [" and overwrite", " and save", " overwrite", " --yes"] {
+        if lower.ends_with(suffix) {
+            return text[..text.len() - suffix.len()].trim_end().to_string();
+        }
+    }
+    text.trim().to_string()
+}
+
 fn revise_verb(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
     [
@@ -6993,6 +7027,65 @@ mod tests {
         assert!(text.contains("unchanged"), "{text}");
         let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
         assert_eq!(after, original, "the service must not write");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_update_with_overwrite_runs_the_suite_and_restores_a_red_one() {
+        let original = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod total_tests {\n    use super::*;\n    #[test]\n    fn derived() {\n        assert_eq!(total(&[1, 2, 3]), 6);\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n";
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-heal",
+            &[
+                ("Cargo.toml", &rheo_host::test_support::cargo_toml("serve-heal")),
+                ("src/lib.rs", original),
+            ],
+        );
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let chat = |prompt: &str| -> String {
+            let body = json!({
+                "model": "rheo",
+                "messages": [{"role": "user", "content": prompt}]
+            });
+            let req = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            let Reply::Json(200, reply) = service.chat(&req) else {
+                panic!("expected 200 json");
+            };
+            reply["choices"][0]["message"]["content"]
+                .as_str()
+                .expect("content")
+                .to_string()
+        };
+        let applied = chat(
+            "update function total in src/lib.rs to return the sum of xs and overwrite",
+        );
+        assert!(applied.contains("updated `total`"), "{applied}");
+        let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(after.contains("values.iter().copied().sum()"), "{after}");
+        let refused = chat(
+            "update function total in src/lib.rs to return the product of xs and overwrite",
+        );
+        assert!(refused.contains("cargo test failed"), "{refused}");
+        let restored = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(restored.contains(".sum()"), "{restored}");
+        assert!(!restored.contains(".product()"), "{restored}");
         let _ = fs::remove_dir_all(dir);
     }
 
