@@ -249,9 +249,7 @@ green.
    `folds ... from ... with ... giving ...`, and the authored sentence shares
    one `Body` key. The Rust writer still refuses `FoldBy`
    (`synth_rust_body`); that is a separate round-trip refusal, not a paired
-   gap. The paired table is **35 equal, 0 mismatches; 20 operations covered,
-   4 open gaps, 1 tested refusal**. The open gaps are `scan`, `path_tail`,
-   `guarded_join`, `json_pairs`.
+   gap.
    **Third gap tested.** `recover` is a tested named refusal: the prose
    sentence projects to `Body::Recover`, the Rust writer refuses it by name,
    and `REFUSALS` carries the reason plus a falsifier (a Rust reader/writer for
@@ -271,15 +269,19 @@ green.
    by name, and `REFUSALS` carries the reason plus a falsifier (a Rust
    reader/writer for a guarded list join would close the pin). Test:
    `a_guarded_join_is_a_tested_refusal`.
-   The paired table is **36 equal, 0 mismatches; 21 operations covered, 1 open
-   gap, 3 tested refusals**. The open gap is `json_pairs`. `paired_spec` 10,
-   `round_trip` 2.
+   **Seventh gap tested.** `json_pairs` is a tested named refusal: the prose
+   sentence projects to `Body::Leaf(JsonPairs)`, the Rust writer refuses it by
+   name, and `REFUSALS` carries the reason plus a falsifier (a Rust
+   reader/writer for JSON key-value pairs would close the pin). Test:
+   `a_json_pairs_is_a_tested_refusal`.
+   **Complete.** The paired table is **36 equal, 0 mismatches; 21 operations
+   covered, 0 open gaps, 4 tested refusals**. The refusals are `recover`,
+   `path_tail`, `guarded_join`, `json_pairs`; every accepted operation is
+   either paired or a tested refusal. `paired_spec` 11, `round_trip` 2.
    **Boundary:** the `fold_by` row uses `item`; a one-letter binder (`x`) is
    unfenced by `harmonize`, so `fold_clause` refuses that spelling. The pair is
    real; the one-letter spelling is a named parser boundary.
-   **Next.** The remaining four open gaps, one at a time; `recover` stays the
-   tested refusal until a Rust reader/writer closes it. Each gap closes only
-   when its pair is real, not when the pin is removed.
+   **Next.** The composite G1 and the toy projects (P1.8–9); P2.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
 8. **A composite G1 request.**

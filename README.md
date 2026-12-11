@@ -175,9 +175,9 @@ folds the guard-return, the emitted body keeps its form; a 20-case differential
 is the value witness);
 the lint's prose route spec and its SQL body share `sum|tiles|page_id|w`. A composed route spec (`kind: composed`, a count+sum
 operation list) synthesizes one SQL statement and one witness from the same
-spec. The paired table covers **21 accepted operations**, names **1 open
-gap**, and pins **3 tested refusals** (`recover`, `path_tail`,
-`guarded_join`) with falsifiers; `filter_map` is paired by the AST lens,
+spec. The paired table covers **21 accepted operations**, names **0 open
+gaps**, and pins **4 tested refusals** (`recover`, `path_tail`, `guarded_join`,
+`json_pairs`) with falsifiers; `filter_map` is paired by the AST lens,
 `fold_by` by the Rust fold reader, and `scan` by the Rust scan reader. A new
 unpaired operation fails the gate, and a named gap that closes fails until its
 pin is removed. The census fact is one type for every adapter.

@@ -289,10 +289,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// skipped: a new unpaired operation fails the test, and a closed gap fails
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
-    (
-        "json_pairs",
-        "a JSON key-value recovery is not declared for Rust",
-    ),
 ];
 
 /// Accepted operations whose Rust projection is a tested named refusal: the
@@ -313,6 +309,11 @@ const REFUSALS: &[(&str, &str, &str)] = &[
         "guarded_join",
         "a guarded list join is not declared for Rust (`synth_rust_body` refuses)",
         "a Rust reader/writer for a guarded list join; the prose sentence already projects",
+    ),
+    (
+        "json_pairs",
+        "a JSON key-value recovery is not declared for Rust (`synth_rust_body` refuses)",
+        "a Rust reader/writer for JSON key-value pairs; the prose sentence already projects",
     ),
 ];
 
@@ -483,6 +484,34 @@ fn a_guarded_join_is_a_tested_refusal() {
     assert!(
         error.contains("guarded") || error.contains("join"),
         "the refusal does not name the guarded join: {error}"
+    );
+}
+
+#[test]
+fn a_json_pairs_is_a_tested_refusal() {
+    let spec = project_prose(
+        "body",
+        "`parseHeadersToArray` returns the key-value pairs of the parsed `headersJson`, or an empty array when the JSON is invalid",
+    )
+    .expect("json pairs prose");
+    let body = body_from_spec(&spec).expect("json pairs body");
+    assert_eq!(body.operation(), Ok("json_pairs"));
+    assert!(
+        REFUSALS
+            .iter()
+            .any(|(name, reason, falsifier)| *name == "json_pairs"
+                && !reason.is_empty()
+                && !falsifier.is_empty()),
+        "the json_pairs refusal is pinned with a reason and a falsifier"
+    );
+    let error = rheo_rust::synth_with(
+        &spec,
+        Some("pub fn parse_headers(headers_json: &str) -> Vec<(String, String)>"),
+    )
+    .expect_err("a JSON key-value recovery became writable");
+    assert!(
+        error.contains("json") || error.contains("key-value") || error.contains("declared"),
+        "the refusal does not name the JSON recovery: {error}"
     );
 }
 
