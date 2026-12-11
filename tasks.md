@@ -296,12 +296,20 @@ green.
    **Falsifier:** the generator invents a body, or a cue table is the authority.
 
 9. **Three toy projects, Rheo-first.**
-   Build three small crates in `tmpagent/` using Rheo as the primary tool:
-   codegen (`rheo ask -p "add ..."`), simplify/check, and report. The first is
-   `tmpagent/left-right-toy` (`dedup` + `group_by_mod3`, 2 tests green; the
-   core names both mechanisms). Add a parser and a ledger. **Gate:** each
-   crate's suite green and the Rheo commands recorded; no hand-written body
-   where Rheo can write it.
+   **Landed (2026-12-11).**
+   - `tmpagent/toy-codegen`: two `rheo -y --root ... -p "add ..."` requests
+     wrote `dedup` and `group_by_mod3` plus their tests; `cargo test` **2
+     passed**; `report` **3 bodies / 2 operations**; `receipt --assess dedup
+     --core` is **88.4%**, mechanism `keeps the first occurrence...`.
+   - `tmpagent/toy-simplify`: `count_kinds`'s two filtered counts;
+     `rheo ask "simplify ..."` previewed the fusion, `and overwrite` applied
+     **1 rewrite** (two passes -> one loop), and `cargo test` is green.
+   - `tmpagent/toy-report`: README + `score` with the doc quote; `report`
+     shows `guide: README.md` and **1 body**; `receipt --assess --goal` is
+     **`goal: proved`**; `--core` is **`a call`** (48.1%); `cargo test` is
+     green.
+   The toys are local and gitignored; each suite is green. **Gate:** the
+   commands and receipts above; no hand-written body where Rheo can write it.
    **Falsifier:** a toy is hand-written and called dogfood, or a Rheo write is
    accepted without its suite.
 

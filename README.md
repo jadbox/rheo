@@ -218,6 +218,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   generate (`count_values` + test; suite green); the same fixture cut **25 of
   51 lines (49.0%)** as a duplicate+dead block, with a verified cut certificate
   and a 2-test green suite.
+- **Three Rheo-first toys:** `tmpagent/toy-codegen` (Rheo wrote `dedup` +
+  `group_by_mod3` and their tests; 2 green), `tmpagent/toy-simplify`
+  (`count_kinds`'s two filtered counts fused to one loop; suite green), and
+  `tmpagent/toy-report` (`report` + `goal: proved` + a `a call` core; suite
+  green).
 - **Lossless ceiling:** the span cut is 8.90% (whitepaper safe causes) /
   8.18% mean (40 docs), aggressive bound 17.37%; the candidate class is kept,
   so ≥40% lossless is refused (decision 0191); the 60.2% reading condensation
