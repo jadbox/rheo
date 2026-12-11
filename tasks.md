@@ -256,7 +256,7 @@ substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
 or a number and is called sound.
 
-### H1 Heal — [~]
+### H1 Heal — [x]
 **Goal.** The minimal repair, with a red→green covering test. A fix without a
 test is refused; a red suite restores the source.
 **Landed.** The glow inert binding (`main.go:486`) red→green with
@@ -302,8 +302,19 @@ called dead)`. `#[cfg(test)]` is the test boundary. Fixture:
 `#[cfg(target_os = "macos")] fn mac_only` + `fn plain` -> 2 functions, 1
 candidate (`plain`), 1 cfg-gated Unknown. Test:
 `a_platform_gated_body_is_not_dead`.
-**Next.** A real product repair through the `repair/v1` ledger with a frozen
-covering test (the six-step fixture is the current proof).
+**Real product repair [x].** The real miniflux app (copy at
+`/tmp/opencode/miniflux-product`; the original `tmpagent/miniflux` is untouched)
+had a latent contract bug: `internal/googlereader/item.go:parseItemIDsFromRequest`
+read `r.Form` without parsing it. The covering test
+`TestParseItemIDsFromRequestParsesTheForm` (frozen
+`internal/googlereader/item_test.go`) was red (`googlereader: no items
+requested`); the attested `find_parse_form` law inserted `_ = r.ParseForm()` at
+`item.go:51`; the package suite passed. The `repair/v1` receipt: `changed: 1
+(item.go:51)`, `frozen: 1 (item_test.go, digest 87b865528a41374c)`, `tests:
+passed`, `live: red before; mutant killed`, `unknown: none`. Two citations: the
+frozen covering test and the body. The Go adapter is on hold; this is the
+existing attested law on a real Go product, not a new Go law.
+**Next.** The remaining open acts are O1, S1, and G1.
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a

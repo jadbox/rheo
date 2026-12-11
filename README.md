@@ -181,9 +181,13 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `duplicate`, and `inert` rows with both cites.
 - **Repair ledger:** the `repair/v1` ledger records the red/green/edit
   digests, the frozen covering test and its digest, the undo, and the live
-  witness; a changed frozen test refuses by name.
+  witness; a changed frozen test refuses by name. The real miniflux receipt
+  names `internal/googlereader/item.go:51` and the frozen `item_test.go`.
 - **Heal:** glow `main.go:486` inert binding, red→green with
-  `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
+  `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0);
+  miniflux `parseItemIDsFromRequest` read `r.Form` without `ParseForm`,
+  red→green with the frozen `item_test.go`.
+
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and
   the `{status, kind, answer, cites}` JSON envelope); an attached code
   document's `explain`/`audit` and its contract `check` with `name:line` cites;
