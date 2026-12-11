@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use rheo_reason::reference::ReferenceVerdict;
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -1100,11 +1102,16 @@ fn cut_dead_file(
         return Err(format!("still imported by {}", importers.join(", ")));
     }
     let lines = String::from_utf8_lossy(&original).lines().count();
+    let verdict = ReferenceVerdict::dead(
+        "import census",
+        candidate.display().to_string(),
+        vec![format!("0 importers across {} files", files.len())],
+    );
     let mut receipt = format!(
-        "dead file: {} ({lines} lines, {} bytes)\nimports: 0 across {} files\ncut: 100.0% of the file\n",
+        "dead file: {} ({lines} lines, {} bytes)\n{}cut: 100.0% of the file\n",
         candidate.display(),
         original.len(),
-        files.len()
+        verdict.render()
     );
     if !write {
         receipt.push_str(&format!("would remove {}\n", candidate.display()));
@@ -1267,12 +1274,22 @@ fn cut_rust_dead(
         }
     }
     let lines = source.lines().count();
+    let verdict = ReferenceVerdict::dead(
+        "cargo dead_code",
+        candidate.display().to_string(),
+        vec![format!(
+            "{} item(s): {}",
+            dead_names.len(),
+            dead_names.join(", ")
+        )],
+    );
     let mut receipt = format!(
-        "dead module: {} ({lines} lines, {} bytes)\ncompiler: {} dead_code item(s): {}\n",
+        "dead module: {} ({lines} lines, {} bytes)\ncompiler: {} dead_code item(s): {}\n{}",
         candidate.display(),
         source.len(),
         dead_names.len(),
-        dead_names.join(", ")
+        dead_names.join(", "),
+        verdict.render()
     );
     match (&mod_file, mod_line.is_empty()) {
         (Some(file), false) => receipt.push_str(&format!("mod: {mod_line}\n")),
@@ -1404,12 +1421,22 @@ fn cut_ts_function(
     }
     let lines = def_text[start..end].lines().count();
     let chars = end - start;
+    let verdict = ReferenceVerdict::dead(
+        "name census",
+        format!(
+            "{}:{}",
+            def_file.display(),
+            def_text[..start].matches('\n').count() + 1
+        ),
+        vec![format!("0 references in {} files", files.len())],
+    );
     let mut receipt = format!(
-        "dead body: {}:{} {name} ({lines} lines, {chars} chars)\ncensus: 0 references in {} files; entry {}\n",
+        "dead body: {}:{} {name} ({lines} lines, {chars} chars)\ncensus: 0 references in {} files; entry {}\n{}",
         def_file.display(),
         def_text[..start].matches('\n').count() + 1,
         files.len(),
-        root.join("src/main.ts").display()
+        root.join("src/main.ts").display(),
+        verdict.render()
     );
     if !write {
         receipt.push_str(&format!("would remove {name}\n"));

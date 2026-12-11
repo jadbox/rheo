@@ -407,6 +407,7 @@ fn a_zero_reference_ts_body_is_cut_and_a_used_one_refuses() {
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("census: 0 references"), "{out}");
+    assert!(out.contains("oracle: name census"), "{out}");
     assert!(out.contains("entry"), "{out}");
     assert!(out.contains("suite after: true green"), "{out}");
     let lib = std::fs::read_to_string(dir.join("src/lib.ts")).expect("lib");
@@ -452,6 +453,7 @@ fn a_compiler_dead_module_is_cut_with_the_suite_gate() {
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("dead module:"), "{out}");
     assert!(out.contains("compiler: 1 dead_code item"), "{out}");
+    assert!(out.contains("oracle: cargo dead_code"), "{out}");
     assert!(out.contains("mod:"), "{out}");
     assert!(out.contains("100.0% of the file"), "{out}");
     assert!(out.contains("suite after: cargo test green"), "{out}");
@@ -488,7 +490,8 @@ fn a_dead_file_is_cut_with_an_import_census_and_a_suite_gate() {
         &dir.display().to_string(),
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
-    assert!(out.contains("imports: 0 across"), "{out}");
+    assert!(out.contains("0 importers across"), "{out}");
+    assert!(out.contains("oracle: import census"), "{out}");
     assert!(out.contains("100.0% of the file"), "{out}");
     assert!(out.contains("suite after: true green"), "{out}");
     assert!(!dir.join("src/dead.ts").is_file());

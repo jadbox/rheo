@@ -128,6 +128,15 @@ is not a behavior oracle by itself. Evidence: the new lint test
 `a_write_without_a_behavior_oracle_refuses_every_cut` covers all four paths and
 asserts every source is untouched; the existing suite-gated cuts stay green;
 `rheo-lint` is green.
+**Second slice [x].** `rheo_reason::reference::ReferenceVerdict` is the one
+deadness form: `Dead { oracle, definition, evidence }`, `Live`, `Unknown`.
+`proved()` requires evidence, and every dead cut prints
+`oracle: <name> proves <file> dead (...)`: the compiler (`cargo dead_code`), the
+TypeScript import census, and the name census are the same verdict. A `Live`
+or `Unknown` verdict refuses the cut. Tests: `rheo-reason` reference 2;
+`rheo-lint` green.
+**Next.** An LSP/`go list` oracle behind the same verdict; the reference count
+is the fact, the verdict is the form.
 **Acceptance.** The dead module and the argmin carry the oracle verdict; a cut
 with no oracle is a named refusal.
 **Falsifier.** A cut with no oracle; a second oracle per language.
