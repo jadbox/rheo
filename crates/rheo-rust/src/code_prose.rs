@@ -2966,13 +2966,17 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         }
         if let Some(after) = after.strip_prefix("else") {
             let after = after.trim_start();
-            let open = after.find('{').ok_or("no else block")?;
-            if !after[..open].trim().is_empty() {
+            // The else block has its own offsets; `open`/`close` belong to the
+            // then block. Shadowing them sliced the then body from `rest`
+            // with the else's offsets (a wrong body, and a panic inside a
+            // multibyte character).
+            let else_open = after.find('{').ok_or("no else block")?;
+            if !after[..else_open].trim().is_empty() {
                 return Err("else-if is not the shape".to_string());
             }
-            let close = matching(after, open)?;
-            let otherwise_composed = steps(&after[open + 1..close]).is_err();
-            let otherwise = block_otherwise(name, &after[open + 1..close])?;
+            let else_close = matching(after, else_open)?;
+            let otherwise_composed = steps(&after[else_open + 1..else_close]).is_err();
+            let otherwise = block_otherwise(name, &after[else_open + 1..else_close])?;
             let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
             // 0175 probe: a composed arm at the `if/else` site (where `add`'s
             // arm is built) is a block; the bracket states its extent.
@@ -2997,7 +3001,7 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
                         rheo_reason::adapter::fence(&condition)
                     ),
                 },
-                after[close + 1..].trim().to_string(),
+                after[else_close + 1..].trim().to_string(),
                 then_composed || otherwise_composed,
             )
         } else {

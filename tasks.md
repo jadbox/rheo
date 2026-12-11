@@ -96,6 +96,16 @@ names no stale surface; `report ./crates` is **40 documented · 40 implemented �
 7 partial, all prose** (was 8 with one drift). The ignored census
 `cli_surface_net_census` and the pinned `capability-partials.tsv` record the
 repair.
+**Fourth slice [x].** A clap derive is a realization: `#[arg(long)] json`
+declares `--json` even though the literal never appears. `clap_long_flags`
+resolves the field (snake_case to kebab-case, or an explicit `long = "name"`),
+and a documented flag whose every guide occurrence sits in install prose for an
+external package manager is `foreign`, not missing. On the held-out cockpit:
+**6 documented · 5 implemented · 0 missing · 1 foreign · 0 hidden (0.00%)** —
+`--json`, `--instance`, `--launch`, and `--refresh` resolve to
+`crates/cockpit-cli/src/main.rs:16` and `automation.rs`; `--no-quarantine` is a
+Homebrew flag (`README.md:413` near the `brew install` block). Tests:
+`rheo-host` surface 5.
 **Next.** Add Rust verbs; the tombstone marker; the
 `contradicted`/`inert`/`duplicate` classes with two citations.
 **Acceptance.** The held-out glow ledger names the hidden flags; the etymology
@@ -158,9 +168,12 @@ The pre-integration receipts remain evidence of parts: the Rust
 duplicate interior; the Go 2092 bodies/2 operations; the `sum of w` route; the
 Go tag-aware dead bodies (platform-live, no whole file). The six-step test
 refuses at the TS/Go file-level >25% cut and the general generation claim.
-The first three integration slices are landed: the one census fact
-(`rheo-census`), the hidden CLI flags (glow 3/3/0/10), and the HTTP route
-surface (etymology 91 routes / 3 coherent / 88 hidden / 1 mount / 0 missing,
-with the mount graph resolving across files). The next slices are I2's Rust
-verbs and tombstones, I1's deeper Spec/Law lowering, and I3 (the oracle
-trait).
+The integration slices are landing: the one census fact (`rheo-census`), the
+hidden CLI flags (glow 3/3/0/10), the HTTP route surface (etymology 91 / 3
+coherent / 88 hidden / 1 mount / 0 missing), the clap/foreign CLI classes
+(cockpit 6 documented / 5 implemented / 0 missing / 1 foreign), the
+behavior-oracle gate for every cut write, and a UTF-8 reader repair found by
+the held-out cockpit report (red: a Chinese body panicked at
+`code_prose.rs:2976`; green: the report completes, `rheo-rust` 60 suites).
+The next slices are I2's Rust verbs and tombstones, I1's deeper Spec/Law
+lowering, and I3's reference oracle.

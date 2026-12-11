@@ -85,3 +85,57 @@ app.route("/api/mcp", mcp);
     assert_eq!(surface.witnessed, 1, "{:?}", surface.gaps);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_clap_derive_long_flag_is_an_implementation() {
+    let dir = std::env::temp_dir().join(format!("rheo-clap-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("README.md"),
+        "Run `demo --json`, `demo --max-rows`, `demo --no-quarantine`.\n",
+    )
+    .expect("guide");
+    std::fs::write(
+        dir.join("src/main.rs"),
+        r#"
+#[derive(Parser)]
+struct Cli {
+    #[arg(long, global = true)]
+    json: bool,
+    #[arg(long = "max-rows")]
+    max_rows: Option<usize>,
+}
+"#,
+    )
+    .expect("rust");
+    let surface = rheo_host::surface::surface(&dir);
+    assert_eq!(surface.flags_documented, 3);
+    assert_eq!(surface.flags_implemented, 2, "{surface:?}");
+    assert_eq!(surface.flags_missing, vec!["--no-quarantine".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_installers_flag_is_foreign_not_missing() {
+    let dir = std::env::temp_dir().join(format!("rheo-foreign-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("README.md"),
+        "Install the app:\n\n```bash\nbrew install --cask demo\n```\n\n\
+         Normal installs need no `--no-quarantine`; the app accepts `--json`.\n",
+    )
+    .expect("guide");
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "#[derive(Parser)]\nstruct Cli {\n    #[arg(long)]\n    json: bool,\n}\n",
+    )
+    .expect("rust");
+    let surface = rheo_host::surface::surface(&dir);
+    assert_eq!(surface.flags_documented, 2, "{surface:?}");
+    assert_eq!(surface.flags_implemented, 1, "{surface:?}");
+    assert_eq!(surface.flags_foreign, vec!["--no-quarantine".to_string()]);
+    assert!(surface.flags_missing.is_empty(), "{surface:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

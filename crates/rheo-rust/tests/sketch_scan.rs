@@ -361,7 +361,10 @@ fn a_net_negative_abstraction_is_refused() {
 #[test]
 fn the_site_projection_lets_an_eclass_pair_restore() {
     let a_src = "pub fn ascending(items: &mut Vec<i64>) -> Option<i64> {\n    items.sort_by_key(|x| *x);\n    if let Some(x) = items.first() {\n        return Some(*x);\n    }\n    None\n}\n";
-    let b_src = "pub fn doubled(items: &mut Vec<i64>) -> Option<i64> {\n    items.sort_by_key(|x| *x * 2);\n    if let Some(x) = items.first() {\n        return Some(*x);\n    }\n    None\n}\n";
+    // A pure tuple key: the sound `pure_key` guard refuses an operator
+    // (`*x * 2`) because `min_by_key` evaluates a key a different number of
+    // times. The pair still differs in one distinction, the key path.
+    let b_src = "pub fn doubled(items: &mut Vec<i64>) -> Option<i64> {\n    items.sort_by_key(|x| (*x, 1));\n    if let Some(x) = items.first() {\n        return Some(*x);\n    }\n    None\n}\n";
     let mut a = fact("ascending", a_src, vec!["reduce"]);
     let (term, guards) = rheo_reason::optimize::site_term(a_src).expect("site a");
     a.site = Some(term);

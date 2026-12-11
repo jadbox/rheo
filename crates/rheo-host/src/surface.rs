@@ -9,6 +9,7 @@
 //! matches the guide's words, and an unresolved one is named, never silently
 //! dropped — which side is stale is decided at the preview gate, never here.
 
+use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use rheo_code::surface::TsRoute;
@@ -19,6 +20,9 @@ pub struct CliSurface {
     pub guides: Vec<String>,
     pub flags_documented: usize,
     pub flags_implemented: usize,
+    /// A documented flag that belongs to an external installer (`brew`,
+    /// `npm`, `flatpak`) in the install prose, not to this program.
+    pub flags_foreign: Vec<String>,
     /// Realized in the code but absent from the guide: a hidden surface, not a
     /// missing one. For now the Go flag declarations are the precise set.
     pub flags_hidden: Vec<String>,
@@ -341,6 +345,80 @@ fn route_matches(promise: &str, route: &str) -> bool {
             .all(|(a, b)| a == b || a.starts_with(':') || b.starts_with(':'))
 }
 
+/// The first command word of a guide line: a prompt, a list marker, or a
+/// backtick is not the command.
+fn command_word(line: &str) -> String {
+    line.trim_start_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '`' | '$' | '>' | '-' | '*' | '#')
+    })
+    .split(|ch: char| ch.is_whitespace() || ch == '`')
+    .find(|word| !word.is_empty())
+    .unwrap_or("")
+    .to_string()
+}
+
+/// Whether every guide occurrence of `flag` sits in install prose for an
+/// external package manager. A documented flag with no declaration is a
+/// missing promise; a package manager's flag is not this program's promise.
+fn foreign_install_flag(guides: &[PathBuf], flag: &str) -> bool {
+    const INSTALLERS: [&str; 15] = [
+        "brew", "apt", "apt-get", "pacman", "paru", "yay", "dnf", "zypper", "npm", "pnpm",
+        "yarn", "flatpak", "snap", "pip", "pip3",
+    ];
+    let mut seen = false;
+    for guide in guides {
+        let Ok(raw) = std::fs::read_to_string(guide) else {
+            continue;
+        };
+        let lines: Vec<&str> = raw.lines().collect();
+        for (index, line) in lines.iter().enumerate() {
+            if !line.contains(flag) {
+                continue;
+            }
+            seen = true;
+            let start = index.saturating_sub(8);
+            let end = (index + 8).min(lines.len());
+            let foreign = lines[start..end].iter().any(|window| {
+                let command = command_word(window);
+                INSTALLERS.contains(&command.as_str())
+                    || (command == "cargo" && window.contains("cargo install"))
+            });
+            if !foreign {
+                return false;
+            }
+        }
+    }
+    seen
+}
+
+/// The long flags a clap derive declares: `#[arg(long)] field: T` is
+/// `--field`; `#[arg(long = "name")]` is `--name`. The literal `--json` never
+/// appears in a derive, so a lexical scan alone reports a documented flag as
+/// missing on a real project.
+fn clap_long_flags(source: &str) -> BTreeSet<String> {
+    let attribute = Regex::new(
+        r#"(?s)#\[(?:arg|clap)\(([^\]]*)\)\]\s*(?:pub(?:\([^)]*\))?\s+)?([A-Za-z_][A-Za-z0-9_]*)"#,
+    )
+    .expect("clap attribute regex");
+    let explicit = Regex::new(r#"long\s*=\s*"([^"]+)""#).expect("explicit long regex");
+    let mut out = BTreeSet::new();
+    for captures in attribute.captures_iter(source) {
+        let args = &captures[1];
+        let has_long = args
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
+            .any(|word| word == "long");
+        if !has_long {
+            continue;
+        }
+        if let Some(name) = explicit.captures(args) {
+            out.insert(name[1].to_string());
+        } else {
+            out.insert(captures[2].replace('_', "-"));
+        }
+    }
+    out
+}
+
 /// The Go flag declarations under `dir`: the first string after a
 /// `Flags()` call (`BoolVarP(&v, "images", …)`), every `Lookup("flag")`, and
 /// the built-in `help` when the CLI uses cobra or pflag.
@@ -427,6 +505,7 @@ fn first_string(text: &str) -> Option<String> {
 pub fn surface(dir: &Path) -> CliSurface {
     let guides = guides_of(dir);
     let sources = sources_of(dir);
+    let clap_flags = clap_long_flags(&sources);
     let go_flags = go_flags_of(dir);
     let mut flags: BTreeMap<String, usize> = BTreeMap::new();
     let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
@@ -478,8 +557,10 @@ pub fn surface(dir: &Path) -> CliSurface {
     for flag in flags.keys() {
         surface.flags_documented += 1;
         let name = flag.trim_start_matches("--");
-        if sources.contains(flag.as_str()) || go_flags.contains_key(name) {
+        if sources.contains(flag.as_str()) || go_flags.contains_key(name) || clap_flags.contains(name) {
             surface.flags_implemented += 1;
+        } else if foreign_install_flag(&guides, flag) {
+            surface.flags_foreign.push(flag.clone());
         } else {
             surface.flags_missing.push(flag.clone());
         }

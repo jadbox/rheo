@@ -7,6 +7,7 @@ license.workspace = true
 description = "Shared host policy for the rheo CLI and the local service."
 
 [dependencies]
+regex = "1"
 rheo-code = { path = "../rheo-code" }
 rheo-ts = { path = "../rheo-ts" }
 rheo-rust = { path = "../rheo-rust" }

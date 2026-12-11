@@ -615,6 +615,7 @@ version = "0.1.0"
 dependencies = [
  "plugin-bash",
  "plugin-lsp",
+ "regex",
  "rheo-code",
  "rheo-host",
  "rheo-library",

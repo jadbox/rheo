@@ -523,6 +523,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "guides": cli_surface.guides,
             "flags_documented": cli_surface.flags_documented,
             "flags_implemented": cli_surface.flags_implemented,
+            "flags_foreign": cli_surface.flags_foreign,
             "flags_hidden": cli_surface.flags_hidden,
             "flags_missing": cli_surface.flags_missing,
             "verbs_documented": cli_surface.verbs_documented,
@@ -1065,15 +1066,19 @@ fn report(dir: &Path) -> Result<(), String> {
         }
         if surface.total_documented() > 0 {
             println!(
-                "  cli surface {} documented \u{b7} {} implemented \u{b7} {} missing \u{b7} {} hidden ({:.2}%)",
+                "  cli surface {} documented \u{b7} {} implemented \u{b7} {} missing \u{b7} {} foreign \u{b7} {} hidden ({:.2}%)",
                 surface.total_documented(),
                 surface.total_implemented(),
                 surface.flags_missing.len() + surface.verbs_missing.len(),
+                surface.flags_foreign.len(),
                 surface.flags_hidden.len(),
                 surface.missing_bps() as f64 / 100.0,
             );
             for flag in &surface.flags_missing {
                 println!("    missing flag: {flag}");
+            }
+            for flag in &surface.flags_foreign {
+                println!("    foreign flag: {flag} (an installer's flag, not this program's)");
             }
             for verb in &surface.verbs_missing {
                 println!("    missing verb: {verb}");

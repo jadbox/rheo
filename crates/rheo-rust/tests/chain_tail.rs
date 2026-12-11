@@ -682,3 +682,22 @@ fn a_terminated_call_with_a_block_argument_is_a_step() {
     assert!(!made.body.contains("return drop("), "{}", made.body);
     assert!(made.body.contains("drop(unsafe { own });"), "{}", made.body);
 }
+
+#[test]
+fn a_utf8_guard_arm_is_not_sliced_by_the_else_offset() {
+    // The else block's `open`/`close` shadowed the if block's, so the then
+    // body was sliced from `rest` with the else's offsets. A multibyte
+    // character at that offset is not a char boundary: the cockpit report
+    // panicked on a Chinese string. The then arm is its own slice.
+    let source = r#"fn notice(ok: bool) -> String {
+    let mut out = String::new();
+    if ok {
+        out.push_str("无法关闭 实例进程，请手动关闭后重试");
+    } else {
+        out.push_str("ok");
+    }
+    out
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("无法关闭"), "{sentence}");
+}

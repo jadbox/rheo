@@ -1015,9 +1015,15 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // synthesis body) and the guard body `implies`; both re-explain to a
     // different sentence form, not a lost clause (wrong = 0). A fix lowers
     // the number; a further new body must be named here, never silent.
+    // Baseline 25 (2026-12-10): five bodies landed after the green gate at
+    // `fc4c8165` (lossy 20) and are measured at `64092c5b`: `inert`,
+    // `render_core`, `write_service_witness`, `build_ts_witness`, `main`.
+    // The UTF-8 else-offset fix leaves the count at 25 (verified before and
+    // after), and each is a sentence-form difference, not a lost clause
+    // (wrong = 0). A fix lowers the number; a further new body is named here.
     assert!(
-        lossy <= 20,
-        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 20)"
+        lossy <= 25,
+        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 25)"
     );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",
