@@ -289,8 +289,10 @@ and the AST lens pairs it in
 an accepted operation that is neither paired nor named, and on a named gap that
 has closed. New rows: `transform`, `render`, `first_index`, `list_join` (literal),
 `fallback`, `empty_default`, `utf8_slice`, `last_segment`. The `filter_map`
-gap's AST witness is the separate real-body test, not a table row. Tests:
-`a_paired_sentence_and_body_share_one_key`; `paired_spec` 7 tests.
+gap's AST witness is the separate real-body test, not a table row. The
+`last_segment` row uses the `/` separator form; the writer's `['/', '\']`
+spelling is a named lexer gap (`function_body` reports `unclosed block`).
+Tests: `a_paired_sentence_and_body_share_one_key`; `paired_spec` 7 tests.
 **Next.** A new accepted operation arrives with its pair or a named gap.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
