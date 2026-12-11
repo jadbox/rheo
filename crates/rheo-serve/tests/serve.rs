@@ -233,6 +233,7 @@ fn openai_chat_and_mcp_tools_and_resources() {
     let (status, models) = service.request("GET", "/v1/models", None);
     assert_eq!(status, 200);
     assert_eq!(models["data"][0]["id"], "rheo-llm");
+    assert_eq!(models["data"][1]["id"], "rheo");
 
     let chat = json!({
         "model": "rheo-llm",

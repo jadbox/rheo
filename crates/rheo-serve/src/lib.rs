@@ -1197,12 +1197,20 @@ impl Server {
                 200,
                 json!({
                     "object": "list",
-                    "data": [{
-                        "id": "rheo-llm",
-                        "object": "model",
-                        "created": 0,
-                        "owned_by": "rheo",
-                    }],
+                    "data": [
+                        {
+                            "id": "rheo-llm",
+                            "object": "model",
+                            "created": 0,
+                            "owned_by": "rheo",
+                        },
+                        {
+                            "id": "rheo",
+                            "object": "model",
+                            "created": 0,
+                            "owned_by": "rheo",
+                        }
+                    ],
                 }),
             ),
             ("GET", "/") => Reply::Json(
