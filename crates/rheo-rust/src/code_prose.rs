@@ -591,6 +591,31 @@ fn last_segment_body(name: &str, body: &str) -> Option<String> {
     Some(format!("`{name}` returns the last path segment of `{source}`."))
 }
 
+/// The inverse of the delimiter-scan writer: a `match_indices` vector and
+/// the odd-count last index, with the stated default.
+fn scan_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim();
+    let after = flat.strip_prefix("let indices: Vec<usize> = ")?;
+    let (source, rest) = after.split_once(".match_indices(\"")?;
+    let (delimiter, rest) = rest.split_once("\").map(|(index, _)| index).collect();")?;
+    let marker = "if indices.len() % 2 == 1 { indices[indices.len() - 1] } else { ";
+    let after_if = rest.split_once(marker)?.1;
+    let otherwise = after_if.strip_suffix('}')?.trim();
+    let default = otherwise
+        .strip_prefix("Some(")
+        .and_then(|value| value.strip_suffix(')'))
+        .unwrap_or(otherwise);
+    let source = source.trim();
+    let delimiter = delimiter.trim();
+    if source.is_empty() || delimiter.is_empty() || default.is_empty() {
+        return None;
+    }
+    let quoted = format!("\"{}\"", delimiter.replace('"', "\\\""));
+    Some(format!(
+        "`{name}` counts the {quoted} in {source} and returns the index of the last occurrence when the count is odd; otherwise {default}."
+    ))
+}
+
 /// The inverse of a Rust fold with the source's own step:
 /// `xs.iter().fold(identity, |a, b| value)` is one `FoldBy`.
 fn fold_by_body(name: &str, body: &str) -> Option<String> {
@@ -785,6 +810,9 @@ fn dedup_body(name: &str, body: &str) -> Option<String> {
 }
 
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
+    if let Some(sentence) = scan_body(name, entered) {
+        return Ok(sentence);
+    }
     if let Some(sentence) = fold_by_body(name, entered) {
         return Ok(sentence);
     }

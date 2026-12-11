@@ -78,13 +78,13 @@ canonical product.
 
 ### S1 Summarize — [x]
 The reading render keeps paragraphs, headings, and antecedents; the six-question
-gold is 6/6; the Undivided book gold is 4/4. The paired table is **35 equal, 0
-mismatches: 20 accepted operations covered, 4 named gaps, 1 tested
+gold is 6/6; the Undivided book gold is 4/4. The paired table is **36 equal, 0
+mismatches: 21 accepted operations covered, 3 named gaps, 1 tested
 refusal**.
 **Boundary:** the natural-prose derived core is **0%**; the authored closed
-corpora are **41.9%**. The 4 open gaps are `scan`, `path_tail`, `guarded_join`,
+corpora are **41.9%**. The 3 open gaps are `path_tail`, `guarded_join`,
 `json_pairs`; `recover` is a tested refusal; `filter_map` is paired by the AST
-lens and `fold_by` by the Rust fold reader.
+lens, `fold_by` by the Rust fold reader, and `scan` by the Rust scan reader.
 
 ### H1 Heal — [x]
 The miniflux `parseItemIDsFromRequest` defect: a frozen covering test, the
@@ -256,7 +256,13 @@ green.
    sentence projects to `Body::Recover`, the Rust writer refuses it by name,
    and `REFUSALS` carries the reason plus a falsifier (a Rust reader/writer for
    `Recover` would close the pin). Test: `a_recover_is_a_tested_refusal`.
-   `paired_spec` 8, `round_trip` 2.
+   **Fourth gap closed.** `scan` is a real Rust pair: the writer's
+   `match_indices` body reads as `counts the ...` and the prose sentence shares
+   one `Body` key. The parser now finds the cue boundary instead of
+   `strip_owner`, which had read the delimiter's backtick (`"```"`) as the
+   owner's fence. The paired table is **36 equal, 0 mismatches; 21 operations
+   covered, 3 open gaps, 1 tested refusal**. The open gaps are `path_tail`,
+   `guarded_join`, `json_pairs`. `paired_spec` 8, `round_trip` 2.
    **Boundary:** the `fold_by` row uses `item`; a one-letter binder (`x`) is
    unfenced by `harmonize`, so `fold_clause` refuses that spelling. The pair is
    real; the one-letter spelling is a named parser boundary.

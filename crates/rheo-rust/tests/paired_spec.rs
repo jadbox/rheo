@@ -151,6 +151,12 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "scan",
+        sentence: "`scan` counts the \"```\" in text and returns the index of the last occurrence when the count is odd; otherwise None.",
+        source: "pub fn scan(text: &str) -> Option<usize> {\n    let indices: Vec<usize> = text.match_indices(\"```\").map(|(index, _)| index).collect();\n    if indices.len() % 2 == 1 { indices[indices.len() - 1] } else { None }\n}\n",
+        render: false,
+    },
+    Row {
         name: "fold_by",
         sentence: "`sum` folds `values` from `0` with `acc` and `item` giving `acc + *item`.",
         source: "pub fn sum(values: &[i64]) -> i64 {\n    values.iter().fold(0, |acc, item| acc + *item)\n}\n",
@@ -283,10 +289,6 @@ const ACCEPTED_OPERATIONS: &[&str] = &[
 /// skipped: a new unpaired operation fails the test, and a closed gap fails
 /// until its pin is removed.
 const GAPS: &[(&str, &str)] = &[
-    (
-        "scan",
-        "a delimiter scan is a statement run; its oracle is the compiled test, not a body projection",
-    ),
     (
         "path_tail",
         "a normalized path name is not declared for Rust",

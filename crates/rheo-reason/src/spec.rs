@@ -1775,8 +1775,11 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     /// <noun> when the count is odd; otherwise <default>`: one delimiter scan.
     /// The delimiter is a quoted literal; the adapter owns its vocabulary.
     fn scan_clause(text: &str) -> Option<(String, String, String)> {
-        let rest = strip_owner(text).trim_end_matches('.').trim();
-        let rest = rest.strip_prefix("counts the ")?;
+        // The delimiter is a quoted literal and may itself contain backticks
+        // (`"```"`); `strip_owner` would read the delimiter's first backtick
+        // as the owner's fence. The cue is the boundary, not the owner.
+        let rest = text.trim_end_matches('.').trim();
+        let rest = rest.split_once("counts the ").map(|(_, rest)| rest)?;
         let (class, rest) = rest.split_once(" in ")?;
         let (source, rest) = rest.split_once(" and returns the index of the last ")?;
         let (_noun, rest) = rest.split_once(" when the count is odd; otherwise ")?;
