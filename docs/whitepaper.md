@@ -4157,7 +4157,10 @@ soft facts are re-derived from the full history. A JSON-mode request returns
 `{status, kind, answer, cites}`; the text mode returns the rendered answer. An
 attached code document answers the code-reader verbs (`explain`, `describe`,
 `audit`) with the attachment's own name and declaration line as the citation;
-the scratch upload path is never a citation.
+the scratch upload path is never a citation. `check <attachment>:<fn>` runs the
+CLI's contract checker in the upload's scratch crate and rewrites the citation
+to the attachment's name; a violated contract is the envelope, not a missing
+answer.
 
 **The boundary.** The graph is an **explicate** index of the text, not the
 implicate order: it keeps separate sentences and relations, while the text's

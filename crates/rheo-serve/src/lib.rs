@@ -1735,6 +1735,15 @@ impl Server {
         {
             return Ok(intent);
         }
+        // The same check over an attached code document: the CLI's checker
+        // runs in the upload's scratch crate, and the citation is rewritten to
+        // the attachment's own name.
+        if !documents.is_empty()
+            && self.reader.is_none()
+            && let Some(intent) = self.attached_check_answer(&user, documents, json)
+        {
+            return Ok(intent);
+        }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
         let request = match shared_request(&user) {
@@ -3418,21 +3427,67 @@ impl Server {
         }
         let relative = canonical.strip_prefix(&root_canonical).ok()?;
         let value = self.cli_check_envelope(relative, name)?;
-        let mut lines: Vec<String> = Vec::new();
-        if let Some(rows) = value.get("rows").and_then(Value::as_array) {
-            for row in rows {
-                let detail = row.get("detail").and_then(Value::as_str).unwrap_or("");
-                if detail.is_empty() {
-                    continue;
-                }
-                match row.get("label").and_then(Value::as_str) {
-                    Some(label) if !label.is_empty() => {
-                        lines.push(format!("{label}: {detail}"))
-                    }
-                    _ => lines.push(detail.to_string()),
-                }
-            }
+        let lines = check_lines(&value);
+        if lines.is_empty() {
+            return None;
         }
+        Some(Intent::Observed(lines.join("\n")))
+    }
+
+    /// `check <attachment>:<fn>`: the CLI's checker over the uploaded code
+    /// document, in the scratch crate that holds it. Every citation is
+    /// rewritten from the scratch path to the attachment's own name; a
+    /// refused contract is the envelope, not a missing answer.
+    fn attached_check_answer(
+        &self,
+        user: &str,
+        documents: &[Document],
+        json: bool,
+    ) -> Option<Intent> {
+        let trimmed = user.trim();
+        if !trimmed.to_ascii_lowercase().starts_with("check ") {
+            return None;
+        }
+        let rest = trimmed.get(6..)?.trim();
+        if rest.starts_with("--") {
+            return None;
+        }
+        let (file_part, name) = rest.rsplit_once(':')?;
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '#'))
+        {
+            return None;
+        }
+        let code: Vec<&Document> = documents.iter().filter(|d| is_code_document(d)).collect();
+        let document = code_document(file_part.trim(), &code)?;
+        let paths = self.upload_paths(std::slice::from_ref(document)).ok()?;
+        let path = paths.first()?;
+        // The upload path is `<crate>/src/docN.<ext>`; the crate root is the
+        // directory the manifest sits in.
+        let crate_root = path.parent()?.parent()?;
+        let relative = path.strip_prefix(crate_root).ok()?;
+        let binary = rheo_binary()?;
+        let output = std::process::Command::new(binary)
+            .current_dir(crate_root)
+            .args(["ask", "--json"])
+            .arg(format!("check {}:{name}", relative.display()))
+            .output()
+            .ok()?;
+        if output.stdout.is_empty() {
+            return None;
+        }
+        let mut value: Value = serde_json::from_slice(&output.stdout).ok()?;
+        let scratch = relative.display().to_string();
+        rewrite_json_strings(&mut value, &scratch, &document.name);
+        let absolute = path.display().to_string();
+        rewrite_json_strings(&mut value, &absolute, &document.name);
+        if json {
+            return Some(Intent::Direct(value));
+        }
+        let lines = check_lines(&value);
         if lines.is_empty() {
             return None;
         }
@@ -5369,6 +5424,44 @@ fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
     documents
         .iter()
         .any(|document| document_names(&lower, document))
+}
+
+/// The envelope's rows as `label: detail` lines, shared by the workspace and
+/// attached checks so both surfaces print one checker.
+fn check_lines(value: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+        for row in rows {
+            let detail = row.get("detail").and_then(Value::as_str).unwrap_or("");
+            if detail.is_empty() {
+                continue;
+            }
+            match row.get("label").and_then(Value::as_str) {
+                Some(label) if !label.is_empty() => lines.push(format!("{label}: {detail}")),
+                _ => lines.push(detail.to_string()),
+            }
+        }
+    }
+    lines
+}
+
+/// Rewrite a scratch-path citation to the attachment's own name in every
+/// string of the envelope. The checker's law is unchanged; only the cite is.
+fn rewrite_json_strings(value: &mut Value, from: &str, to: &str) {
+    match value {
+        Value::String(text) => *text = text.replace(from, to),
+        Value::Array(items) => {
+            for item in items {
+                rewrite_json_strings(item, from, to);
+            }
+        }
+        Value::Object(fields) => {
+            for item in fields.values_mut() {
+                rewrite_json_strings(item, from, to);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The code-reader verbs the service answers over an attached code document.

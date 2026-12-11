@@ -1498,6 +1498,69 @@ fn an_attached_code_document_is_explained_and_audited() {
     );
 }
 
+#[test]
+fn an_attached_code_contract_is_checked_with_the_attachment_name() {
+    let ask = |source: &str, name: &str, content: &str| -> (Value, String) {
+        let service = Service::start_carrying(name, &[("lib.rs", source)]);
+        wait_for_health(&service);
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo",
+                "user": "default",
+                "messages": [{"role": "user", "content": content}]
+            })),
+        );
+        assert_eq!(status, 200, "{answer}");
+        (
+            answer.clone(),
+            answer["choices"][0]["message"]["content"]
+                .as_str()
+                .expect("content")
+                .to_string(),
+        )
+    };
+    let failing = "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n";
+    let (_, text) = ask(failing, "code-check-bad", "check lib.rs:cleave");
+    assert!(text.contains("violated `guard`"), "{text}");
+    assert!(text.contains("(doc lib.rs:1)"), "{text}");
+    assert!(!text.contains("src/doc0.rs"), "scratch path leaked: {text}");
+    let (_, text) = ask(
+        "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.8\n}\n",
+        "code-check-good",
+        "check lib.rs:cleave",
+    );
+    assert!(text.contains("contract: holds"), "{text}");
+    // The JSON envelope is the CLI's own, with the cite rewritten.
+    let service = Service::start_carrying("code-check-json", &[("lib.rs", failing)]);
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "default",
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": "check lib.rs:cleave"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("check envelope");
+    assert_eq!(value["status"], "refused", "{value}");
+    assert_eq!(value["target"], "lib.rs:cleave", "{value}");
+    assert!(
+        value["rows"][1]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("(doc lib.rs:1)"),
+        "{value}"
+    );
+}
+
 fn webfetch_tools() -> Value {
     json!([{
         "type": "function",

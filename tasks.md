@@ -55,8 +55,9 @@ document when the prompt names one of its functions; a stale upload is not; an
 absent session id is a stable fingerprint of the first user message, and two
 auto sessions do not share documents); **the attached code reader**
 (`explain`/`describe`/`audit` over an uploaded code document, cited by the
-attachment's name and declaration line, not the scratch path). Sixteen
-discourse tests; the demo is
+attachment's name and declaration line, not the scratch path; `check
+<attachment>:<fn>` runs the CLI's contract checker in the scratch crate and
+rewrites the cite). Sixteen discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
 **Next.** The claim reader's definitional cues (apposition, the glossary); the
 Rust verb surface.
@@ -196,9 +197,10 @@ body/spec key; a refusal where the spec is outside the fragment.
 - **Summarize:** the discourse graph, **16** hermetic tests, 265 `rheo-read` lib
   tests; the LDE demo (definition, contrast, passage, refusal) over a 655-line
   Undivided section and `docs/philosophy.md`; an attached code document's
-  `explain`/`audit` with `name:line` cites.
+  `explain`/`audit` and its contract `check` with `name:line` cites.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 255; `rheo-lint` green.
+  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 48 lib + 53
+  integration; `rheo-lint` green.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is
   **prose + Rust**: cockpit (surface + 100% cut + ledger) + the Undivided
