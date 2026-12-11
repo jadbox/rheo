@@ -1968,6 +1968,14 @@ impl Server {
                 && let Some(answer) = self.discourse_answer(&user, documents)
                 && answer.kind != rheo_read::discourse::AnswerKind::Refusal
             {
+                if json {
+                    return Ok(Intent::Direct(json!({
+                        "status": "supported",
+                        "kind": answer.kind.name(),
+                        "answer": answer.text,
+                        "cites": answer.cites.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                    })));
+                }
                 return Ok(Intent::Observed(answer.render()));
             }
             return Ok(Intent::Direct(self.document_report(documents)));

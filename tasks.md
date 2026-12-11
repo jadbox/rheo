@@ -47,7 +47,9 @@ arguments and contrasts** (a conclusion cue pairs with the previous sentence in
 the paragraph); `we call` naming; the minimality rule for a contrast (the
 shortest that names both); **the OpenAI service route** for an attached text
 (`/v1/chat/completions` -> `rheo_read::discourse`, non-refusal only; the
-resource report is the fallback); **the session source law** (a single saved
+resource report is the fallback); **the JSON envelope** for a discourse answer
+(`response_format: json_object` -> `{status, kind, answer, cites}`); **the
+session source law** (a single saved
 document is inherited for a discourse follow-up only when the graph answers
 from it; a stale upload is not; an absent session id is a stable fingerprint of
 the first user message, and two auto sessions do not share documents). Fourteen
@@ -112,8 +114,12 @@ measured demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md):
 a cited definition (`undivided.md:19`), a cited contrast (`:534`), a cited
 passage (`:337`), and a refusal.
-**Next.** The `Spec` key (the one complex) for the why identity; the service's
-JSON envelope for a discourse answer; the minimality rule.
+**Named gap [x].** `project_prose` parses the declarative conclusion to a
+`predicate` `Spec` (`the quantum potential is not a force`), but the why-question
+form (`is the quantum potential not a force`) refuses; the question-to-claim
+transform is the next `Spec` step. The why identity remains the syntactic
+`claim_words` until then.
+**Next.** The question-to-claim `Spec` transform; the minimality rule.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim

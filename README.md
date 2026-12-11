@@ -216,6 +216,9 @@ fields or derive the fingerprint, and the `default` session is shared. For the
 intended single-user loopback service that is enough; add authentication and
 server-issued sessions only if you expose the port to untrusted users.
 
+A JSON-mode request (`response_format: {"type":"json_object"}`) returns a
+discourse answer as `{status, kind, answer, cites}`.
+
 The service is an OpenAI-compatible endpoint plus MCP over loopback:
 
 ```bash

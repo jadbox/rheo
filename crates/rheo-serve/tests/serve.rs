@@ -1271,6 +1271,49 @@ fn an_auto_session_uses_the_first_attachment_on_a_followup() {
     assert!(content.contains("philosophy.md:"), "{content}");
 }
 
+/// A JSON-mode request gets the discourse answer as an envelope, not plain
+/// text.
+#[test]
+fn a_discourse_answer_has_a_json_envelope() {
+    let service = Service::start("discourse-json");
+    wait_for_health(&service);
+    let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
+    let content = format!(
+        "Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nHow does the implicate order differ from the explicate order?"
+    );
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":content}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("json envelope");
+    assert_eq!(value["status"], "supported", "{value}");
+    assert_eq!(value["kind"], "comparison", "{value}");
+    assert!(
+        value["answer"]
+            .as_str()
+            .unwrap()
+            .contains("distinction between"),
+        "{value}"
+    );
+    assert!(
+        value["cites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cite| cite.as_str().unwrap().contains("philosophy.md:")),
+        "{value}"
+    );
+}
+
 /// Two auto sessions with different first messages do not share documents.
 #[test]
 fn two_auto_sessions_do_not_share_documents() {
