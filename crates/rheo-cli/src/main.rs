@@ -1011,6 +1011,7 @@ Library:
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
+  rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo demo <DIR> [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
 

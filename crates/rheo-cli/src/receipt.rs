@@ -426,12 +426,18 @@ fn doc_comment(source: &str, line_start: usize) -> Option<(String, usize)> {
 pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut goal: Option<String> = None;
+    let mut claim: Option<String> = None;
+    let mut replace: Option<String> = None;
     let mut write = false;
     let mut as_json = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
+            "--claim" => claim = Some(value(args, &mut index, "heal: --claim needs a sentence")?),
+            "--replace" => {
+                replace = Some(value(args, &mut index, "heal: --replace needs a sentence")?)
+            }
             "--write" => {
                 write = true;
                 index += 1;
@@ -449,7 +455,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    let target = target.ok_or("heal: <FILE:FN> is required")?;
+    let target = target.ok_or("heal: <FILE> or <FILE:FN> is required")?;
+    if let Some(claim) = claim {
+        return prose_heal(&target, &claim, replace.as_deref(), write, as_json);
+    }
     let goal = goal.ok_or("heal: --goal <CLAIM> is required")?;
     let (file, name) = split_target(&target)?;
     let source = fs::read_to_string(&file)
@@ -879,6 +888,222 @@ fn prose_assess(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `heal FILE --claim SENTENCE [--replace OLD] [--write]`: the prose half of
+/// the write gate. The claim must be an admitted claim; the candidate document
+/// is read through the same claim pack as `check`, and a contradiction the
+/// document did not already prove refuses the edit with its two citations. A
+/// write is re-read; a regression restores the original.
+fn prose_heal(
+    file: &str,
+    claim: &str,
+    replace: Option<&str>,
+    write: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let text = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let wordnet = prose_wordnet()?;
+    let verbs = wordnet.verb_forms();
+    let is_verb = |word: &str| verbs.contains(word);
+    let claim_doc = rheo_read::query::prose::read_document("claim", claim, &is_verb);
+    if claim_doc.specs.is_empty() {
+        return prose_receipt(
+            file,
+            claim,
+            replace,
+            "refused",
+            "the claim states no admitted claim",
+            0,
+            &[],
+            false,
+            as_json,
+        );
+    }
+    let baseline = prose_contradictions(&text, &is_verb);
+    let candidate = match replace {
+        Some(old) => {
+            if !text.contains(old) {
+                return prose_receipt(
+                    file,
+                    claim,
+                    replace,
+                    "refused",
+                    "the sentence to replace is not in the file",
+                    0,
+                    &[],
+                    false,
+                    as_json,
+                );
+            }
+            text.replacen(old, claim, 1)
+        }
+        None => append_sentence(&text, claim),
+    };
+    let introduced: Vec<(String, String)> = prose_contradictions(&candidate, &is_verb)
+        .into_iter()
+        .filter(|pair| !baseline.contains(pair))
+        .collect();
+    if let Some((left, right)) = introduced.first() {
+        let cites = vec![
+            cite_with_quote(&candidate, left),
+            cite_with_quote(&candidate, right),
+        ];
+        return prose_receipt(
+            file,
+            claim,
+            replace,
+            "refused",
+            "the claim contradicts an attested claim",
+            baseline.len(),
+            &cites,
+            false,
+            as_json,
+        );
+    }
+    if !write {
+        return prose_receipt(
+            file,
+            claim,
+            replace,
+            "preview",
+            "the claim is consistent; no new contradiction",
+            baseline.len(),
+            &[],
+            false,
+            as_json,
+        );
+    }
+    fs::write(file, &candidate).map_err(|error| format!("heal: write {file}: {error}"))?;
+    // The write gate is the re-read ledger, not the intended text.
+    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let regressions: Vec<(String, String)> = prose_contradictions(&written, &is_verb)
+        .into_iter()
+        .filter(|pair| !baseline.contains(pair))
+        .collect();
+    if !regressions.is_empty() {
+        fs::write(file, &text).map_err(|error| format!("heal: restore {file}: {error}"))?;
+        let cites: Vec<String> = regressions
+            .iter()
+            .flat_map(|(left, right)| {
+                [
+                    cite_with_quote(&written, left),
+                    cite_with_quote(&written, right),
+                ]
+            })
+            .collect();
+        return prose_receipt(
+            file,
+            claim,
+            replace,
+            "restored",
+            "the written document regressed; restored",
+            baseline.len(),
+            &cites,
+            true,
+            as_json,
+        );
+    }
+    prose_receipt(
+        file,
+        claim,
+        replace,
+        "written",
+        "the claim is consistent and persisted",
+        baseline.len(),
+        &[],
+        false,
+        as_json,
+    )
+}
+
+fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
+    let Some((dir, _)) = crate::ask::find_lexicons() else {
+        return Err("heal: no WordNet found; set RHEO_LEXICONS".to_string());
+    };
+    rheo_read::wordnet::WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .map_err(|error| format!("heal: load WordNet: {error}"))
+}
+
+fn prose_contradictions(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+    let document = rheo_read::query::prose::read_document("doc", text, is_verb);
+    rheo_read::query::prose::claim_pack(&document).contradictions()
+}
+
+fn append_sentence(text: &str, claim: &str) -> String {
+    let mut out = text.to_string();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(claim);
+    if !claim.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// A citation is `label:line:order`; resolve its line to the source sentence.
+fn cite_with_quote(text: &str, cite: &str) -> String {
+    let quote = cite
+        .rsplit_once(':')
+        .and_then(|(head, _)| head.rsplit_once(':'))
+        .and_then(|(_, line)| line.parse::<usize>().ok())
+        .and_then(|line| text.lines().nth(line.saturating_sub(1)))
+        .unwrap_or("")
+        .trim();
+    if quote.is_empty() {
+        cite.to_string()
+    } else {
+        format!("{cite} `{quote}`")
+    }
+}
+
+fn prose_receipt(
+    file: &str,
+    claim: &str,
+    replace: Option<&str>,
+    status: &str,
+    reason: &str,
+    pre_existing: usize,
+    citations: &[String],
+    restored: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": status,
+                "file": file,
+                "claim": claim,
+                "replace": replace,
+                "reason": reason,
+                "pre_existing": pre_existing,
+                "citations": citations,
+                "restored": restored,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("heal: {status}");
+        println!("file: {file}");
+        println!("claim: {claim}");
+        if let Some(old) = replace {
+            println!("replace: {old}");
+        }
+        println!("reason: {reason}");
+        if pre_existing > 0 {
+            println!("pre-existing contradictions: {pre_existing}");
+        }
+        for citation in citations {
+            println!("  {citation}");
+        }
+    }
+    Ok(if status == "refused" || status == "restored" {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn prose_refused(

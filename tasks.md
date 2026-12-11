@@ -230,13 +230,27 @@ green.
 **MCP server [x].** `rheo mcp serve` is the stdio MCP server over the shipped
 CLI (`crates/rheo-cli/src/mcp.rs`). Four tools, all prefixed `rheo_`:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_heal` (goal/body or goal/prose assess; no goal is
-the contract assess; `ledger` verifies a persisted receipt), `rheo_write` (the
-focused write alias: file, function, goal; applies the heal, runs the suite,
-restores on red), and `rheo_demo`. The receipt is the proof of the heal, so it
-lives in `rheo_heal`; the mutation has its own clear name. Test:
-`the_mcp_server_lists_and_calls_rheo_tools`; `rheo-cli` mcp 1, bin 115, cli 75.
-The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second binary.
+simplify, and prose), `rheo_heal` (code goal/body or prose claim preview; no
+goal/claim is the contract assess; `ledger` verifies a persisted receipt),
+`rheo_write` (the one mutation: a code heal runs the suite and restores on red;
+a prose claim is re-read against the claim pack and restores on a new
+contradiction), and `rheo_demo`. Tests:
+`the_mcp_server_lists_and_calls_rheo_tools`,
+`rheo_write_refuses_a_contradicting_prose_claim`; `rheo-cli` mcp 2, bin 116,
+cli 75. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
+binary.
+
+**Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
+[--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
+`prose_heal`). The claim is admitted by the same reader as `check`; the
+candidate document is read through `claim_pack`, and a contradiction the
+document did not already prove refuses the edit with its two citations
+(`doc:line:order`). A write is re-read; a regression restores the original.
+The code path and the prose path share one receipt (`status`, `reason`,
+`citations`) and one refusal rule: a mismatch is a two-citation finding, and a
+file is untouched on a refusal. Measured: `prose_write` 5 tests (contradiction,
+consistent, fragment, refused replace, written replace); `mcp` 2; the door
+fixture refuses `doc:1:0` / `doc:2:1` and writes the consistent claim.
 
 ### P1 — Close the measured gaps
 

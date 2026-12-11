@@ -116,11 +116,12 @@ finding, the heal is suite-gated, and the generate adds a tested function.
 
 **MCP.** `rheo mcp serve` exposes four `rheo_*` tools over stdio:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_heal` (assess or preview a goal against a code body
-or prose claim; `ledger` verifies a persisted receipt), `rheo_write` (the
-explicit mutation: apply the heal, run the suite, restore on red), and
-`rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so
-a tool call is visibly Rheo's.
+simplify, and prose), `rheo_heal` (assess or preview a code goal or a prose
+claim; `ledger` verifies a persisted receipt), `rheo_write` (the explicit
+mutation: a code heal runs the suite and restores on red; a prose claim is
+re-read against the document's claim pack and restores on a new
+contradiction), and `rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs
+`rheo mcp serve`, so a tool call is visibly Rheo's.
 
 The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine

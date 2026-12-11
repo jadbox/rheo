@@ -107,11 +107,13 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or preview a goal against a code body or prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body; use `rheo_write` to apply it. Without `goal`, assess the contract.",
+            "Assess or preview a code goal or a prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. Without `goal`/`claim`, assess the contract.",
             json!({
                 "file": {"type": "string"},
-                "function": {"type": "string", "description": "Code function; omit for a prose claim."},
+                "function": {"type": "string", "description": "Code function; omit for prose."},
                 "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
+                "claim": {"type": "string", "description": "Prose sentence to preview; omit for code."},
+                "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
                 "ledger": {"type": "string", "description": "Verify a persisted receipt instead of a file."},
                 "root": root_property()
             }),
@@ -119,14 +121,16 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_write",
-            "Apply the healed body for a goal mismatch, run the crate suite, and restore on red. The explicit mutation; `rheo_heal` is the assess/preview/verify.",
+            "Apply a code heal or a prose claim. Code: `file`, `function`, `goal` applies the healed body, runs the suite, restores on red. Prose: `file`, `claim` appends (or replaces) the sentence, refuses a new contradiction with its two citations, and re-reads the ledger. The one mutation.",
             json!({
                 "file": {"type": "string"},
-                "function": {"type": "string"},
-                "goal": {"type": "string"},
+                "function": {"type": "string", "description": "Code function; omit for prose."},
+                "goal": {"type": "string", "description": "Code goal; required with function."},
+                "claim": {"type": "string", "description": "Prose sentence to add or replace; omit for code."},
+                "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
                 "root": root_property()
             }),
-            &["file", "function", "goal"]
+            &["file"]
         ),
         tool(
             "rheo_demo",
@@ -148,6 +152,8 @@ fn call(params: &Value) -> Result<Value, String> {
     let file = text("file");
     let function = text("function");
     let goal = text("goal");
+    let claim = text("claim");
+    let replace = text("replace");
     let ledger = text("ledger");
     let cli = match name {
         "rheo_ask" => {
@@ -163,15 +169,30 @@ fn call(params: &Value) -> Result<Value, String> {
         }
         "rheo_write" => {
             let file = file.ok_or("file is required")?;
-            let function = function.ok_or("function is required")?;
-            let goal = goal.ok_or("goal is required")?;
-            vec![
-                "heal".to_string(),
-                format!("{file}:{function}"),
-                "--goal".to_string(),
-                goal.to_string(),
-                "--write".to_string(),
-            ]
+            if let Some(claim) = claim {
+                let mut args = vec![
+                    "heal".to_string(),
+                    file.to_string(),
+                    "--claim".to_string(),
+                    claim.to_string(),
+                    "--write".to_string(),
+                ];
+                if let Some(replace) = replace {
+                    args.push("--replace".to_string());
+                    args.push(replace.to_string());
+                }
+                args
+            } else {
+                let function = function.ok_or("function or claim is required")?;
+                let goal = goal.ok_or("goal is required with function")?;
+                vec![
+                    "heal".to_string(),
+                    format!("{file}:{function}"),
+                    "--goal".to_string(),
+                    goal.to_string(),
+                    "--write".to_string(),
+                ]
+            }
         }
         "rheo_heal" => {
             if let Some(ledger) = ledger {
@@ -185,31 +206,45 @@ fn call(params: &Value) -> Result<Value, String> {
                 ]
             } else {
                 let file = file.ok_or("file or ledger is required")?;
-                match (function, goal) {
-                    (Some(function), Some(goal)) => vec![
+                if let Some(claim) = claim {
+                    let mut args = vec![
                         "heal".to_string(),
-                        format!("{file}:{function}"),
-                        "--goal".to_string(),
-                        goal.to_string(),
-                    ],
-                    (Some(function), None) => vec![
-                        "receipt".to_string(),
-                        "--assess".to_string(),
-                        format!("{file}:{function}"),
-                    ],
-                    (None, Some(goal)) => vec![
-                        "receipt".to_string(),
-                        "--assess".to_string(),
                         file.to_string(),
-                        "--prose".to_string(),
-                        "--goal".to_string(),
-                        goal.to_string(),
-                    ],
-                    (None, None) => vec![
-                        "receipt".to_string(),
-                        "--assess".to_string(),
-                        file.to_string(),
-                    ],
+                        "--claim".to_string(),
+                        claim.to_string(),
+                    ];
+                    if let Some(replace) = replace {
+                        args.push("--replace".to_string());
+                        args.push(replace.to_string());
+                    }
+                    args
+                } else {
+                    match (function, goal) {
+                        (Some(function), Some(goal)) => vec![
+                            "heal".to_string(),
+                            format!("{file}:{function}"),
+                            "--goal".to_string(),
+                            goal.to_string(),
+                        ],
+                        (Some(function), None) => vec![
+                            "receipt".to_string(),
+                            "--assess".to_string(),
+                            format!("{file}:{function}"),
+                        ],
+                        (None, Some(goal)) => vec![
+                            "receipt".to_string(),
+                            "--assess".to_string(),
+                            file.to_string(),
+                            "--prose".to_string(),
+                            "--goal".to_string(),
+                            goal.to_string(),
+                        ],
+                        (None, None) => vec![
+                            "receipt".to_string(),
+                            "--assess".to_string(),
+                            file.to_string(),
+                        ],
+                    }
                 }
             }
         }
