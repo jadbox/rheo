@@ -2208,3 +2208,70 @@ fn mcp_lists_declared_tools_and_refuses_resources_as_tools() {
         "no declared tool without `--mcp`: {absent_names:?}"
     );
 }
+
+/// The book gold through the real endpoint: definition, comparison, passage,
+/// and refusal over the same section, with the book's citations.
+fn undivided_section() -> Option<String> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../The_Undivided_universe.md");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("{}: missing", path.display());
+        }
+        return None;
+    };
+    Some(
+        text.lines()
+            .skip(17765)
+            .take(655)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+#[test]
+fn the_undivided_book_answers_through_the_service() {
+    let Some(section) = undivided_section() else {
+        return;
+    };
+    let service = Service::start("book-service");
+    wait_for_health(&service);
+    let cases: [(&str, &str); 4] = [
+        ("What is the implicate order?", "new concept of order"),
+        (
+            "How does the implicate order differ from the explicate order?",
+            "general and necessary",
+        ),
+        (
+            "What does the text say about the holomovement?",
+            "arises from the holomovement",
+        ),
+        ("What is the Riemann hypothesis?", "does not"),
+    ];
+    for (question, phrase) in cases {
+        let content = format!(
+            "Attached document(s):\n```md\n# \"undivided.md\"\n{section}\n```\n\n{question}"
+        );
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model":"rheo",
+                "messages":[{"role":"user","content":content}]
+            })),
+        );
+        assert_eq!(status, 200, "{answer}");
+        let content = answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            content.to_lowercase().contains(&phrase.to_lowercase()),
+            "{question}: {content}"
+        );
+        if question.contains("Riemann") {
+            assert!(!content.contains("undivided.md:"), "{content}");
+        } else {
+            assert!(content.contains("undivided.md:"), "{question}: {content}");
+        }
+    }
+}

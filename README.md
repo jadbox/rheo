@@ -123,7 +123,8 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `example`, and retrieval with exact cites, or refuses; 15 hermetic tests, 264
   `rheo-read` lib tests; a live two-citation comparison on
   `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
-  (definition, comparison, passage, refusal).
+  (definition, comparison, passage, refusal), including through
+  `/v1/chat/completions`.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 264; `rheo-lint` green.
 
