@@ -96,58 +96,26 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 fn tools() -> Value {
     json!([
         tool(
-            "rheo_report",
-            "Read a project report: bodies, operations, duplicates, contracts, surface.",
-            json!({"path": {"type": "string", "description": "File or directory to report."}, "root": root_property()}),
-            &["path"]
+            "rheo_ask",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, and prose questions; pass `source` for a document or file.",
+            json!({
+                "question": {"type": "string", "description": "The question or command prompt."},
+                "source": {"type": "string", "description": "Optional document or file source."},
+                "root": root_property()
+            }),
+            &["question"]
         ),
         tool(
-            "rheo_audit",
-            "Read-only audit of a file or directory: dead code, duplicates, contract findings.",
-            json!({"path": {"type": "string"}, "root": root_property()}),
-            &["path"]
-        ),
-        tool(
-            "rheo_explain",
-            "Explain a function from its body and contract.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "root": root_property()}),
-            &["file", "function"]
-        ),
-        tool(
-            "rheo_check",
-            "Re-read a function's body exactly; a round-trip check, not a goal comparison.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "root": root_property()}),
-            &["file", "function"]
-        ),
-        tool(
-            "rheo_contract",
-            "Assess a function's doc contract against its body; read-only.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "root": root_property()}),
-            &["file", "function"]
-        ),
-        tool(
-            "rheo_assess",
-            "Compare a stated goal with a function's body; read-only.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "goal": {"type": "string"}, "root": root_property()}),
-            &["file", "function", "goal"]
-        ),
-        tool(
-            "rheo_prose",
-            "Compare a stated goal with a document's claims; read-only.",
-            json!({"file": {"type": "string"}, "goal": {"type": "string"}, "root": root_property()}),
-            &["file", "goal"]
-        ),
-        tool(
-            "rheo_heal_preview",
-            "Preview the healed body for a goal mismatch; writes nothing.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "goal": {"type": "string"}, "root": root_property()}),
-            &["file", "function", "goal"]
-        ),
-        tool(
-            "rheo_heal_write",
-            "Apply the healed body, run the crate suite, and restore on red. This mutates the file.",
-            json!({"file": {"type": "string"}, "function": {"type": "string"}, "goal": {"type": "string"}, "root": root_property()}),
-            &["file", "function", "goal"]
+            "rheo_heal",
+            "Assess a goal against a code body or prose claim. With `function` and `goal`, preview the healed body; `write` applies it and runs the suite. Without `goal`, assess the contract.",
+            json!({
+                "file": {"type": "string"},
+                "function": {"type": "string", "description": "Code function; omit for a prose claim."},
+                "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
+                "write": {"type": "boolean", "description": "Apply the heal and run the crate suite. The one mutation."},
+                "root": root_property()
+            }),
+            &["file"]
         ),
         tool(
             "rheo_demo",
@@ -160,12 +128,6 @@ fn tools() -> Value {
             "Verify a persisted repair or heal receipt.",
             json!({"ledger": {"type": "string"}}),
             &["ledger"]
-        ),
-        tool(
-            "rheo_simplify",
-            "Preview the local simplifier's diff; writes nothing.",
-            json!({"file": {"type": "string"}, "root": root_property()}),
-            &["file"]
         )
     ])
 }
@@ -181,58 +143,64 @@ fn call(params: &Value) -> Result<Value, String> {
     let file = text("file");
     let function = text("function");
     let goal = text("goal");
-    let target = || match (file, function) {
-        (Some(file), Some(function)) => Ok(format!("{file}:{function}")),
-        _ => Err("file and function are required".to_string()),
-    };
+    let write = arguments
+        .get("write")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let cli = match name {
-        "rheo_report" => vec![
-            "ask".to_string(),
-            "-p".to_string(),
-            format!("report {}", text("path").ok_or("path is required")?),
-        ],
-        "rheo_audit" => vec![
-            "ask".to_string(),
-            format!("audit {}", text("path").ok_or("path is required")?),
-        ],
-        "rheo_explain" => vec![
-            "ask".to_string(),
-            format!(
-                "explain {} in {}",
-                function.ok_or("function is required")?,
-                file.ok_or("file is required")?
-            ),
-        ],
-        "rheo_check" => vec!["ask".to_string(), format!("check {}", target()?)],
-        "rheo_contract" => vec!["receipt".to_string(), "--assess".to_string(), target()?],
-        "rheo_assess" => vec![
-            "receipt".to_string(),
-            "--assess".to_string(),
-            target()?,
-            "--goal".to_string(),
-            goal.ok_or("goal is required")?.to_string(),
-        ],
-        "rheo_prose" => vec![
-            "receipt".to_string(),
-            "--assess".to_string(),
-            file.ok_or("file is required")?.to_string(),
-            "--prose".to_string(),
-            "--goal".to_string(),
-            goal.ok_or("goal is required")?.to_string(),
-        ],
-        "rheo_heal_preview" => vec![
-            "heal".to_string(),
-            target()?,
-            "--goal".to_string(),
-            goal.ok_or("goal is required")?.to_string(),
-        ],
-        "rheo_heal_write" => vec![
-            "heal".to_string(),
-            target()?,
-            "--goal".to_string(),
-            goal.ok_or("goal is required")?.to_string(),
-            "--write".to_string(),
-        ],
+        "rheo_ask" => {
+            let question = text("question").ok_or("question is required")?;
+            match text("source") {
+                Some(source) => vec![
+                    "ask".to_string(),
+                    source.to_string(),
+                    question.to_string(),
+                ],
+                None => vec!["ask".to_string(), question.to_string()],
+            }
+        }
+        "rheo_heal" => {
+            let file = file.ok_or("file is required")?;
+            match (function, goal) {
+                (Some(function), Some(goal)) => {
+                    let mut args = vec![
+                        "heal".to_string(),
+                        format!("{file}:{function}"),
+                        "--goal".to_string(),
+                        goal.to_string(),
+                    ];
+                    if write {
+                        args.push("--write".to_string());
+                    }
+                    args
+                }
+                (Some(function), None) => vec![
+                    "receipt".to_string(),
+                    "--assess".to_string(),
+                    format!("{file}:{function}"),
+                ],
+                (None, Some(goal)) => {
+                    if write {
+                        return Err(
+                            "prose heal is not declared; the prose assess is read-only".to_string()
+                        );
+                    }
+                    vec![
+                        "receipt".to_string(),
+                        "--assess".to_string(),
+                        file.to_string(),
+                        "--prose".to_string(),
+                        "--goal".to_string(),
+                        goal.to_string(),
+                    ]
+                }
+                (None, None) => vec![
+                    "receipt".to_string(),
+                    "--assess".to_string(),
+                    file.to_string(),
+                ],
+            }
+        }
         "rheo_demo" => vec![
             "demo".to_string(),
             text("dir").ok_or("dir is required")?.to_string(),
@@ -241,10 +209,6 @@ fn call(params: &Value) -> Result<Value, String> {
             "receipt".to_string(),
             "--ledger".to_string(),
             text("ledger").ok_or("ledger is required")?.to_string(),
-        ],
-        "rheo_simplify" => vec![
-            "ask".to_string(),
-            format!("simplify {}", file.ok_or("file is required")?),
         ],
         other => return Err(format!("unknown tool `{other}`")),
     };

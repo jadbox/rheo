@@ -228,12 +228,13 @@ green.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
 **MCP server [x].** `rheo mcp serve` is the stdio MCP server over the shipped
-CLI (`crates/rheo-cli/src/mcp.rs`). Tools are prefixed `rheo_`:
-`rheo_report`, `rheo_audit`, `rheo_explain`, `rheo_check`, `rheo_contract`,
-`rheo_assess`, `rheo_prose`, `rheo_heal_preview`, `rheo_heal_write` (the one
-explicit mutation), `rheo_demo`, `rheo_receipt`, `rheo_simplify`. Test:
-`the_mcp_server_lists_and_calls_rheo_tools`; `rheo-cli` mcp 1, bin 115, cli 75.
-The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second binary.
+CLI (`crates/rheo-cli/src/mcp.rs`). Four tools, all prefixed `rheo_`:
+`rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
+simplify, and prose), `rheo_heal` (goal/body or goal/prose assess; `write`
+applies the one mutation; no goal is the contract assess), `rheo_demo`, and
+`rheo_receipt`. Test: `the_mcp_server_lists_and_calls_rheo_tools`; `rheo-cli`
+mcp 1, bin 115, cli 75. The OpenCode config adds `mcp.rheo` as
+`rheo mcp serve`; no second binary.
 
 ### P1 — Close the measured gaps
 

@@ -25,8 +25,8 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "id":3,
             "method":"tools/call",
             "params":{
-                "name":"rheo_report",
-                "arguments":{"path":".","root":root.to_string_lossy()}
+                "name":"rheo_ask",
+                "arguments":{"question":"report .","root":root.to_string_lossy()}
             }
         }),
     ] {
@@ -52,15 +52,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in [
-        "rheo_report",
-        "rheo_audit",
-        "rheo_check",
-        "rheo_heal_preview",
-        "rheo_heal_write",
-        "rheo_prose",
-        "rheo_demo",
-    ] {
+    for name in ["rheo_ask", "rheo_heal", "rheo_demo", "rheo_receipt"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
