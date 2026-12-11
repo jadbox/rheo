@@ -820,6 +820,53 @@ fn report_json(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Attach the explicit contract surface to the operation graph: a proved
+/// `contracts.tsv` row joins its operation, and a target with no doc-block
+/// node becomes one so the exact-caller pass and the partition see it. A
+/// violated or refused row is not a proof and attaches nothing.
+fn attach_surface(
+    graph: &mut rheo_host::docdrift::OperationGraph,
+    dir: &Path,
+    rows: &[rheo_read::contracts::SurfaceRow],
+) {
+    for row in rows {
+        if row.verdict != rheo_read::contracts::SurfaceVerdict::Proved {
+            continue;
+        }
+        let Some((relative, name)) = row.target.rsplit_once(':') else {
+            continue;
+        };
+        let path = dir.join(relative);
+        let mut matched = false;
+        for node in &mut graph.operations {
+            if node.name == name && node.file.ends_with(relative) && node.contract.is_none() {
+                node.contract = Some(rheo_host::docdrift::OperationContract {
+                    verdict: "proved",
+                    doc: row.target.clone(),
+                    body: node.id.clone(),
+                    law: "surface".to_string(),
+                });
+                matched = true;
+            }
+        }
+        if !matched {
+            graph.operations.push(rheo_host::docdrift::OperationNode {
+                id: format!("{}::{name}", path.display()),
+                file: path.display().to_string(),
+                name: name.to_string(),
+                public: true,
+                contract: Some(rheo_host::docdrift::OperationContract {
+                    verdict: "proved",
+                    doc: row.target.clone(),
+                    body: format!("{}:1", path.display()),
+                    law: "surface".to_string(),
+                }),
+                ..Default::default()
+            });
+        }
+    }
+}
+
 /// The smallest project report: the guide, the operation basis, and the
 /// duplicate groups. It is a projection, not a rewrite.
 fn report(dir: &Path) -> Result<(), String> {
@@ -926,49 +973,9 @@ fn report(dir: &Path) -> Result<(), String> {
             // proof attaches to its operation, and a target with no doc block
             // (invisible to the doc graph) becomes a first-class node so the
             // exact-caller pass and the partition see it.
-            let surface_rows = if dir.join("contracts.tsv").is_file() {
-                rheo_read::contracts::check_surface(dir, &dir.join("contracts.tsv"))
-            } else {
-                Vec::new()
-            };
-            for row in &surface_rows {
-                if row.verdict != rheo_read::contracts::SurfaceVerdict::Proved {
-                    continue;
-                }
-                let Some((relative, name)) = row.target.rsplit_once(':') else {
-                    continue;
-                };
-                let path = dir.join(relative);
-                let mut matched = false;
-                for node in &mut graph.operations {
-                    if node.name == name
-                        && node.file.ends_with(relative)
-                        && node.contract.is_none()
-                    {
-                        node.contract = Some(rheo_host::docdrift::OperationContract {
-                            verdict: "proved",
-                            doc: row.target.clone(),
-                            body: node.id.clone(),
-                            law: "surface".to_string(),
-                        });
-                        matched = true;
-                    }
-                }
-                if !matched {
-                    graph.operations.push(rheo_host::docdrift::OperationNode {
-                        id: format!("{}::{name}", path.display()),
-                        file: path.display().to_string(),
-                        name: name.to_string(),
-                        public: true,
-                        contract: Some(rheo_host::docdrift::OperationContract {
-                            verdict: "proved",
-                            doc: row.target.clone(),
-                            body: format!("{}:1", path.display()),
-                            law: "surface".to_string(),
-                        }),
-                        ..Default::default()
-                    });
-                }
+            if dir.join("contracts.tsv").is_file() {
+                let rows = rheo_read::contracts::check_surface(dir, &dir.join("contracts.tsv"));
+                attach_surface(&mut graph, dir, &rows);
             }
             match rheo_host::docdrift::exact_callers(&mut graph, dir) {
                 Some(exact) => println!("  exact callers {exact} operations (LSP references)"),
@@ -2612,6 +2619,67 @@ mod tests {
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");
         assert_eq!(discover(&make).map(|profile| profile.name), Some("make"));
         let _ = fs::remove_dir_all(&make);
+    }
+
+    #[test]
+    fn a_proved_surface_row_joins_or_creates_its_operation() {
+        use super::attach_surface;
+        use rheo_host::docdrift::{OperationGraph, OperationNode};
+        use rheo_read::contracts::{SurfaceRow, SurfaceVerdict};
+
+        let dir = root("surface");
+        let file = dir.join("src/lib.rs").display().to_string();
+        let mut graph = OperationGraph {
+            operations: vec![OperationNode {
+                id: "src/lib.rs::draw".to_string(),
+                file: file.clone(),
+                name: "draw".to_string(),
+                ..Default::default()
+            }],
+        };
+        let rows = vec![
+            SurfaceRow {
+                target: "src/lib.rs:draw".to_string(),
+                sentence: "draw is fast".to_string(),
+                verdict: SurfaceVerdict::Proved,
+            },
+            SurfaceRow {
+                target: "src/lib.rs:paint".to_string(),
+                sentence: "paint is fast".to_string(),
+                verdict: SurfaceVerdict::Proved,
+            },
+            SurfaceRow {
+                target: "src/lib.rs:erase".to_string(),
+                sentence: "erase is fast".to_string(),
+                verdict: SurfaceVerdict::Refused("no function".to_string()),
+            },
+        ];
+        attach_surface(&mut graph, &dir, &rows);
+        assert_eq!(
+            graph.operations.len(),
+            2,
+            "draw joins, paint is created, erase is refused"
+        );
+        let draw = graph
+            .operations
+            .iter()
+            .find(|node| node.name == "draw")
+            .expect("draw");
+        assert_eq!(
+            draw.contract.as_ref().map(|contract| contract.law.as_str()),
+            Some("surface")
+        );
+        let paint = graph
+            .operations
+            .iter()
+            .find(|node| node.name == "paint")
+            .expect("paint");
+        assert!(paint.contract.is_some(), "a docless target is a node");
+        assert!(
+            !graph.operations.iter().any(|node| node.name == "erase"),
+            "a refused row is not a proof"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
