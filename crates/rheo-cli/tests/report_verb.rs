@@ -177,3 +177,73 @@ fn report_names_the_prose_cut_ledger() {
     assert_eq!(row["cuts"], 1, "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn report_names_the_surface_findings() {
+    let dir = scratch("surface-findings");
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn run() {\n    match raw.first().map(String::as_str) {\n        Some(\"tool\") => { return Ok(()); }\n        Some(\"old\") => { return Err(\"removed\"); }\n        Some(\"tool\") => { return Ok(()); }\n        _ => {}\n    }\n}\n",
+    )
+    .expect("main");
+    fs::write(
+        dir.join("README.md"),
+        "# Fixture\n\nUsage:\n\n  rheo tool run\n  rheo old run\n  rheo tool again\n",
+    )
+    .expect("guide");
+    fs::write(
+        dir.join("main.go"),
+        "package main\n\nfunc main() {\n    viper.BindPFlag(\"timeout\", cmd.Flags().Lookup(\"missing\"))\n}\n",
+    )
+    .expect("go");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("surface findings: 4"), "{stdout}");
+    assert!(stdout.contains("duplicate: README.md:"), "{stdout}");
+    assert!(
+        stdout.contains("the guide promises `tool` more than once"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("duplicate: src/main.rs:"), "{stdout}");
+    assert!(
+        stdout.contains("the program answers `tool` more than once"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("contradicted: README.md:"), "{stdout}");
+    assert!(
+        stdout.contains("the guide promises `old`; the program refuses it"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("inert: main.go:"), "{stdout}");
+    assert!(
+        stdout.contains("binds to undeclared target `missing`"),
+        "{stdout}"
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", "--json", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let rows = value["surface_findings"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("surface rows: {stdout}"));
+    assert_eq!(rows.len(), 4, "{stdout}");
+    let classes: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| row["class"].as_str())
+        .collect();
+    assert!(classes.contains(&"contradicted"), "{stdout}");
+    assert!(classes.contains(&"duplicate"), "{stdout}");
+    assert!(classes.contains(&"inert"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

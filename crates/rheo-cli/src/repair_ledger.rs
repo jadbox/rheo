@@ -54,6 +54,17 @@ pub(crate) struct RepairFacts<'a> {
 }
 
 pub(crate) fn check(facts: &RepairFacts<'_>) -> Result<Ledger, String> {
+    // A frozen path is a digest commitment, not a flag: re-read it before the
+    // ledger is built. A changed frozen covering test refuses by name.
+    for (path, digest) in facts.frozen {
+        let current = digest_file(path)?;
+        if current != *digest {
+            return Err(format!(
+                "frozen `{}` changed: {current} != {digest}",
+                path.display()
+            ));
+        }
+    }
     let ledger = build(facts);
     pack()?.verify(&ledger)?;
     Ok(ledger)
@@ -433,6 +444,53 @@ mod tests {
                 .and_then(|observation| observation.payload.as_deref()),
             Some("red_before=true;mutant_killed=false")
         );
+    }
+
+    #[test]
+    fn a_frozen_covering_test_is_a_digest_commitment() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-repair-ledger-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tests")).expect("tests");
+        let covering = dir.join("tests/sums.rs");
+        std::fs::write(&covering, "#[test]\nfn total_sums() {}\n").expect("covering");
+        let digest = digest_file(&covering).expect("digest");
+        let live = Witness::LiveTest {
+            red_before: true,
+            red_digest: "red".to_string(),
+            mutant_killed: true,
+            mutant_digest: "mutant".to_string(),
+        };
+        let frozen = vec![(covering.clone(), digest.clone())];
+        let facts = RepairFacts {
+            repro: "cargo test -p six-step-red",
+            session: "six-step",
+            plan_id: "plan-six-step",
+            source: "red total returns 7",
+            action: "fold total to the sum",
+            file: Path::new("src/lib.rs"),
+            line: 0,
+            red_digest: "red",
+            green_digest: "green",
+            edit_digest: "edit",
+            frozen: &frozen,
+            live: &live,
+        };
+        let ledger = check(&facts).expect("frozen ledger");
+        let observation = ledger
+            .observations
+            .iter()
+            .find(|observation| observation.id == "frozen-0")
+            .expect("frozen observation");
+        assert_eq!(observation.subject, covering.display().to_string());
+        assert_eq!(observation.digest.as_deref(), Some(digest.as_str()));
+        // The frozen covering test is edited: the receipt refuses by name.
+        std::fs::write(&covering, "#[test]\nfn changed() {}\n").expect("tampered");
+        let error = check(&facts).expect_err("a changed frozen test refuses");
+        assert!(error.contains("frozen"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

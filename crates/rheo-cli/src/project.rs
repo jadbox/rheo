@@ -4,6 +4,7 @@
 //! the project report. The crawl itself lives in `crate::crawl`. `condense`
 //! stays a prose verb: on a directory it is ambiguous and refuses.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -584,6 +585,43 @@ fn prose_cut_rows(dir: &Path) -> Vec<ProseCutRow> {
     rows
 }
 
+/// The surface classes over the project: guide promises (`rheo <verb>` usage
+/// lines) against the CLI `fn run` arms, plus Go key bindings against their
+/// declarations. Each finding is a two-citation receipt; this is a report, not
+/// a rewrite.
+fn surface_receipts(dir: &Path) -> Vec<rheo_code::surface::SurfaceFinding> {
+    use rheo_code::surface;
+    let relative = |path: &Path| path.strip_prefix(dir).unwrap_or(path).display().to_string();
+    let mut promises = Vec::new();
+    for guide in guide(dir) {
+        if let Ok(text) = fs::read_to_string(&guide) {
+            promises.extend(surface::cli_promises(&relative(&guide), &text));
+        }
+    }
+    let mut realizations = Vec::new();
+    let mut findings = Vec::new();
+    for path in crawl(dir) {
+        let extension = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("");
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let cite = relative(&path);
+        if extension == "rs" && text.contains("fn run()") {
+            realizations.extend(surface::cli_realizations(&cite, &text));
+        }
+        if extension == "go" {
+            let bindings = surface::go_bindings(&cite, &text);
+            let declared: BTreeSet<String> = surface::go_flag_names(&text);
+            findings.extend(surface::inert_findings(&bindings, &declared, &cite));
+        }
+    }
+    findings.extend(surface::bind_findings(&promises, &realizations));
+    findings
+}
+
 fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
@@ -616,6 +654,16 @@ fn report_json(dir: &Path) -> Result<(), String> {
         })).collect::<Vec<_>>(),
         "removed_lines": cuts.iter().map(|cut| cut.lines).sum::<usize>(),
         "removed_chars": cuts.iter().map(|cut| cut.chars).sum::<usize>(),
+    });
+    let surface = surface_receipts(dir);
+    json["surface_findings"] = serde_json::json!({
+        "rows": surface.iter().map(|finding| serde_json::json!({
+            "class": finding.class,
+            "left": finding.left,
+            "right": finding.right,
+            "detail": finding.detail,
+            "receipt": finding.receipt(),
+        })).collect::<Vec<_>>(),
     });
     let prose = prose_cut_rows(dir);
     json["prose_cuts"] = serde_json::json!({
@@ -1407,6 +1455,17 @@ fn report(dir: &Path) -> Result<(), String> {
                 "  drift refused: {} vs {} ({})",
                 refusal.doc, refusal.body, refusal.reason
             );
+        }
+    }
+    // The surface classes: contradicted, duplicate, and inert rows, each
+    // with the promise and the realization/declaration as two citations.
+    let surface = surface_receipts(dir);
+    if surface.is_empty() {
+        println!("surface findings: none");
+    } else {
+        println!("surface findings: {}", surface.len());
+        for finding in &surface {
+            println!("  {}", finding.receipt());
         }
     }
     // The exact quotient is every built body, typed by artifact, owner, and

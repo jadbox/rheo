@@ -167,7 +167,7 @@ fn finish_repair(
         };
         let digest = crate::repair_ledger::digest_file(&full)
             .map_err(|error| format!("frozen `{}`: {error}", full.display()))?;
-        frozen.push((path.clone(), digest));
+        frozen.push((full.clone(), digest));
     }
     let live = match (&success.mutant_killed, &success.mutant_digest) {
         (Some(killed), Some(digest)) => Witness::LiveTest {

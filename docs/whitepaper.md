@@ -119,8 +119,10 @@ exact text, the oracle or suite, the measured reduction, and a digest over
 every field. `check cut <cert.json>` replays the record against the post-cut
 sources without re-running the detector, the LSP, or the suite; a changed
 record is `Tampered`, a changed source `Stale`, and a missing oracle or suite
-`Refused`. A refusal is not a finding; a finding that cites one side is
-refused.
+`Refused`. The project `report` prints the same surface classes over the guide
+and code: `contradicted`, `duplicate`, and `inert`, each with the promise and
+realization/declaration cites. A refusal is not a finding; a finding that cites
+one side is refused.
 
 **Compact.** The exact compaction law (above) partitions every unit into
 load-bearing, duplicate/subsumed, dead/scaffolding, or illogical/unwitnessed. A
@@ -147,9 +149,10 @@ the condensation is labelled lossy.
 
 **Heal.** A finding is not a rewrite: a rewrite needs a covering test and an
 oracle. The repair is the minimal edit; the covering test is red before and
-green after; a frozen path is a digest commitment; a real finding without a
-covering test is the named refusal `no covering test names the authoritative
-side`.
+green after; a frozen path is a digest commitment, re-read before the
+`repair/v1` ledger is built (a changed frozen covering test refuses by name); a
+real finding without a covering test is the named refusal `no covering test
+names the authoritative side`.
 
 **Generate.** The inverse is a paired `Spec`/`Body` key: a prose claim and a
 code body are the same operation iff the key is equal. The writer re-reads its

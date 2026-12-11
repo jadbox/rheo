@@ -173,7 +173,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   for a function, with `audit --dead-code` printing the verdict; a missing
   rust-analyzer is a named `Unknown`, not a dead guess. `check cut
   <cert.json>` replays a recorded cut's spans, oracle/suite, and digest
-  without re-running the cut.
+  without re-running the cut. `report` prints the surface `contradicted`,
+  `duplicate`, and `inert` rows with both cites.
+- **Repair ledger:** the `repair/v1` ledger records the red/green/edit
+  digests, the frozen covering test and its digest, the undo, and the live
+  witness; a changed frozen test refuses by name.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and

@@ -69,7 +69,7 @@ two citations per row.
 **Falsifier.** An invented quote; a clause without a span; a sentence outside
 the fragment paraphrased as a fact.
 
-### V1 Verify — [~]
+### V1 Verify — [x]
 **Goal.** Judge support: contracts, contradictions, certificates, reference
 oracles, surface ledgers. A finding cites both sides; a satisfied pair is a
 proof, not silence.
@@ -101,7 +101,13 @@ receipts: `contradicted` (a promise plus a refusal realization), `duplicate`
 an undeclared target, with the declaration scope as the second cite).
 `rheo-lint --routes` prints the bind findings. Test:
 `the_surface_classes_are_two_citation_receipts`.
-**Next.** The surface findings in `report`. `go list` is on hold with the Go
+**Surface findings in report [x].** `report <dir>` prints `surface findings:`
+rows: `contradicted` (a guide promise + a refusal realization), `duplicate`
+(two promises or two realizations), and `inert` (a key binding + the
+declaration scope that lacks its target). Each row names both cites; the JSON
+report carries `surface_findings.rows`. Test:
+`report_names_the_surface_findings`; `report_verb` 5.
+**Next.** The cross-domain holdout (S3.3); `go list` is on hold with the Go
 adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
@@ -230,6 +236,16 @@ the service codegen apply runs the crate suite, refuses a failing covering
 test, and restores the source; a chat `update function ...` is the read-only
 proposal, and `... and overwrite` applies it with the suite. Test:
 `an_update_with_overwrite_runs_the_suite_and_restores_a_red_one`.
+**Repair ledger [x].** `repair_ledger::check` re-reads every frozen path and
+digest before building the `repair/v1` ledger (red/green/edit digests, frozen
+covering test, undo plan, live witness); a changed frozen covering test
+refuses by name. The six-step repair shape is the frozen `tests/sums.rs` (red
+7 vs 6, the fold edit, green suite); the measured CLI path is
+`fix_requires_a_red_reproduction_and_keeps_only_a_green_patch` (receipt names
+the frozen test; a changed frozen test fails) and
+`fix_refuses_a_candidate_that_edits_a_frozen_path`. Tests:
+`a_frozen_covering_test_is_a_digest_commitment`, the live/weak/tamper tests;
+the `fix` suite 17.
 **Single-project six-step [x].** `tmpagent/six-step-red` (Rust lib + README):
 - Observe: `report` -> guide `README.md`, 2 bodies / 1 operation, 0 duplicate,
   prose cut 1 (65 chars, duplicate gate sentence, zero-diff sound).
@@ -249,8 +265,7 @@ The crate and prose are one project; the fixture is local (gitignored).
 two-citation defects; the removed block (duplicate function + test + dead
 functions) is **25 of 51 lines (49.0%)**. `cut.json` replays verified; the
 suite is 2 green; the post-cut report/LSP are clean. See C1.
-**Next.** The repair ledger (frozen paths, digests, covering test); the
-platform-specific dead body decision.
+**Next.** The platform-specific dead body decision.
 **Acceptance.** A repair names the two citations, the covering test, the
 red-before state, and the green-after suite.
 **Falsifier.** A fix with no covering test; a repair that reverts silently; a
@@ -315,9 +330,9 @@ body/spec key; a refusal where the spec is outside the fragment.
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
-  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (114 bin, cut certificate 1); `rheo-read`
+  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
   265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 34;
-  `rheo-code` 71.
+  `rheo-code` 71;
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,
   `tmpagent/six-step-red`: a Rust lib + README; observe/report, verify/check +

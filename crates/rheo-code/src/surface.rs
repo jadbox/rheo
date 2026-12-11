@@ -1560,9 +1560,6 @@ pub fn cli_promises(path: &str, source: &str) -> Vec<Promise> {
             }
             _ => continue,
         };
-        if out.iter().any(|promise| promise.key == key) {
-            continue;
-        }
         out.push(Promise {
             key: key.to_string(),
             kind: "cli",
@@ -1613,9 +1610,6 @@ pub fn cli_realizations(path: &str, source: &str) -> Vec<Realization> {
             } else {
                 "command"
             };
-        if out.iter().any(|realization| realization.key == key) {
-            continue;
-        }
         out.push(Realization {
             key: key.to_string(),
             kind,
