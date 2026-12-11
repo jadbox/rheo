@@ -285,8 +285,14 @@ green.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
 
 8. **A composite G1 request.**
-   Two shapes in one function (e.g. filter + sum), two derived tests, applied
-   to a crate. **Gate:** `write_rs` + a green suite + `check` exact.
+   **Landed (2026-12-11).** `total_negative(items: &[i64]) -> i64` combines
+   filter, map, and sum; the request writes the body and two derived tests:
+   `sums_the_mapped_negatives` (`-10`, `-4`) and `excludes_the_positive`
+   (`0`), in `total_negative_composite_tests`. The expected values are
+   evaluated from the body, not hard-coded. The crate suite is green. Test:
+   `a_composite_request_writes_two_derived_tests`; `write_rs` 21, `rheo-cli`
+   75, bin 115, `rheo-rust` lib 159.
+   **Next.** P1.9 toy projects; P2.
    **Falsifier:** the generator invents a body, or a cue table is the authority.
 
 9. **Three toy projects, Rheo-first.**

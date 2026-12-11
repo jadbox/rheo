@@ -841,3 +841,43 @@ fn a_dedup_shape_in_an_existing_file_splices_its_test() {
     assert!(test.status.success(), "{test_err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_composite_request_writes_two_derived_tests() {
+    let dir = fixture("composite-tests");
+    let file = dir.join("src/composite.rs");
+    let prompt = format!(
+        "add a function named total_negative(items: &[i64]) -> i64 that keeps each item in items when item < 0 and maps each item to item * 2 and returns the sum of them to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).expect("composite file");
+    assert!(text.contains("mod total_negative_composite_tests"), "{text}");
+    assert!(text.contains("fn sums_the_mapped_negatives"), "{text}");
+    assert!(text.contains("fn excludes_the_positive"), "{text}");
+    assert!(
+        text.contains("assert_eq!(total_negative(&[1, -2, -3]), -10);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("assert_eq!(total_negative(&[1]), 0);"),
+        "{text}"
+    );
+    let test = Command::new("cargo")
+        .arg("test")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    let test_err = String::from_utf8_lossy(&test.stderr);
+    assert!(test.status.success(), "{test_err}");
+    let _ = fs::remove_dir_all(&dir);
+}

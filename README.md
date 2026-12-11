@@ -259,7 +259,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   value, `% 2` or `/ 10`; the first occurrence of each value, in source order)
   in a new module or an existing file; the applied crate is 2 green; the bodies
   are the paired `quantify_any`, `quantify_all`, `first_positive`,
-  `group_by_parity`, and `dedup` rows.
+  `group_by_parity`, and `dedup` rows. A composite filter+map+sum request writes
+  two derived tests (the sum and the filter); the expected values are evaluated
+  from the body, not hard-coded.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
   reads the matrix claim `implicate order is universal`; a content verb does
   the same (`... unfolds the whole` -> `implicate order | whole`); the

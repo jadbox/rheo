@@ -3653,6 +3653,56 @@ pub fn derived_group_by_test(generated: &Generated) -> Option<String> {
     ))
 }
 
+/// A composite filter+map+sum's two covering tests: the sum and the filter.
+/// The expected values are evaluated from the body, not hard-coded.
+pub fn derived_composite_test(generated: &Generated) -> Option<String> {
+    let body = generated.body.trim();
+    if !(body.contains(".filter(") && body.contains(".map(") && body.contains(".sum()")) {
+        return None;
+    }
+    let name = &generated.name;
+    let iter = generated.params.first()?;
+    let mut values = Vec::new();
+    for sample in [&[1, -2, -3][..], &[1, -2][..], &[1][..]] {
+        let list = rheo_reason::adapter::Value::List(
+            sample
+                .iter()
+                .map(|value| rheo_reason::adapter::Value::Int(*value))
+                .collect(),
+        );
+        let out = rheo_reason::adapter::evaluate(
+            body,
+            &[(iter.as_str(), list)],
+            &std::collections::BTreeMap::new(),
+        )
+        .ok()?
+        .value;
+        match out {
+            rheo_reason::adapter::Value::Int(number) => values.push(number),
+            _ => return None,
+        }
+    }
+    let arg = |sample: &[i64]| {
+        format!(
+            "&[{}]",
+            sample
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    Some(format!(
+        "#[cfg(test)]\nmod {name}_composite_tests {{\n    use super::*;\n\n    #[test]\n    fn sums_the_mapped_negatives() {{\n        assert_eq!({name}({}), {});\n        assert_eq!({name}({}), {});\n    }}\n\n    #[test]\n    fn excludes_the_positive() {{\n        assert_eq!({name}({}), {});\n    }}\n}}\n",
+        arg(&[1, -2, -3]),
+        values[0],
+        arg(&[1, -2]),
+        values[1],
+        arg(&[1]),
+        values[2]
+    ))
+}
+
 /// A dedup's covering test: the output is the first occurrence of each value,
 /// in source order, and the empty slice is empty. The expected list is built
 /// from the same property, not a hard-coded answer.
@@ -3893,6 +3943,7 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
         derived_first_test(&generated),
         derived_group_by_test(&generated),
         derived_dedup_test(&generated),
+        derived_composite_test(&generated),
     ] {
         if let Some(test) = test {
             source.push_str(&test);
