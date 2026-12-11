@@ -749,7 +749,8 @@ Current capabilities:
   restated in the reader's own voice;
 - exact calculation and LP/measurement answers through `plugin-calc`,
   `plugin-lp`, and `rheo-math`;
-- `reader 1` certificates and `--rebuild` authenticity checks.
+- `reader 1` certificates and check-authenticity verification (the old rebuild
+  flag is gone; the check verb verifies every step without re-running it).
 
 **Nine inference forms, one fragment.** A guarded claim (`When C, S` or
 `If C, then S`) and an asserted condition `C` derive `S` (modus ponens); the

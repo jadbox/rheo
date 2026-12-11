@@ -341,9 +341,10 @@ fn guide_term_pack_census() {
 
 /// P8.00 slice 3: the CLI-surface net, over the library law
 /// (`rheo_host::surface::surface`) — one implementation, no test copy.
-/// Measured 2026-12-08: flags 37 documented / 36 implemented / 1
-/// missing (`--rebuild`, promised at docs/whitepaper.md:739 and absent
-/// from every source); declared verbs 4 / 4 / 0. Existence only: a
+/// Measured 2026-12-10: flags 40 documented / 40 implemented / 0 missing;
+/// declared verbs 4 / 4 / 0. The 2026-12-08 drift (`--rebuild`, promised
+/// at docs/whitepaper.md and absent from every source) was repaired in the
+/// whitepaper: the code already implements `check`. Existence only: a
 /// resolved surface is not proof its behaviour matches the words.
 #[test]
 #[ignore = "corpus census: run with --ignored --nocapture"]
@@ -364,10 +365,9 @@ fn cli_surface_net_census() {
         surface.flags_documented >= 30,
         "expected the documented flag surface: {surface:?}"
     );
-    assert_eq!(
-        surface.flags_missing,
-        vec!["--rebuild".to_string()],
-        "the single deliberately recorded stale surface: {surface:?}"
+    assert!(
+        surface.flags_missing.is_empty(),
+        "the documented flag surface must resolve: {surface:?}"
     );
     assert!(surface.verbs_documented >= 4, "{surface:?}");
     assert!(surface.verbs_missing.is_empty(), "{surface:?}");
@@ -470,12 +470,14 @@ fn capability_claim_census() {
     assert!(!claims.is_empty(), "expected module capability claims");
 }
 
-/// P8.00 slice 5 partition pin: every partial capability claim hand-labelled
-/// 2026-12-08. The residue is one genuine doc drift (`--rebuild`) and seven
+/// P8.00 slice 5 partition pin: every partial capability claim hand-labelled.
+/// The 2026-12-08 residue was one genuine doc drift (`--rebuild`) and seven
 /// prose-level names (vocabulary, concepts, a code fragment, an external
-/// dependency, a decision id, a historical file). The cross-crate row
-/// (`artifactChanges`/`--sarif` in rheo-cli's SARIF reader) resolved once
-/// per-surface ownership and unique-implementer rules landed.
+/// dependency, a decision id, a historical file). The drift was repaired in
+/// the whitepaper on 2026-12-10 (the code implements `check`), so the residue
+/// is the seven prose rows. The cross-crate row (`artifactChanges`/`--sarif`
+/// in rheo-cli's SARIF reader) resolved once per-surface ownership and
+/// unique-implementer rules landed.
 #[test]
 fn capability_partial_partition_is_pinned() {
     let gold = include_str!("gold/capability-partials.tsv");
@@ -484,11 +486,9 @@ fn capability_partial_partition_is_pinned() {
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
         .map(|line| line.split('\t').collect())
         .collect();
-    assert_eq!(rows.len(), 8, "{rows:?}");
+    assert_eq!(rows.len(), 7, "{rows:?}");
     let count = |label: &str| rows.iter().filter(|row| row[3] == label).count();
-    assert_eq!(count("drift"), 1, "{rows:?}");
+    assert_eq!(count("drift"), 0, "{rows:?}");
     assert_eq!(count("cross_crate"), 0, "{rows:?}");
     assert_eq!(count("prose"), 7, "{rows:?}");
-    let drift = rows.iter().find(|row| row[3] == "drift").expect("drift row");
-    assert_eq!(drift[2], "--rebuild", "{drift:?}");
 }

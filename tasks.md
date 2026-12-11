@@ -89,6 +89,13 @@ not a promise) excludes deployment prose. On the held-out etymology backend:
 (`README.md:66`), and the nested admin endpoints resolve to
 `/api/admin/entries/...` (was `/admin/...`). Tests: `rheo-code` `surface_routes`
 3, `rheo-host` `surface` 3 (the route classes and a test witness).
+**Third slice [x].** The ledger repaired a real drift on this repo: the
+whitepaper promised `--rebuild`, the code implements `check`. The bullet now
+names no stale surface; `report ./crates` is **40 documented · 40 implemented ·
+0 missing** (was 1 missing) and the capability partition is **19 supported ·
+7 partial, all prose** (was 8 with one drift). The ignored census
+`cli_surface_net_census` and the pinned `capability-partials.tsv` record the
+repair.
 **Next.** Add Rust verbs; the tombstone marker; the
 `contradicted`/`inert`/`duplicate` classes with two citations.
 **Acceptance.** The held-out glow ledger names the hidden flags; the etymology
