@@ -183,7 +183,7 @@ proved cuts, (5) the ledger, (6) the second domain. The claim is earned only if
 all six pass; otherwise the named missing premise is the next law.
 **First run [~].** The measured state is
 [`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md):
-surface map glow `3/3/0/9`, cockpit `6/5/0/1`, etymology `91/3/88/1/0`; defect
+surface map glow `6/6/0/5`, cockpit `6/5/0/1`, etymology `91/3/88/1/0`; defect
 glow `main.go:486` (binding vs the `main.go:468-479` flag block); red→green
 `rheo-lint --fix` with `binding_test.go` red before and green after; cut
 cockpit `qoder_native_profile.rs` 227 lines, **100%**, suite green before/after;
@@ -195,7 +195,37 @@ decision) and a TS/Go file-level cut target.
 **Acceptance.** The ledger; the suites; the file-level cut; the generation.
 **Falsifier.** A per-ecosystem receipt is called the claim.
 
-## Current measured state (2026-12-10)
+## The discourse master (D)
+
+The dream: a book is a question space, not a database. The engine keeps the
+author's relations — definition, argument, contrast, example, question — with
+the span that carries them, and answers by cited assembly or by a named
+refusal. The book is the authority; the graph is the implicate order, the
+answer the explicate projection.
+
+### D1 The discourse graph — [~]
+**Goal.** `read` a text into its relations; `ask` the five question shapes
+(define, compare, why, example, retrieve); every quote is a span; an
+unanswered question is a refusal. No generated claim.
+**First slice [x].** `rheo_read::discourse` and the
+`rheo-discourse <file> <question>` binary. The relations are definition,
+argument (`because`/`since`, `therefore`/`thus`/`hence`/`so`), contrast
+(`but`, `however`, `unlike`, `distinction between A and B`, ...), example,
+question, claim. OCR page furniture is filtered by a line-preserving blank.
+Six hermetic tests (definition, comparison, argument, example, refusal, no
+invented quote); `rheo-read` lib **255 passed, 2 ignored**. Live on
+`docs/philosophy.md`: a two-citation comparison (`philosophy.md:37`), a
+holomovement passage (`:37`, `:228`), and an honest refusal. On a 551-line
+*Undivided Universe* section: a cited quantum-potential passage; the
+comparison refuses because the OCR does not state a clean two-term contrast.
+Ledger: [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-discourse.md).
+**Next.** Paragraph-window arguments; the claim reader's definitional cues
+(`we call`, apposition, the glossary); a why-matcher on claim identity, not
+keyword overlap; a gold set of supported subgraphs; the minimality rule.
+**Falsifier.** An invented quote; an answer with no cite; a refusal reported
+as an answer.
+
+## Current measured state (2026-12-11)
 
 The pre-integration receipts remain evidence of parts: the Rust
 `qoder_native_profile.rs` 100% compiler-dead module cut; the certified
@@ -210,7 +240,12 @@ coherent / 88 hidden / 1 mount / 0 missing), the clap/foreign CLI classes
 behavior-oracle gate for every cut write, and a UTF-8 reader repair found by
 the held-out cockpit report (red: a Chinese body panicked at
 `code_prose.rs:2976`; green: the report completes, `rheo-rust` 60 suites).
-The open slices are I2's Rust verbs and tombstones, I1's deeper Spec/Law
-lowering, I3's LSP/`go list` oracle, I4's TS/Go file-level cut target (a user
-decision), and I5's route `Spec` pairing. The six-step composite is measured;
-a single-project six-step is the falsifier still refused.
+The discourse slice is the first step beyond the integration ladder: a text's
+definitions, arguments, contrasts, and examples answer `define`, `compare`,
+`why`, `example`, and retrieval questions with exact cites, or refuse. It is a
+seed, not a domain master: arguments are still single-sentence, definitions are
+still copular, and the metric (a gold set of supported subgraphs) is open. The
+open integration slices are I2's Rust verbs and tombstones, I1's deeper
+Spec/Law lowering, I3's LSP/`go list` oracle, I4's TS/Go file-level cut target
+(a user decision), and I5's route `Spec` pairing. The six-step composite is
+measured; a single-project six-step is the falsifier still refused.

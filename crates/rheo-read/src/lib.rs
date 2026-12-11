@@ -10,6 +10,7 @@ pub mod chain;
 pub mod closure;
 pub mod contracts;
 pub mod cues;
+pub mod discourse;
 pub mod domain;
 pub mod exclusive;
 pub mod field;
