@@ -541,6 +541,13 @@ name = "rheo-catalog"
 version = "0.1.0"
 
 [[package]]
+name = "rheo-census"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
+]
+
+[[package]]
 name = "rheo-cli"
 version = "0.1.0"
 dependencies = [
@@ -552,6 +559,7 @@ dependencies = [
  "plugin-lp",
  "plugin-lsp",
  "rheo-build",
+ "rheo-census",
  "rheo-code",
  "rheo-effect",
  "rheo-go",
@@ -711,6 +719,7 @@ dependencies = [
 name = "rheo-rust"
 version = "0.1.0"
 dependencies = [
+ "rheo-census",
  "rheo-host",
  "rheo-reason",
  "rheo-syntax",

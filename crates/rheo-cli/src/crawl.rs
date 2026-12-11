@@ -248,7 +248,7 @@ fn collect_source(dir: &Path, out: &mut Vec<PathBuf>) {
 /// the root. The Rust adapter reads `.rs`; the TS adapter reads `.ts`/`.js` and
 /// returns engine bodies, which the host maps to the same fact. One project
 /// census, two language readers.
-pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
+pub(crate) fn census(root: &Path) -> Vec<rheo_census::BodyFact> {
     let mut facts = Vec::new();
     for member in members(root) {
         let src = member.join("src");
@@ -268,7 +268,7 @@ pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
 /// The Go function census: every `func` declaration is an accepted body with a
 /// named non-operation reason. The Go operation reader is the next law; the
 /// surface must at least name the bodies it cannot classify.
-fn go_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
+fn go_facts(root: &Path) -> Vec<rheo_census::BodyFact> {
     let mut files = Vec::new();
     collect_go(root, &mut files);
     let mut out = Vec::new();
@@ -284,18 +284,18 @@ fn go_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
             };
             let (class, key, core) = if let Some(body) = operations.get(&name) {
                 (
-                    rheo_rust::census::Class::Operation(body.operation().unwrap_or("go operation")),
+                    rheo_census::Class::Operation(body.operation().unwrap_or("go operation")),
                     Some(body.key()),
                     Some(body.lower()),
                 )
             } else {
                 (
-                    rheo_rust::census::Class::NonOperation("go body"),
+                    rheo_census::Class::NonOperation("go body"),
                     None,
                     None,
                 )
             };
-            out.push(rheo_rust::census::BodyFact {
+            out.push(rheo_census::BodyFact {
                 file: file.clone(),
                 name,
                 class,
@@ -363,18 +363,18 @@ fn go_function_name(line: &str) -> Option<String> {
 /// The TS adapter's function bodies as the host's fact. The operation name and
 /// the canonical key are the engine's; the source measures are the later
 /// surface law, so they start at zero.
-fn ts_facts(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
+fn ts_facts(root: &Path) -> Vec<rheo_census::BodyFact> {
     rheo_ts::census::function_bodies(root)
         .into_iter()
         .map(|function| {
             let (class, key) = match function.body.operation() {
                 Ok(name) => (
-                    rheo_rust::census::Class::Operation(name),
+                    rheo_census::Class::Operation(name),
                     Some(function.body.key()),
                 ),
-                Err(reason) => (rheo_rust::census::Class::NonOperation(reason), None),
+                Err(reason) => (rheo_census::Class::NonOperation(reason), None),
             };
-            rheo_rust::census::BodyFact {
+            rheo_census::BodyFact {
                 file: function.file,
                 name: function.name,
                 class,

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+rheo-census = { path = "../rheo-census" }
 rheo-syntax = { path = "../rheo-syntax" }
 rheo-reason = { path = "../rheo-reason" }
 tree-sitter = "0.25"

@@ -1,0 +1,8 @@
+[package]
+name = "rheo-census"
+version = "0.1.0"
+edition = "2024"
+description = "The one census fact shared by every language adapter."
+
+[dependencies]
+rheo-reason = { path = "../rheo-reason" }
