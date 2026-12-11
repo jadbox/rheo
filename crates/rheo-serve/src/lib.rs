@@ -3502,17 +3502,18 @@ impl Server {
         Some(Intent::Observed(lines.join("\n")))
     }
 
-    /// `add a function named ... to <path>` and `update function ...`: the
-    /// CLI's own codegen, previewed unless the prompt asks for a write. The
-    /// applied envelope carries the behavior oracle, so the service and the
-    /// CLI cannot disagree about the suite.
+    /// `add a function named ... to <path>`: the CLI's own codegen, previewed
+    /// unless the prompt asks for a write. The applied envelope carries the
+    /// behavior oracle, so the service and the CLI cannot disagree about the
+    /// suite. An update stays the read-only proposal below.
     fn codegen_answer(&self, user: &str, json: bool) -> Option<Intent> {
         let text = user.trim();
         let lower = text.to_ascii_lowercase();
+        // Only the add shapes: the service's update shape is the read-only
+        // proposal below (the derived body and test; the client applies the
+        // splice), so a chat update never writes.
         let codegen = lower.starts_with("add a function named ")
-            || lower.starts_with("add function ")
-            || lower.starts_with("update function ")
-            || lower.starts_with("change function ");
+            || lower.starts_with("add function ");
         if !codegen {
             return None;
         }
@@ -3532,14 +3533,37 @@ impl Server {
             command.arg("--yes");
         }
         let output = command.output().ok()?;
-        if output.stdout.is_empty() {
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if let Ok(value) = serde_json::from_str::<Value>(&stdout) {
+            if json {
+                return Some(Intent::Direct(value));
+            }
+            return Some(Intent::Observed(codegen_text(&value)));
+        }
+        // The update path prints a plan on stdout, or the failing crate suite on
+        // stderr. A failed suite has already restored the source; the failure
+        // is the oracle's refusal, never a silent write.
+        let text = if stdout.is_empty() { stderr } else { stdout };
+        if text.is_empty() {
             return None;
         }
-        let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+        let refused = output.status.code() != Some(0);
         if json {
+            let mut value = json!({
+                "status": if refused { "refused" } else { "supported" },
+                "kind": "codegen",
+                "answer": text,
+            });
+            if text.contains("re-run with --yes") {
+                value["next"] = json!(["--yes"]);
+            }
             return Some(Intent::Direct(value));
         }
-        Some(Intent::Observed(codegen_text(&value)))
+        if refused {
+            return Some(Intent::Refuse(text));
+        }
+        Some(Intent::Observed(text))
     }
 
     fn spec_answer(&self, user: &str) -> Option<Intent> {

@@ -151,7 +151,10 @@ or a number and is called sound.
 test is refused; a red suite restores the source.
 **Landed.** The glow inert binding (`main.go:486`) red→green with
 `binding_test.go`; the whitepaper `--rebuild` drift (1 missing → 0); the UTF-8
-reader panic (red before, report completes after); the `rheo-lint --fix` gate.
+reader panic (red before, report completes after); the `rheo-lint --fix` gate;
+the service codegen apply runs the crate suite, refuses a failing covering
+test, and restores the source; the chat update is the read-only proposal (the
+derived body and test).
 **Next.** A single held-out project with all six steps; the repair ledger (the
 frozen paths, the digests, the covering test); the platform-specific dead body
 decision.
