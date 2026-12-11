@@ -4185,7 +4185,10 @@ is the answer, not the largest.
 **The service.** The OpenAI-compatible `/v1/chat/completions` route answers the
 same shapes over an attached text: the service extracts the document from the
 message history (or the session source), runs the discourse graph, and returns
-the cited assembly or a refusal. With no `user`/`session_id`, the service
+the cited assembly or a refusal. A prompt that names its source
+(`@docs/a.md what is x?`) asks about x: the target token is removed before the
+graph reads the question, so the document is the citation, not part of the
+question. With no `user`/`session_id`, the service
 namespaces the chat by a stable fingerprint of the first user message (plus the
 system message); an explicit ID wins. The session file stores documents only;
 soft facts are re-derived from the full history. A JSON-mode discourse answer

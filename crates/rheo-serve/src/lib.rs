@@ -1775,6 +1775,29 @@ impl Server {
         {
             return Ok(intent);
         }
+        // A discourse question over a prose attachment is answered here, before
+        // the request seam: the attachment names the source, not the question.
+        if !documents.is_empty()
+            && !is_code_document(&documents[0])
+            && self.reader.is_none()
+            && !rheo_build::code_request(&user)
+        {
+            let question = question_without_document(&user, documents);
+            if rheo_read::discourse::is_shaped(&question)
+                && let Some(answer) = self.discourse_answer(&question, documents)
+                && answer.kind != rheo_read::discourse::AnswerKind::Refusal
+            {
+                if json {
+                    return Ok(Intent::Direct(json!({
+                        "status": "supported",
+                        "kind": answer.kind.name(),
+                        "answer": answer.text,
+                        "cites": answer.cites.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                    })));
+                }
+                return Ok(Intent::Observed(answer.render()));
+            }
+        }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
         let request = match shared_request(&user) {
@@ -2026,24 +2049,6 @@ impl Server {
         // built or refused below by its own path; a resource note must never
         // stand in for code.
         if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
-            // A discourse-shaped question over an attached text is answered by
-            // the text's own definitions, contrasts, arguments, and examples,
-            // with exact cites; the reader remains the fallback for other
-            // questions and for a configured profile.
-            if rheo_read::discourse::is_shaped(&user)
-                && let Some(answer) = self.discourse_answer(&user, documents)
-                && answer.kind != rheo_read::discourse::AnswerKind::Refusal
-            {
-                if json {
-                    return Ok(Intent::Direct(json!({
-                        "status": "supported",
-                        "kind": answer.kind.name(),
-                        "answer": answer.text,
-                        "cites": answer.cites.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                    })));
-                }
-                return Ok(Intent::Observed(answer.render()));
-            }
             return Ok(Intent::Direct(self.document_report(documents)));
         }
         if let Some(query) = research_request(&user)
@@ -2945,6 +2950,7 @@ impl Server {
                 )
             });
             let token = token.strip_prefix("file://").unwrap_or(token);
+            let token = token.strip_prefix('@').unwrap_or(token);
             if token.starts_with("http") {
                 continue;
             }
@@ -2956,6 +2962,7 @@ impl Server {
             let mut parts = prompt_head.split(quote);
             let _ = parts.next();
             for (index, part) in parts.enumerate() {
+                let part = part.strip_prefix('@').unwrap_or(part);
                 if index % 2 == 0 && is_document_name(part) {
                     candidates.push(part.to_string());
                 }
@@ -5739,6 +5746,48 @@ const CODE_VERBS: [&str; 5] = ["code review ", "explain ", "describe ", "audit "
 
 /// The rest of a code-reader question (`explain <rest>`), or `None` when the
 /// prompt is not one of the closed code verbs.
+/// Remove the first token that names one of the attached documents. The
+/// service resolves the document relative to its root, so `@docs/a.md` and
+/// `docs/a.md` are both targets even when the process cwd differs.
+fn question_without_document(prompt: &str, documents: &[Document]) -> String {
+    let mut removed = false;
+    prompt
+        .split_whitespace()
+        .filter(|token| {
+            if removed {
+                return true;
+            }
+            let bare = token.trim_matches(|ch: char| {
+                matches!(
+                    ch,
+                    ',' | ';' | ':' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\''
+                )
+            });
+            let bare = bare.strip_prefix('@').unwrap_or(bare);
+            // Only a path-shaped token is the document target: `why.md` names
+            // the source, but the question word `Why` must stay in the prompt.
+            let path_shaped = token.starts_with('@')
+                || token.starts_with("file://")
+                || bare.contains('/')
+                || bare.contains('.');
+            if path_shaped
+                && documents.iter().any(|document| {
+                    let basename = document.name.rsplit('/').next().unwrap_or(&document.name);
+                    document_names(bare, document)
+                        || bare.ends_with(&document.name)
+                        || bare.ends_with(basename)
+                })
+            {
+                removed = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn code_question(prompt: &str) -> Option<&str> {
     let text = prompt.trim();
     let lower = text.to_ascii_lowercase();
@@ -7633,6 +7682,45 @@ mod tests {
         assert!(content.contains("distinction between"), "{content}");
         assert!(content.contains("philosophy.md:"), "{content}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_named_document_is_removed_from_the_discourse_question() {
+        let dir = rheo_host::test_support::temp_crate("named-discourse", &[]);
+        let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
+        std::fs::create_dir_all(dir.join("docs")).expect("docs");
+        std::fs::write(dir.join("docs/philosophy.md"), text).expect("document");
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([{"role": "user", "content": "@docs/philosophy.md How does the implicate order differ from the explicate order?"}]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("philosophy.md:"), "{content}");
+        assert!(content.contains("distinction between"), "{content}");
+        assert!(!content.contains("does not interpret prose"), "{content}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

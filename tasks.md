@@ -59,6 +59,12 @@ attachment's name and declaration line, not the scratch path; `check
 <attachment>:<fn>` runs the CLI's contract checker in the scratch crate and
 rewrites the cite). Sixteen discourse tests; the demo is
 [`docs/experiments/2026-12-11-lde-demo.md`](./docs/experiments/2026-12-11-lde-demo.md).
+**Named target [x].** The service removes the document target before the
+discourse query: `@docs/a.md what is x?` asks about x; an `@path` and a bare
+path are both read, and the file's own contrast/definition answers with its
+cite. Text mode returns passages; JSON mode returns `{status, kind, answer,
+cites}`. Test: `a_named_document_is_removed_from_the_discourse_question`;
+`rheo-serve` 51 + 56.
 **Next.** The claim reader's definitional cues (apposition, the glossary); the
 Rust verb surface.
 **TS/Go adapters are on hold**: do not extend them; the focus is human language
@@ -339,7 +345,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   add preview/apply and the suite-gated update.
 - **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
   state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (115 bin, report 5, cut certificate 1, fix 17); `rheo-read`
-  265 lib; `rheo-serve` 50 lib + 56 integration; `rheo-lint` 35;
+  265 lib; `rheo-serve` 51 lib + 56 integration; `rheo-lint` 35;
   `rheo-code` 71;
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). The focused composite is now **one project**,
