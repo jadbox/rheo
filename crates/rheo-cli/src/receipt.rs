@@ -527,6 +527,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     fs::write(&file, &healed).map_err(|error| format!("heal: write {file}: {error}"))?;
+    // Cargo's mtime check can miss a write in the same second; wait one tick
+    // so the oracle rebuilds the test binary from the healed source.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     let root = workspace_root(Path::new(&file));
     let output = Command::new("cargo")
         .args(["test", "-q"])
