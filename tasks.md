@@ -348,14 +348,16 @@ names the supported operations; the refusal is a boundary, not a guess. Test:
 (`group_by_parity`) requests write the function and a derived covering test;
 the new-file construct and the existing-file LSP splice both carry it. The
 applied `tmpagent/g1-any` existing `src/lib.rs` (the `group_by` shape) is 2
-tests green: the even bucket `[2, 4]`, the odd `[1, 3]`, and the empty map. The
-generated bodies are the paired `quantify_any`, `quantify_all`,
-`first_positive`, and `group_by_parity` rows (`paired_spec` **23 + 1 state**, 6
-tests, 0 gaps). The `first` writer's by-reference closure is `|&x| *x > 0`; the
-old `|x| *x > 0` did not compile, and the G1 compile gate caught it. The
-`group_by` shape added the Rust writer (`BTreeMap` bucket fold), the inverse
-reader (`groups each ...`), the `render_prose` clause, and the `groups` request
-cue. Tests: `a_quantifier_writes_its_covering_test`,
+tests green. The group_by test is a **property** over `[0..=7]`: every input
+appears exactly once (the flattened buckets sorted equal the inputs) and each
+bucket key is `value % 2`; the empty map is empty. The generated bodies are the
+paired `quantify_any`, `quantify_all`, `first_positive`, and
+`group_by_parity` rows (`paired_spec` **23 + 1 state**, 6 tests, 0 gaps). The
+`first` writer's by-reference closure is `|&x| *x > 0`; the old `|x| *x > 0`
+did not compile, and the G1 compile gate caught it. The `group_by` shape added
+the Rust writer (`BTreeMap` bucket fold), the inverse reader (`groups each
+...`), the `render_prose` clause, and the `groups` request cue. Tests:
+`a_quantifier_writes_its_covering_test`,
 `a_quantifier_in_an_existing_file_splices_its_test`,
 `an_all_quantifier_writes_its_covering_test`,
 `an_all_quantifier_in_an_existing_file_splices_its_test`,
@@ -364,7 +366,7 @@ cue. Tests: `a_quantifier_writes_its_covering_test`,
 `a_group_by_shape_writes_its_covering_test`,
 `a_group_by_shape_in_an_existing_file_splices_its_test`; `rheo-cli` write_rs
 17.
-**Next.** A property test or a second shape beyond group_by.
+**Next.** A second shape beyond group_by or a second property (`% n`).
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.

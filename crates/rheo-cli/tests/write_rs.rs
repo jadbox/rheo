@@ -676,9 +676,12 @@ fn a_group_by_shape_writes_its_covering_test() {
         "{text}"
     );
     assert!(
-        text.contains("groups.get(&0).map(Vec::as_slice), Some(&[2, 4][..])"),
+        text.contains("let inputs = [0, 1, 2, 3, 4, 5, 6, 7];"),
         "{text}"
     );
+    assert!(text.contains("assert_eq!(key, value % 2);"), "{text}");
+    assert!(text.contains("seen.sort_unstable();"), "{text}");
+    assert!(text.contains("assert_eq!(seen, expected);"), "{text}");
     assert!(text.contains("group_by_parity(&[]).is_empty()"), "{text}");
     let test = Command::new("cargo")
         .arg("test")
@@ -717,10 +720,8 @@ fn a_group_by_shape_in_an_existing_file_splices_its_test() {
         text.contains("#[cfg(test)]\nmod group_by_parity_tests"),
         "{text}"
     );
-    assert!(
-        text.contains("groups.get(&1).map(Vec::as_slice), Some(&[1, 3][..])"),
-        "{text}"
-    );
+    assert!(text.contains("assert_eq!(key, value % 2);"), "{text}");
+    assert!(text.contains("assert_eq!(seen, expected);"), "{text}");
     let test = Command::new("cargo")
         .arg("test")
         .current_dir(&dir)

@@ -3609,10 +3609,10 @@ pub fn derived_group_by_test(generated: &Generated) -> Option<String> {
     let name = &generated.name;
     let mut tests = String::new();
     if let Some((_, rhs)) = key.split_once(" % ")
-        && rhs.trim() == "2"
+        && let Ok(modulus) = rhs.trim().parse::<i64>()
     {
         tests.push_str(&format!(
-            "        let groups = {name}(&[1, 2, 3, 4]);\n        assert_eq!(groups.get(&0).map(Vec::as_slice), Some(&[2, 4][..]));\n        assert_eq!(groups.get(&1).map(Vec::as_slice), Some(&[1, 3][..]));\n"
+            "        let inputs = [0, 1, 2, 3, 4, 5, 6, 7];\n        let groups = {name}(&inputs);\n        let mut seen = Vec::new();\n        for (&key, bucket) in &groups {{\n            for &value in bucket {{\n                assert_eq!(key, value % {modulus});\n                seen.push(value);\n            }}\n        }}\n        seen.sort_unstable();\n        let mut expected = inputs.to_vec();\n        expected.sort_unstable();\n        assert_eq!(seen, expected);\n"
         ));
     }
     tests.push_str(&format!("        assert!( {name}(&[]).is_empty() );\n"));
@@ -4299,10 +4299,8 @@ mod quantifier_test {
             expected: false,
         };
         let test = derived_group_by_test(&generated).expect("test");
-        assert!(
-            test.contains("groups.get(&0).map(Vec::as_slice), Some(&[2, 4][..])"),
-            "{test}"
-        );
+        assert!(test.contains("assert_eq!(key, value % 2)"), "{test}");
+        assert!(test.contains("seen.sort_unstable()"), "{test}");
         assert!(test.contains("group_by_parity(&[]).is_empty()"), "{test}");
     }
 }
