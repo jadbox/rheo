@@ -186,5 +186,7 @@ body/spec key; a refusal where the spec is outside the fragment.
 2. **TS/Go — on hold (decided).** The focus is human language + Rust. The
    adapters remain; do not extend them. The file-level TS/Go cut target is
    deferred.
-3. **The rename — done (decided).** The repository is `rheo-lde`; the project
-   is `Rheo`; the category is LDE. Decision 0211 records it.
+3. **The rename — local done; remote pending.** The local repository is
+   `rheo-lde`; the project is `Rheo`; the category is LDE. Decision 0211 records
+   it. The GitHub remote is still `jadbox/rheo-llm`: rename it on GitHub, then
+   `git remote set-url origin https://github.com/jadbox/rheo-lde.git`.
