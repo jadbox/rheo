@@ -7,6 +7,7 @@
 //! module only routes a prompt and prints the report.
 
 use crate::route::{Target, bare_function_name, resolve_target, unquote};
+use rheo_reason::cut_certificate::{CutCertificate, CutReplay, CutSpan};
 use rheo_reason::reference::ReferenceVerdict;
 use std::collections::BTreeMap;
 use std::fs;
@@ -196,6 +197,100 @@ fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
             println!("  {name:<24} unread: {reason}");
         }
     }
+}
+
+/// `check cut <certificate.json>`: replay a recorded cut from its spans,
+/// oracle/suite, and digest. The sources are read; the cut, the LSP, and the
+/// suite are not re-run.
+fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let span = |key: &str| -> Result<CutSpan, String> {
+        let span = value
+            .get(key)
+            .ok_or_else(|| format!("the certificate has no `{key}` span"))?;
+        let field = |name: &str| -> Result<&serde_json::Value, String> {
+            span.get(name)
+                .ok_or_else(|| format!("the `{key}` span has no `{name}`"))
+        };
+        Ok(CutSpan {
+            source: field("source")?
+                .as_str()
+                .ok_or("span.source is not a string")?
+                .to_string(),
+            line: field("line")?.as_u64().ok_or("span.line is not a number")? as usize,
+            name: field("name")?
+                .as_str()
+                .ok_or("span.name is not a string")?
+                .to_string(),
+            text: field("text")?
+                .as_str()
+                .ok_or("span.text is not a string")?
+                .to_string(),
+        })
+    };
+    let certificate = CutCertificate {
+        kind: value
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the certificate has no `kind`")?
+            .to_string(),
+        removed: span("removed")?,
+        retained: span("retained")?,
+        oracle: value
+            .get("oracle")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the certificate has no `oracle`")?
+            .to_string(),
+        suite: value
+            .get("suite")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the certificate has no `suite`")?
+            .to_string(),
+        reduction: value
+            .get("reduction")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the certificate has no `reduction`")?
+            .to_string(),
+        digest: value
+            .get("digest")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or("the certificate has no `digest`")?,
+    };
+    let root = path.parent().unwrap_or(Path::new("."));
+    let replay = certificate.replay(root);
+    if json {
+        let value = match &replay {
+            CutReplay::Verified { receipt } => serde_json::json!({
+                "status": "verified",
+                "kind": receipt.kind,
+                "removed": receipt.removed,
+                "retained": receipt.retained,
+                "oracle": receipt.oracle,
+                "suite": receipt.suite,
+                "reduction": receipt.reduction,
+                "digest": receipt.digest,
+            }),
+            CutReplay::Tampered { reason } => serde_json::json!({
+                "status": "tampered", "reason": reason
+            }),
+            CutReplay::Stale { reason } => serde_json::json!({
+                "status": "stale", "reason": reason
+            }),
+            CutReplay::Refused { reason } => serde_json::json!({
+                "status": "refused", "reason": reason
+            }),
+        };
+        println!("{value}");
+    } else {
+        print!("{}", replay.render());
+    }
+    Ok(if replay.verified() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
 }
 
 /// `check <path>`: the read-only report, printed or as one envelope.
@@ -3069,6 +3164,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }
             }
             return Ok(Some(ExitCode::SUCCESS));
+        }
+        if let Some(certificate) = trimmed.strip_prefix("check cut ") {
+            let certificate = certificate.trim();
+            if !certificate.is_empty() {
+                return Ok(Some(cut_certificate_path(Path::new(certificate), json)?));
+            }
         }
         if lower.starts_with("check ") || lower.starts_with("check --diff ") {
             let (diff, path) = match trimmed.strip_prefix("check --diff ") {

@@ -159,7 +159,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   chars removed.
 - **Verify:** the Rust LSP reference oracle returns `Live`/`Dead`/`Unknown`
   for a function, with `audit --dead-code` printing the verdict; a missing
-  rust-analyzer is a named `Unknown`, not a dead guess.
+  rust-analyzer is a named `Unknown`, not a dead guess. `check cut
+  <cert.json>` replays a recorded cut's spans, oracle/suite, and digest
+  without re-running the cut.
 - **Heal:** glow `main.go:486` inert binding, red→green with
   `binding_test.go`; the whitepaper `--rebuild` drift repaired (1 missing → 0).
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and

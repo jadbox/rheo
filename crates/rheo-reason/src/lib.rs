@@ -13,6 +13,7 @@
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
 pub mod abduction;
+pub mod cut_certificate;
 pub mod reference;
 pub mod adapter;
 pub mod algebra;

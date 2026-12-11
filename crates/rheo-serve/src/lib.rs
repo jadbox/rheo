@@ -3687,6 +3687,11 @@ impl Server {
     }
 
     fn spec_answer(&self, user: &str) -> Option<Intent> {
+        // `check` is the verifier's verb; the spec route must not read its
+        // certificate path as a document target.
+        if user.trim().to_ascii_lowercase().starts_with("check ") {
+            return None;
+        }
         let root = self.host.root();
         let rheo_effect::request::SpecResolution::Resolved(request) =
             rheo_effect::request::resolve_spec(user, root)

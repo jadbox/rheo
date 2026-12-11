@@ -85,8 +85,19 @@ receipt; the name scan is the labelled fallback, never a dead guess. Tests:
 `a_missing_lsp_is_an_unknown_reference_verdict` (always) and
 `the_lsp_reference_verdict_names_a_dead_function`
 (`RHEO_LIVE_TESTS=1`; rust-analyzer 1.100.0).
-**Next.** The cut certificate replay; the `contradicted`/`inert`/`duplicate`
-surface classes with two citations. `go list` is on hold with the Go adapter.
+**Cut certificate [x].** A recorded cut is a JSON certificate: `kind`, the
+removed and retained `source:line name` spans with their exact text, the
+oracle, the suite, the reduction, and a digest over every field. `check cut
+<cert.json>` replays it: the digest must match, the oracle/suite must be
+named, the removed span must be absent, and the retained span present — the
+cut detector, LSP, and suite are not re-run. A changed record is `Tampered`, a
+changed source `Stale`, a missing oracle/suite `Refused`. Tests:
+`a_post_cut_certificate_replays_without_rerunning_the_cut`,
+`a_changed_record_is_tampered_and_a_changed_source_is_stale`,
+`a_recorded_cut_replays_and_tampering_goes_stale`.
+**Next.** The `contradicted`/`inert`/`duplicate` surface classes with two
+citations; the lossless cut ceiling; the single-project six-step. `go list` is
+on hold with the Go adapter.
 **Acceptance.** A cut or rewrite carries the oracle verdict; a cut with no
 oracle refuses; a finding cites two spans.
 **Falsifier.** A refusal reported as a finding; a certificate that verifies
@@ -265,8 +276,8 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites; the codegen
   add preview/apply and the suite-gated update.
-- **Tests:** `rheo-reason` lib 752; `rheo-rust` 60 suites (paired spec **20 + 1
-  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green; `rheo-read`
+- **Tests:** `rheo-reason` lib 754; `rheo-rust` 60 suites (paired spec **20 + 1
+  state**, **4** tests); `rheo-host` surface 6; `rheo-cli` green (114 bin, cut certificate 1); `rheo-read`
   265 lib; `rheo-serve` 49 lib + 55 integration; `rheo-lint` 33.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is

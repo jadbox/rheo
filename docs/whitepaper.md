@@ -113,8 +113,14 @@ a proof, not silence; the reference and behavior oracles are the cut gate. The
 Rust reference oracle asks rust-analyzer for the symbol's references and
 returns `Live` with the cites, `Dead` with zero-reference evidence, or `Unknown`
 with a named reason when the server is absent; a missing server never becomes a
-dead guess, and the name scan is the labelled fallback. A refusal is not a
-finding; a finding that cites one side is refused.
+dead guess, and the name scan is the labelled fallback. The **cut
+certificate** is the recorded form: the removed and retained spans with their
+exact text, the oracle or suite, the measured reduction, and a digest over
+every field. `check cut <cert.json>` replays the record against the post-cut
+sources without re-running the detector, the LSP, or the suite; a changed
+record is `Tampered`, a changed source `Stale`, and a missing oracle or suite
+`Refused`. A refusal is not a finding; a finding that cites one side is
+refused.
 
 **Compact.** The exact compaction law (above) partitions every unit into
 load-bearing, duplicate/subsumed, dead/scaffolding, or illogical/unwitnessed. A
