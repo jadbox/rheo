@@ -15,6 +15,10 @@ fn is_question_word_matches_the_union() {
         ("WHO", false),
         ("whox", false),
     ] {
-        assert_eq!(rheo_read::query::clause::is_question_word(token), want, "{token:?}");
+        assert_eq!(
+            rheo_read::query::clause::is_question_word(token),
+            want,
+            "{token:?}"
+        );
     }
 }

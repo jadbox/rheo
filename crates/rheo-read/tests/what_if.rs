@@ -427,7 +427,10 @@ fn the_rust_book_reports_no_false_contradiction() {
         receipts.len() <= 14,
         "the Rust book reports more duplicate cuts than the measured 14: {receipts:?}"
     );
-    eprintln!("Rust book duplicate receipts: {} (rule 56 measured 14)", receipts.len());
+    eprintln!(
+        "Rust book duplicate receipts: {} (rule 56 measured 14)",
+        receipts.len()
+    );
     assert!(
         receipts
             .iter()

@@ -52,9 +52,7 @@ pub fn definitions_from_sentences(
         {
             continue;
         }
-        let Some((left, right)) = body
-            .split_once(" is ")
-            .or_else(|| body.split_once(" are "))
+        let Some((left, right)) = body.split_once(" is ").or_else(|| body.split_once(" are "))
         else {
             continue;
         };
@@ -66,14 +64,12 @@ pub fn definitions_from_sentences(
 }
 
 pub fn facts_from_text(document: &str) -> Vec<Definition> {
-    let sentences = crate::reader::pages(document)
-        .into_iter()
-        .flat_map(|page| {
-            let number = page.number;
-            crate::reader::sentences(&page.text)
-                .into_iter()
-                .map(move |sentence| (number, sentence))
-        });
+    let sentences = crate::reader::pages(document).into_iter().flat_map(|page| {
+        let number = page.number;
+        crate::reader::sentences(&page.text)
+            .into_iter()
+            .map(move |sentence| (number, sentence))
+    });
     definitions_from_sentences(sentences)
 }
 
@@ -101,9 +97,12 @@ pub fn facts_from_graph(graph: &crate::graph::GraphReport) -> Vec<Definition> {
 pub fn key(term: &str) -> String {
     let mut text = term.trim().to_ascii_lowercase();
     loop {
-        let stripped = ["a ", "an ", "the ", "every ", "each ", "all ", "some ", "no ", "any ", "this ", "that "]
-            .iter()
-            .find_map(|prefix| text.strip_prefix(prefix));
+        let stripped = [
+            "a ", "an ", "the ", "every ", "each ", "all ", "some ", "no ", "any ", "this ",
+            "that ",
+        ]
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix));
         match stripped {
             Some(rest) => text = rest.trim_start().to_string(),
             None => break,
@@ -172,11 +171,7 @@ pub struct DerivedIs {
 /// The transitive closure over `Is` facts: `A is B`, `B is C`, `C is D`
 /// derives `A is D` with all three premises. One fixed-point; the two-hop
 /// `definitional_chain` is its depth-2 special case.
-pub fn derive_is(
-    definitions: &[Definition],
-    subject: &str,
-    predicate: &str,
-) -> Option<DerivedIs> {
+pub fn derive_is(definitions: &[Definition], subject: &str, predicate: &str) -> Option<DerivedIs> {
     let subject_key = key(subject);
     let predicate_key = key(predicate);
     let mut closure: Vec<(String, Vec<Definition>)> = definitions
@@ -186,7 +181,9 @@ pub fn derive_is(
         .collect();
     loop {
         if let Some((_, proof)) = closure.iter().find(|(object, _)| object == &predicate_key) {
-            return Some(DerivedIs { steps: proof.clone() });
+            return Some(DerivedIs {
+                steps: proof.clone(),
+            });
         }
         let mut grown = false;
         for definition in definitions {
@@ -308,7 +305,11 @@ pub fn possessions_from_sentences(
             continue;
         };
         let (left, right) = (flat(left), flat(right));
-        if left.is_empty() || right.is_empty() || right.contains(" not ") || right.starts_with("not ") {
+        if left.is_empty()
+            || right.is_empty()
+            || right.contains(" not ")
+            || right.starts_with("not ")
+        {
             continue;
         }
         facts.push(HasFact {
@@ -322,14 +323,12 @@ pub fn possessions_from_sentences(
 }
 
 pub fn has_facts_from_text(document: &str) -> Vec<HasFact> {
-    let sentences = crate::reader::pages(document)
-        .into_iter()
-        .flat_map(|page| {
-            let number = page.number;
-            crate::reader::sentences(&page.text)
-                .into_iter()
-                .map(move |sentence| (number, sentence))
-        });
+    let sentences = crate::reader::pages(document).into_iter().flat_map(|page| {
+        let number = page.number;
+        crate::reader::sentences(&page.text)
+            .into_iter()
+            .map(move |sentence| (number, sentence))
+    });
     possessions_from_sentences(sentences)
 }
 
@@ -340,8 +339,7 @@ pub fn possessions_from_graph(graph: &crate::graph::GraphReport) -> Vec<HasFact>
         .claims
         .iter()
         .filter(|claim| {
-            claim.status == "admitted"
-                && matches!(claim.verb.as_str(), "has" | "have" | "had")
+            claim.status == "admitted" && matches!(claim.verb.as_str(), "has" | "have" | "had")
         })
         .map(|claim| (claim.page, claim.sentence.clone()));
     possessions_from_sentences(sentences)
@@ -386,9 +384,7 @@ pub fn negatives_from_text(document: &str) -> Vec<Negative> {
                 .strip_prefix("No ")
                 .or_else(|| body.strip_prefix("no "))
             {
-                let Some(pair) = rest
-                    .split_once(" are ")
-                    .or_else(|| rest.split_once(" is "))
+                let Some(pair) = rest.split_once(" are ").or_else(|| rest.split_once(" is "))
                 else {
                     continue;
                 };
@@ -485,7 +481,10 @@ mod tests {
 
     #[test]
     fn a_stated_middle_entails_the_conclusion() {
-        let facts = vec![definition("a widget", "a gadget", 1), definition("a gadget", "a device", 2)];
+        let facts = vec![
+            definition("a widget", "a gadget", 1),
+            definition("a gadget", "a device", 2),
+        ];
         let chain = definitional_chain(&facts, "a widget", "a device").expect("chain");
         assert_eq!(chain.middle, "a gadget");
         assert_eq!(chain.first.sentence, "a widget is a gadget.");
@@ -495,8 +494,12 @@ mod tests {
 
     #[test]
     fn articles_and_plurals_share_one_key() {
-        let facts = vec![definition("a dog", "a mammal", 1), definition("mammals", "animals", 2)];
-        let chain = definitional_chain(&facts, "dogs", "animal").expect("articles and plurals agree");
+        let facts = vec![
+            definition("a dog", "a mammal", 1),
+            definition("mammals", "animals", 2),
+        ];
+        let chain =
+            definitional_chain(&facts, "dogs", "animal").expect("articles and plurals agree");
         assert_eq!(chain.middle, "a mammal");
         assert!(definitional_chain(&facts, "a cat", "an animal").is_none());
     }
@@ -534,7 +537,10 @@ mod tests {
         assert_eq!(derived.steps.len(), 3, "{derived:?}");
         assert_eq!(derived.steps[2].page, 3, "{derived:?}");
         assert!(derive_is(&facts, "a cat", "an organism").is_none());
-        let broken = vec![definition("a dog", "a mammal", 1), definition("an animal", "an organism", 3)];
+        let broken = vec![
+            definition("a dog", "a mammal", 1),
+            definition("an animal", "an organism", 3),
+        ];
         assert!(derive_is(&broken, "a dog", "an organism").is_none());
     }
 
@@ -550,7 +556,10 @@ mod tests {
     fn a_missing_premise_or_a_swap_refuses() {
         let facts = vec![definition("a widget", "a gadget", 1)];
         assert!(definitional_chain(&facts, "a widget", "a device").is_none());
-        let full = vec![definition("a widget", "a gadget", 1), definition("a gadget", "a device", 2)];
+        let full = vec![
+            definition("a widget", "a gadget", 1),
+            definition("a gadget", "a device", 2),
+        ];
         assert!(definitional_chain(&full, "a gadget", "a device").is_none());
         assert!(definitional_chain(&full, "a widget", "a machine").is_none());
     }
@@ -603,17 +612,28 @@ pub struct Closure {
 
 fn clause_key(text: &str) -> Option<(String, String, bool)> {
     let lower = text.trim().trim_end_matches('.').to_ascii_lowercase();
-    let denied = lower.starts_with("not ")
-        || lower.contains(" is not ")
-        || lower.contains(" are not ");
+    let denied =
+        lower.starts_with("not ") || lower.contains(" is not ") || lower.contains(" are not ");
     // A rule condition keeps its subordinator ("when a dog is an animal");
     // the clause it states is what follows it.
     let without_lead = match lower.split_once(' ') {
         Some((first, rest))
             if matches!(
                 first,
-                "when" | "whenever" | "if" | "unless" | "while" | "whereas" | "because"
-                    | "although" | "though" | "since" | "after" | "before" | "until" | "once"
+                "when"
+                    | "whenever"
+                    | "if"
+                    | "unless"
+                    | "while"
+                    | "whereas"
+                    | "because"
+                    | "although"
+                    | "though"
+                    | "since"
+                    | "after"
+                    | "before"
+                    | "until"
+                    | "once"
             ) =>
         {
             rest

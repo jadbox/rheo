@@ -77,7 +77,11 @@ fn the_two_chain_projections_agree_on_every_corpus_chain() {
         graph_facts.len()
     );
     assert!(!chains.is_empty(), "expected the chain corpus");
-    assert_eq!(parsed, chains.len(), "every graph chain parses for the check");
+    assert_eq!(
+        parsed,
+        chains.len(),
+        "every graph chain parses for the check"
+    );
     assert_eq!(agree, chains.len(), "one law: both projections agree");
     assert_eq!(
         graph_agree,

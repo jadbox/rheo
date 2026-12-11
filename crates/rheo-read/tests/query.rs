@@ -351,7 +351,10 @@ fn json_rows_are_structural() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = rheo_host::test_support::temp_crate("json", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
+    let dir = rheo_host::test_support::temp_crate(
+        "json",
+        &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)],
+    );
     let run = |question: &str| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
             .arg("--ask")
@@ -442,7 +445,10 @@ fn library_answer_json_is_one_envelope() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = rheo_host::test_support::temp_crate("envelope", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
+    let dir = rheo_host::test_support::temp_crate(
+        "envelope",
+        &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)],
+    );
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
         .arg("--ask")
         .arg("--text")
@@ -588,7 +594,10 @@ fn a_discovery_answer_writes_a_checkable_certificate() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let dir = rheo_host::test_support::temp_crate("cert", &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)]);
+    let dir = rheo_host::test_support::temp_crate(
+        "cert",
+        &[("book.txt", COUNT_TEXT), ("characters.tsv", COUNT_ROSTER)],
+    );
     let cert = dir.join("answer.cert");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
         .arg("--ask")

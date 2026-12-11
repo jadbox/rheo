@@ -1272,10 +1272,16 @@ pub fn coverage_next(cause: CoverageCause) -> &'static str {
         CoverageCause::NoVerb => "fragment role assignment (already assessed)",
         CoverageCause::NoTerminal => "completeness candidate: join to the governing sentence",
         CoverageCause::NotDeclarative => "question/imperative: clarification-oracle candidate",
-        CoverageCause::ClaimCandidate => "candidate class by design (rule 29); admission needs its own gate",
-        CoverageCause::ClaimSpeculative => "hedged claim: correct abstention unless attested elsewhere",
+        CoverageCause::ClaimCandidate => {
+            "candidate class by design (rule 29); admission needs its own gate"
+        }
+        CoverageCause::ClaimSpeculative => {
+            "hedged claim: correct abstention unless attested elsewhere"
+        }
         CoverageCause::ClaimNegative => "negative-shape candidate (precision-gated class)",
-        CoverageCause::ClaimRelationRefused => "relation-class candidate (precision-gated; never whole parsed set)",
+        CoverageCause::ClaimRelationRefused => {
+            "relation-class candidate (precision-gated; never whole parsed set)"
+        }
         CoverageCause::ClaimParseMissCopular
         | CoverageCause::ClaimParseMissNegative
         | CoverageCause::ClaimParseMissAuxiliary
@@ -1283,7 +1289,9 @@ pub fn coverage_next(cause: CoverageCause) -> &'static str {
         CoverageCause::ClaimShapeMiss => "shape-admission candidate (precision-gated)",
         CoverageCause::ClaimSeamMiss => "seam-resolution candidate",
         CoverageCause::ClaimIndexMiss => "index-admission candidate",
-        CoverageCause::SubordinateClause => "subordinate-clause candidate (governing-clause trim family)",
+        CoverageCause::SubordinateClause => {
+            "subordinate-clause candidate (governing-clause trim family)"
+        }
         CoverageCause::OtherSymbolLed
         | CoverageCause::OtherNumeric
         | CoverageCause::OtherBracketed => "correct structural abstention (symbol/numeric residue)",
@@ -1350,11 +1358,29 @@ fn other_subcause(text: &str) -> CoverageCause {
     if text.starts_with('[') && text.contains(']') {
         return CoverageCause::OtherBracketed;
     }
-    if text
-        .chars()
-        .next()
-        .is_some_and(|ch| matches!(ch, '=' | '(' | ')' | '{' | '}' | '<' | '>' | '|' | '/' | '\\' | '*' | '+' | '-' | '#' | '_' | '.' | ',' | ';' | ':'))
-    {
+    if text.chars().next().is_some_and(|ch| {
+        matches!(
+            ch,
+            '=' | '('
+                | ')'
+                | '{'
+                | '}'
+                | '<'
+                | '>'
+                | '|'
+                | '/'
+                | '\\'
+                | '*'
+                | '+'
+                | '-'
+                | '#'
+                | '_'
+                | '.'
+                | ','
+                | ';'
+                | ':'
+        )
+    }) {
         return CoverageCause::OtherSymbolLed;
     }
     if !text.is_empty()
@@ -1459,8 +1485,7 @@ mod cause_tests {
             "heading"
         );
         assert_eq!(
-            parse_miss_cause("His [account](https://example.org/x) develops this")
-                .label(),
+            parse_miss_cause("His [account](https://example.org/x) develops this").label(),
             "other_bracketed"
         );
         assert_eq!(parse_miss_cause("a b c").label(), "other_short_fragment");
@@ -5808,7 +5833,10 @@ fn compact_prose_inner(
             .and_then(|previous| sentences.get(previous))
             .map(is_layout_neighbour)
             .unwrap_or(false)
-            || sentences.get(index + 1).map(is_layout_neighbour).unwrap_or(false);
+            || sentences
+                .get(index + 1)
+                .map(is_layout_neighbour)
+                .unwrap_or(false);
         if !boundary {
             licensed_chars += sentence.sentence.chars().count();
         }
@@ -7091,8 +7119,14 @@ mod tests {
         assert_eq!(other_subcause("[a b]."), CoverageCause::OtherBracketed);
         assert_eq!(other_subcause("= A + B."), CoverageCause::OtherSymbolLed);
         assert_eq!(other_subcause("1-1."), CoverageCause::OtherNumeric);
-        assert_eq!(other_subcause("Computation 291."), CoverageCause::OtherShortFragment);
-        assert_eq!(other_subcause("f(x) := {a, b}."), CoverageCause::OtherCodeBraces);
+        assert_eq!(
+            other_subcause("Computation 291."),
+            CoverageCause::OtherShortFragment
+        );
+        assert_eq!(
+            other_subcause("f(x) := {a, b}."),
+            CoverageCause::OtherCodeBraces
+        );
         assert_eq!(
             other_subcause("The operator was defined in chapter four and studied later."),
             CoverageCause::Other

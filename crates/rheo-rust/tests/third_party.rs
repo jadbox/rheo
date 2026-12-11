@@ -32,7 +32,12 @@ fn a_vendored_dependency_is_not_project_source() {
         fs::write(path.join("lib.rs"), body).expect("file");
     }
     let bodies = rheo_rust::census::bodies(&dir);
-    assert_eq!(bodies.len(), 1, "{:?}", bodies.iter().map(|b| &b.file).collect::<Vec<_>>());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "{:?}",
+        bodies.iter().map(|b| &b.file).collect::<Vec<_>>()
+    );
     assert!(
         bodies[0].file.ends_with("src/lib.rs"),
         "the counted file is the project's own: {:?}",

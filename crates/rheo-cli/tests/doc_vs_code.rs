@@ -36,7 +36,10 @@ const STR: &str = "fn first_word(s: &String) -> &str {\n    &s[..]\n}\n";
 const LEN: &str = "fn first_word(s: &String) -> usize {\n    s.len()\n}\n";
 
 fn fixture(tag: &str, code: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("doc-{tag}"), &[("contract.md", DOC), ("lib.rs", code)])
+    rheo_host::test_support::temp_crate(
+        &format!("doc-{tag}"),
+        &[("contract.md", DOC), ("lib.rs", code)],
+    )
 }
 
 fn review(dir: &Path, lexicon: &Path, doc: &str, code: &str) -> (String, String, Option<i32>) {

@@ -98,7 +98,6 @@ pub(crate) struct Common {
     pub rest: Vec<String>,
 }
 
-
 /// Parse the flags shared by `ask` repair and `-p`/`ask` prompts. Unknown flags
 /// return `None`, so the caller can defer them to its own surface.
 pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
@@ -132,12 +131,44 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                     })?));
                 index += 2;
             }
-            "--repro" => repro = Some(rheo_read::flag_value(args, &mut index, "--repro", "a command")?),
-            "--session" => session = Some(rheo_read::flag_value(args, &mut index, "--session", "an id")?),
-            "--symptom" => symptom = Some(rheo_read::flag_value(args, &mut index, "--symptom", "text")?),
+            "--repro" => {
+                repro = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--repro",
+                    "a command",
+                )?)
+            }
+            "--session" => {
+                session = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--session",
+                    "an id",
+                )?)
+            }
+            "--symptom" => {
+                symptom = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--symptom",
+                    "text",
+                )?)
+            }
             "--lsp" => lsp = Some(rheo_read::flag_value(args, &mut index, "--lsp", "a mode")?),
-            "--trace" => trace = Some(rheo_read::flag_value(args, &mut index, "--trace", "a file")?),
-            "--sarif" => sarif = Some(rheo_read::flag_value(args, &mut index, "--sarif", "a file or -")?),
+            "--trace" => {
+                trace = Some(rheo_read::flag_value(
+                    args, &mut index, "--trace", "a file",
+                )?)
+            }
+            "--sarif" => {
+                sarif = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--sarif",
+                    "a file or -",
+                )?)
+            }
             "-p" | "--question" => {
                 // `-p --yes "…"`: a following flag is not the prompt.
                 // Defer to the flag loop; the question token after the

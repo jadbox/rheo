@@ -5,7 +5,10 @@ use std::process::ExitCode;
 
 /// Print what an apply changed (backup vs current), capped.
 fn print_applied_diff(backup: &Path, after: &Path) {
-    if let (Ok(before), Ok(now)) = (std::fs::read_to_string(backup), std::fs::read_to_string(after)) {
+    if let (Ok(before), Ok(now)) = (
+        std::fs::read_to_string(backup),
+        std::fs::read_to_string(after),
+    ) {
         crate::agent::print_diff_capped(&rheo_host::docdrift::unified_diff(after, &before, &now));
     }
 }

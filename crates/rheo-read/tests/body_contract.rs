@@ -67,8 +67,7 @@ fn the_derived_contract_census() {
         let located = rheo_read::contracts::located_in(&path, &source);
         for (index, one) in located.iter().enumerate() {
             documented += 1;
-            let contract = match rheo_reason::contract::derived_contract_cause(&source, &one.name)
-            {
+            let contract = match rheo_reason::contract::derived_contract_cause(&source, &one.name) {
                 Ok(contract) => contract,
                 Err(cause) => {
                     *causes.entry(cause).or_insert(0usize) += 1;
@@ -76,12 +75,9 @@ fn the_derived_contract_census() {
                 }
             };
             derived += 1;
-            if samples.len() < 5 && rheo_reason::contract::doc_matches_derived(
-                &one.doc,
-                &source,
-                &one.name,
-            )
-            .is_none()
+            if samples.len() < 5
+                && rheo_reason::contract::doc_matches_derived(&one.doc, &source, &one.name)
+                    .is_none()
             {
                 samples.push(format!(
                     "{}:{} {} -> {}",

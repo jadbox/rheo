@@ -17,6 +17,10 @@ fn is_interrogative_matches_the_set() {
         ("WHO", false),
         ("whox", false),
     ] {
-        assert_eq!(rheo_read::closure::is_interrogative(token), want, "{token:?}");
+        assert_eq!(
+            rheo_read::closure::is_interrogative(token),
+            want,
+            "{token:?}"
+        );
     }
 }

@@ -68,7 +68,10 @@ fn optimize_folds_a_covered_loop_in_one_prompt() {
 fn optimize_routes_a_typescript_file_to_its_own_pass() {
     let dir = rheo_host::test_support::temp_crate(
         "opt-ts",
-        &[("lib.ts", "export function sumOf(xs: number[]): number {\n  return 0;\n}\n")],
+        &[(
+            "lib.ts",
+            "export function sumOf(xs: number[]): number {\n  return 0;\n}\n",
+        )],
     );
     let file = dir.join("lib.ts");
     // A preview routes to the TypeScript pass and needs no package: nothing is
@@ -248,7 +251,10 @@ fn target_fixture(tag: &str) -> std::path::PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("target-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("targetfix")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("targetfix"),
+            ),
             (
                 "src/lib.rs",
                 "fn paint(_value: i64) {}\n\npub fn draw(width: i64) {\n    let w = width;\n    paint(w);\n}\n",
@@ -315,7 +321,10 @@ fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
     let dir = rheo_host::test_support::temp_crate(
         "audit-explain",
         &[
-            ("lib.rs", "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"),
+            (
+                "lib.rs",
+                "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
+            ),
             ("notes.md", "# notes\n"),
         ],
     );
@@ -355,7 +364,10 @@ fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
         "opt-prose",
         &[
             ("Cargo.toml", &rheo_host::test_support::cargo_toml("case")),
-            ("src/lib.rs", "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"),
+            (
+                "src/lib.rs",
+                "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
+            ),
             ("notes.md", "the value is 1.\nthe value is 2.\n"),
         ],
     );
@@ -379,7 +391,10 @@ fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
     let dir = rheo_host::test_support::temp_crate(
         "check-refused",
         &[
-            ("src/lib.rs", "pub fn h() {\n    let _x = { a(); b() };\n}\n"),
+            (
+                "src/lib.rs",
+                "pub fn h() {\n    let _x = { a(); b() };\n}\n",
+            ),
             ("prose/README.md", "# notes\n"),
         ],
     );

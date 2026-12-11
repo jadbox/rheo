@@ -309,12 +309,12 @@ pub fn reply_with_plugins(
         Shape::YesNo => match copula_contrast(&text, &lower, document, Some(&bundle)) {
             Some(reply) => Ok(reply),
             None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
-                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => Ok(
-                    does_counter_fold(question, &lower, document)
+                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
+                    Ok(does_counter_fold(question, &lower, document)
                         .or_else(|| possession_chain(question, &lower, document, Some(&bundle)))
                         .or_else(|| negative_chain(question, document, Some(&bundle)))
-                        .unwrap_or(reply),
-                ),
+                        .unwrap_or(reply))
+                }
                 other => other,
             },
         },
@@ -3102,7 +3102,10 @@ fn copula_contrast(
             None => crate::chain::FactBundle::from_text(document).close(),
         };
         for (subject, predicate) in &splits {
-            if let Some(fact) = closure.is(subject, predicate).filter(|fact| fact.proof.len() >= 2) {
+            if let Some(fact) = closure
+                .is(subject, predicate)
+                .filter(|fact| fact.proof.len() >= 2)
+            {
                 let term = term_label(subject);
                 let rows = fact
                     .proof
@@ -3135,8 +3138,14 @@ fn copula_contrast(
         let page_b = found.second.page;
         let sentence_b = found.second.sentence.clone();
         let middle = found.middle.clone();
-        let question_subject = splits.first().map(|(subject, _)| subject.clone()).unwrap_or_default();
-        let question_predicate = splits.first().map(|(_, predicate)| predicate.clone()).unwrap_or_default();
+        let question_subject = splits
+            .first()
+            .map(|(subject, _)| subject.clone())
+            .unwrap_or_default();
+        let question_predicate = splits
+            .first()
+            .map(|(_, predicate)| predicate.clone())
+            .unwrap_or_default();
         let term = term_label(&question_subject);
         let reply = Reply::new(
             question,
@@ -3871,11 +3880,7 @@ fn clause_terms(text: &str, left: &str, right: &str) -> Option<String> {
                 .to_string(),
         );
     }
-    Some(
-        text.trim_start_matches(['>', ' '])
-            .trim()
-            .to_string(),
-    )
+    Some(text.trim_start_matches(['>', ' ']).trim().to_string())
 }
 
 fn clean_term(text: &str) -> String {
@@ -4047,14 +4052,11 @@ where
 /// `(page, sentence, folded, folded_lowercase)`; bounded (cleared past
 /// eight documents — a scope fold touches its documents in turn, and the
 /// cache only needs the current working set warm).
-fn folded_sentences(
-    document: &str,
-) -> std::sync::Arc<Vec<(usize, String, String, String)>> {
+fn folded_sentences(document: &str) -> std::sync::Arc<Vec<(usize, String, String, String)>> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<
-        Mutex<HashMap<u64, Arc<Vec<(usize, String, String, String)>>>>,
-    > = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<u64, Arc<Vec<(usize, String, String, String)>>>>> =
+        OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = crate::index::document_hash(document);
     {
@@ -4078,19 +4080,13 @@ fn folded_sentences(
     let is_list_item = |sentence: &str| -> bool {
         let trimmed = sentence.trim_start();
         let bytes = trimmed.as_bytes();
-        (bytes.len() >= 3
-            && bytes[0] == b'('
-            && bytes[1].is_ascii_alphabetic()
-            && bytes[2] == b')')
-            || (trimmed
-                .split_whitespace()
-                .next()
-                .is_some_and(|token| {
-                    let token = token.trim_end_matches('.');
-                    !token.is_empty()
-                        && token.chars().all(|ch| ch.is_ascii_digit())
-                        && trimmed[token.len()..].starts_with('.')
-                }))
+        (bytes.len() >= 3 && bytes[0] == b'(' && bytes[1].is_ascii_alphabetic() && bytes[2] == b')')
+            || (trimmed.split_whitespace().next().is_some_and(|token| {
+                let token = token.trim_end_matches('.');
+                !token.is_empty()
+                    && token.chars().all(|ch| ch.is_ascii_digit())
+                    && trimmed[token.len()..].starts_with('.')
+            }))
     };
     let mut merged: Vec<(usize, String, String, String)> = Vec::with_capacity(built.len());
     for entry in built {
@@ -4102,12 +4098,16 @@ fn folded_sentences(
             let words: Vec<&str> = sentence.split_whitespace().collect();
             !words.is_empty()
                 && words.len() <= 6
-                && (words[0].trim_end_matches('.').chars().all(|ch| ch.is_ascii_digit())
+                && (words[0]
+                    .trim_end_matches('.')
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit())
                     && words[0].ends_with('.')
                     || words
                         .iter()
                         .filter(|word| word.chars().next().is_some_and(|ch| ch.is_uppercase()))
-                        .count() * 2
+                        .count()
+                        * 2
                         >= words.len())
         };
         let joins = merged.last().is_some_and(|(page, prev, _, _)| {
@@ -4143,8 +4143,8 @@ fn folded_sentences(
 /// any document's `three (3) years` reads the same way.
 fn contains_duration(lower: &str) -> bool {
     const NUMBER_WORDS: &[&str] = &[
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "thirty", "sixty", "ninety", "a", "an",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+        "twelve", "thirty", "sixty", "ninety", "a", "an",
     ];
     for unit in ["year", "month", "week", "day", "hour"] {
         for (at, _) in lower.match_indices(unit) {
@@ -4157,8 +4157,7 @@ fn contains_duration(lower: &str) -> bool {
                 .unwrap_or("")
                 .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
             if !token.is_empty()
-                && (token.chars().all(|ch| ch.is_ascii_digit())
-                    || NUMBER_WORDS.contains(&token))
+                && (token.chars().all(|ch| ch.is_ascii_digit()) || NUMBER_WORDS.contains(&token))
             {
                 return true;
             }
@@ -4195,8 +4194,18 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 /// The first calendar date in a sentence (`March 4, 2029`), verbatim.
 fn sentence_date(sentence: &str) -> Option<String> {
     const MONTHS: &[&str] = &[
-        "january", "february", "march", "april", "may", "june", "july", "august",
-        "september", "october", "november", "december",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
     ];
     let lower = sentence.to_lowercase();
     for month in MONTHS {
@@ -4205,7 +4214,9 @@ fn sentence_date(sentence: &str) -> Option<String> {
             let start = search + at;
             let rest = &sentence[start + month.len()..];
             let rest_trimmed = rest.trim_start();
-            let day_end = rest_trimmed.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(0);
+            let day_end = rest_trimmed
+                .find(|ch: char| !ch.is_ascii_digit())
+                .unwrap_or(0);
             if day_end > 0 {
                 let after_day = &rest_trimmed[day_end..];
                 let year_at = after_day.find(|ch: char| ch.is_ascii_digit());
@@ -4230,9 +4241,18 @@ fn sentence_date(sentence: &str) -> Option<String> {
 /// The first calendar date in a sentence as `(year, month, day)`.
 fn sentence_date_parts(sentence: &str) -> Option<(i64, u32, u32)> {
     const MONTHS: &[(bool, &str)] = &[
-        (true, "january"), (true, "february"), (true, "march"), (true, "april"),
-        (false, "may"), (true, "june"), (true, "july"), (true, "august"),
-        (true, "september"), (true, "october"), (true, "november"), (true, "december"),
+        (true, "january"),
+        (true, "february"),
+        (true, "march"),
+        (true, "april"),
+        (false, "may"),
+        (true, "june"),
+        (true, "july"),
+        (true, "august"),
+        (true, "september"),
+        (true, "october"),
+        (true, "november"),
+        (true, "december"),
     ];
     let lower = sentence.to_lowercase();
     for (index, (long, name)) in MONTHS.iter().enumerate() {
@@ -4240,9 +4260,13 @@ fn sentence_date_parts(sentence: &str) -> Option<(i64, u32, u32)> {
         let Some(at) = lower.find(name) else { continue };
         let rest = lower[at + name.len()..].trim_start();
         let day_digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
-        let Some(day) = day_digits.parse::<u32>().ok() else { continue };
+        let Some(day) = day_digits.parse::<u32>().ok() else {
+            continue;
+        };
         let after = &rest[day_digits.len()..];
-        let Some(year_at) = after.find(|ch: char| ch.is_ascii_digit()) else { continue };
+        let Some(year_at) = after.find(|ch: char| ch.is_ascii_digit()) else {
+            continue;
+        };
         let year_digits: String = after[year_at..]
             .chars()
             .take_while(|ch| ch.is_ascii_digit())
@@ -4284,7 +4308,14 @@ fn inferred_end_date(document: &str, duration_sentence: &str) -> Option<String> 
             _ => return None,
         }
     };
-    let anchor_words = ["effective", "start", "begin", "commence", "execution", "signing"];
+    let anchor_words = [
+        "effective",
+        "start",
+        "begin",
+        "commence",
+        "execution",
+        "signing",
+    ];
     let mut anchor = None;
     for (page, sentence, _folded, folded_lower) in folded_sentences(document).iter() {
         let _ = page;
@@ -4319,11 +4350,13 @@ fn inferred_end_date(document: &str, duration_sentence: &str) -> Option<String> 
 /// The first duration in a sentence (`three (3) years`), as `value`+`unit`.
 fn sentence_duration(sentence: &str) -> Option<(String, String)> {
     const NUMBER_WORDS: &[&str] = &[
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "thirty", "sixty", "ninety", "a", "an",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+        "twelve", "thirty", "sixty", "ninety", "a", "an",
     ];
     let lower = sentence.to_lowercase();
-    for unit in ["years", "months", "weeks", "days", "hours", "year", "month", "week", "day", "hour"] {
+    for unit in [
+        "years", "months", "weeks", "days", "hours", "year", "month", "week", "day", "hour",
+    ] {
         let mut search = 0usize;
         while let Some(at) = lower[search..].find(unit) {
             let start = search + at;
@@ -4333,14 +4366,12 @@ fn sentence_duration(sentence: &str) -> Option<(String, String)> {
                 .find(|segment| !segment.is_empty())
                 .unwrap_or("");
             if !token.is_empty()
-                && (token.chars().all(|ch| ch.is_ascii_digit())
-                    || NUMBER_WORDS.contains(&token))
+                && (token.chars().all(|ch| ch.is_ascii_digit()) || NUMBER_WORDS.contains(&token))
             {
                 // Surface value: the token as written (located from the
                 // right, since punctuation may follow it), plus the unit.
                 let surface_start = before.rfind(token).unwrap_or(0);
-                let value =
-                    sentence[surface_start..surface_start + token.len()].to_string();
+                let value = sentence[surface_start..surface_start + token.len()].to_string();
                 return Some((value, unit.to_string()));
             }
             search = start + unit.len();
@@ -4385,8 +4416,7 @@ mod passage_fallback_tests {
     #[test]
     fn a_definition_cue_strips_to_the_term() {
         assert_eq!(
-            definition_question("What is the definition of Confidential Information?")
-                .as_deref(),
+            definition_question("What is the definition of Confidential Information?").as_deref(),
             Some("confidential information")
         );
     }
@@ -4408,11 +4438,8 @@ mod passage_fallback_tests {
     #[test]
     fn when_the_obligation_ends_infers_the_end_date() {
         let doc = "This Agreement is entered into as of March 4, 2026 (the \"Effective Date\"). The obligations apply for three (3) years from the Effective Date.";
-        let reply = passage_fallback(
-            "When does the confidentiality obligation end?",
-            doc,
-        )
-        .expect("fallback");
+        let reply = passage_fallback("When does the confidentiality obligation end?", doc)
+            .expect("fallback");
         match reply.verdict {
             Verdict::Measurement { value, unit, .. } => {
                 assert_eq!(value, "2029-03-04");
@@ -4425,11 +4452,8 @@ mod passage_fallback_tests {
     #[test]
     fn how_long_answers_a_span_attested_duration() {
         let doc = "The obligations in Section 2 apply for three (3) years from the\nEffective Date. This Agreement expires on March 4, 2029, unless terminated earlier.";
-        let reply = passage_fallback(
-            "How long does the confidentiality obligation last?",
-            doc,
-        )
-        .expect("fallback");
+        let reply = passage_fallback("How long does the confidentiality obligation last?", doc)
+            .expect("fallback");
         match reply.verdict {
             Verdict::Measurement { value, unit, .. } => {
                 assert_eq!(value, "3");
@@ -4437,8 +4461,7 @@ mod passage_fallback_tests {
             }
             _other => panic!("expected measurement, got a non-measurement verdict"),
         }
-        let reply = passage_fallback("When does this agreement expire?", doc)
-            .expect("fallback");
+        let reply = passage_fallback("When does this agreement expire?", doc).expect("fallback");
         match reply.verdict {
             Verdict::Measurement { value, unit, .. } => {
                 assert_eq!(value, "March 4, 2029");
@@ -4480,9 +4503,11 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     // inside `independently`, while `obligation` legitimately heads
     // `obligations` and `govern` heads `governed`.
     let stem_matches = |folded_lower: &str, stem: &str| {
-        folded_lower
-            .split_whitespace()
-            .any(|token| token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric()).starts_with(stem))
+        folded_lower.split_whitespace().any(|token| {
+            token
+                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .starts_with(stem)
+        })
     };
     let document_frequency: Vec<usize> = stems
         .iter()
@@ -4497,7 +4522,8 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     let section_number: Option<String> = {
         let tokens: Vec<&str> = lower.split_whitespace().collect();
         tokens.windows(2).find_map(|pair| {
-            (pair[0] == "section" && pair[1].chars().all(|ch| ch.is_ascii_digit())).then_some(pair[1].to_string())
+            (pair[0] == "section" && pair[1].chars().all(|ch| ch.is_ascii_digit()))
+                .then_some(pair[1].to_string())
         })
     };
     let mut scored: Vec<(i64, usize, usize, String, String)> = Vec::new();
@@ -4548,7 +4574,13 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         // a locator even at one matched word: definitions live there.
         let defined_term = folded_lower.contains('"');
         let signature = lower.contains("sign") && folded_lower.contains("/s/");
-        if distinct >= 2 || (duration && distinct >= 1) || rare_locator || (defined_term && distinct >= 1) || signature || section_hit {
+        if distinct >= 2
+            || (duration && distinct >= 1)
+            || rare_locator
+            || (defined_term && distinct >= 1)
+            || signature
+            || section_hit
+        {
             if signature {
                 weighted += 2000;
             }
@@ -4921,7 +4953,11 @@ fn rank_passages(
 /// definition's evidence should cover the term's discussion, not repeat the
 /// top pages. The tier and length still choose each page's sentence; the page
 /// order is the document's.
-fn rank_passages_diverse(label: &str, found: Vec<(usize, String, usize, u8)>, definition: bool) -> Vec<Row> {
+fn rank_passages_diverse(
+    label: &str,
+    found: Vec<(usize, String, usize, u8)>,
+    definition: bool,
+) -> Vec<Row> {
     let mut best: BTreeMap<usize, (String, usize, u8)> = BTreeMap::new();
     for (page, sentence, words, tier) in found {
         if definition && crate::prose_filters::is_code_like(&sentence) {
@@ -6160,9 +6196,7 @@ fn head_is(object: &str, category: &str) -> bool {
     // by `designed`, and the head is `language`. A participle is a word of
     // more than four letters ending in `-ed` or `-ing`; a short noun (`bed`,
     // `sled`) is not skipped.
-    let participle = |word: &str| {
-        word.len() > 4 && (word.ends_with("ed") || word.ends_with("ing"))
-    };
+    let participle = |word: &str| word.len() > 4 && (word.ends_with("ed") || word.ends_with("ing"));
     let head = words
         .iter()
         .position(|word| BREAKS.contains(word))
@@ -8347,8 +8381,7 @@ mod tests {
         // `, while` joins two clauses exactly as `;` does: the document
         // states the difference, so the comparison cites it instead of
         // falling back to each side separately.
-        let document =
-            "The table is the query path, while a cache is a copy of it.";
+        let document = "The table is the query path, while a cache is a copy of it.";
         let reply = term_comparison(
             "how is the table different from the cache?",
             "how is the table different from the cache?",

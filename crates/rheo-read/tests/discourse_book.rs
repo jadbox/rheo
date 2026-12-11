@@ -8,8 +8,7 @@ use std::path::PathBuf;
 use rheo_read::discourse::{AnswerKind, read};
 
 fn book() -> Option<String> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../The_Undivided_universe.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../The_Undivided_universe.md");
     match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(error) => {

@@ -137,7 +137,10 @@ fn fn_guards(file: &str, text: &str) -> Vec<Guarded> {
             for at_line in (at + 1)..=end.min(lines.len() - 1) {
                 if let Some((op, bound, shape)) = guard_on(&lines, at_line, parameter) {
                     // One guard per parameter; a second is a composition.
-                    if out.iter().any(|g| g.function == name && g.parameter == *parameter) {
+                    if out
+                        .iter()
+                        .any(|g| g.function == name && g.parameter == *parameter)
+                    {
                         break;
                     }
                     out.push(Guarded {
@@ -242,9 +245,9 @@ fn guard_on(lines: &[&str], at: usize, parameter: &str) -> Option<(GuardOp, Stri
         "<" => GuardOp::Lt,
         _ => return None,
     };
-    let bound = words.next()?.trim_matches(|ch: char| {
-        matches!(ch, ')' | ',' | ';' | '{' | '&' | '|')
-    });
+    let bound = words
+        .next()?
+        .trim_matches(|ch: char| matches!(ch, ')' | ',' | ';' | '{' | '&' | '|'));
     if bound.is_empty() {
         return None;
     }
@@ -273,7 +276,10 @@ fn call_values(files: &[(String, String)], guard: &Guarded) -> Vec<CallValue> {
                 continue;
             };
             let value = value.trim();
-            if value.is_empty() || !value.chars().all(|ch| ch.is_ascii_digit() || "._-".contains(ch))
+            if value.is_empty()
+                || !value
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || "._-".contains(ch))
             {
                 continue;
             }
@@ -322,8 +328,7 @@ fn caller_guarantees(files: &[(String, String)], guard: &Guarded) -> Vec<Guarant
             let Some(argument) = args.get(guard.index).map(|arg| arg.trim()) else {
                 continue;
             };
-            if argument.is_empty()
-                || !argument.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            if argument.is_empty() || !argument.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
             {
                 continue;
             }
@@ -487,7 +492,10 @@ fn go() {
             .iter()
             .map(|call| (call.value.as_str(), call.region))
             .collect();
-        assert_eq!(calls, vec![("9999", Region::Condition), ("10000", Region::Other)]);
+        assert_eq!(
+            calls,
+            vec![("9999", Region::Condition), ("10000", Region::Other)]
+        );
         // An assert is a precondition, so the outside call is a finding.
         assert_eq!(uses[0].violating().count(), 1);
     }
@@ -552,10 +560,18 @@ fn go() {
         let guarded = uses.len();
         let instantiated = uses.iter().filter(|use_| !use_.calls.is_empty()).count();
         let violating: usize = uses.iter().map(|use_| use_.violating().count()).sum();
-        let guarantees: Vec<&Guarantee> =
-            uses.iter().flat_map(|use_| use_.guarantees.iter()).collect();
-        let proved = guarantees.iter().filter(|g| g.implies == Some(true)).count();
-        let weak = guarantees.iter().filter(|g| g.implies == Some(false)).count();
+        let guarantees: Vec<&Guarantee> = uses
+            .iter()
+            .flat_map(|use_| use_.guarantees.iter())
+            .collect();
+        let proved = guarantees
+            .iter()
+            .filter(|g| g.implies == Some(true))
+            .count();
+        let weak = guarantees
+            .iter()
+            .filter(|g| g.implies == Some(false))
+            .count();
         let refused = guarantees.iter().filter(|g| g.implies.is_none()).count();
         eprintln!(
             "BOUNDARY files={} guarded={} instantiated={} violating={} guarantees={} proved={} weak={} refused={}",
@@ -571,7 +587,12 @@ fn go() {
         for g in guarantees.iter().take(10) {
             eprintln!(
                 "  guarantee {}:{} {} {} {} implies={:?}",
-                g.file, g.line, g.argument, g.op.text(), g.bound, g.implies
+                g.file,
+                g.line,
+                g.argument,
+                g.op.text(),
+                g.bound,
+                g.implies
             );
         }
         for use_ in uses.iter().filter(|use_| !use_.calls.is_empty()).take(12) {
@@ -584,14 +605,17 @@ fn go() {
                 g.bound,
                 g.file,
                 g.line,
-                use_
-                    .calls
+                use_.calls
                     .iter()
                     .map(|call| {
                         format!(
                             "{}{}",
                             call.value,
-                            if call.region == Region::Other { "!" } else { "" }
+                            if call.region == Region::Other {
+                                "!"
+                            } else {
+                                ""
+                            }
                         )
                     })
                     .collect::<Vec<_>>()

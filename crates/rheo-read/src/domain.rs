@@ -35,11 +35,12 @@ pub fn aliases(label: &str, text: &str, wordnet: &WordNet) -> Vec<Alias> {
         // by their article-anchored subjects: each `X is Y` inside the object
         // is an alias of its own.
         for (from, to) in appositive_aliases(&claim.object) {
-            out.entry((from.clone(), to.clone())).or_insert_with(|| Alias {
-                from,
-                to,
-                span: format!("{label}:p{}", claim.page),
-            });
+            out.entry((from.clone(), to.clone()))
+                .or_insert_with(|| Alias {
+                    from,
+                    to,
+                    span: format!("{label}:p{}", claim.page),
+                });
         }
     }
     out.into_values().collect()
@@ -77,7 +78,10 @@ fn appositive_aliases(object: &str) -> Vec<(String, String)> {
         } else {
             let next = &subjects[index + 1];
             let rest = segments[index + 1].trim();
-            rest.strip_suffix(next.as_str()).unwrap_or(rest).trim().to_string()
+            rest.strip_suffix(next.as_str())
+                .unwrap_or(rest)
+                .trim()
+                .to_string()
         };
         // The first segment's words are the subject only when it carries no
         // `is`; otherwise it is the first clause's own subject phrase.

@@ -42,13 +42,23 @@ pub fn conjunction(cache: Option<i32>, tail: &str) -> Option<i32> {
     .unwrap();
     let rows = rheo_read::contracts::check_surface(&dir, &surface);
     assert_eq!(rows.len(), 3, "{rows:?}");
-    assert_eq!(rows[0].verdict, rheo_read::contracts::SurfaceVerdict::Proved, "{rows:?}");
+    assert_eq!(
+        rows[0].verdict,
+        rheo_read::contracts::SurfaceVerdict::Proved,
+        "{rows:?}"
+    );
     assert!(
-        matches!(rows[1].verdict, rheo_read::contracts::SurfaceVerdict::Refused(_)),
+        matches!(
+            rows[1].verdict,
+            rheo_read::contracts::SurfaceVerdict::Refused(_)
+        ),
         "the wrong conjunction must refuse: {rows:?}"
     );
     assert!(
-        matches!(rows[2].verdict, rheo_read::contracts::SurfaceVerdict::Refused(_)),
+        matches!(
+            rows[2].verdict,
+            rheo_read::contracts::SurfaceVerdict::Refused(_)
+        ),
         "a missing function must refuse: {rows:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -59,5 +69,8 @@ fn a_missing_surface_is_a_named_refusal() {
     let dir = Path::new("/nonexistent");
     let rows = rheo_read::contracts::check_surface(dir, Path::new("/nonexistent/contracts.tsv"));
     assert_eq!(rows.len(), 1);
-    assert!(matches!(rows[0].verdict, rheo_read::contracts::SurfaceVerdict::Refused(_)));
+    assert!(matches!(
+        rows[0].verdict,
+        rheo_read::contracts::SurfaceVerdict::Refused(_)
+    ));
 }

@@ -31,7 +31,8 @@ pub fn safe_but_documented(x: i64) -> i64 {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("contract-{tag}"), &[("contract.rs", SOURCE)]).join("contract.rs")
+    rheo_host::test_support::temp_crate(&format!("contract-{tag}"), &[("contract.rs", SOURCE)])
+        .join("contract.rs")
 }
 
 fn explain(path: &std::path::Path, name: &str) -> (String, String, Option<i32>) {

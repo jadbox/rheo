@@ -3,12 +3,12 @@
 //! The projector is the engine's; this crate spells the body it is handed.
 
 pub mod arm_table;
+pub mod boundaries;
 pub mod census;
 pub mod code_prose;
-pub mod dispatch;
-pub mod boundaries;
 pub mod core_ast;
 pub mod core_emit;
+pub mod dispatch;
 pub mod join_apply;
 pub mod lexicon;
 pub mod oracle;

@@ -11,11 +11,8 @@ const SIGNATURE: &str = "fn f(x: i32) -> i32";
 
 #[test]
 fn a_guarded_return_composes_only_with_its_otherwise_arm() {
-    let spec = project_prose(
-        "body",
-        "`f` returns `g(x)` when `x > 0`; otherwise `h(x)`.",
-    )
-    .expect("the dispatch projects");
+    let spec = project_prose("body", "`f` returns `g(x)` when `x > 0`; otherwise `h(x)`.")
+        .expect("the dispatch projects");
     let made = synth_with(&spec, Some(SIGNATURE)).expect("the dispatch synthesizes");
     assert!(
         made.body.contains("if x > 0") && made.body.contains("else"),
@@ -30,11 +27,8 @@ fn a_guarded_return_composes_only_with_its_otherwise_arm() {
 
 #[test]
 fn a_literal_dispatch_composes() {
-    let spec = project_prose(
-        "body",
-        "`f` returns `1` when `x` is 0; otherwise `2`.",
-    )
-    .expect("the literal dispatch projects");
+    let spec = project_prose("body", "`f` returns `1` when `x` is 0; otherwise `2`.")
+        .expect("the literal dispatch projects");
     let made = synth_with(&spec, Some(SIGNATURE)).expect("it synthesizes");
     assert!(made.body.contains("match x"), "{}", made.body);
 }

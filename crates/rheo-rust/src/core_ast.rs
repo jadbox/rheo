@@ -56,9 +56,7 @@ pub fn expression_body(source: &str) -> Result<Body, String> {
 /// does not parse or no such ancestor exists.
 pub fn guard_span(source: &str, at: usize) -> Option<String> {
     let tree = tree(source)?;
-    let mut node = tree
-        .root_node()
-        .named_descendant_for_byte_range(at, at)?;
+    let mut node = tree.root_node().named_descendant_for_byte_range(at, at)?;
     loop {
         let parent = node.parent()?;
         match parent.kind() {

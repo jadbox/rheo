@@ -23,13 +23,10 @@ pub struct DispatchVerdict {
 /// Explain → project → synthesize → explain again. A body that does not state
 /// both arms refuses by name (`Err`), never by a false verdict.
 pub fn dispatch_round_trip(source: &str, name: &str) -> Result<DispatchVerdict, String> {
-    let slice = function_slice(source, name)
-        .ok_or_else(|| format!("no function `{name}`"))?;
+    let slice = function_slice(source, name).ok_or_else(|| format!("no function `{name}`"))?;
     let sentence = crate::code_prose::explain_function(slice)?;
     if !states_two_arms(&sentence) {
-        return Err(format!(
-            "`{name}` is not a two-arm dispatch: {sentence}"
-        ));
+        return Err(format!("`{name}` is not a two-arm dispatch: {sentence}"));
     }
     let spec: Spec = project_prose("body", &sentence)
         .map_err(|error| format!("`{name}` does not project: {error}"))?;

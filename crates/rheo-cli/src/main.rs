@@ -167,7 +167,9 @@ fn run() -> Result<ExitCode, String> {
     }
     // A bare prompt is the simple ask form: words, not a source path.
     if args.first().is_some_and(|arg| {
-        !arg.starts_with('-') && arg.split_whitespace().count() > 1 && !std::path::Path::new(arg).exists()
+        !arg.starts_with('-')
+            && arg.split_whitespace().count() > 1
+            && !std::path::Path::new(arg).exists()
     }) {
         return ask::ask_command(&args);
     }

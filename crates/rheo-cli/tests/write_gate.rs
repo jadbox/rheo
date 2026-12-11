@@ -29,7 +29,10 @@ fn fixture(tag: &str) -> PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("write-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-gate")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("probe-gate"),
+            ),
             ("src/lib.rs", SOURCE),
         ],
     )

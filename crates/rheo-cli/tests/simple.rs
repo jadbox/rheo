@@ -29,11 +29,7 @@ fn run(args: &[&str]) -> (i32, String) {
 fn a_bare_question_reads_the_named_document_under_root() {
     let dir = scratch();
     let root = dir.to_str().unwrap();
-    let (code, stdout) = run(&[
-        "--root",
-        root,
-        "what does notes.txt say about the treaty?",
-    ]);
+    let (code, stdout) = run(&["--root", root, "what does notes.txt say about the treaty?"]);
     assert_eq!(code, 0, "{stdout}");
     assert!(stdout.contains("The treaty was signed by Bob."), "{stdout}");
     let _ = fs::remove_dir_all(&dir);

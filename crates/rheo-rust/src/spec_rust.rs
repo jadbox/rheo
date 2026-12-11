@@ -6,12 +6,12 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
-    ComposedSpec, DeviceBody, PlanLit, device_clause_plan, Effect, Generated, Spec, bridge_relation, declared_signature, guard_operator, pascal_case, ident,
-    identifier as is_identifier, literal_kind, normalize_mechanism, plain_ident, project_prose,
-    render_prose, slot_name, state_guard, state_name, type_kind,
+    ComposedSpec, DeviceBody, Effect, Generated, PlanLit, Spec, bridge_relation,
+    declared_signature, device_clause_plan, guard_operator, ident, identifier as is_identifier,
+    literal_kind, normalize_mechanism, pascal_case, plain_ident, project_prose, render_prose,
+    slot_name, state_guard, state_name, type_kind,
 };
 use std::collections::BTreeMap;
-
 
 /// Synthesize a leaf operation from its engine-side argument layout.
 fn synth_rust_leaf(
@@ -1380,11 +1380,7 @@ pub(crate) fn synth_rust_body(
                     .split(&format!("{iter}:"))
                     .nth(1)
                     .is_some_and(|rest| {
-                        let ty = rest
-                            .split([',', ')'])
-                            .next()
-                            .unwrap_or("")
-                            .trim();
+                        let ty = rest.split([',', ')']).next().unwrap_or("").trim();
                         ty == "&str" || ty == "String" || ty == "&String"
                     })
             {
@@ -2598,9 +2594,7 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
         let params: Vec<String> = plan
             .params
             .iter()
-            .map(|(name, kind)| {
-                format!("{name}: {}", if *kind == "bool" { "bool" } else { "i64" })
-            })
+            .map(|(name, kind)| format!("{name}: {}", if *kind == "bool" { "bool" } else { "i64" }))
             .collect();
         let (ret, body_text) = match &plan.body {
             DeviceBody::Identity(name) => ("bool", name.clone()),
@@ -2645,9 +2639,7 @@ pub fn synth_composed(composed: &ComposedSpec) -> Result<Generated, String> {
                 return Err(format!("clause {} repeats method `{pname}`", index + 1));
             }
             seen.push(pname.clone());
-            fn_src.push_str(&format!(
-                "\npub fn {pname}() -> u32 {{\n    {seconds}\n}}"
-            ));
+            fn_src.push_str(&format!("\npub fn {pname}() -> u32 {{\n    {seconds}\n}}"));
             asserts.push(format!("assert!( {ty}::{pname}() == {seconds} );"));
         }
         if asserts.is_empty() {
@@ -4312,9 +4304,7 @@ mod argmin_tests {
 
     #[test]
     fn the_argmin_writer_re_reads_to_the_same_body_key() {
-        use rheo_reason::adapter::{
-            ArgTarget, Body, KeyOrder, NoWinner, Tie, Transform,
-        };
+        use rheo_reason::adapter::{ArgTarget, Body, KeyOrder, NoWinner, Tie, Transform};
         let body = Body::ArgMin {
             transform: Transform {
                 collection: "candidates".to_string(),

@@ -922,6 +922,54 @@ fn report(dir: &Path) -> Result<(), String> {
         let mut graph = rheo_host::docdrift::operation_graph(&drift, dir, &retained);
         graph.join_contracts(&contract_report);
         if std::env::var_os("RHEO_GRAPH_LSP").is_some() {
+            // The explicit contract surface is a node source: an authored
+            // proof attaches to its operation, and a target with no doc block
+            // (invisible to the doc graph) becomes a first-class node so the
+            // exact-caller pass and the partition see it.
+            let surface_rows = if dir.join("contracts.tsv").is_file() {
+                rheo_read::contracts::check_surface(dir, &dir.join("contracts.tsv"))
+            } else {
+                Vec::new()
+            };
+            for row in &surface_rows {
+                if row.verdict != rheo_read::contracts::SurfaceVerdict::Proved {
+                    continue;
+                }
+                let Some((relative, name)) = row.target.rsplit_once(':') else {
+                    continue;
+                };
+                let path = dir.join(relative);
+                let mut matched = false;
+                for node in &mut graph.operations {
+                    if node.name == name
+                        && node.file.ends_with(relative)
+                        && node.contract.is_none()
+                    {
+                        node.contract = Some(rheo_host::docdrift::OperationContract {
+                            verdict: "proved",
+                            doc: row.target.clone(),
+                            body: node.id.clone(),
+                            law: "surface".to_string(),
+                        });
+                        matched = true;
+                    }
+                }
+                if !matched {
+                    graph.operations.push(rheo_host::docdrift::OperationNode {
+                        id: format!("{}::{name}", path.display()),
+                        file: path.display().to_string(),
+                        name: name.to_string(),
+                        public: true,
+                        contract: Some(rheo_host::docdrift::OperationContract {
+                            verdict: "proved",
+                            doc: row.target.clone(),
+                            body: format!("{}:1", path.display()),
+                            law: "surface".to_string(),
+                        }),
+                        ..Default::default()
+                    });
+                }
+            }
             match rheo_host::docdrift::exact_callers(&mut graph, dir) {
                 Some(exact) => println!("  exact callers {exact} operations (LSP references)"),
                 None => println!("  exact callers unavailable (lexical fallback stands)"),
@@ -1197,6 +1245,9 @@ fn report(dir: &Path) -> Result<(), String> {
                     unjudged.len(),
                     no_test
                 );
+                for row in unjudged.iter().filter(|row| row.1 > 0 && row.2 == 0) {
+                    println!("    unjudged-caller {}", row.0);
+                }
             }
             if graph.configured_in_context() > 0 {
                 let configurations = graph

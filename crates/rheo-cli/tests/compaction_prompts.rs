@@ -274,10 +274,7 @@ fact @src("f1") p(a).
 rule @src("r1") q(?x) :- p(?x).
 rule @src("r2") q(?y) :- p(?y).
 "#;
-    let dir = rheo_host::test_support::temp_crate(
-        "condense-save",
-        &[("rules.rhl", orig_rhl)],
-    );
+    let dir = rheo_host::test_support::temp_crate("condense-save", &[("rules.rhl", orig_rhl)]);
     let rhl = dir.join("rules.rhl");
 
     // 1. Prompt-embedded path with `Condense <file.rhl>` and default read-only preview.

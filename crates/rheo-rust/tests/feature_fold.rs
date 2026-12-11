@@ -52,10 +52,7 @@ fn the_feature_fold_census() {
             );
             groups.entry(identity).or_default().push(body.name.as_str());
         }
-        let duplicates: Vec<_> = groups
-            .iter()
-            .filter(|(_, names)| names.len() > 1)
-            .collect();
+        let duplicates: Vec<_> = groups.iter().filter(|(_, names)| names.len() > 1).collect();
         let dup_groups = duplicates.len();
         let dup_members: usize = duplicates.iter().map(|(_, names)| names.len()).sum();
         eprintln!(
@@ -67,9 +64,7 @@ fn the_feature_fold_census() {
         );
         for ((key, ret, owner), names) in &duplicates {
             let short: String = key.chars().take(48).collect();
-            eprintln!(
-                "  dup {feature}: {names:?} [ret={ret} owner={owner}] key={short}"
-            );
+            eprintln!("  dup {feature}: {names:?} [ret={ret} owner={owner}] key={short}");
         }
         total_bodies += members.len();
         total_ops += operations;

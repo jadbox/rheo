@@ -45,8 +45,8 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
         "replace" => {
             let find = required(rest.first(), "replace <old> <new> --in <path>")?;
             let replace = required(rest.get(1), "replace <old> <new> --in <path>")?;
-            let path = flag(&rest, "--in")
-                .ok_or_else(|| "`replace` needs `--in <path>`".to_string())?;
+            let path =
+                flag(&rest, "--in").ok_or_else(|| "`replace` needs `--in <path>`".to_string())?;
             if find.contains('"') || replace.contains('"') {
                 return Err("`replace` values may not contain a double quote".to_string());
             }
@@ -54,8 +54,8 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
         }
         "download" => {
             let url = required(rest.first(), "download <url> --to <path>")?;
-            let path = flag(&rest, "--to")
-                .ok_or_else(|| "`download` needs `--to <path>`".to_string())?;
+            let path =
+                flag(&rest, "--to").ok_or_else(|| "`download` needs `--to <path>`".to_string())?;
             let content = match flag(&rest, "--content") {
                 Some(content) => content,
                 None => {
@@ -87,7 +87,10 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     if json_out {
         ask.push("--json".to_string());
     }
-    if rest.iter().any(|arg| arg == "--write" || arg == "--yes" || arg == "-y") {
+    if rest
+        .iter()
+        .any(|arg| arg == "--write" || arg == "--yes" || arg == "-y")
+    {
         ask.push("--write".to_string());
     }
     ask.push(prompt);

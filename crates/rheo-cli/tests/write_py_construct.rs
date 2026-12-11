@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(tag: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("pyconstruct-{tag}"), &[("a.py", "def seed():\n    return 0\n")])
+    rheo_host::test_support::temp_crate(
+        &format!("pyconstruct-{tag}"),
+        &[("a.py", "def seed():\n    return 0\n")],
+    )
 }
 
 #[test]
@@ -78,8 +81,7 @@ fn a_python_append_previews_without_writing_and_refuses_garbage() {
     assert!(text.contains("preview: would append"), "{text}");
     assert_eq!(fs::read_to_string(&file).unwrap(), before, "{text}");
     // A mechanism outside the declared table refuses by name, unwritten.
-    let prompt =
-        "add a function named uniques(text) that returns the number of unique words in text to a.py";
+    let prompt = "add a function named uniques(text) that returns the number of unique words in text to a.py";
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["ask", "--root"])
         .arg(&dir)

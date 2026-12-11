@@ -26,7 +26,8 @@ pub fn pair_sum(pair: [i64; 2]) -> i64 {
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("rebuild-{tag}"), &[("lib.rs", SOURCE)]).join("lib.rs")
+    rheo_host::test_support::temp_crate(&format!("rebuild-{tag}"), &[("lib.rs", SOURCE)])
+        .join("lib.rs")
 }
 
 fn rebuild(path: &Path, name: &str) -> (String, String, Option<i32>) {

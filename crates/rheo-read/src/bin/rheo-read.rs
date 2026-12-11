@@ -751,17 +751,39 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                     "a path, directory, or glob",
                 )?)
             }
-            "--scope-text" => scope_texts.push(rheo_read::flag_value(args, &mut index, "--scope-text", "a path")?),
+            "--scope-text" => scope_texts.push(rheo_read::flag_value(
+                args,
+                &mut index,
+                "--scope-text",
+                "a path",
+            )?),
             "--check-scope" => {
-                check_scope = Some(rheo_read::flag_value(args, &mut index, "--check-scope", "a certificate")?)
+                check_scope = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--check-scope",
+                    "a certificate",
+                )?)
             }
             "--branch" => {
                 options.branch_mode = true;
                 index += 1;
             }
-            "--retract" => retract = Some(rheo_read::flag_value(args, &mut index, "--retract", "a ground atom")?),
+            "--retract" => {
+                retract = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--retract",
+                    "a ground atom",
+                )?)
+            }
             "--query-atom" => {
-                query_atom = Some(rheo_read::flag_value(args, &mut index, "--query-atom", "a ground atom")?)
+                query_atom = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--query-atom",
+                    "a ground atom",
+                )?)
             }
             "--any" => {
                 options.any_mode = true;
@@ -772,8 +794,22 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 index += 1;
             }
             "--gold" => gold = Some(rheo_read::flag_value(args, &mut index, "--gold", "a TSV")?),
-            "--wordnet" => wordnet = Some(rheo_read::flag_value(args, &mut index, "--wordnet", "a directory")?),
-            "--verbnet" => verbnet = Some(rheo_read::flag_value(args, &mut index, "--verbnet", "a directory")?),
+            "--wordnet" => {
+                wordnet = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--wordnet",
+                    "a directory",
+                )?)
+            }
+            "--verbnet" => {
+                verbnet = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--verbnet",
+                    "a directory",
+                )?)
+            }
             "--index" => {
                 options.index_mode = true;
                 index += 1;
@@ -794,8 +830,16 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.term_mode = true;
                 index += 1;
             }
-            "--layout" => layout = Some(rheo_read::flag_value(args, &mut index, "--layout", "a path")?),
-            "--source" => source = Some(rheo_read::flag_value(args, &mut index, "--source", "a name")?),
+            "--layout" => {
+                layout = Some(rheo_read::flag_value(
+                    args, &mut index, "--layout", "a path",
+                )?)
+            }
+            "--source" => {
+                source = Some(rheo_read::flag_value(
+                    args, &mut index, "--source", "a name",
+                )?)
+            }
             "--overview" => {
                 options.ask_mode = true;
                 options.overview_mode = true;
@@ -828,7 +872,14 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 );
                 index += 2;
             }
-            "--section" => section = Some(rheo_read::flag_value(args, &mut index, "--section", "a number")?),
+            "--section" => {
+                section = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--section",
+                    "a number",
+                )?)
+            }
             "--pages" => {
                 let value = args
                     .get(index + 1)
@@ -857,7 +908,14 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.explain_mode = true;
                 index += 1;
             }
-            "--question" => question = Some(rheo_read::flag_value(args, &mut index, "--question", "text")?),
+            "--question" => {
+                question = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--question",
+                    "text",
+                )?)
+            }
             "--what-if" => {
                 what_if = Some(rheo_read::flag_value(
                     args,
@@ -866,7 +924,14 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                     "`<id>=false` or `auto`",
                 )?)
             }
-            "--cache" => cache = Some(rheo_read::flag_value(args, &mut index, "--cache", "a directory")?),
+            "--cache" => {
+                cache = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--cache",
+                    "a directory",
+                )?)
+            }
             "--support-profile" => {
                 let value = args
                     .get(index + 1)
@@ -881,7 +946,14 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 index += 2;
             }
             "--cert" => cert = Some(rheo_read::flag_value(args, &mut index, "--cert", "a path")?),
-            "--check-cert" => check_cert = Some(rheo_read::flag_value(args, &mut index, "--check-cert", "a path")?),
+            "--check-cert" => {
+                check_cert = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--check-cert",
+                    "a path",
+                )?)
+            }
             "--patterns" => {
                 options.patterns_mode = true;
                 index += 1;
@@ -890,11 +962,34 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.review_mode = true;
                 index += 1;
             }
-            "--roster" => roster = Some(rheo_read::flag_value(args, &mut index, "--roster", "a TSV")?),
-            "--states" => states = Some(rheo_read::flag_value(args, &mut index, "--states", "a TSV")?),
-            "--decisions" => decisions = Some(rheo_read::flag_value(args, &mut index, "--decisions", "a TSV")?),
-            "--verbs" => verbs_file = Some(rheo_read::flag_value(args, &mut index, "--verbs", "a file")?),
-            "--scenes" => scenes = Some(rheo_read::flag_value(args, &mut index, "--scenes", "a TSV")?),
+            "--roster" => {
+                roster = Some(rheo_read::flag_value(
+                    args, &mut index, "--roster", "a TSV",
+                )?)
+            }
+            "--states" => {
+                states = Some(rheo_read::flag_value(
+                    args, &mut index, "--states", "a TSV",
+                )?)
+            }
+            "--decisions" => {
+                decisions = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--decisions",
+                    "a TSV",
+                )?)
+            }
+            "--verbs" => {
+                verbs_file = Some(rheo_read::flag_value(
+                    args, &mut index, "--verbs", "a file",
+                )?)
+            }
+            "--scenes" => {
+                scenes = Some(rheo_read::flag_value(
+                    args, &mut index, "--scenes", "a TSV",
+                )?)
+            }
             "--seeds" => seeds = Some(rheo_read::flag_value(args, &mut index, "--seeds", "a TSV")?),
             "--out" => out = Some(rheo_read::flag_value(args, &mut index, "--out", "a path")?),
             "--rename" => {
@@ -933,16 +1028,33 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.compact_mode = true;
                 index += 1;
             }
-            "--substitute" => {
-                substitutions.push(rheo_read::flag_value(args, &mut index, "--substitute", "OLD=NEW")?)
-            }
+            "--substitute" => substitutions.push(rheo_read::flag_value(
+                args,
+                &mut index,
+                "--substitute",
+                "OLD=NEW",
+            )?),
             "--modality-check" => {
                 options.modality_mode = true;
                 index += 1;
             }
             "--spec" => spec = Some(rheo_read::flag_value(args, &mut index, "--spec", "a file")?),
-            "--map" => map = Some(rheo_read::flag_value(args, &mut index, "--map", "a TSV file")?),
-            "--root" => root = Some(rheo_read::flag_value(args, &mut index, "--root", "a directory")?),
+            "--map" => {
+                map = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--map",
+                    "a TSV file",
+                )?)
+            }
+            "--root" => {
+                root = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--root",
+                    "a directory",
+                )?)
+            }
             "--policy-check" => {
                 options.policy_mode = true;
                 index += 1;
@@ -955,9 +1067,18 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 options.public_tested_mode = true;
                 index += 1;
             }
-            "--policy" => policy = Some(rheo_read::flag_value(args, &mut index, "--policy", "a file")?),
+            "--policy" => {
+                policy = Some(rheo_read::flag_value(
+                    args, &mut index, "--policy", "a file",
+                )?)
+            }
             "--manifest" => {
-                manifest = Some(rheo_read::flag_value(args, &mut index, "--manifest", "a Cargo.toml path")?)
+                manifest = Some(rheo_read::flag_value(
+                    args,
+                    &mut index,
+                    "--manifest",
+                    "a Cargo.toml path",
+                )?)
             }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
@@ -2466,7 +2587,14 @@ fn build_scope_documents(
     // Ledger loads are independent per document; parallelize over paths
     // and keep the result in path order (the fold's determinism depends
     // on it, not on completion order).
-    let load_one = |path: &Path| -> (String, String, index::IndexReport, graph::GraphReport, bool, bool) {
+    let load_one = |path: &Path| -> (
+        String,
+        String,
+        index::IndexReport,
+        graph::GraphReport,
+        bool,
+        bool,
+    ) {
         let text = std::fs::read_to_string(path).ok();
         let indexed = text.is_some();
         let text = text.unwrap_or_default();
@@ -2480,8 +2608,14 @@ fn build_scope_documents(
         (path.display().to_string(), text, index, graph, indexed, hit)
     };
     let threads = rheo_effect::max_threads();
-    let mut loaded: Vec<(String, String, index::IndexReport, graph::GraphReport, bool, bool)> =
-        Vec::with_capacity(paths.len());
+    let mut loaded: Vec<(
+        String,
+        String,
+        index::IndexReport,
+        graph::GraphReport,
+        bool,
+        bool,
+    )> = Vec::with_capacity(paths.len());
     if threads <= 1 || paths.len() < 8 {
         for path in &paths {
             loaded.push(load_one(path));
@@ -2492,9 +2626,10 @@ fn build_scope_documents(
             let mut handles = Vec::new();
             for piece in paths.chunks(chunk) {
                 let load_one = &load_one;
-                handles.push(scope.spawn(move || {
-                    piece.iter().map(|path| load_one(path)).collect::<Vec<_>>()
-                }));
+                handles
+                    .push(scope.spawn(move || {
+                        piece.iter().map(|path| load_one(path)).collect::<Vec<_>>()
+                    }));
             }
             for handle in handles {
                 loaded.extend(handle.join().expect("scope ledger worker"));

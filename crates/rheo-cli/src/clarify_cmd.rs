@@ -12,9 +12,7 @@ pub fn clarify_command(args: &[String]) -> Result<ExitCode, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--answer" => {
-                let pair = args
-                    .get(index + 1)
-                    .ok_or("`--answer` requires KEY=TEXT")?;
+                let pair = args.get(index + 1).ok_or("`--answer` requires KEY=TEXT")?;
                 let (key, text) = pair
                     .split_once('=')
                     .ok_or_else(|| format!("`--answer {pair}` must be KEY=TEXT"))?;
@@ -35,7 +33,11 @@ pub fn clarify_command(args: &[String]) -> Result<ExitCode, String> {
     let cache_dir = rheo_host::default_cache_dir();
     let (prompts, retained) = rheo_host::clarify::intake(&dir, &cache_dir, &answers)?;
     if answers.is_empty() {
-        println!("clarifications for {}: {} prompt(s)", dir.display(), prompts.len());
+        println!(
+            "clarifications for {}: {} prompt(s)",
+            dir.display(),
+            prompts.len()
+        );
         for prompt in &prompts {
             println!(
                 "  [{}] {} — {}",

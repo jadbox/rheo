@@ -43,14 +43,22 @@ fn read_grep_and_glob_execute_through_the_catalog() {
     let envelope: Value = serde_json::from_str(&stdout).expect("read envelope");
     assert_eq!(envelope["rows"][0]["detail"], "alpha\nbeta\n", "{envelope}");
 
-    let (code, stdout) = run(&dir, r#"{"tool":"grep","arguments":{"pattern":"beta"}}"#, true);
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"grep","arguments":{"pattern":"beta"}}"#,
+        true,
+    );
     assert_eq!(code, 0, "{stdout}");
     let envelope: Value = serde_json::from_str(&stdout).expect("grep envelope");
     let rows = envelope["rows"].as_array().expect("rows");
     assert_eq!(rows.len(), 2, "{envelope}");
     assert!(rows[0]["detail"].as_str().unwrap().contains("notes.md:2"));
 
-    let (code, stdout) = run(&dir, r#"{"tool":"glob","arguments":{"pattern":"**/*.md"}}"#, true);
+    let (code, stdout) = run(
+        &dir,
+        r#"{"tool":"glob","arguments":{"pattern":"**/*.md"}}"#,
+        true,
+    );
     assert_eq!(code, 0, "{stdout}");
     let envelope: Value = serde_json::from_str(&stdout).expect("glob envelope");
     let rows = envelope["rows"].as_array().expect("rows");
@@ -89,7 +97,12 @@ fn an_undeclared_tool_refuses_and_a_web_tool_is_a_call() {
     assert_eq!(code, 2, "{stdout}");
     let refusal: Value = serde_json::from_str(&stdout).expect("refusal");
     assert_eq!(refusal["reason_code"], "tool");
-    assert!(refusal["reason"].as_str().unwrap().contains("tool_undeclared"));
+    assert!(
+        refusal["reason"]
+            .as_str()
+            .unwrap()
+            .contains("tool_undeclared")
+    );
 
     let (code, stdout) = run(
         &dir,

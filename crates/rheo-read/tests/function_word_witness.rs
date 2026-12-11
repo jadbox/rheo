@@ -15,6 +15,10 @@ fn is_function_word_matches_the_union() {
         ("WHO", false),
         ("whox", false),
     ] {
-        assert_eq!(rheo_read::closure::is_function_word(token), want, "{token:?}");
+        assert_eq!(
+            rheo_read::closure::is_function_word(token),
+            want,
+            "{token:?}"
+        );
     }
 }

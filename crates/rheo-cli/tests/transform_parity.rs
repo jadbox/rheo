@@ -32,7 +32,9 @@ fn health(bind: &str) -> bool {
         return false;
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
-    let _ = stream.write_all(format!("GET /health HTTP/1.1\r\nHost: {bind}\r\nConnection: close\r\n\r\n").as_bytes());
+    let _ = stream.write_all(
+        format!("GET /health HTTP/1.1\r\nHost: {bind}\r\nConnection: close\r\n\r\n").as_bytes(),
+    );
     let mut response = String::new();
     let _ = stream.read_to_string(&mut response);
     response.starts_with("HTTP/1.1 200")
@@ -126,7 +128,10 @@ fn the_cli_and_the_service_emit_the_same_transform_envelope() {
 
     // Preview: both surfaces propose and neither writes.
     let service_preview = chat(&bind, PROMPT, json!([]));
-    assert_eq!(service_preview["reason_code"], "proposed", "{service_preview}");
+    assert_eq!(
+        service_preview["reason_code"], "proposed",
+        "{service_preview}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("notes.md")).expect("service preview file"),
         "dog Dogs hotdogs dogs dogs\n"
@@ -174,7 +179,10 @@ fn the_cli_refuses_binary_and_code_inputs() {
     assert_eq!(binary.status.code(), Some(2));
     let refusal: Value = serde_json::from_slice(&binary.stdout).expect("json");
     assert_eq!(refusal["reason_code"], "binary", "{refusal}");
-    assert_eq!(fs::read(dir.join("binary.md")).expect("read"), [0xff, 0x00, 0x01]);
+    assert_eq!(
+        fs::read(dir.join("binary.md")).expect("read"),
+        [0xff, 0x00, 0x01]
+    );
 
     let code = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["ask", "--root"])

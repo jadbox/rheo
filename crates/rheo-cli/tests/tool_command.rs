@@ -66,17 +66,27 @@ fn replace_is_preview_first_and_download_writes() {
     let dir = scratch("write");
     let root = dir.to_str().unwrap();
 
-    let (code, stdout) = run(&["replace", "dogs", "cats", "--in", "notes.md", "--root", root]);
+    let (code, stdout) = run(&[
+        "replace", "dogs", "cats", "--in", "notes.md", "--root", root,
+    ]);
     assert_eq!(code, 0, "{stdout}");
     assert!(stdout.contains("proposed:"), "{stdout}");
-    assert!(std::fs::read_to_string(dir.join("notes.md")).unwrap().contains("dogs"));
+    assert!(
+        std::fs::read_to_string(dir.join("notes.md"))
+            .unwrap()
+            .contains("dogs")
+    );
 
     let (code, stdout) = run(&[
         "replace", "dogs", "cats", "--in", "notes.md", "--root", root, "--write",
     ]);
     assert_eq!(code, 0, "{stdout}");
     assert!(stdout.contains("patched:"), "{stdout}");
-    assert!(std::fs::read_to_string(dir.join("notes.md")).unwrap().contains("cats cats"));
+    assert!(
+        std::fs::read_to_string(dir.join("notes.md"))
+            .unwrap()
+            .contains("cats cats")
+    );
 
     let (code, stdout) = run(&[
         "download",
@@ -89,7 +99,10 @@ fn replace_is_preview_first_and_download_writes() {
     ]);
     assert_eq!(code, 0, "{stdout}");
     assert!(stdout.contains("written: a.html"), "{stdout}");
-    assert_eq!(std::fs::read_to_string(dir.join("a.html")).unwrap(), "<h1>hi</h1>");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.html")).unwrap(),
+        "<h1>hi</h1>"
+    );
     let _ = fs::remove_dir_all(Path::new(&dir));
 }
 

@@ -25,7 +25,6 @@ pub use rheo_census::{
     workspace_duplicate_groups,
 };
 
-
 /// The names a body calls (`name(` where `name` is an identifier and not the
 /// definition). A method call (`x.push(…)`) is the method's name; the census
 /// compares names, not receivers.
@@ -553,9 +552,9 @@ pub fn reduction_receipt_with(
     // real cluster must have one caller that reaches two or more members. An
     // empty census (`reduction_receipt`) is the same no-evidence case.
     let any_caller = all.iter().any(|caller| {
-        members.iter().any(|member| {
-            caller.name != member.name && caller.callees.contains(&member.name)
-        })
+        members
+            .iter()
+            .any(|member| caller.name != member.name && caller.callees.contains(&member.name))
     });
     let caller_overlap = !any_caller || (shared_callers > 0 && !copies);
     Some(ReductionReceipt {

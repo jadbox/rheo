@@ -34,7 +34,8 @@ fn require_lexicon() -> Option<PathBuf> {
 }
 
 fn fixture(tag: &str, body: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("docstring-{tag}"), &[("sample.py", body)]).join("sample.py")
+    rheo_host::test_support::temp_crate(&format!("docstring-{tag}"), &[("sample.py", body)])
+        .join("sample.py")
 }
 
 fn audit(path: &Path, lexicon: Option<&Path>) -> (String, String, Option<i32>) {

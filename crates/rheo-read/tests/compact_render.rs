@@ -1840,7 +1840,10 @@ fn a_span_cut_redacts_a_layout_sentence_and_stays_sound() {
     // dropped set: a class with no licence would be a silent removal.
     assert!(cut.dropped > 0, "the fixture cuts something");
     assert_eq!(
-        cut.licences.iter().map(|licence| licence.dropped).sum::<usize>(),
+        cut.licences
+            .iter()
+            .map(|licence| licence.dropped)
+            .sum::<usize>(),
         cut.dropped,
         "licences partition the dropped sentences"
     );
@@ -1981,7 +1984,10 @@ fn the_gold_corpus_span_cut_is_sound_and_near_the_ceiling() {
         assert!(cut.sound, "{}: {:?}", path.display(), cut.refusal);
         assert!(cut.diffs.is_empty(), "{}: {:?}", path.display(), cut.diffs);
         assert_eq!(
-            cut.licences.iter().map(|licence| licence.dropped).sum::<usize>(),
+            cut.licences
+                .iter()
+                .map(|licence| licence.dropped)
+                .sum::<usize>(),
             cut.dropped,
             "{}: licences partition the dropped sentences",
             path.display()

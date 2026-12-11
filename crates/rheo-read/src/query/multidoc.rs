@@ -1220,15 +1220,75 @@ pub struct CrossCandidate {
 /// discourse markers, scaffolding nouns, and connective adverbs. A closed
 /// grammatical class, like the reader's stopwords — never entity names.
 const IDENTITY_DISCOURSE: &[&str] = &[
-    "again", "also", "consider", "indeed", "furthermore", "here", "let", "once", "note",
-    "finally", "essentially", "clearly", "nevertheless", "rather", "recall", "instead",
-    "otherwise", "further", "generally", "typically", "ultimately", "meanwhile", "however",
-    "therefore", "thus", "hence", "accordingly", "consequently", "chapter", "contents",
-    "introduction", "preface", "figure", "section", "page", "given", "using", "having",
-    "above", "later", "leaving", "throughout", "thereafter", "ideally", "assuming", "adding",
-    "close", "different", "similar", "various", "first", "see", "like", "everything",
-    "nothing", "something", "according", "alternatively", "beyond", "inside", "outside",
-    "secondly", "summary", "table", "title", "pass", "search", "set", "space",
+    "again",
+    "also",
+    "consider",
+    "indeed",
+    "furthermore",
+    "here",
+    "let",
+    "once",
+    "note",
+    "finally",
+    "essentially",
+    "clearly",
+    "nevertheless",
+    "rather",
+    "recall",
+    "instead",
+    "otherwise",
+    "further",
+    "generally",
+    "typically",
+    "ultimately",
+    "meanwhile",
+    "however",
+    "therefore",
+    "thus",
+    "hence",
+    "accordingly",
+    "consequently",
+    "chapter",
+    "contents",
+    "introduction",
+    "preface",
+    "figure",
+    "section",
+    "page",
+    "given",
+    "using",
+    "having",
+    "above",
+    "later",
+    "leaving",
+    "throughout",
+    "thereafter",
+    "ideally",
+    "assuming",
+    "adding",
+    "close",
+    "different",
+    "similar",
+    "various",
+    "first",
+    "see",
+    "like",
+    "everything",
+    "nothing",
+    "something",
+    "according",
+    "alternatively",
+    "beyond",
+    "inside",
+    "outside",
+    "secondly",
+    "summary",
+    "table",
+    "title",
+    "pass",
+    "search",
+    "set",
+    "space",
 ];
 
 /// A name is proper-looking when at least half its mentions are capitalized
@@ -1274,9 +1334,7 @@ fn acronym_majority(entity: &crate::index::Entity) -> bool {
     hits * 2 >= entity.mentions.len()
 }
 
-pub fn cross_document_candidates(
-    docs: &[(String, &IndexReport)],
-) -> Vec<CrossCandidate> {
+pub fn cross_document_candidates(docs: &[(String, &IndexReport)]) -> Vec<CrossCandidate> {
     let mut by_doc: Vec<BTreeMap<String, &crate::index::Entity>> = Vec::with_capacity(docs.len());
     for (_, index) in docs {
         let mut names: BTreeMap<String, &crate::index::Entity> = BTreeMap::new();
@@ -1390,8 +1448,16 @@ pub fn ask_scope(
         let mut witnesses: Vec<ScopeWitness> = Vec::new();
         for candidate in &candidates {
             for (document, page, sentence) in [
-                (&candidate.left_doc, candidate.left_page, &candidate.left_sentence),
-                (&candidate.right_doc, candidate.right_page, &candidate.right_sentence),
+                (
+                    &candidate.left_doc,
+                    candidate.left_page,
+                    &candidate.left_sentence,
+                ),
+                (
+                    &candidate.right_doc,
+                    candidate.right_page,
+                    &candidate.right_sentence,
+                ),
             ] {
                 witnesses.push(ScopeWitness {
                     document: document.clone(),
@@ -1493,10 +1559,7 @@ pub fn ask_scope(
             unknown: None,
         };
         if !document.indexed {
-            let mut outcome = no_witness(
-                MemberStatus::Unindexed,
-                "not indexed".to_string(),
-            );
+            let mut outcome = no_witness(MemberStatus::Unindexed, "not indexed".to_string());
             outcome.unknown = Some(format!("`{}` is not indexed", document.id));
             return outcome;
         }
@@ -1543,8 +1606,9 @@ pub fn ask_scope(
                             _ => None,
                         };
                         let term = match &reply.verdict {
-                            Verdict::Definition { term, .. }
-                            | Verdict::Passages { term, .. } => Some(term.clone()),
+                            Verdict::Definition { term, .. } | Verdict::Passages { term, .. } => {
+                                Some(term.clone())
+                            }
                             Verdict::Entities { rows, .. } => {
                                 rows.first().map(|row| row.label.clone())
                             }
@@ -1567,9 +1631,7 @@ pub fn ask_scope(
                     }
                 }
             },
-            Err(reason) if is_local_absence(&reason) => {
-                no_witness(MemberStatus::NoWitness, reason)
-            }
+            Err(reason) if is_local_absence(&reason) => no_witness(MemberStatus::NoWitness, reason),
             Err(reason) => {
                 let mut outcome = no_witness(MemberStatus::Malformed, reason.clone());
                 outcome.unknown = Some(format!("`{}`: {reason}", document.id));
@@ -1589,9 +1651,8 @@ pub fn ask_scope(
             let mut handles = Vec::new();
             for piece in documents.chunks(chunk) {
                 let doc_outcome = &doc_outcome;
-                handles.push(scope.spawn(move || {
-                    piece.iter().map(doc_outcome).collect::<Vec<_>>()
-                }));
+                handles
+                    .push(scope.spawn(move || piece.iter().map(doc_outcome).collect::<Vec<_>>()));
             }
             for handle in handles {
                 outcomes.extend(handle.join().expect("scope fold worker"));

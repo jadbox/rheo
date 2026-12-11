@@ -38,6 +38,10 @@ fn holds_matches_the_grid() {
         (Compare::Eq, 1, 2, false),
         (Compare::Eq, 5, 5, true),
     ] {
-        assert_eq!(compare.holds(count, limit), want, "{compare:?} {count} {limit}");
+        assert_eq!(
+            compare.holds(count, limit),
+            want,
+            "{compare:?} {count} {limit}"
+        );
     }
 }

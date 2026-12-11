@@ -23,7 +23,8 @@ fn wordnet_available() -> bool {
 }
 
 fn fixture(name: &str, text: &str) -> PathBuf {
-    rheo_host::test_support::temp_crate(&format!("consistency-{name}"), &[("doc.txt", text)]).join("doc.txt")
+    rheo_host::test_support::temp_crate(&format!("consistency-{name}"), &[("doc.txt", text)])
+        .join("doc.txt")
 }
 
 fn ask(doc: &Path, question: &str) -> std::process::Output {

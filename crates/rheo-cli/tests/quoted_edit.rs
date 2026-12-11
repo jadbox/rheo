@@ -30,7 +30,10 @@ fn fixture(tag: &str) -> PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("quoted-edit-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-quoted")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("probe-quoted"),
+            ),
             ("src/lib.rs", SOURCE),
         ],
     )

@@ -49,9 +49,13 @@ fn no_shape_samples() {
             continue;
         }
         let lower = sentence.to_lowercase();
-        let cue = [" not ", " never ", " no ", " is ", " are ", " was ", " were ", " has ", " have ", " can ", " will ", " would ", " could ", " should ", " must ", " do ", " does ", " did "]
-            .iter()
-            .any(|word| format!(" {lower} ").contains(word));
+        let cue = [
+            " not ", " never ", " no ", " is ", " are ", " was ", " were ", " has ", " have ",
+            " can ", " will ", " would ", " could ", " should ", " must ", " do ", " does ",
+            " did ",
+        ]
+        .iter()
+        .any(|word| format!(" {lower} ").contains(word));
         if cue {
             continue;
         }

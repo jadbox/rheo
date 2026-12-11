@@ -22,7 +22,10 @@ fn fixture(tag: &str) -> PathBuf {
     rheo_host::test_support::temp_crate(
         &format!("drift-fix-{tag}"),
         &[
-            ("Cargo.toml", &rheo_host::test_support::cargo_toml("probe-drift")),
+            (
+                "Cargo.toml",
+                &rheo_host::test_support::cargo_toml("probe-drift"),
+            ),
             ("src/lib.rs", SRC),
         ],
     )
@@ -237,7 +240,10 @@ fn report_json_publishes_denominators() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("\"denominators\""), "{text}");
     assert!(text.contains("\"doc_drift\""), "{text}");
-    assert!(text.contains("\"findings\":1"), "the drift fixture is one finding:\n{text}");
+    assert!(
+        text.contains("\"findings\":1"),
+        "the drift fixture is one finding:\n{text}"
+    );
 }
 
 #[test]
@@ -249,16 +255,22 @@ fn removal_impact_lists_citations_and_removes_nothing() {
     let out = run(&dir, &prompt, false);
     assert!(out.status.success(), "impact prompt succeeds");
     let shown = String::from_utf8_lossy(&out.stdout);
-    assert!(shown.contains("hypothetical — nothing is removed"), "{shown}");
+    assert!(
+        shown.contains("hypothetical — nothing is removed"),
+        "{shown}"
+    );
     assert!(shown.contains("doc:"), "{shown}");
     assert!(shown.contains("test:"), "{shown}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), before, "nothing removed");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before,
+        "nothing removed"
+    );
 }
 
 #[test]
 fn update_verb_prints_the_applied_diff() {
-    let dir = std::env::temp_dir()
-        .join(format!("rheo-update-diff-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rheo-update-diff-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
@@ -284,5 +296,8 @@ fn update_verb_prints_the_applied_diff() {
     assert!(out.status.success(), "update applies");
     let shown = String::from_utf8_lossy(&out.stdout);
     assert!(shown.contains("--- a/"), "apply prints its diff:\n{shown}");
-    assert!(shown.contains("product"), "diff shows the new body:\n{shown}");
+    assert!(
+        shown.contains("product"),
+        "diff shows the new body:\n{shown}"
+    );
 }

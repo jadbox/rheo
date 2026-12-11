@@ -66,9 +66,9 @@ fn code_core(dir: &Path) -> Result<serde_json::Value, String> {
     }
     // The census records `chars` for operations only; a body's size is read
     // from its own file once, by the same slice function the census uses.
-    let mut texts: std::collections::BTreeMap<PathBuf, String> =
-        std::collections::BTreeMap::new();
-    let chars_of = |fact: &census::BodyFact, texts: &mut std::collections::BTreeMap<PathBuf, String>| {
+    let mut texts: std::collections::BTreeMap<PathBuf, String> = std::collections::BTreeMap::new();
+    let chars_of = |fact: &census::BodyFact,
+                    texts: &mut std::collections::BTreeMap<PathBuf, String>| {
         if fact.chars > 0 {
             return fact.chars;
         }
@@ -79,7 +79,10 @@ fn code_core(dir: &Path) -> Result<serde_json::Value, String> {
             .map(|slice| slice.chars().count())
             .unwrap_or(0)
     };
-    let sizes: Vec<usize> = facts.iter().map(|fact| chars_of(fact, &mut texts)).collect();
+    let sizes: Vec<usize> = facts
+        .iter()
+        .map(|fact| chars_of(fact, &mut texts))
+        .collect();
     let total_chars: usize = sizes.iter().sum();
     // The typed quotient the duplicate groups use: artifact, canonical key,
     // declared return, owner. One body per class is the distinction; the
@@ -99,7 +102,10 @@ fn code_core(dir: &Path) -> Result<serde_json::Value, String> {
         );
         classes.entry(class).or_default().push(*size);
     }
-    let derived: usize = classes.values().map(|chars| chars.len().saturating_sub(1)).sum();
+    let derived: usize = classes
+        .values()
+        .map(|chars| chars.len().saturating_sub(1))
+        .sum();
     let derived_chars: usize = classes
         .values()
         .flat_map(|chars| chars.iter().skip(1))
@@ -130,7 +136,8 @@ fn code_core(dir: &Path) -> Result<serde_json::Value, String> {
 
 /// The prose core: the checked entailment closure's roots, in characters.
 fn prose_core(file: &Path) -> Result<serde_json::Value, String> {
-    let text = std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let text =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let Some((wordnet_dir, _)) = crate::ask::find_lexicons() else {
         return Err("no WordNet found; set RHEO_LEXICONS".to_string());
     };
@@ -169,9 +176,7 @@ fn prose_core(file: &Path) -> Result<serde_json::Value, String> {
     };
     let mut causes: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for coverage in &report.coverage {
-        *causes
-            .entry(format!("{:?}", coverage.cause))
-            .or_default() += coverage.chars;
+        *causes.entry(format!("{:?}", coverage.cause)).or_default() += coverage.chars;
     }
     Ok(serde_json::json!({
         "path": file.display().to_string(),

@@ -12,7 +12,10 @@ fn main() {
                 let path = entry.path();
                 if path.is_dir() {
                     if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                        matches!(n, "target" | "tests" | "examples" | "benches" | "vendor" | "generated")
+                        matches!(
+                            n,
+                            "target" | "tests" | "examples" | "benches" | "vendor" | "generated"
+                        )
                     }) {
                         continue;
                     }

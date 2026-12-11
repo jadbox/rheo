@@ -8704,10 +8704,8 @@ mod tests {
     /// A real temporary document, so parsing never falls back to the global
     /// library (whose contents depend on the developer's machine).
     fn temp_document(label: &str) -> String {
-        let dir = rheo_host::test_support::temp_crate(
-            &format!("ask-{label}"),
-            &[("doc.txt", "text")],
-        );
+        let dir =
+            rheo_host::test_support::temp_crate(&format!("ask-{label}"), &[("doc.txt", "text")]);
         dir.join("doc.txt").display().to_string()
     }
 

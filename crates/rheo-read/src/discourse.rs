@@ -27,7 +27,10 @@ impl std::fmt::Display for Cite {
 /// What one sentence does in the argument, with the sentence it does it to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Relation {
-    Definition { term: String, definiens: String },
+    Definition {
+        term: String,
+        definiens: String,
+    },
     Argument {
         premise: String,
         conclusion: String,
@@ -46,8 +49,12 @@ pub enum Relation {
         instance: String,
         cue: String,
     },
-    Question { text: String },
-    Claim { text: String },
+    Question {
+        text: String,
+    },
+    Claim {
+        text: String,
+    },
 }
 
 /// One attested sentence and its relation.
@@ -185,7 +192,12 @@ fn term_of(term: &str) -> String {
 /// An attribution is the author's frame, not the conclusion: `Bohm argues
 /// that P` states `P`. The frame is kept in the citation, not repeated.
 fn strip_attribution(text: &str) -> &str {
-    for cue in [" argues that ", " claims that ", " says that ", " writes that "] {
+    for cue in [
+        " argues that ",
+        " claims that ",
+        " says that ",
+        " writes that ",
+    ] {
         if let Some((frame, rest)) = text.split_once(cue)
             && frame.split_whitespace().count() <= 3
         {
@@ -230,7 +242,9 @@ fn clean_layout(text: &str) -> String {
         let words: Vec<&str> = trimmed.split_whitespace().collect();
         let running_head = !trimmed.is_empty()
             && words.len() <= 8
-            && words.last().is_some_and(|word| word.chars().all(|ch| ch.is_ascii_digit()))
+            && words
+                .last()
+                .is_some_and(|word| word.chars().all(|ch| ch.is_ascii_digit()))
             && !trimmed.ends_with('.')
             && trimmed.chars().next().is_some_and(|ch| ch.is_uppercase());
         if page_marker || running_head {
@@ -339,7 +353,14 @@ fn relation_of(sentence: &str) -> Relation {
             };
         }
     }
-    for cue in ["for example,", "for instance,", "for example", "for instance", "such as", "consider"] {
+    for cue in [
+        "for example,",
+        "for instance,",
+        "for example",
+        "for instance",
+        "such as",
+        "consider",
+    ] {
         if let Some((concept, instance)) = split_cue(sentence, &format!("{cue} "))
             && words(instance) >= 3
         {
@@ -352,7 +373,10 @@ fn relation_of(sentence: &str) -> Relation {
     }
     if let Some(captures) = naming_re().captures(sentence) {
         let term = clean_term(&captures["term"]);
-        let definiens = captures["definiens"].trim().trim_end_matches(',').to_string();
+        let definiens = captures["definiens"]
+            .trim()
+            .trim_end_matches(',')
+            .to_string();
         if !term.is_empty() && words(&term) <= 8 && !definiens.is_empty() {
             return Relation::Definition { term, definiens };
         }
@@ -362,9 +386,11 @@ fn relation_of(sentence: &str) -> Relation {
         let definiens = captures["def"].trim().trim_end_matches('.').to_string();
         // A copula with a content verb in its subject ("Bohm argues that ...")
         // is an argument, not a definition; the cue relations run first.
-        let verbal = [" argues", " claims", " says", " differs", " shows", " means"]
-            .iter()
-            .any(|cue| term.to_lowercase().ends_with(cue));
+        let verbal = [
+            " argues", " claims", " says", " differs", " shows", " means",
+        ]
+        .iter()
+        .any(|cue| term.to_lowercase().ends_with(cue));
         if !term.is_empty() && words(&term) <= 8 && !definiens.is_empty() && !verbal {
             return Relation::Definition { term, definiens };
         }
@@ -412,10 +438,7 @@ pub fn read(label: &str, text: &str) -> DiscourseGraph {
             continue;
         }
         passages[index].relation = Relation::Argument {
-            premise: passages[previous]
-                .text
-                .trim_end_matches('.')
-                .to_string(),
+            premise: passages[previous].text.trim_end_matches('.').to_string(),
             conclusion,
             cue: cue.to_string(),
             premise_cite: Some(passages[previous].cite.clone()),
@@ -518,8 +541,8 @@ fn mentions(text: &str, term: &str) -> bool {
 /// the matrix verb in a conclusion). The sequence is order-sensitive, so a
 /// reversed subject and predicate is a different claim.
 const AUX: [&str; 17] = [
-    "is", "are", "was", "were", "has", "have", "had", "does", "do", "did", "can", "could",
-    "will", "would", "should", "must", "may",
+    "is", "are", "was", "were", "has", "have", "had", "does", "do", "did", "can", "could", "will",
+    "would", "should", "must", "may",
 ];
 
 fn claim_words(text: &str) -> Vec<String> {
@@ -556,8 +579,8 @@ fn why_targets(rest: &str) -> Vec<String> {
 
 fn key_terms(text: &str) -> Vec<String> {
     const STOP: [&str; 24] = [
-        "what", "which", "who", "whom", "whose", "why", "how", "does", "did", "do", "is",
-        "are", "was", "were", "the", "a", "an", "of", "to", "in", "on", "for", "and", "that",
+        "what", "which", "who", "whom", "whose", "why", "how", "does", "did", "do", "is", "are",
+        "was", "were", "the", "a", "an", "of", "to", "in", "on", "for", "and", "that",
     ];
     normalized(text)
         .split(|ch: char| !ch.is_alphanumeric() && ch != '-')
@@ -568,7 +591,10 @@ fn key_terms(text: &str) -> Vec<String> {
 
 fn score(text: &str, terms: &[String]) -> usize {
     let haystack = normalized(text);
-    terms.iter().filter(|term| haystack.contains(term.as_str())).count()
+    terms
+        .iter()
+        .filter(|term| haystack.contains(term.as_str()))
+        .count()
 }
 
 /// Whether a contrast names the two sides, in either order. A paragraph
@@ -648,10 +674,7 @@ fn passage_text(relation: &Relation) -> &str {
     }
 }
 
-fn definitions<'a>(
-    graph: &'a DiscourseGraph,
-    term: &str,
-) -> Vec<&'a Passage> {
+fn definitions<'a>(graph: &'a DiscourseGraph, term: &str) -> Vec<&'a Passage> {
     graph
         .passages
         .iter()
@@ -854,17 +877,20 @@ impl DiscourseGraph {
             .filter_map(|candidate| rheo_reason::spec::project_prose("why", &candidate).ok())
             .map(|spec| spec.key())
             .collect();
-        let argument = self.passages.iter().find(|passage| match &passage.relation {
-            Relation::Argument { conclusion, .. } => {
-                let conclusion = strip_attribution(conclusion);
-                let spec_match = rheo_reason::spec::project_prose("why", conclusion)
-                    .ok()
-                    .is_some_and(|spec| target_specs.contains(&spec.key()));
-                spec_match
-                    || (!target_words.is_empty() && claim_words(conclusion) == target_words)
-            }
-            _ => false,
-        });
+        let argument = self
+            .passages
+            .iter()
+            .find(|passage| match &passage.relation {
+                Relation::Argument { conclusion, .. } => {
+                    let conclusion = strip_attribution(conclusion);
+                    let spec_match = rheo_reason::spec::project_prose("why", conclusion)
+                        .ok()
+                        .is_some_and(|spec| target_specs.contains(&spec.key()));
+                    spec_match
+                        || (!target_words.is_empty() && claim_words(conclusion) == target_words)
+                }
+                _ => false,
+            });
         if let Some(passage) = argument
             && let Relation::Argument {
                 premise,
@@ -913,7 +939,11 @@ impl DiscourseGraph {
             .passages
             .iter()
             .filter_map(|passage| match &passage.relation {
-                Relation::Example { concept, instance, cue } => {
+                Relation::Example {
+                    concept,
+                    instance,
+                    cue,
+                } => {
                     let score = score(concept, &terms) + score(instance, &terms);
                     (score > 0).then_some((score, passage, instance, cue))
                 }
@@ -933,7 +963,10 @@ impl DiscourseGraph {
         }
         Answer {
             kind: AnswerKind::Passages,
-            text: format!("The text does not mark an example of {concept}; it says: \"{}\".", hits[0].text),
+            text: format!(
+                "The text does not mark an example of {concept}; it says: \"{}\".",
+                hits[0].text
+            ),
             cites: vec![hits[0].cite.clone()],
         }
     }
@@ -959,7 +992,7 @@ impl DiscourseGraph {
 
 #[cfg(test)]
 mod tests {
-    use super::{read, why_targets, AnswerKind};
+    use super::{AnswerKind, read, why_targets};
 
     const TEXT: &str = "\
 The implicate order is defined as an unbroken wholeness in which each part contains the whole.
@@ -1042,7 +1075,9 @@ Which order is primary?
     fn a_discourse_question_is_shaped() {
         assert!(super::is_shaped("What is the implicate order?"));
         assert!(super::is_shaped("How does X differ from Y?"));
-        assert!(super::is_shaped("Why is the quantum potential not a force?"));
+        assert!(super::is_shaped(
+            "Why is the quantum potential not a force?"
+        ));
         assert!(!super::is_shaped("who was possessed?"));
     }
 
@@ -1061,7 +1096,11 @@ Which order is primary?
         let answer = graph.ask("How does the implicate order differ from the explicate order?");
         assert_eq!(answer.kind, AnswerKind::Comparison, "{answer:?}");
         assert!(answer.text.contains("projection"), "{answer:?}");
-        assert_eq!(answer.cites.len(), 1, "minimal: the contrast alone: {answer:?}");
+        assert_eq!(
+            answer.cites.len(),
+            1,
+            "minimal: the contrast alone: {answer:?}"
+        );
     }
 
     #[test]
@@ -1070,7 +1109,9 @@ Which order is primary?
         let answer = graph.ask("Why is the quantum potential not a force?");
         assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
         assert!(
-            answer.text.contains("carries information rather than energy"),
+            answer
+                .text
+                .contains("carries information rather than energy"),
             "{answer:?}"
         );
         assert!(answer.cites[0].line >= 4);
@@ -1103,14 +1144,13 @@ Which order is primary?
     fn the_why_identity_uses_the_engine_spec() {
         let targets = why_targets("is the quantum potential not a force");
         assert!(
-            targets.iter().any(|target| target == "the quantum potential is not a force"),
+            targets
+                .iter()
+                .any(|target| target == "the quantum potential is not a force"),
             "{targets:?}"
         );
-        let spec = rheo_reason::spec::project_prose(
-            "q",
-            "the quantum potential is not a force",
-        )
-        .expect("spec");
+        let spec = rheo_reason::spec::project_prose("q", "the quantum potential is not a force")
+            .expect("spec");
         assert!(
             spec.effects.iter().any(|effect| effect.kind == "predicate"),
             "{spec:?}"
@@ -1147,12 +1187,16 @@ Which order is primary?
         let answer = graph.ask("Why is the quantum potential a force?");
         assert_eq!(answer.kind, AnswerKind::Argument, "{answer:?}");
         assert!(answer.text.contains("a field"), "{answer:?}");
-        assert!(!answer.text.contains("The force is the quantum potential"), "{answer:?}");
+        assert!(
+            !answer.text.contains("The force is the quantum potential"),
+            "{answer:?}"
+        );
     }
 
     #[test]
     fn a_why_question_with_no_matching_conclusion_is_not_an_argument() {
-        let text = "The quantum potential is a field.\nTherefore, the quantum potential is local.\n";
+        let text =
+            "The quantum potential is a field.\nTherefore, the quantum potential is local.\n";
         let graph = read("book.md", text);
         let answer = graph.ask("Why is the quantum potential not a force?");
         assert_ne!(answer.kind, AnswerKind::Argument, "{answer:?}");

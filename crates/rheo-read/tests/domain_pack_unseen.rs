@@ -100,6 +100,10 @@ fn two_unseen_domains_bootstrap_through_one_pack_law() {
         // ("observer idempotent") is an adjective and does not bridge, which
         // `pack_reading.rs` pins separately.
         assert_eq!(chains(&bare), 0, "the bridge must come from the pack");
-        assert_eq!(chains(&fed), 1, "the guide's clean alias bridges the document");
+        assert_eq!(
+            chains(&fed),
+            1,
+            "the guide's clean alias bridges the document"
+        );
     }
 }

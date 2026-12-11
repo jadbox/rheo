@@ -223,7 +223,9 @@ fn fact(name: &str, source: &str, kinds: Vec<&'static str>) -> rheo_rust::census
 #[test]
 fn a_borrowed_order_is_an_effect() {
     use rheo_rust::census::Effects;
-    let sorting = Effects::of("pub fn f(items: &mut Vec<i64>) -> i64 { items.sort_by_key(|x| *x); *items.first().unwrap() }");
+    let sorting = Effects::of(
+        "pub fn f(items: &mut Vec<i64>) -> i64 { items.sort_by_key(|x| *x); *items.first().unwrap() }",
+    );
     assert!(sorting.orders && sorting.mutates_input && sorting.can_panic);
     let reading = Effects::of("pub fn f(items: &[i64]) -> i64 { *items.iter().min().unwrap() }");
     assert!(!reading.orders && !reading.mutates_input && reading.can_panic);

@@ -20,10 +20,7 @@ use std::path::{Path, PathBuf};
 
 const DOC_FILES: [(&str, &str); 4] = [
     ("bohm", "The_Undivided_universe.pdf.v3.txt"),
-    (
-        "hiley",
-        "procress clifford algebra-hiley-paper.pdf.v3.txt",
-    ),
+    ("hiley", "procress clifford algebra-hiley-paper.pdf.v3.txt"),
     ("golang", "The Go Programming Language.pdf.v3.txt"),
     ("html5", "HTML5 Cookbook (1449396798).pdf.v3.txt"),
 ];
@@ -65,9 +62,8 @@ fn cross_document_candidates_match_the_labelled_gold() {
     if !wordnet_dir.is_dir() && !require_or_skip("WordNet") {
         return;
     }
-    let wordnet =
-        WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
-            .expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     for (key, file) in DOC_FILES {
         let Some(path) = book_text(file) else {
             if !require_or_skip(file) {
@@ -114,7 +110,8 @@ fn cross_document_candidates_match_the_labelled_gold() {
         .map(|c| (c.left_doc.clone(), c.right_doc.clone(), c.name.clone()))
         .collect();
     assert_eq!(
-        generated, gold,
+        generated,
+        gold,
         "generator drift: generated-only {:?}, gold-only {:?}",
         generated.difference(&gold).collect::<Vec<_>>(),
         gold.difference(&generated).collect::<Vec<_>>()
@@ -134,14 +131,15 @@ fn cross_document_candidates_match_the_labelled_gold() {
     // The acronym tier (both-sides all-caps majority) is the one sub-population
     // that clears the joining bar on this gold: 9/9 same-referent. It is the
     // only tier the overlap projection may present as joined identity.
-    let acronym: Vec<_> = candidates
-        .iter()
-        .filter(|c| c.tier == "acronym")
-        .collect();
+    let acronym: Vec<_> = candidates.iter().filter(|c| c.tier == "acronym").collect();
     assert_eq!(acronym.len(), 9, "{acronym:?}");
     for candidate in &acronym {
         assert!(
-            gold_same.contains(&(candidate.left_doc.clone(), candidate.right_doc.clone(), candidate.name.clone())),
+            gold_same.contains(&(
+                candidate.left_doc.clone(),
+                candidate.right_doc.clone(),
+                candidate.name.clone()
+            )),
             "acronym tier joined a false pair: {candidate:?}"
         );
     }
@@ -179,12 +177,16 @@ fn cross_document_candidates_match_the_labelled_gold() {
                 acronym.len() * 2,
                 "only the acronym tier joins"
             );
-            assert!(witnesses
-                .iter()
-                .all(|w| w.kind == "candidate" || w.kind == "identity"));
-            assert!(witnesses
-                .iter()
-                .any(|w| w.sentence.starts_with("quantum mechanics —")));
+            assert!(
+                witnesses
+                    .iter()
+                    .all(|w| w.kind == "candidate" || w.kind == "identity")
+            );
+            assert!(
+                witnesses
+                    .iter()
+                    .any(|w| w.sentence.starts_with("quantum mechanics —"))
+            );
         }
         other => panic!("expected Exists, got {other:?}"),
     }

@@ -10,8 +10,7 @@ fn main() {
             continue;
         };
         for one in rheo_read::contracts::located_in(&path, &source) {
-            let Some(contract) = rheo_reason::contract::derived_contract(&source, &one.name)
-            else {
+            let Some(contract) = rheo_reason::contract::derived_contract(&source, &one.name) else {
                 continue;
             };
             derived += 1;

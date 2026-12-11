@@ -31,11 +31,7 @@ fn docscope_contains_matches_the_interval() {
         start: 20,
         end: 10,
     };
-    for (page, want) in [
-        (10, false),
-        (15, false),
-        (20, false),
-    ] {
+    for (page, want) in [(10, false), (15, false), (20, false)] {
         assert_eq!(empty.contains(page), want, "page {page}");
     }
 }

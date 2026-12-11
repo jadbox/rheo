@@ -214,7 +214,11 @@ fn download(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
         arguments.get("filePath").and_then(Value::as_str),
         arguments.get("content").and_then(Value::as_str),
     ) else {
-        return refuse(common, "schema", "schema: missing url, filePath, or content");
+        return refuse(
+            common,
+            "schema",
+            "schema: missing url, filePath, or content",
+        );
     };
     let download = match rheo_tool::download::prepare(url, file, content) {
         Ok(download) => download,
@@ -232,12 +236,7 @@ fn download(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn emit(
-    common: &Common,
-    target: String,
-    rows: Vec<rheo_effect::Json>,
-    text: String,
-) -> ExitCode {
+fn emit(common: &Common, target: String, rows: Vec<rheo_effect::Json>, text: String) -> ExitCode {
     if common.json {
         let envelope = rheo_effect::Envelope::rows(
             Some(target.clone()),
@@ -285,7 +284,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
-            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
             if rheo_code::code_reader::skipped_dir(name) {
                 continue;
             }

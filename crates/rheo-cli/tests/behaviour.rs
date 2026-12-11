@@ -71,7 +71,10 @@ fn the_historical_check_verb_refuses_by_name_with_a_nonzero_exit() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&cache).ok();
     assert!(!success, "a removed verb must not exit zero:\n{text}");
-    assert!(text.contains("removed"), "the refusal names the removal:\n{text}");
+    assert!(
+        text.contains("removed"),
+        "the refusal names the removal:\n{text}"
+    );
     assert!(
         text.contains("rheo ask"),
         "the refusal names the replacement:\n{text}"
@@ -106,8 +109,8 @@ fn report_publishes_denominators_and_the_empty_mutant_refuses_them() {
     // The denominators block always exists; the claim is provenance,
     // so the empty-dir mutant must report zero operations and zero
     // proven contracts rather than a scanned surface.
-    let mutant_survives = !empty_text.contains("\"operations\":0")
-        || !empty_text.contains("\"proven\":0");
+    let mutant_survives =
+        !empty_text.contains("\"operations\":0") || !empty_text.contains("\"proven\":0");
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&empty).ok();
     std::fs::remove_dir_all(&cache).ok();
@@ -275,8 +278,16 @@ fn property_inheritance_answers_with_both_premises() {
         "robin->feathers cites the bird possession:\n{feathers}"
     );
     for (doc, question, why) in [
-        (&full, "does a dog have feathers", "a class without the possession"),
-        (&full, "does a dog have scales", "a property no class states"),
+        (
+            &full,
+            "does a dog have feathers",
+            "a class without the possession",
+        ),
+        (
+            &full,
+            "does a dog have scales",
+            "a property no class states",
+        ),
         (&missing_has, "does a dog have hair", "a missing possession"),
         (&no_class, "does a dog have hair", "a missing class"),
     ] {
@@ -317,7 +328,11 @@ fn negative_inheritance_answers_with_both_premises() {
         "the negative is derived with both premises cited:\n{negative}"
     );
     for (doc, question, why) in [
-        (&full, "is a cat a plant", "a subject the document does not classify"),
+        (
+            &full,
+            "is a cat a plant",
+            "a subject the document does not classify",
+        ),
         (&missing_negative, "is a dog a plant", "a missing negative"),
         (&missing_class, "is a dog a plant", "a missing class"),
     ] {
@@ -407,11 +422,7 @@ fn a_two_step_derivation_entails_with_every_premise_cited() {
     )
     .unwrap();
     let broken = dir.join("broken.md");
-    std::fs::write(
-        &broken,
-        "A dog is a mammal. An animal has a heartbeat.\n",
-    )
-    .unwrap();
+    std::fs::write(&broken, "A dog is a mammal. An animal has a heartbeat.\n").unwrap();
     let ask = |doc: &Path, question: &str| {
         let mut command = rheo();
         command.arg("ask").arg(doc).args(["-p", question]);
@@ -426,7 +437,11 @@ fn a_two_step_derivation_entails_with_every_premise_cited() {
         "every premise of the two-step derivation is cited:\n{derived}"
     );
     for (doc, question, why) in [
-        (&broken, "does a dog have a heartbeat", "a broken middle link"),
+        (
+            &broken,
+            "does a dog have a heartbeat",
+            "a broken middle link",
+        ),
         (&full, "does a cat have a heartbeat", "a subject swap"),
     ] {
         let out = ask(doc, question);
@@ -455,11 +470,7 @@ fn a_three_hop_chain_is_derived_with_every_premise_cited() {
     )
     .unwrap();
     let broken = dir.join("broken.md");
-    std::fs::write(
-        &broken,
-        "A dog is a mammal. An animal is an organism.\n",
-    )
-    .unwrap();
+    std::fs::write(&broken, "A dog is a mammal. An animal is an organism.\n").unwrap();
     let ask = |doc: &Path, question: &str| {
         let mut command = rheo();
         command.arg("ask").arg(doc).args(["-p", question]);

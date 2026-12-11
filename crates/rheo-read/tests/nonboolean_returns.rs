@@ -54,8 +54,7 @@ fn the_nonboolean_returns_stay_disengaged_until_a_gated_law() {
             continue;
         };
         rows += 1;
-        let verdict =
-            rheo_reason::contract::check_in_file(&located.doc, &source, function, cite);
+        let verdict = rheo_reason::contract::check_in_file(&located.doc, &source, function, cite);
         match &verdict {
             rheo_reason::contract::Verdict::Satisfied => satisfied += 1,
             rheo_reason::contract::Verdict::Refused(_) => refused += 1,
@@ -68,12 +67,7 @@ fn the_nonboolean_returns_stay_disengaged_until_a_gated_law() {
             if let Some(at) = at
                 && let Some(next) = located_all.get(at + 1)
                 && matches!(
-                    rheo_reason::contract::check_in_file(
-                        &located.doc,
-                        &source,
-                        &next.name,
-                        cite
-                    ),
+                    rheo_reason::contract::check_in_file(&located.doc, &source, &next.name, cite),
                     rheo_reason::contract::Verdict::Satisfied
                 )
             {

@@ -328,7 +328,6 @@ pub fn located_in_with(
     out
 }
 
-
 /// The callee of a body that is one call and nothing else, optionally with a
 /// trailing field access (`self.inverse_checked::<false>().0`) — a thin
 /// delegator, whose contract is the callee's effect rather than its own body.
@@ -453,10 +452,7 @@ pub fn check_surface(dir: &Path, surface: &Path) -> Vec<SurfaceRow> {
         return vec![SurfaceRow {
             target: surface.display().to_string(),
             sentence: String::new(),
-            verdict: SurfaceVerdict::Refused(format!(
-                "no surface file at {}",
-                surface.display()
-            )),
+            verdict: SurfaceVerdict::Refused(format!("no surface file at {}", surface.display())),
         }];
     };
     let mut rows = Vec::new();
@@ -546,12 +542,10 @@ fn scan_with_pack(
         // Guide fallback: a disengaged doc does not end the inquiry when the
         // guide names this function with a bound term. The guide sentence
         // becomes the checked doc, cited as `guide:<line>`.
-        let disengaged =
-            engagement_cause(&doc, &text, name).filter(|_| !pack_engages(&doc, pack));
+        let disengaged = engagement_cause(&doc, &text, name).filter(|_| !pack_engages(&doc, pack));
         // A doc with no return cue cannot prove through the pack either; the
         // guide sentence is the intent-side doc for those rows.
-        let needs_guide =
-            disengaged.is_some() || !doc.to_lowercase().contains("return");
+        let needs_guide = disengaged.is_some() || !doc.to_lowercase().contains("return");
         let (doc, doc_span) = if needs_guide {
             match (pack, guide) {
                 (Some(pack), Some(guide)) => match guide_sentence_for(guide, name, pack) {
@@ -805,7 +799,10 @@ mod tests {
     fn a_doc_body_threshold_mismatch_is_a_two_span_finding() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-fixture",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.75\n}\n",
+            )],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -821,7 +818,10 @@ mod tests {
     fn a_satisfied_pair_is_silent() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-satisfied",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+            )],
         );
         assert!(findings(&dir).is_empty());
     }
@@ -832,7 +832,10 @@ mod tests {
     fn a_satisfied_pair_cites_both_sides() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-proof",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+            )],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -859,10 +862,7 @@ mod tests {
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
         assert_eq!(proofs[0].name, "delegating");
-        assert!(
-            proofs[0].body.contains("unfolded cleave"),
-            "{proofs:?}"
-        );
+        assert!(proofs[0].body.contains("unfolded cleave"), "{proofs:?}");
         assert!(findings(&dir).is_empty());
     }
 
@@ -904,7 +904,10 @@ mod tests {
     fn a_prose_return_guard_engages_without_a_threshold() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-retguard",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}hit\u{60}.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}hit\u{60}.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n",
+            )],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -915,7 +918,10 @@ mod tests {
     fn a_prose_return_guard_can_be_satisfied() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-retguard-ok",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+            )],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -931,7 +937,10 @@ mod tests {
     fn a_when_return_guard_is_judged_both_ways() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-when",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 1.0\n}\n",
+            )],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -939,7 +948,10 @@ mod tests {
 
         let dir = rheo_host::test_support::temp_crate(
             "contracts-when-bad",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 2.0\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} when \u{60}energy > 1.0\u{60}.\npub fn cleave(energy: f64) -> bool {\n    energy > 2.0\n}\n",
+            )],
         );
         let findings = findings(&dir);
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -952,7 +964,10 @@ mod tests {
     fn a_doc_attribute_does_not_hide_the_contract() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-attr",
-            &[("src/lib.rs", "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\n#[inline]\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns \u{60}true\u{60} if \u{60}energy >= 1.8\u{60}.\n#[inline]\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.80\n}\n",
+            )],
         );
         let proofs = proofs(&dir);
         assert_eq!(proofs.len(), 1, "{proofs:?}");
@@ -967,7 +982,10 @@ mod tests {
     fn a_non_boolean_return_doc_is_out_of_contract_scope() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-scope",
-            &[("src/lib.rs", "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns `None` when `cue_count != 1`.\npub fn find(cue_count: i64) -> Option<i64> {\n    if cue_count == 1 { Some(1) } else { None }\n}\n",
+            )],
         );
         let report = report(&dir);
         assert!(report.proofs.is_empty(), "{report:?}");
@@ -982,7 +1000,10 @@ mod tests {
     fn a_prose_condition_behind_a_cue_is_out_of_contract_scope() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-prose-scope",
-            &[("src/lib.rs", "/// Returns true when the complex changed: a new atom or a new interval.\npub fn insert(changed: bool) -> bool {\n    changed\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// Returns true when the complex changed: a new atom or a new interval.\npub fn insert(changed: bool) -> bool {\n    changed\n}\n",
+            )],
         );
         let report = report(&dir);
         assert!(report.proofs.is_empty(), "{report:?}");
@@ -1062,7 +1083,10 @@ mod tests {
     fn a_panics_section_doc_stays_engaged() {
         let dir = rheo_host::test_support::temp_crate(
             "contracts-panics-scope",
-            &[("src/lib.rs", "/// # Panics\n/// Panics if the value is empty.\npub fn need(value: &str) -> bool {\n    !value.is_empty()\n}\n")],
+            &[(
+                "src/lib.rs",
+                "/// # Panics\n/// Panics if the value is empty.\npub fn need(value: &str) -> bool {\n    !value.is_empty()\n}\n",
+            )],
         );
         let report = report(&dir);
         assert_eq!(

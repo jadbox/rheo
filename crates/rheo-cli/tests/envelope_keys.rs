@@ -17,10 +17,8 @@ const ENVELOPE: &str = include_str!("../../rheo-effect/tests/fixtures/parity-env
 
 const PROFILE_TEXT: &str = "=== page 1 ===\nTest Book\nAlia was possessed by Paul.\n";
 const PROFILE_CHARACTERS: &str = "alia\tAlia\tAlia\npaul\tPaul\tPaul\n";
-const PROFILE_EVENTS: &str =
-    "e_alia_possession\tpossession\t1\tAlia was possessed by Paul\n";
-const PROFILE_ROLES: &str =
-    "e_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
+const PROFILE_EVENTS: &str = "e_alia_possession\tpossession\t1\tAlia was possessed by Paul\n";
+const PROFILE_ROLES: &str = "e_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
 const PROFILE_SCENES: &str = "a\t1\t1\t1\n";
 const PROFILE_CUES: &str = "possession\ttaken over\tseed\n";
 const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\n\
@@ -53,7 +51,6 @@ fn profile_setup(dir: &Path) -> (PathBuf, PathBuf) {
     fs::write(profile.join("narrative.rhl"), PROFILE_NARRATIVE).expect("narrative");
     (document, profile)
 }
-
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

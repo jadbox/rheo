@@ -11,8 +11,7 @@ fn reader() -> Command {
 }
 
 fn wordnet() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict")
 }
 
 fn fixture(tag: &str, body: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -59,7 +58,10 @@ fn compact_publishes_counts_and_clauses_with_pages() {
     assert!(out.contains("\"counts\""), "counts published:\n{out}");
     assert!(out.contains("\"claims\""), "claim ledger published:\n{out}");
     assert!(out.contains("\"page\""), "claims carry a page:\n{out}");
-    assert!(out.contains("\"clause\""), "claims carry their clause:\n{out}");
+    assert!(
+        out.contains("\"clause\""),
+        "claims carry their clause:\n{out}"
+    );
     // Mutant: a code-only document has no claim.
     let (code, cache2, dir2) = fixture("compact-code", "```\nlet x = 1;\n```\n");
     let mut command = reader();
@@ -74,7 +76,10 @@ fn compact_publishes_counts_and_clauses_with_pages() {
     let mutant_survives = code_out.contains("\"pump\"") || code_out.contains("\"clause\": \"The");
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&dir2).ok();
-    assert!(!mutant_survives, "a code-only document must publish no prose claim");
+    assert!(
+        !mutant_survives,
+        "a code-only document must publish no prose claim"
+    );
 }
 
 /// Claim: `--support-profile` refuses a path that does not exist, naming
@@ -253,7 +258,10 @@ fn patterns_are_extracted_with_page_and_clause_columns() {
         tsv.contains("# page\tpattern\tsubject\tverb\tobject\tnegative\tsentence"),
         "the header names every column:\n{tsv}"
     );
-    assert!(tsv.contains("\tpump\tis\t"), "the clause is extracted:\n{tsv}");
+    assert!(
+        tsv.contains("\tpump\tis\t"),
+        "the clause is extracted:\n{tsv}"
+    );
     // Mutant: code parses no clause.
     let (code, cache2, dir2) = fixture("patterns-code", "```\nlet x = 1;\n```\n");
     let out2 = dir2.join("patterns.tsv");
@@ -295,8 +303,14 @@ fn rename_substitutes_in_memory_and_refuses_an_absent_term() {
         .arg(wordnet());
     let (success, out) = run(command, &cache);
     assert!(success, "a sound rename succeeds:\n{out}");
-    assert!(out.contains("rename widget -> thing: 1 replacements"), "{out}");
-    assert!(out.contains("claims 2 -> 2, diff 0"), "claims are mapped:\n{out}");
+    assert!(
+        out.contains("rename widget -> thing: 1 replacements"),
+        "{out}"
+    );
+    assert!(
+        out.contains("claims 2 -> 2, diff 0"),
+        "claims are mapped:\n{out}"
+    );
     assert!(out.contains("sound"), "{out}");
     // Mutant: an absent term is refused by name, not silently ignored.
     let mut command = reader();
@@ -332,8 +346,16 @@ fn compact_profiles_its_phases_only_under_the_variable() {
         .env("RHEO_PROFILE", "1");
     let (success, profiled) = run(command, &cache);
     assert!(success, "compact must succeed:\n{profiled}");
-    for phase in ["profile index:", "profile graph:", "profile entailments:", "profile render/condense:"] {
-        assert!(profiled.contains(phase), "phase `{phase}` is reported:\n{profiled}");
+    for phase in [
+        "profile index:",
+        "profile graph:",
+        "profile entailments:",
+        "profile render/condense:",
+    ] {
+        assert!(
+            profiled.contains(phase),
+            "phase `{phase}` is reported:\n{profiled}"
+        );
     }
     let mut command = reader();
     command
@@ -356,11 +378,15 @@ fn compact_profiles_its_phases_only_under_the_variable() {
 /// (negation): a specification with no modal reports zero modals.
 #[test]
 fn modality_check_counts_modals_and_a_plain_spec_reports_none() {
-    let (spec, cache, dir) = fixture("modality", "The valve must close.\nThe pump should start.\n");
+    let (spec, cache, dir) = fixture(
+        "modality",
+        "The valve must close.\nThe pump should start.\n",
+    );
     let root = dir.join("root");
     std::fs::create_dir_all(root.join("src")).expect("root");
     std::fs::write(root.join("src/lib.rs"), "pub fn close() {}\n").expect("lib");
-    let verbnet = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
+    let verbnet =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
     let mut command = reader();
     command
         .arg("--modality-check")
@@ -421,7 +447,8 @@ fn policy_check_joins_the_obligation_with_the_manifest() {
     .unwrap();
     let no_glob = dir.join("noglob.toml");
     std::fs::write(&no_glob, "[workspace]\nmembers=[\"crates/a\"]\n").unwrap();
-    let verbnet = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
+    let verbnet =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/verbnet-3.3");
     let check = |manifest: &Path, policy: &Path| {
         let mut command = reader();
         command
@@ -445,12 +472,21 @@ fn policy_check_joins_the_obligation_with_the_manifest() {
     assert!(!bad_success, "default-members violates:\n{bad_out}");
     assert!(bad_out.contains("violation"), "{bad_out}");
     let (glob_success, glob_out) = check(&no_glob, &policy);
-    assert!(!glob_success, "a non-glob members list violates:\n{glob_out}");
+    assert!(
+        !glob_success,
+        "a non-glob members list violates:\n{glob_out}"
+    );
     // Mutant: the obligation itself is missing from the policy.
     let (nopolicy, _, nodir) = fixture("policy-none", "The workspace is ordinary.\n");
     let (refused_success, refused) = check(&ok, &nopolicy);
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&nodir).ok();
-    assert!(!refused_success, "a policy without the obligation refuses:\n{refused}");
-    assert!(refused.contains("no obligation about a virtual workspace"), "{refused}");
+    assert!(
+        !refused_success,
+        "a policy without the obligation refuses:\n{refused}"
+    );
+    assert!(
+        refused.contains("no obligation about a virtual workspace"),
+        "{refused}"
+    );
 }

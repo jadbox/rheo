@@ -129,10 +129,9 @@ pub(crate) fn proposals(
                     ),
                 ));
             }
-            DuplicateClass::Refused(reason) => refused.push(format!(
-                "duplicate {}: {reason}",
-                group.members.join(", ")
-            )),
+            DuplicateClass::Refused(reason) => {
+                refused.push(format!("duplicate {}: {reason}", group.members.join(", ")))
+            }
         }
     }
     for group in rheo_rust::census::cross_owner_groups(facts) {
@@ -309,10 +308,7 @@ fn is_quote(fact: &BodyFact) -> bool {
 }
 
 fn citation(text: &str, sentence: &str) -> Citation {
-    let head = text
-        .split_once(" (")
-        .map(|(head, _)| head)
-        .unwrap_or(text);
+    let head = text.split_once(" (").map(|(head, _)| head).unwrap_or(text);
     if let Some((file, line)) = head.rsplit_once(':')
         && let Ok(line) = line.parse::<usize>()
     {
@@ -373,10 +369,7 @@ fn crate_of(member: &str) -> String {
 }
 
 fn file_of(text: &str) -> String {
-    let head = text
-        .split_once(" (")
-        .map(|(head, _)| head)
-        .unwrap_or(text);
+    let head = text.split_once(" (").map(|(head, _)| head).unwrap_or(text);
     head.rsplit_once(':')
         .and_then(|(file, line)| line.parse::<usize>().ok().map(|_| file.to_string()))
         .unwrap_or_else(|| head.to_string())
@@ -411,7 +404,14 @@ mod tests {
         assert_eq!(delete, 0, "{:?}", report.changes.changes);
         assert_eq!(update, 0, "{:?}", report.changes.changes);
         assert!(generate > 0, "the missing-test review rows");
-        assert!(report.refused.iter().any(|refusal| refusal.contains("duplicate")), "{:?}", report.refused);
+        assert!(
+            report
+                .refused
+                .iter()
+                .any(|refusal| refusal.contains("duplicate")),
+            "{:?}",
+            report.refused
+        );
         assert!(
             report
                 .changes

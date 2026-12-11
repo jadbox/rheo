@@ -420,7 +420,6 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         if parse.pattern == "relation_active" {
             *active_counts.entry(key.clone()).or_default() += 1;
         }
-
     }
     let mut claims = Vec::new();
     for (index, parse) in parses.iter().enumerate() {
@@ -521,14 +520,13 @@ fn coordinated_subject(subject: &str) -> Option<Vec<String>> {
         if part.split_whitespace().count() > 4 {
             return None;
         }
-        if !part.chars().any(|ch| ch.is_alphabetic() && ch.is_ascii_lowercase()) {
+        if !part
+            .chars()
+            .any(|ch| ch.is_alphabetic() && ch.is_ascii_lowercase())
+        {
             return None;
         }
-        let first = part
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
+        let first = part.split_whitespace().next().unwrap_or("").to_lowercase();
         if matches!(
             first.as_str(),
             "we" | "we'll"

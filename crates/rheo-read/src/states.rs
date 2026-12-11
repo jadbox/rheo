@@ -210,7 +210,10 @@ mod tests {
     fn canonical_maps_synonyms_and_complementary_fires() {
         let dir = rheo_host::test_support::temp_crate(
             "states-canonical",
-            &[("states.tsv", "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n")],
+            &[(
+                "states.tsv",
+                "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n",
+            )],
         );
         let path = dir.join("states.tsv");
         let states = States::load(&path).expect("load");
@@ -247,10 +250,8 @@ mod tests {
     fn a_declared_surface_is_known_and_others_are_not() {
         let states = States::default();
         assert!(!states.declares("red"));
-        let dir = rheo_host::test_support::temp_crate(
-            "states-declares",
-            &[("states.tsv", "red\tred\n")],
-        );
+        let dir =
+            rheo_host::test_support::temp_crate("states-declares", &[("states.tsv", "red\tred\n")]);
         let path = dir.join("states.tsv");
         let states = States::load(&path).expect("states");
         assert!(states.declares("red"));
