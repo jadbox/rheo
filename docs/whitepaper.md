@@ -4160,7 +4160,10 @@ attached code document answers the code-reader verbs (`explain`, `describe`,
 the scratch upload path is never a citation. `check <attachment>:<fn>` runs the
 CLI's contract checker in the upload's scratch crate and rewrites the citation
 to the attachment's name; a violated contract is the envelope, not a missing
-answer.
+answer. A codegen request (`add a function named ... to <path>`, `update
+function ...`) is the CLI's own synthesis: a preview by default, a write only
+with `overwrite`/`--yes`, and the applied envelope carries the behavior oracle
+(the crate suite).
 
 **The boundary.** The graph is an **explicate** index of the text, not the
 implicate order: it keeps separate sentences and relations, while the text's

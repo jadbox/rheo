@@ -101,7 +101,10 @@ the text does not answer is a refusal. The OpenAI service answers the same over
 an attached text, with an auto session namespace and a JSON envelope. An
 attached code document answers `explain`, `describe`, and `audit` with the
 attachment's name and declaration line (`inc: ... [lib.rs:1]`), and
-`check lib.rs:fn` runs the contract checker with the same cite.
+`check lib.rs:fn` runs the contract checker with the same cite. A codegen
+request (`add a function named total that returns the sum of xs to src/lib.rs`)
+previews the generated body and its test; `and overwrite` applies it and runs
+the crate suite.
 
 ## The one complex
 

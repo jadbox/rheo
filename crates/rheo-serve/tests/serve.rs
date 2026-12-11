@@ -157,9 +157,19 @@ impl Service {
     }
 
     fn request(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        self.request_timeout(method, path, body, Duration::from_secs(5))
+    }
+
+    fn request_timeout(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        timeout: Duration,
+    ) -> (u16, Value) {
         let mut stream = TcpStream::connect(&self.bind).expect("connect");
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(timeout))
             .expect("read timeout");
         let body = body.map(|body| serde_json::to_vec(&body).expect("body"));
         let mut request = format!(
@@ -1559,6 +1569,54 @@ fn an_attached_code_contract_is_checked_with_the_attachment_name() {
             .contains("(doc lib.rs:1)"),
         "{value}"
     );
+}
+
+#[test]
+fn a_codegen_request_previews_and_applies_with_the_service_root() {
+    let service = Service::start("codegen");
+    wait_for_health(&service);
+    fs::create_dir_all(service.root.join("src")).expect("src dir");
+    fs::write(
+        service.root.join("Cargo.toml"),
+        "[package]\nname = \"serve-codegen\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let lib = service.root.join("src").join("lib.rs");
+    fs::write(&lib, "pub fn inc(x: i32) -> i32 {\n    x + 1\n}\n").expect("lib");
+    let ask = |content: &str, timeout: Duration| -> String {
+        let (status, answer) = service.request_timeout(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo",
+                "messages": [{"role": "user", "content": content}]
+            })),
+            timeout,
+        );
+        assert_eq!(status, 200, "{answer}");
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content")
+            .to_string()
+    };
+    let prompt = "add a function named total that returns the sum of xs to src/lib.rs";
+    let preview = ask(prompt, Duration::from_secs(30));
+    assert!(preview.contains("pub fn total"), "{preview}");
+    assert!(preview.contains("next: --yes"), "{preview}");
+    assert!(
+        !fs::read_to_string(&lib).unwrap().contains("pub fn total"),
+        "a preview wrote the source"
+    );
+    let applied = ask(&format!("{prompt} and overwrite"), Duration::from_secs(120));
+    assert!(
+        applied.contains("wrote") || applied.contains("applied"),
+        "{applied}"
+    );
+    let module = service.root.join("src").join("total.rs");
+    let source =
+        fs::read_to_string(&lib).unwrap() + &fs::read_to_string(&module).unwrap_or_default();
+    assert!(source.contains("pub fn total"), "{source}");
+    assert!(source.contains("total_tests"), "{source}");
 }
 
 fn webfetch_tools() -> Value {

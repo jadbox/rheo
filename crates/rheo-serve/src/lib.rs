@@ -1744,6 +1744,14 @@ impl Server {
         {
             return Ok(intent);
         }
+        // A codegen request is the CLI's own synthesis: read-only unless the
+        // prompt says `overwrite`/`--yes`; the applied envelope carries the
+        // behavior oracle (the crate suite).
+        if documents.is_empty()
+            && let Some(intent) = self.codegen_answer(&user, json)
+        {
+            return Ok(intent);
+        }
         // The same request seam as the CLI: `@path` is a target, the question
         // is the prompt without it, and a missing path is a named refusal.
         let request = match shared_request(&user) {
@@ -3492,6 +3500,46 @@ impl Server {
             return None;
         }
         Some(Intent::Observed(lines.join("\n")))
+    }
+
+    /// `add a function named ... to <path>` and `update function ...`: the
+    /// CLI's own codegen, previewed unless the prompt asks for a write. The
+    /// applied envelope carries the behavior oracle, so the service and the
+    /// CLI cannot disagree about the suite.
+    fn codegen_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        let text = user.trim();
+        let lower = text.to_ascii_lowercase();
+        let codegen = lower.starts_with("add a function named ")
+            || lower.starts_with("add function ")
+            || lower.starts_with("update function ")
+            || lower.starts_with("change function ");
+        if !codegen {
+            return None;
+        }
+        let apply = ["--yes", "overwrite", "and save", "apply the change"]
+            .iter()
+            .any(|word| lower.contains(word));
+        let binary = rheo_binary()?;
+        let mut command = std::process::Command::new(binary);
+        command
+            .current_dir(self.host.root())
+            .arg("ask")
+            .arg("--root")
+            .arg(self.host.root())
+            .args(["--json", "-p"])
+            .arg(text);
+        if apply {
+            command.arg("--yes");
+        }
+        let output = command.output().ok()?;
+        if output.stdout.is_empty() {
+            return None;
+        }
+        let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+        if json {
+            return Some(Intent::Direct(value));
+        }
+        Some(Intent::Observed(codegen_text(&value)))
     }
 
     fn spec_answer(&self, user: &str) -> Option<Intent> {
@@ -5424,6 +5472,55 @@ fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
     documents
         .iter()
         .any(|document| document_names(&lower, document))
+}
+
+/// The codegen envelope as a readable preview: the plan, the generated
+/// source, and the next step. A refusal is the CLI's own reason.
+fn codegen_text(value: &Value) -> String {
+    let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
+    let code = value
+        .get("reason_code")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if value.get("status").and_then(Value::as_str) == Some("refused") {
+        return format!("refused: {reason}");
+    }
+    let mut lines = Vec::new();
+    if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+        for row in rows {
+            if let Some(detail) = row.get("detail").and_then(Value::as_str)
+                && !detail.is_empty()
+            {
+                lines.push(detail.to_string());
+            }
+            if let Some(step) = row.get("step") {
+                for file in step
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let path = file.get("path").and_then(Value::as_str).unwrap_or("");
+                    for edit in file
+                        .get("edits")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(source) = edit.get("new").and_then(Value::as_str)
+                            && !source.trim().is_empty()
+                        {
+                            lines.push(format!("--- {path}\n{}", source.trim_end()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if code == "confirmation_required" {
+        lines.push("next: --yes (or say `and overwrite`)".to_string());
+    }
+    lines.join("\n")
 }
 
 /// The envelope's rows as `label: detail` lines, shared by the workspace and

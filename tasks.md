@@ -136,6 +136,10 @@ minimal comparison, passage, and refusal, each with `undivided.md:` citations
 `{status: supported, kind: comparison, answer, cites}`. Tests:
 `the_undivided_book_answers_through_the_service`,
 `the_book_gold_has_a_json_envelope`.
+**Codegen route [x].** The service previews `add a function named ... to
+<path>` and `update function ...` as the CLI's own synthesis; `and overwrite`
+applies it and the envelope carries the crate suite (the behavior oracle). Test:
+`a_codegen_request_previews_and_applies_with_the_service_root`.
 **Next.** The `Spec` code pairing.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
@@ -163,7 +167,8 @@ the writer reads the `Spec`, not a cue table.
 witness; the composed spec synthesis (Rust); the snake/wc builders.
 **Next.** The route `Spec` pairing (the sentence and the synthesized route share
 one key); the generation certificate (the project suite + the paired key); the
-refusal for a spec outside the fragment.
+refusal for a spec outside the fragment. The service chat route now previews
+and applies the codegen with the behavior oracle.
 **Acceptance.** A spec-to-body test with the project's suite; a paired
 body/spec key; a refusal where the spec is outside the fragment.
 **Falsifier.** The generator invents a body; the cue table is the authority.
@@ -199,7 +204,7 @@ body/spec key; a refusal where the spec is outside the fragment.
   Undivided section and `docs/philosophy.md`; an attached code document's
   `explain`/`audit` and its contract `check` with `name:line` cites.
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
-  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 48 lib + 53
+  6; `rheo-cli` green; `rheo-read` 265 lib; `rheo-serve` 48 lib + 54
   integration; `rheo-lint` green.
 - **The six-step:** the historical run is a composite (glow repair, cockpit
   cut, etymology routes). With TS/Go on hold, the focused composite is
