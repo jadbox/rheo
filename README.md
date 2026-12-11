@@ -208,11 +208,12 @@ user turn. With no `user`/`session_id`, the service derives a stable session
 fingerprint from the first user message; the session file stores documents
 only.
 
-**The service is loopback-only and unauthenticated.** `user`/`session_id` are
-client-asserted, the auto fingerprint is derivable from the first message, and
-the `default` session is shared. None of these is a security boundary: do not
-expose the service to untrusted users. Run one service per user, or add
-authentication and server-issued sessions before sharing it.
+**The service is loopback-only.** The auto namespace (first user message plus
+system message) prevents accidental cross-chat mixing; `user`/`session_id` are
+explicit overrides. It is not authentication: a malicious client can set the
+fields or derive the fingerprint, and the `default` session is shared. For the
+intended single-user loopback service that is enough; add authentication and
+server-issued sessions only if you expose the port to untrusted users.
 
 The service is an OpenAI-compatible endpoint plus MCP over loopback:
 

@@ -1271,6 +1271,39 @@ fn an_auto_session_uses_the_first_attachment_on_a_followup() {
     assert!(content.contains("philosophy.md:"), "{content}");
 }
 
+/// Two auto sessions with different first messages do not share documents.
+#[test]
+fn two_auto_sessions_do_not_share_documents() {
+    let service = Service::start("auto-namespace");
+    wait_for_health(&service);
+    let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
+    let first = format!(
+        "Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nAlpha."
+    );
+    let (status, _) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":first}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":"How does the implicate order differ from the explicate order?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(!content.contains("philosophy.md"), "leaked a session document: {content}");
+}
+
 /// A discourse follow-up uses the session's single source without repeating
 /// its filename; a stale upload is not pulled in.
 #[test]
