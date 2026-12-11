@@ -251,6 +251,9 @@ green.
    gap. The paired table is **35 equal, 0 mismatches; 20 operations covered,
    5 named gaps**. The remaining five are `recover`, `scan`, `path_tail`,
    `guarded_join`, `json_pairs`. `paired_spec` 7, `round_trip` 2.
+   **Boundary:** the row uses `item`; a one-letter binder (`x`) is unfenced by
+   `harmonize`, so `fold_clause` refuses that spelling. The pair is real; the
+   one-letter spelling is a named parser boundary.
    **Next.** The remaining five gaps, one at a time; each closes only when its
    pair is real, not when the gap pin is removed.
    **Gate:** the table's coverage assertion; a closed gap fails until unpinned.
