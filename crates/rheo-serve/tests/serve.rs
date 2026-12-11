@@ -2275,3 +2275,46 @@ fn the_undivided_book_answers_through_the_service() {
         }
     }
 }
+
+#[test]
+fn the_book_gold_has_a_json_envelope() {
+    let Some(section) = undivided_section() else {
+        return;
+    };
+    let service = Service::start("book-json");
+    wait_for_health(&service);
+    let content = format!(
+        "Attached document(s):\n```md\n# \"undivided.md\"\n{section}\n```\n\nHow does the implicate order differ from the explicate order?"
+    );
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":content}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("json envelope");
+    assert_eq!(value["status"], "supported", "{value}");
+    assert_eq!(value["kind"], "comparison", "{value}");
+    assert!(
+        value["answer"]
+            .as_str()
+            .unwrap()
+            .contains("general and necessary"),
+        "{value}"
+    );
+    assert!(
+        value["cites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cite| cite.as_str().unwrap().contains("undivided.md:")),
+        "{value}"
+    );
+}

@@ -129,8 +129,11 @@ line.
 **Service book gold [x].** The same four questions over
 `/v1/chat/completions` with the 655-line section attached inline: definition,
 minimal comparison, passage, and refusal, each with `undivided.md:` citations
-(the refusal has none). Test: `the_undivided_book_answers_through_the_service`.
-**Next.** The `Spec` code pairing; the service JSON envelope for the book.
+(the refusal has none); the comparison in JSON mode returns
+`{status: supported, kind: comparison, answer, cites}`. Tests:
+`the_undivided_book_answers_through_the_service`,
+`the_book_gold_has_a_json_envelope`.
+**Next.** The `Spec` code pairing; the six acts' docs support.
 **Acceptance.** A summary has zero unsupported claims; every quote is a
 substring of the source; a refusal names what the text does not state.
 **Falsifier.** A paraphrase presented as a quote; a summary that loses a claim
