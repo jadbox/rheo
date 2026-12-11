@@ -1,4 +1,4 @@
-//! `rheo-mcp` — Rheo as a local MCP server.
+//! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. Every
 //! tool is prefixed `rheo_`, so a call is visibly Rheo's, and the read-only
@@ -7,9 +7,22 @@
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, ExitCode};
 
-fn main() {
+pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
+    match args {
+        [] => serve_stdio(),
+        [arg] if arg == "serve" => serve_stdio(),
+        [arg] if arg == "--help" || arg == "-h" => {
+            println!("rheo mcp serve — the stdio MCP server (tools are rheo_*)");
+            Ok(ExitCode::SUCCESS)
+        }
+        [other] => Err(format!("mcp: unknown argument `{other}`; use `rheo mcp serve`")),
+        _ => Err("mcp: use `rheo mcp serve`".to_string()),
+    }
+}
+
+fn serve_stdio() -> Result<ExitCode, String> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line in stdin.lock().lines() {
@@ -61,6 +74,7 @@ fn main() {
             let _ = stdout.flush();
         }
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn root_property() -> Value {
@@ -236,7 +250,7 @@ fn call(params: &Value) -> Result<Value, String> {
     };
     let bin = std::env::var_os("RHEO_BIN")
         .map(PathBuf::from)
-        .unwrap_or_else(sibling_rheo);
+        .unwrap_or_else(rheo_bin);
     let mut command = Command::new(&bin);
     command.args(&cli);
     if let Some(root) = root {
@@ -253,9 +267,6 @@ fn call(params: &Value) -> Result<Value, String> {
     }))
 }
 
-fn sibling_rheo() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|dir| dir.join("rheo")))
-        .unwrap_or_else(|| PathBuf::from("rheo"))
+fn rheo_bin() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rheo"))
 }

@@ -28,6 +28,7 @@ mod policy;
 mod project;
 mod proposal;
 mod demo;
+mod mcp;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -102,6 +103,7 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
+        Some("mcp") => return mcp::command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -1008,6 +1010,7 @@ Library:
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo demo <DIR> [--json]
+  rheo mcp serve                       the stdio MCP server (tools are rheo_*)
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

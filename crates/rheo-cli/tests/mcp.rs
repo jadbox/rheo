@@ -8,8 +8,8 @@ use std::process::{Command, Stdio};
 #[test]
 fn the_mcp_server_lists_and_calls_rheo_tools() {
     let root = rheo_host::test_support::temp_crate("rheo-mcp", &[]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo-mcp"))
-        .env("RHEO_BIN", env!("CARGO_BIN_EXE_rheo"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

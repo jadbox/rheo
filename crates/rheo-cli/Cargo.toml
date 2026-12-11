@@ -10,10 +10,6 @@ description = "The rheo CLI composition root: ask, agent, plugins, verification.
 name = "rheo"
 path = "src/main.rs"
 
-[[bin]]
-name = "rheo-mcp"
-path = "src/bin/rheo-mcp.rs"
-
 [dependencies]
 rheo-census = { path = "../rheo-census" }
 rheo-ts = { path = "../rheo-ts" }
