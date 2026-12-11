@@ -721,3 +721,70 @@ fn the_ts_route_shape_is_induced_and_repaired() {
     assert_eq!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_write_without_a_behavior_oracle_refuses_every_cut() {
+    // A preview is free; a write needs a named suite. The proof alone (an
+    // import census, a body key, the compiler's dead_code) is not a behavior
+    // oracle. Each refusal leaves the source untouched.
+    let ts = std::env::temp_dir().join(format!("rheo-lint-no-oracle-ts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&ts);
+    std::fs::create_dir_all(ts.join("src")).expect("src");
+    std::fs::write(ts.join("src/main.ts"), "export const x = 1;\n").expect("main");
+    std::fs::write(ts.join("src/unused.ts"), "export const unused = 2;\n").expect("unused");
+    let (code, _, err) = run(&[
+        "--ts-cut-dead=src/unused.ts",
+        "--write",
+        &ts.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no behavior oracle"), "{err}");
+    assert!(ts.join("src/unused.ts").is_file());
+
+    std::fs::write(
+        ts.join("src/lib.ts"),
+        "export function orphan(): number {\n  return 1;\n}\n",
+    )
+    .expect("lib");
+    let (code, _, err) = run(&[
+        "--ts-cut-function=orphan",
+        "--write",
+        &ts.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no behavior oracle"), "{err}");
+    assert!(ts.join("src/lib.ts").is_file());
+
+    std::fs::write(ts.join("src/a.ts"), "const double = (n: number) => n * 2;\n").expect("a");
+    std::fs::write(ts.join("src/b.ts"), "const double = (n: number) => n * 2;\n").expect("b");
+    let (code, _, err) = run(&[
+        "--ts-cut-duplicate=double",
+        "--write",
+        &ts.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no behavior oracle"), "{err}");
+    assert!(!ts.join("src/double.ts").is_file());
+
+    let rust = std::env::temp_dir().join(format!("rheo-lint-no-oracle-rs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&rust);
+    std::fs::create_dir_all(rust.join("src")).expect("src");
+    std::fs::write(
+        rust.join("Cargo.toml"),
+        "[package]\nname = \"no-oracle-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("manifest");
+    std::fs::write(rust.join("src/lib.rs"), "mod dead;\n\npub fn live() -> i32 { 1 }\n")
+        .expect("lib");
+    std::fs::write(rust.join("src/dead.rs"), "fn unused(x: i32) -> i32 { x + 1 }\n").expect("dead");
+    let (code, _, err) = run(&[
+        "--rust-cut-dead=src/dead.rs",
+        "--write",
+        &rust.display().to_string(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no behavior oracle"), "{err}");
+    assert!(rust.join("src/dead.rs").is_file());
+    let _ = std::fs::remove_dir_all(&ts);
+    let _ = std::fs::remove_dir_all(&rust);
+}

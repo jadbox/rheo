@@ -104,12 +104,20 @@ with two citations or a refusal.
 **Falsifier.** A documented flag is reported hidden; a realized flag is dropped;
 a tombstone is reported hidden.
 
-### I3 The oracle trait — [ ]
+### I3 The oracle trait — [~]
 **Goal.** One `ReferenceOracle`/`ProofOracle` used by every cut and rewrite:
 compiler dep-info, LSP references, `go list`, the project suite. A cut without
 an oracle refuses.
-**First.** The trait in the engine/host; the Rust dead-module cut and the
-certified argmin consume it; a second per-language oracle is refused.
+**First slice [x].** The behavior-oracle gate: a proven cut may preview freely,
+but a **write** is lawful only with a named suite. All four cut paths
+(`--ts-cut-dead`, `--ts-cut-function`, `--ts-cut-duplicate`,
+`--rust-cut-dead`) now refuse a write with no `--suite`
+(`no behavior oracle names this cut`), and the suite runs before and after with
+a restore on red. The proof (an import census, a body key, compiler deadness)
+is not a behavior oracle by itself. Evidence: the new lint test
+`a_write_without_a_behavior_oracle_refuses_every_cut` covers all four paths and
+asserts every source is untouched; the existing suite-gated cuts stay green;
+`rheo-lint` is green.
 **Acceptance.** The dead module and the argmin carry the oracle verdict; a cut
 with no oracle is a named refusal.
 **Falsifier.** A cut with no oracle; a second oracle per language.

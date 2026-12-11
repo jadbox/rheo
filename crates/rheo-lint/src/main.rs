@@ -830,6 +830,19 @@ fn fnv1a(text: &str) -> u64 {
     hash
 }
 
+/// The one behavior oracle rule: a write is lawful only when a suite names it.
+/// A preview writes nothing and is free. The proof (compiler deadness, the
+/// import census, the body key) is not a behavior oracle by itself.
+fn require_behavior_oracle(suite: Option<&str>) -> Result<(), String> {
+    if suite.is_none() {
+        return Err(
+            "no behavior oracle names this cut; a write needs `--suite=<cmd>` (a preview is free)"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 fn run_suite(root: &Path, command: &str) -> Result<(), String> {
     let status = std::process::Command::new("sh")
         .arg("-c")
@@ -923,6 +936,7 @@ fn cut_ts_duplicate(
         }
         return Ok(receipt);
     }
+    require_behavior_oracle(suite)?;
     if let Some(suite) = suite {
         run_suite(root, suite)?;
         receipt.push_str(&format!("suite before: {suite} green\n"));
@@ -1099,6 +1113,7 @@ fn cut_dead_file(
         }
         return Ok(receipt);
     }
+    require_behavior_oracle(suite)?;
     if let Some(suite) = suite {
         run_suite(root, suite)?;
         receipt.push_str(&format!("suite before: {suite} green\n"));
@@ -1268,6 +1283,7 @@ fn cut_rust_dead(
         receipt.push_str(&format!("would remove {}\n", candidate.display()));
         return Ok(receipt);
     }
+    require_behavior_oracle(suite)?;
     if let Some(suite) = suite {
         run_suite(root, suite)?;
         receipt.push_str(&format!("suite before: {suite} green\n"));
@@ -1399,6 +1415,7 @@ fn cut_ts_function(
         receipt.push_str(&format!("would remove {name}\n"));
         return Ok(receipt);
     }
+    require_behavior_oracle(suite)?;
     if let Some(suite) = suite {
         run_suite(root, suite)?;
         receipt.push_str(&format!("suite before: {suite} green\n"));
@@ -1424,7 +1441,7 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!(
-            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write] [--suite=<cmd>]] [--ts-cut-dead=<path> [--write] [--suite=<cmd>]] [--rust-cut-dead=<file> [--write] [--suite=<cmd>] [--cargo-args=<args>]] [--ts-cut-function=<name> [--write] [--suite=<cmd>]] [--perfect] <dir>\n\n\
+            "rheo-lint [--json] [--fix] [--tests] [--organs [--repair]] [--routes [--repair]] [--optimize [--write]] [--coherence] [--rust-cli [--repair]] [--ts-routes [--repair]] [--infer-bindings [--fix|--declare]] [--infer-shape [--declare|--fix]] [--ts-infer-shape] [--bindings [--repair]] [--ts-witness=<spec.json>] [--ts-prose=<clause>] [--ts-cut-duplicate=<name> [--write --suite=<cmd>]] [--ts-cut-dead=<path> [--write --suite=<cmd>]] [--rust-cut-dead=<file> [--write --suite=<cmd>] [--cargo-args=<args>]] [--ts-cut-function=<name> [--write --suite=<cmd>]] [--perfect] <dir>\n\n\
              inert-binding: a key bound to a target the program never defines.\n\
              unwitnessed-command (--organs): a non-hidden command with no test.\n\
              --repair writes a witness test for the command's file effect.\n\
@@ -1439,10 +1456,10 @@ fn main() -> ExitCode {
              --bindings [--repair] <dir>: one viper key must name one command's flag.\n\
              --ts-witness=<spec.json> <dir>: synthesize a seeded route witness (and route).\n\
              --ts-prose=\"GET /path returns the latest <entity> on the <owner>\" <dir>: prose route.\n\
-             --ts-cut-duplicate=NAME [--write] [--suite=CMD] <dir>: cut a quoted duplicate; the suite gates it.\n\
-             --ts-cut-dead=PATH [--write] [--suite=CMD] <dir>: cut an unimported file; the suite gates it.\n\
-             --rust-cut-dead=FILE [--write] [--suite=CMD] [--cargo-args=ARGS] <crate>: cut a compiler-dead module.\n\
-             --ts-cut-function=NAME [--write] [--suite=CMD] <dir>: cut a body with zero references.\n\
+             --ts-cut-duplicate=NAME [--write --suite=CMD] <dir>: cut a quoted duplicate; a write needs a behavior oracle.\n\
+             --ts-cut-dead=PATH [--write --suite=CMD] <dir>: cut an unimported file; a write needs a behavior oracle.\n\
+             --rust-cut-dead=FILE [--write --suite=CMD] [--cargo-args=ARGS] <crate>: cut a compiler-dead module; a write needs a behavior oracle.\n\
+             --ts-cut-function=NAME [--write --suite=CMD] <dir>: cut a body with zero references; a write needs a behavior oracle.\n\
              --perfect applies every law and refuses if the suite is red.\n\
              Test files are fixtures and are skipped unless --tests is set."
         );
