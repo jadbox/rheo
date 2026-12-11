@@ -3512,8 +3512,8 @@ impl Server {
         // Only the add shapes: the service's update shape is the read-only
         // proposal below (the derived body and test; the client applies the
         // splice), so a chat update never writes.
-        let codegen = lower.starts_with("add a function named ")
-            || lower.starts_with("add function ");
+        let codegen =
+            lower.starts_with("add a function named ") || lower.starts_with("add function ");
         if !codegen {
             return None;
         }
