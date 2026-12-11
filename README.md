@@ -106,7 +106,9 @@ request (`add a function named total that returns the sum of xs to src/lib.rs`)
 previews the generated body and its test; `and overwrite` applies it, runs the
 crate suite, and the generated body re-reads exactly (`check`). The project
 inventory is delegated too: `report <dir>` returns the cut ledger and the prose
-cut rows in text or JSON. An applied body that fails its covering test is refused and
+cut rows in text or JSON. A term comparison over the library (e.g. liver vs
+kidney) returns `{status: supported, kind: comparison, answer, cites, source}`
+in JSON mode, and the cited passages in text mode. An applied body that fails its covering test is refused and
 the source is restored; an `update function ...` chat turn is the read-only
 proposal (the derived body and test), and `... and overwrite` applies it through
 the suite.

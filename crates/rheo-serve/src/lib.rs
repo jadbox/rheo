@@ -2143,14 +2143,30 @@ impl Server {
                 json,
                 Some(&scope.entry),
             ) {
-                Ok(answer) => {
-                    let named = if json {
-                        answer
+                Ok(answer) if json => {
+                    // The chat API's JSON mode is the clean envelope, not the
+                    // reader's wire form: the rows' details are the answer and
+                    // the library entry is the citation.
+                    let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+                    let (text, cites) = reader_envelope_view(&value);
+                    let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                        "supported"
                     } else {
-                        format!("source: library {}\n{answer}", scope.entry)
+                        "refused"
                     };
-                    Ok(Intent::Observed(named))
+                    let source = value.get("source").cloned().unwrap_or(Value::Null);
+                    Ok(Intent::Direct(json!({
+                        "status": status,
+                        "kind": "comparison",
+                        "answer": text,
+                        "cites": cites,
+                        "source": source,
+                    })))
                 }
+                Ok(answer) => Ok(Intent::Observed(format!(
+                    "source: library {}\n{answer}",
+                    scope.entry
+                ))),
                 Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
             };
         }
@@ -2177,14 +2193,30 @@ impl Server {
                 json,
                 Some(&scope.entry),
             ) {
-                Ok(answer) => {
-                    let named = if json {
-                        answer
+                Ok(answer) if json => {
+                    // The chat API's JSON mode is the clean envelope, not the
+                    // reader's wire form: the rows' details are the answer and
+                    // the library entry is the citation.
+                    let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+                    let (text, cites) = reader_envelope_view(&value);
+                    let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                        "supported"
                     } else {
-                        format!("source: library {}\n{answer}", scope.entry)
+                        "refused"
                     };
-                    Ok(Intent::Observed(named))
+                    let source = value.get("source").cloned().unwrap_or(Value::Null);
+                    Ok(Intent::Direct(json!({
+                        "status": status,
+                        "kind": "comparison",
+                        "answer": text,
+                        "cites": cites,
+                        "source": source,
+                    })))
                 }
+                Ok(answer) => Ok(Intent::Observed(format!(
+                    "source: library {}\n{answer}",
+                    scope.entry
+                ))),
                 Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
             };
         }
@@ -5960,6 +5992,39 @@ fn routes_as_term_comparison(question: &str) -> bool {
     rheo_read::query::is_term_comparison(question)
 }
 
+/// The reader's wire envelope as the chat answer: the rows' details are the
+/// rendered answer, and the source entry (or target) is the citation.
+fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut cites = Vec::new();
+    if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+        for row in rows {
+            if let Some(detail) = row.get("detail").and_then(Value::as_str)
+                && !detail.is_empty()
+            {
+                lines.push(detail.to_string());
+            }
+            if let Some(spans) = row.get("spans").and_then(Value::as_array) {
+                for span in spans.iter().filter_map(Value::as_str) {
+                    cites.push(span.to_string());
+                }
+            }
+        }
+    }
+    if cites.is_empty() {
+        if let Some(entry) = value
+            .get("source")
+            .and_then(|source| source.get("entry"))
+            .and_then(Value::as_str)
+        {
+            cites.push(entry.to_string());
+        } else if let Some(target) = value.get("target").and_then(Value::as_str) {
+            cites.push(target.to_string());
+        }
+    }
+    (lines.join("\n"), cites)
+}
+
 impl Server {
     fn simplify_for_chat(
         &self,
@@ -6555,6 +6620,30 @@ mod tests {
 
     /// Serialize the two tests that set the process-global library directory.
     static LIBRARY_ENV: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_reader_envelope_view_is_the_clean_chat_answer() {
+        let value = json!({
+            "status": "ok",
+            "source": {"kind": "library", "entry": "book.md"},
+            "rows": [
+                {"detail": "the liver is a gland"},
+                {"detail": "the kidney excretes urine"}
+            ],
+            "target": "/tmp/book.txt"
+        });
+        let (text, cites) = reader_envelope_view(&value);
+        assert_eq!(text, "the liver is a gland\nthe kidney excretes urine");
+        assert_eq!(cites, vec!["book.md"]);
+        let refused = json!({
+            "status": "refused",
+            "source": {"entry": "book.md"},
+            "rows": [{"detail": "no attested difference"}]
+        });
+        let (text, cites) = reader_envelope_view(&refused);
+        assert_eq!(text, "no attested difference");
+        assert_eq!(cites, vec!["book.md"]);
+    }
 
     #[test]
     fn term_comparisons_route_to_one_document() {

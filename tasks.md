@@ -164,6 +164,10 @@ paired table is **20 + 1 state**, 0 named gaps (`rheo-rust` paired_spec).
 delegates the CLI's read-only inventory under the root; the JSON mode carries
 `cuts` and `prose_cuts`, the text mode the rendered report. Test:
 `the_service_reports_the_prose_cut_ledger`.
+**Clean comparison envelope [x].** A term comparison over the library in JSON
+mode returns `{status, kind: comparison, answer, cites, source}`, not the
+reader's wire envelope; the text mode returns the cited passages. Test:
+`a_reader_envelope_view_is_the_clean_chat_answer`.
 **General Spec key [x].** `Spec::key()` is the ordered effects, every
 source-shape field, no span; the claim sentence is provenance. The real
 production `rheo-host/src/docdrift.rs::attestation_rows` (a map+reduce) and the

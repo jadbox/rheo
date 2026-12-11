@@ -4189,7 +4189,10 @@ A chat `update function ...` is the read-only proposal (the derived body and
 its test); `update function ... and overwrite` applies it through the CLI and
 runs the crate suite, and a failing suite restores the source. The project
 `report` is delegated under the root: the JSON mode carries the same cut and
-prose-cut ledgers, and the text mode the rendered inventory.
+prose-cut ledgers, and the text mode the rendered inventory. A term comparison
+over the library returns the clean
+`{status, kind: comparison, answer, cites, source}` envelope in JSON mode; the
+reader's wire envelope remains the reader/MCP form.
 
 **The boundary.** The graph is an **explicate** index of the text, not the
 implicate order: it keeps separate sentences and relations, while the text's
