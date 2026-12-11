@@ -139,3 +139,29 @@ fn an_installers_flag_is_foreign_not_missing() {
     assert!(surface.flags_missing.is_empty(), "{surface:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_documented_short_flag_promises_its_long_form() {
+    let dir = std::env::temp_dir().join(format!("rheo-short-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("README.md"),
+        "Use `demo -p` for a pager and `demo --tui` for the TUI.\n",
+    )
+    .expect("guide");
+    std::fs::write(dir.join("go.mod"), "module fixture\n\ngo 1.22\n").expect("mod");
+    std::fs::write(
+        dir.join("main.go"),
+        "package main\n\nimport \"github.com/spf13/cobra\"\n\nvar rootCmd = &cobra.Command{}\n\nfunc main() {\n\trootCmd.Flags().BoolVarP(&pager, \"pager\", \"p\", false, \"\")\n\trootCmd.Flags().BoolVarP(&tui, \"tui\", \"t\", false, \"\")\n\trootCmd.Flags().BoolVarP(&mouse, \"mouse\", \"m\", false, \"\")\n\t_ = rootCmd.Flags().MarkHidden(\"mouse\")\n}\n",
+    )
+    .expect("go");
+    let surface = rheo_host::surface::surface(&dir);
+    assert_eq!(surface.flags_documented, 2, "{surface:?}");
+    assert_eq!(surface.flags_implemented, 2, "{surface:?}");
+    assert!(
+        surface.flags_hidden.is_empty(),
+        "a short promise resolves the long, and MarkHidden is not a leak: {surface:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

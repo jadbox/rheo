@@ -106,6 +106,14 @@ external package manager is `foreign`, not missing. On the held-out cockpit:
 `crates/cockpit-cli/src/main.rs:16` and `automation.rs`; `--no-quarantine` is a
 Homebrew flag (`README.md:413` near the `brew install` block). Tests:
 `rheo-host` surface 5.
+**Fifth slice [x].** A short flag and its long form are one surface: a Go
+`*VarP` declaration pairs `-p` with `--pager`, and a guide naming either form
+promises the flag. `MarkHidden("name")` is a maintained refusal, not a hidden
+surface, and the built-in `help` is not a leak. Glow moves from
+**3 documented · 3 implemented · 9 hidden** to
+**6 documented · 6 implemented · 0 missing · 5 hidden** (`--all`, `--config`,
+`--line-numbers`, `--preserve-new-lines`, `--tui` are genuinely undocumented).
+Test: `a_documented_short_flag_promises_its_long_form`; `rheo-host` surface 6.
 **Next.** Add Rust verbs; the tombstone marker; the
 `contradicted`/`inert`/`duplicate` classes with two citations.
 **Acceptance.** The held-out glow ledger names the hidden flags; the etymology

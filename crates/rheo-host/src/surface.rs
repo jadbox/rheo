@@ -419,10 +419,8 @@ fn clap_long_flags(source: &str) -> BTreeSet<String> {
     out
 }
 
-/// The Go flag declarations under `dir`: the first string after a
-/// `Flags()` call (`BoolVarP(&v, "images", …)`), every `Lookup("flag")`, and
-/// the built-in `help` when the CLI uses cobra or pflag.
-fn go_flags_of(dir: &Path) -> BTreeMap<String, usize> {
+/// The Go sources under `dir`, concatenated: the flag surface is one text.
+fn go_sources_of(dir: &Path) -> String {
     let root = if dir.join("crates").is_dir() {
         dir.join("crates")
     } else {
@@ -430,19 +428,70 @@ fn go_flags_of(dir: &Path) -> BTreeMap<String, usize> {
     };
     let mut files = Vec::new();
     source_files(&root, &mut files);
-    let mut out: BTreeMap<String, usize> = BTreeMap::new();
+    let mut out = String::new();
     for path in files {
-        if path.extension().and_then(|ext| ext.to_str()) != Some("go") {
-            continue;
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            out.push_str(&text);
+            out.push('\n');
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+    }
+    out
+}
+
+/// The Go flag declarations in one text: a `Flags()` call's first string, and
+/// every `Lookup("name")`. The built-in `help` is present when the CLI uses
+/// cobra or pflag.
+fn go_flags_of_text(text: &str) -> BTreeMap<String, usize> {
+    let mut out: BTreeMap<String, usize> = BTreeMap::new();
+    if text.contains("cobra.") || text.contains("pflag.") {
+        out.insert("help".to_string(), 1);
+    }
+    for name in go_flag_names(text) {
+        *out.entry(name).or_default() += 1;
+    }
+    out
+}
+
+/// The short/long pairs a Go `*VarP` declaration states: `BoolVarP(&p,
+/// "pager", "p", ...)` is `--pager` / `-p`. A short flag and its long form are
+/// one surface, so a guide naming either form promises the flag.
+fn go_flag_pairs(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (at, _) in text.match_indices("Flags()") {
+        let rest = &text[at + "Flags()".len()..];
+        let Some(open) = rest.find('(') else {
             continue;
         };
-        if text.contains("cobra.") || text.contains("pflag.") {
-            *out.entry("help".to_string()).or_default() += 1;
+        if !rest[..open].ends_with("VarP") {
+            continue;
         }
-        for name in go_flag_names(&text) {
-            *out.entry(name).or_default() += 1;
+        let args = &rest[open + 1..];
+        let mut strings = Vec::new();
+        let mut cursor = args;
+        for _ in 0..2 {
+            let Some(start) = cursor.find('"') else { break };
+            let after = &cursor[start + 1..];
+            let Some(end) = after.find('"') else { break };
+            strings.push(after[..end].to_string());
+            cursor = &after[end + 1..];
+        }
+        if strings.len() == 2
+            && strings[1].len() == 1
+            && strings[1].chars().all(|ch| ch.is_ascii_alphabetic())
+        {
+            out.insert(strings[0].clone(), strings[1].clone());
+        }
+    }
+    out
+}
+
+/// Flags the program itself marks hidden (`MarkHidden("name")`): a maintained
+/// refusal, not a leak.
+fn go_hidden_flags(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (at, _) in text.match_indices("MarkHidden(") {
+        if let Some(name) = first_string(&text[at + "MarkHidden(".len()..]) {
+            out.insert(name);
         }
     }
     out
@@ -506,8 +555,12 @@ pub fn surface(dir: &Path) -> CliSurface {
     let guides = guides_of(dir);
     let sources = sources_of(dir);
     let clap_flags = clap_long_flags(&sources);
-    let go_flags = go_flags_of(dir);
+    let go_text = go_sources_of(dir);
+    let go_flags = go_flags_of_text(&go_text);
+    let go_shorts = go_flag_pairs(&go_text);
+    let go_hidden = go_hidden_flags(&go_text);
     let mut flags: BTreeMap<String, usize> = BTreeMap::new();
+    let mut short_flags: BTreeSet<String> = BTreeSet::new();
     let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
     let mut guide_names = Vec::new();
     for guide in &guides {
@@ -526,6 +579,15 @@ pub fn surface(dir: &Path) -> CliSurface {
                 .collect();
             if flag.len() >= 3 {
                 *flags.entry(format!("--{flag}")).or_default() += 1;
+            }
+        }
+        for token in text.split(|ch: char| ch.is_whitespace() || "`(),.;:>|".contains(ch)) {
+            let bare = token.trim_matches(|ch: char| !ch.is_ascii_alphabetic() && ch != '-');
+            let Some(short) = bare.strip_prefix('-') else {
+                continue;
+            };
+            if short.len() == 1 && short.chars().all(|ch| ch.is_ascii_alphabetic()) {
+                short_flags.insert(short.to_string());
             }
         }
         // A verb resolves only inside the guide's own backticked
@@ -567,9 +629,23 @@ pub fn surface(dir: &Path) -> CliSurface {
     }
     for flag in go_flags.keys() {
         let documented = format!("--{flag}");
-        if !flags.contains_key(&documented) {
-            surface.flags_hidden.push(documented);
+        if flag == "help" || go_hidden.contains(flag) {
+            // A built-in help or a maintained hidden flag is not a leak.
+            continue;
         }
+        if flags.contains_key(&documented) {
+            continue;
+        }
+        if go_shorts
+            .get(flag)
+            .is_some_and(|short| short_flags.contains(short))
+        {
+            // The guide promises the short form; the pair is one surface.
+            surface.flags_documented += 1;
+            surface.flags_implemented += 1;
+            continue;
+        }
+        surface.flags_hidden.push(documented);
     }
     surface.flags_hidden.sort();
     for verb in verbs.keys() {
