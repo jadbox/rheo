@@ -236,8 +236,10 @@ goal/claim is the contract assess; `ledger` verifies a persisted receipt),
 a prose claim is re-read against the claim pack and restores on a new
 contradiction), and `rheo_demo`. Tests:
 `the_mcp_server_lists_and_calls_rheo_tools`,
-`rheo_write_refuses_a_contradicting_prose_claim`; `rheo-cli` mcp 2, bin 116,
-cli 75. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
+`rheo_write_refuses_a_contradicting_prose_claim`,
+`rheo_write_heals_a_code_goal_on_the_bundled_fixture`,
+`the_transport_refuses_bad_input_and_a_notification_has_no_response`;
+`rheo-cli` mcp 4, bin 117, cli 75. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
 binary.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
@@ -249,7 +251,9 @@ document did not already prove refuses the edit with its two citations
 The code path and the prose path share one receipt (`status`, `reason`,
 `citations`) and one refusal rule: a mismatch is a two-citation finding, and a
 file is untouched on a refusal. Measured: `prose_write` 5 tests (contradiction,
-consistent, fragment, refused replace, written replace); `mcp` 2; the door
+consistent, fragment, refused replace, written replace) plus `prose_write_gate`
+9 (guard scope, quote, duplicate, pre-existing pair, replace-removes); `mcp` 4;
+`demo` 1; the door
 fixture refuses `doc:1:0` / `doc:2:1` and writes the consistent claim.
 
 ### P1 — Close the measured gaps

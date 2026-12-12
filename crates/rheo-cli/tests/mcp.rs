@@ -183,3 +183,54 @@ fn rheo_write_heals_a_code_goal_on_the_bundled_fixture() {
     assert!(healed.contains("values.iter().copied().sum()"), "{healed}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_transport_refuses_bad_input_and_a_notification_has_no_response() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for line in [
+        r#"{"jsonrpc":"2.0","id":1,"method":"unknown"}"#,
+        r#"not json"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rheo_heal","arguments":{}}}"#,
+    ] {
+        writeln!(stdin, "{line}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(
+        responses.len(),
+        3,
+        "the notification must not answer: {responses:?}"
+    );
+    assert!(
+        responses
+            .iter()
+            .any(|response| response["id"] == 1 && response["error"].is_object()),
+        "{responses:?}"
+    );
+    assert!(
+        responses
+            .iter()
+            .any(|response| response["id"].is_null() && response["error"].is_object()),
+        "{responses:?}"
+    );
+    assert!(
+        responses
+            .iter()
+            .any(|response| response["id"] == 2 && response["error"].is_object()),
+        "{responses:?}"
+    );
+}
