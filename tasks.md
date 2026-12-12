@@ -349,6 +349,19 @@ clarify. A doc that arrived in the same patch is **`self-attested`**, not
 8 (adds the no-goal two-doc write), `content_gate` 8 (the doc is the goal),
 `mcp` 10; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
 
+**WGSL adapter [x].** `rheo-wgsl` is the thin adapter: a lexer (line and
+nested block comments), a `fn … { … }` block splitter, and the entry-point
+table (`@vertex`, `@fragment`, `@compute`). `Language::Wgsl` advertises
+`Read` only; `check`, `optimize`, `rebuild`, and `synthesize` refuse by name
+(`WGSL reads`). The body sentence is the shared Rust reader on a Rust-like
+dialect; the declaration contract prints the `fn` header's return verbatim.
+Measured on `dzog3d/crates/rheo-dzog-render/src`: **14 files / 261 functions /
+0 refused**; `room.wgsl` **214 / 214**, 1.05 s. Tests: `rheo-wgsl` 4,
+`rheo-code` 1, `rheo-cli` `wgsl` 2; clippy 0. The manual is the Tour of WGSL
+(BSD-3, commit `cffb757`) assembled to 48 KB and added once to the global
+library (`rheo add tour-of-wgsl.md --name tour-of-wgsl`); the library answers
+`rheo ask tour-of-wgsl "what is an entry point?"`. Decision 0218.
+
 **Content gate honesty [x].** The red-before is `assert` or `compile`: a
 changed function needs an assert-red (Pac-Man ghost chase), a new surface's
 compile-red is labelled and not claimed as a behavioral witness (Breakout

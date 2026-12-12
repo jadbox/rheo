@@ -605,6 +605,7 @@ dependencies = [
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",
+ "rheo-wgsl",
  "serde_json",
 ]
 
@@ -805,6 +806,13 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-typescript",
+]
+
+[[package]]
+name = "rheo-wgsl"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
 ]
 
 [[package]]

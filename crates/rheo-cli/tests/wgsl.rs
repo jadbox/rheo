@@ -1,0 +1,51 @@
+//! `audit` reads a WGSL shader through the thin adapter; `check` refuses the
+//! verbs the adapter does not have, by name.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_rheo")
+}
+
+fn shader(name: &str) -> (PathBuf, String) {
+    let dir = std::env::temp_dir().join(format!("rheo-wgsl-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("room.wgsl");
+    let source = "struct Camera { position: vec4<f32>, }\n\nfn distance_to(p: vec3<f32>) -> f32 {\n    return length(p - camera.position.xyz);\n}\n\n@compute @workgroup_size(4, 4, 4)\nfn update(@builtin(global_invocation_id) id: vec3<u32>) {\n    let d = distance_to(vec3<f32>(f32(id.x), 0.0, 0.0));\n    if (d > 1.0) { return; }\n}\n";
+    fs::write(&file, source).expect("shader");
+    (dir, file.display().to_string())
+}
+
+#[test]
+fn audit_reads_a_wgsl_file() {
+    let (dir, file) = shader("audit");
+    let output = Command::new(binary())
+        .arg(format!("audit {file}"))
+        .output()
+        .expect("audit");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("2 functions, 2 explained, 0 refused"), "{text}");
+    assert!(text.contains("distance_to"), "{text}");
+    assert!(text.contains("update"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_refuses_a_wgsl_file_by_name() {
+    let (dir, file) = shader("check");
+    let output = Command::new(binary())
+        .arg(format!("check {file}:distance_to"))
+        .output()
+        .expect("check");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("WGSL reads"), "{text}");
+    assert!(text.contains("has no WGSL pass"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}

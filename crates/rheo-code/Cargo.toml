@@ -10,4 +10,5 @@ regex = "1"
 rheo-ts = { path = "../rheo-ts" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-py = { path = "../rheo-py" }
+rheo-wgsl = { path = "../rheo-wgsl" }
 rheo-rust = { path = "../rheo-rust" }

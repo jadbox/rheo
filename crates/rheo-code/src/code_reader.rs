@@ -12,6 +12,7 @@ pub enum Language {
     Rust,
     TypeScript,
     Python,
+    Wgsl,
 }
 
 impl Language {
@@ -21,6 +22,7 @@ impl Language {
             Language::Rust => "Rust",
             Language::TypeScript => "TypeScript",
             Language::Python => "Python",
+            Language::Wgsl => "WGSL",
         }
     }
 }
@@ -31,6 +33,7 @@ pub fn language_of(path: &Path) -> Language {
     match path.extension().and_then(|ext| ext.to_str()) {
         Some("ts" | "tsx" | "js" | "mjs" | "cjs") => Language::TypeScript,
         Some("py") => Language::Python,
+        Some("wgsl") => Language::Wgsl,
         _ => Language::Rust,
     }
 }
@@ -138,6 +141,17 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             // The Python emitter consumes the shared body IR; `check`,
             // `write`, and `optimize` are the passes it joins.
             verbs: &[Verb::Read, Verb::Check, Verb::Synthesize, Verb::Optimize],
+        },
+    ),
+    (
+        &["wgsl"],
+        Adapter {
+            name: "WGSL",
+            language: Some(Language::Wgsl),
+            // The shared sentence reader reads the Rust-shaped body; the
+            // adapter owns the spelling. `check` and the rewrite passes do
+            // not exist for a shader yet.
+            verbs: &[Verb::Read],
         },
     ),
     unread(&["go"], "Go"),
@@ -285,6 +299,7 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
         Language::Rust => rheo_reason::adapter::library_function_names(source),
         Language::TypeScript => rheo_ts::function_names(source),
         Language::Python => rheo_py::function_names(source),
+        Language::Wgsl => rheo_wgsl::function_names(source),
     }
 }
 
@@ -300,6 +315,7 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
         Language::Rust => rheo_rust::code_prose::entry_point(source, name),
         Language::TypeScript => rheo_ts::entry_point(source, name),
         Language::Python => rheo_py::entry_point(source, name),
+        Language::Wgsl => rheo_wgsl::entry_point(source, name),
     }
 }
 
@@ -311,7 +327,7 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
 pub fn cfg_gated(language: Language, source: &str, name: &str) -> bool {
     match language {
         Language::Rust => rheo_rust::code_prose::cfg_gated(source, name),
-        Language::TypeScript | Language::Python => false,
+        Language::TypeScript | Language::Python | Language::Wgsl => false,
     }
 }
 
@@ -371,6 +387,7 @@ fn defined(language: Language, source: &str, name: &str) -> bool {
         Language::Rust => rheo_reason::adapter::function_slice(source, name).is_some(),
         Language::TypeScript => rheo_ts::function_range(source, name).is_some(),
         Language::Python => true,
+        Language::Wgsl => rheo_wgsl::function_slice(source, name).is_some(),
     }
 }
 
@@ -387,6 +404,12 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
             .and_then(rheo_rust::code_prose::explain_function),
         Language::TypeScript => rheo_ts::explain_function(source, name),
         Language::Python => rheo_py::explain_function(source, name),
+        // WGSL is Rust-shaped for the statements the sentence reader owns:
+        // `let`, `if`, `for`, `return`. The slice is the adapter's spelling;
+        // the mechanism is the engine's.
+        Language::Wgsl => rheo_wgsl::function_slice(source, name)
+            .ok_or_else(|| not_a_function(language, source, name, "the file"))
+            .and_then(rheo_rust::code_prose::explain_function),
     }
 }
 
@@ -447,6 +470,14 @@ pub fn declaration_contract(
             let header = header.strip_suffix(':').unwrap_or(header);
             declared(name, header, true, false).map_err(|reason| reason.label())?
         }
+        Language::Wgsl => {
+            let slice = rheo_wgsl::function_slice(source, name)
+                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+            let open = slice
+                .find('{')
+                .ok_or_else(|| format!("`{name}` has no body"))?;
+            declared(name, &slice[..open], true, true).map_err(|reason| reason.label())?
+        }
     };
     let arguments = match found.arity {
         0 => "no arguments".to_string(),
@@ -467,8 +498,8 @@ pub fn declaration_contract(
     // The declaration's own type is the contract; the kind table is the review's
     // comparison, not a label that hides `Task[]` behind a refusal.
     let value = if found.ret_text.is_empty() {
-        if language == Language::Rust {
-            // Rust's absent annotation is `()`.
+        if matches!(language, Language::Rust | Language::Wgsl) {
+            // Rust's absent annotation is `()`; WGSL's is nothing.
             "returns nothing".to_string()
         } else {
             // An unannotated Python or TypeScript return is the language's own
@@ -987,6 +1018,7 @@ pub fn declaration_signature(
                 .map_err(|reason| reason.label())
         }
         Language::Python => Err("Python has no declaration contract yet".to_string()),
+        Language::Wgsl => Err("WGSL has no declaration contract yet".to_string()),
     }
 }
 
@@ -1026,6 +1058,11 @@ pub fn function_body(language: Language, source: &str, name: &str) -> Option<Str
             (slice, after + slice[after..].find('{')?)
         }
         Language::Python => return None,
+        Language::Wgsl => {
+            let slice = rheo_wgsl::function_slice(source, name)?;
+            let open = slice.find('{')?;
+            (slice, open)
+        }
     };
     let close = matching_brace(slice, open)?;
     (open < close).then(|| slice[open + 1..close].to_string())
@@ -1366,7 +1403,7 @@ mod tests {
 
 #[cfg(test)]
 mod value_chain_tests {
-    use super::mechanism_summary;
+    use super::*;
 
     #[test]
     fn a_multi_step_body_composes_its_operations() {
@@ -1436,5 +1473,22 @@ mod value_chain_tests {
         )
         .expect("spec");
         assert_eq!(mechanism_summary(&spec).as_deref(), Ok("a value chain"));
+    }
+
+    #[test]
+    fn a_wgsl_file_is_read_by_the_thin_adapter() {
+        let source = "struct Camera { position: vec4<f32>, }\n\nfn distance_to(p: vec3<f32>) -> f32 {\n    return length(p - camera.position.xyz);\n}\n\n@compute @workgroup_size(4, 4, 4)\nfn update(@builtin(global_invocation_id) id: vec3<u32>) {\n    let d = distance_to(vec3<f32>(f32(id.x), 0.0, 0.0));\n    if (d > 1.0) { return; }\n}\n";
+        let adapter = adapter_for(std::path::Path::new("room.wgsl")).expect("adapter");
+        assert_eq!(adapter.language, Some(Language::Wgsl));
+        assert!(adapter.has(Verb::Read));
+        assert!(!adapter.has(Verb::Check));
+        let report = audit(Language::Wgsl, source);
+        assert_eq!(report.len(), 2, "{report:?}");
+        assert!(
+            report.iter().all(|function| function.outcome.is_ok()),
+            "{report:?}"
+        );
+        assert!(entry_point(Language::Wgsl, source, "update"));
+        assert!(!entry_point(Language::Wgsl, source, "distance_to"));
     }
 }

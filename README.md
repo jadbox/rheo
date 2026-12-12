@@ -315,10 +315,16 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
   (definition, comparison, passage, refusal), including through
   `/v1/chat/completions`.
+- **WGSL (read-only):** the thin adapter reads `fn` names, the declaration
+  contract, and the shared mechanism sentence. `dzog3d/rheo-dzog-render/src`
+  is **14 files / 261 functions / 0 refused**; `room.wgsl` is **214 / 214** in
+  1.05 s. `check` and the rewrite passes refuse by name (`WGSL reads`). The
+  Tour of WGSL (BSD-3) is the global-library manual (decision 0218).
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 265; `rheo-lint` green.
 
-**The current focus is human language + Rust; TS/Go are on hold.** The
+**The current focus is human language + Rust; TS/Go are on hold.** WGSL is a
+read-only adapter for a Rust-shaped shader dialect, not a focus shift. The
 historical six-step run is a composite: glow (repair), cockpit (cut), etymology
 (routes). The focused single project is `tmpagent/six-step-red` (Rust lib +
 README): report, check + LSP, simplify, discourse, a red→green heal to the
@@ -445,7 +451,11 @@ write.
 rheo ask "report ./"                    # guide, operations, duplicates, tests
 rheo ask "explain src/lib.rs"           # one line per function, state summary
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
+rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
 ```
+
+WGSL is **read-only**: `audit` and `explain` work; `check` and the rewrite
+passes refuse with the true capability (`WGSL reads`).
 
 `report` also prints `tests N public · M untested (lexical)`: the plan line for
 what to cover next. It is lexical, not the LSP law; treat it as a worklist.

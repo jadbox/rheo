@@ -1825,6 +1825,9 @@ fn lsp_dead_code(
         Language::Rust => plugin_lsp::RUST,
         Language::TypeScript => plugin_lsp::TYPESCRIPT,
         Language::Python => plugin_lsp::PYTHON,
+        // No WGSL language server in the table: the name scan is the labelled
+        // fallback, not a proof.
+        Language::Wgsl => return Err("WGSL has no language server".to_string()),
     };
     let mut session = plugin_lsp::Session::open_with(root, profile)?;
     let mut candidates = Vec::new();
@@ -1957,12 +1960,13 @@ fn name_scan(
 /// by name instead of pretending the file was formatted.
 fn formatter(
     language: rheo_code::code_reader::Language,
-) -> (&'static str, &'static [&'static str]) {
+) -> Option<(&'static str, &'static [&'static str])> {
     use rheo_code::code_reader::Language;
     match language {
-        Language::Rust => ("rustfmt", &["--edition", "2024"]),
-        Language::TypeScript => ("prettier", &["--write"]),
-        Language::Python => ("black", &["-q"]),
+        Language::Rust => Some(("rustfmt", &["--edition", "2024"])),
+        Language::TypeScript => Some(("prettier", &["--write"])),
+        Language::Python => Some(("black", &["-q"])),
+        Language::Wgsl => None,
     }
 }
 
@@ -1978,7 +1982,9 @@ fn format_path(target: &str) -> Result<ExitCode, String> {
     let Some(language) = adapter.language else {
         return Err(format!("{} has no language", path.display()));
     };
-    let (program, args) = formatter(language);
+    let Some((program, args)) = formatter(language) else {
+        return Err(format!("{} has no formatter", adapter.name));
+    };
     let before = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let output = std::process::Command::new(program)
         .args(args)
