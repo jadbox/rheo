@@ -305,6 +305,7 @@ fn rust_content(
         return Err("heal: the tree has uncommitted changes; commit first".to_string());
     }
     let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
+    link_local_inputs(&root, worktree.dir());
     write_at(worktree.dir(), &relative, content)?;
     let (green, output) = run_suite(worktree.dir(), &test, &root)?;
     if !green {
@@ -440,6 +441,7 @@ fn coverage_content(
         .and_then(|path| path.strip_prefix(&root).ok().map(Path::to_path_buf))
         .ok_or_else(|| format!("heal: {file} is not under {}", root.display()))?;
     let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
+    link_local_inputs(&root, worktree.dir());
     write_at(worktree.dir(), &relative, content)?;
     let (green, output) = run_suite(worktree.dir(), &test, &root)?;
     if !green {
@@ -652,6 +654,23 @@ fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, 
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok((output.status.success(), text))
+}
+
+/// A worktree has the tracked tree only. The lexicons, corpora, and local
+/// papers are gitignored inputs the suite reads; link them from the real root
+/// so a refusal is the change, not a missing lexicon.
+fn link_local_inputs(root: &Path, worktree: &Path) {
+    for name in ["training", "corpora", "docs/papers"] {
+        let source = root.join(name);
+        let target = worktree.join(name);
+        if !source.exists() || target.exists() {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = std::os::unix::fs::symlink(&source, &target);
+    }
 }
 
 fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
