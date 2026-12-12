@@ -13,9 +13,8 @@ const DEFAULT_MMPROJ: &str =
     "/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf";
 const DEFAULT_TIMEOUT: u64 = 180;
 
-const PROMPT: &str = "You are a careful visual scene analyst. Assess this image for a general reader.
-
-1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
+const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
+const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
 
 2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. For each, give a short description and an approximate pixel bounding box [x1, y1, x2, y2] when you can.
 
@@ -23,7 +22,9 @@ const PROMPT: &str = "You are a careful visual scene analyst. Assess this image 
 
 Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
 
-/// `rheo ask "assess image.jpg"` and `rheo ask image.png "inspect this"`.
+/// `rheo ask "assess image.jpg"`, `rheo ask image.png "inspect this"`, and
+/// `rheo ask image.png "<any question>"`. A source image turns the question
+/// into the focus of the assessment; it is never parsed as a filename.
 pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
     let timeout = timeout_seconds(args);
@@ -31,7 +32,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
-    // Verb-first: `assess <path>` or `inspect <path>`.
+    // Verb-first: `assess <path>`, with an optional trailing question.
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
@@ -39,15 +40,13 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
             if !lower.starts_with(verb) {
                 continue;
             }
-            let path = trimmed[verb.len()..]
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'');
+            let rest = trimmed[verb.len()..].trim();
+            let (path, question) = split_path_question(rest);
             if path.is_empty() {
                 continue;
             }
             if has_image_extension(path) {
-                return run(path, root.as_deref(), json, timeout).map(Some);
+                return run(path, root.as_deref(), json, timeout, question).map(Some);
             }
             // An existing non-image after the verb is a named refusal, not a
             // prose fall-through: the user asked for an image assessment.
@@ -59,24 +58,110 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
             }
         }
     }
-    // Source-first: an image positional plus a verb in the question.
+    // Source-first: the image is a positional; every other positional (or
+    // `-p` prompt) is the focus question. No verb is required.
     let image = args.iter().find(|arg| {
-        let path = arg.trim().trim_matches('"');
+        let path = unquote_path(arg);
         has_image_extension(path)
+            && (Path::new(path).is_file()
+                || root.as_ref().is_some_and(|root| root.join(path).is_file()))
     });
-    let verb = args.iter().any(|arg| {
-        let lower = arg.trim().to_lowercase();
-        lower == "assess"
-            || lower == "inspect"
-            || lower.starts_with("assess ")
-            || lower.starts_with("inspect ")
-    });
-    if let Some(image) = image
-        && verb
-    {
-        return run(image.trim(), root.as_deref(), json, timeout).map(Some);
+    if let Some(image) = image {
+        let path = unquote_path(image);
+        let question = question_from_args(args, path);
+        return run(path, root.as_deref(), json, timeout, &question).map(Some);
     }
     Ok(None)
+}
+
+fn unquote_path(text: &str) -> &str {
+    text.trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim_end_matches(['.', ',', ';', ':'])
+}
+
+/// The first token is the image when it has an image extension; the rest is
+/// the focus question. Otherwise the whole text is the path.
+fn split_path_question(rest: &str) -> (&str, &str) {
+    let rest = rest.trim();
+    let (first, tail) = match rest.split_once(char::is_whitespace) {
+        Some((first, tail)) => (first, tail.trim()),
+        None => (rest, ""),
+    };
+    let first = unquote_path(first);
+    if has_image_extension(first) {
+        (first, tail)
+    } else {
+        (unquote_path(rest), "")
+    }
+}
+
+/// The question is every non-flag argument except the image itself. `--root`
+/// and `--timeout` consume a value; the image is removed by string match.
+fn question_from_args(args: &[String], image: &str) -> String {
+    let mut parts = Vec::new();
+    let mut skip = false;
+    for arg in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        match arg.as_str() {
+            "--root" | "--timeout" => {
+                skip = true;
+                continue;
+            }
+            _ => {}
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if unquote_path(arg) == image {
+            continue;
+        }
+        parts.push(arg.trim().to_string());
+    }
+    parts.join(" ")
+}
+
+fn generic_question(question: &str) -> bool {
+    let lower = question.trim().trim_end_matches('.').to_lowercase();
+    matches!(
+        lower.as_str(),
+        "assess this"
+            | "assess this image"
+            | "inspect this"
+            | "inspect this image"
+            | "analyze this"
+            | "analyse this"
+            | "analyze this image"
+            | "analyse this image"
+            | "describe this"
+            | "describe this image"
+            | "what is this"
+            | "what is in this image"
+    )
+}
+
+fn build_prompt(question: &str, dimensions: Option<(u32, u32)>) -> String {
+    let mut prompt = String::from(ROLE);
+    prompt.push_str("\n\n");
+    if let Some((width, height)) = dimensions {
+        prompt.push_str(&format!(
+            "Image size: {width}x{height} (width={width}px, height={height}px).\n\n"
+        ));
+    }
+    let question = question.trim();
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str("The reviewer asks:\n");
+        prompt.push_str(question);
+        prompt.push_str(
+            "\n\nAddress that question within the three sections below; do not repeat the overall summary.\n\n",
+        );
+    }
+    prompt.push_str(SECTIONS);
+    prompt
 }
 
 fn has_image_extension(path: &str) -> bool {
@@ -160,6 +245,7 @@ fn run(
     root: Option<&Path>,
     json: bool,
     timeout: u64,
+    question: &str,
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
@@ -176,12 +262,7 @@ fn run(
     let vision = vision()?;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
-    let size = dimensions
-        .map(|(width, height)| {
-            format!("Image size: {width}x{height} (width={width}px, height={height}px).\n\n")
-        })
-        .unwrap_or_default();
-    let prompt = format!("{size}{PROMPT}");
+    let prompt = build_prompt(question, dimensions);
     let arguments = vec![
         "-m".to_string(),
         vision.model.display().to_string(),
@@ -263,6 +344,7 @@ fn run(
                 "model": "Qwen3VL-8B",
                 "runtime": "llama.cpp",
                 "advisory": true,
+                "question": question,
                 "assessment": assessment,
             }))
             .map_err(|error| format!("image: {error}"))?
@@ -271,6 +353,9 @@ fn run(
         match dimensions {
             Some((width, height)) => println!("image: {shown} ({width}x{height})"),
             None => println!("image: {shown}"),
+        }
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
         }
         println!(
             "model: Qwen3VL-8B via llama.cpp (local; advisory, not attested; boxes are estimates)"

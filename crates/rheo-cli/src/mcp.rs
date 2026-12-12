@@ -147,7 +147,7 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, and prose questions; pass `source` for a document or file.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Qwen3VL assessment with the question as its focus.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document or file source."},

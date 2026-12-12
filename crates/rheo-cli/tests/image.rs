@@ -27,7 +27,7 @@ fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let script = dir.join("vision.sh");
     fs::write(
         &script,
-        "#!/bin/sh\necho 'A test scene: a red door and a window.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene: a red door and a window.'\n",
     )
     .expect("script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -55,21 +55,44 @@ fn assess_reads_an_image_with_the_local_tool() {
         assert!(text.contains("advisory, not attested"), "{text}");
         assert!(text.contains("(1x1)"), "{text}");
     }
+    let capture = dir.join("args.txt");
     let source_first = Command::new(binary())
         .args([
             "ask",
             image.to_str().expect("image"),
-            "assess this image",
+            "Analyze the door for clipping.",
         ])
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
         .output()
         .expect("assess");
     let text = String::from_utf8_lossy(&source_first.stdout).into_owned()
         + &String::from_utf8_lossy(&source_first.stderr);
     assert!(source_first.status.success(), "{text}");
     assert!(text.contains("A test scene"), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("Analyze the door for clipping."), "{seen}");
+    assert!(seen.contains("OVERALL"), "{seen}");
+    let capture = dir.join("verb-args.txt");
+    let verb_first = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {} for clipping", image.display()),
+        ])
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&verb_first.stdout).into_owned()
+        + &String::from_utf8_lossy(&verb_first.stderr);
+    assert!(verb_first.status.success(), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("for clipping"), "{seen}");
+    assert!(seen.contains("OVERALL"), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -261,8 +261,11 @@ photo, render, UI); the output is labelled **advisory, not attested**, and the
 boxes are estimates. Missing pieces are a named error with the override:
 `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`,
 `RHEO_VISION_TIMEOUT` (default 180s). MCP adds `rheo_inspect_img { path, root? }`.
-No engine change, no writes, and no image in the prose/code answer path.
-Measured: the 640x360 dzog3d screenshot assesses in **10.3s** (1024-token cap).
+No engine change, no writes, and no image in the prose/code answer path. A source image plus **any question** is the
+focused form: the question is prepended to the canned prompt ("The reviewer
+asks: …") and mapped into the three sections; `assess <path> for clipping`
+works too. Measured: the 640x360 dzog3d screenshot assesses in **10.3s**
+(1024-token cap).
 Tests `image` 3 (fake binary success, missing binary, non-image refusal), `mcp`
 12. Falsifier: a missing model falls back to prose instead of the named error,
 or the output is called attested.
@@ -278,7 +281,7 @@ resolves code sources under `--root`. MCP `rheo_ask` keeps
 `ask <source> <question>` and is tested end to end. The audit's `unused`
 verdict is now **reachability from the stage entry points** (a helper called
 only by a dead helper is dead), printed as `unused (unreachable from an entry
-point)`. Tests: `wgsl` 5 (source+question, `-p`, `--root`), `mcp` 12. The fifth
+point)`. Tests: `wgsl` 5 (source+question, `-p`, `--root`), `mcp` 13. The fifth
 item (image input) is a named scope limit, not fixed.
 
 **Pre-launch [x].** `scripts/smoke.sh` proves a clean sibling worktree:
@@ -318,7 +321,7 @@ declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
 The same read-only receipt is available as `receipt --diff`; the write is
 `heal --diff`. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
-strict, prose contradiction, stale patch, dirty tree), `mcp` 12. Real commits:
+strict, prose contradiction, stale patch, dirty tree), `mcp` 13. Real commits:
 `9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
 `spec.rs`; a finding is now the patch's only when it lands on an added line or
 in a function that contains one), `8220fee6` **finding** (2 missing tests for
@@ -340,7 +343,7 @@ refusal is the change, not a missing lexicon. `rheo_write` takes `path` +
 from stdin. **Dogfood:** the gate admitted the `reply.rs` test-only
 coverage change (`a_contradiction_note_is_contradicted`) that names
 `contradicted`/`contradictions`, the two functions the `8220fee6` receipt
-found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 12,
+found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 13,
 `cli` 79. **Pac-Man dogfood [x].** Built `tmpagent/pacman` (seven core functions + a
 terminal bin, 5 lib tests + 1 bin test) with three content-gate writes; the
 suite/red admitted the core (`step` goal) and the bin (`parse_move` goal).
@@ -376,7 +379,7 @@ claim, and `--goal` only narrows; a goal naming no changed function is still a
 clarify. A doc that arrived in the same patch is **`self-attested`**, not
 `documented`; a doc unchanged from the base is `documented`. Tests `diff_write`
 8 (adds the no-goal two-doc write), `content_gate` 8 (the doc is the goal),
-`mcp` 12; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
+`mcp` 13; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
 
 **WGSL adapter [x].** `rheo-wgsl` is the thin adapter: a lexer (line and
 nested block comments), a `fn … { … }` block splitter, and the entry-point
