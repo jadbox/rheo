@@ -419,31 +419,105 @@ the strict workspace suite, the bundled demo, and `doctor`.
 
 ## For agents
 
-An agent can use Rheo as a deterministic, preview-first reviewer and
-super-compiler over a repository. Nothing is written unless the prompt says
-`accept N`, `accept all`, `and save`, `and overwrite`, or passes `--yes` /
-`--write`.
+Rheo is a read-mostly tool with **one mutation**. The loop is **read → plan →
+write → verify**: every answer carries spans, every refusal names a next
+command, and nothing is written unless you ask for it with `--write` (CLI) or
+`rheo_write` (MCP).
+
+### The CLI, by task
+
+| Want | Command | Exit |
+|---|---|---|
+| What is this tree? | `rheo ask "report ./"` | 0 |
+| What does this function do? | `rheo ask "explain src/lib.rs"` | 0 |
+| Does the body match its docs? | `rheo ask "check src/lib.rs:main"` | 0/2 |
+| Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
+| Review a patch, read-only | `rheo receipt --diff change.patch` | 0/1/2/3 |
+| Apply a change | `rheo heal … --write` | 0/1/2 |
+
+`ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
+`simplify`, `compact`, and prose questions. `@path` names a document target:
+`rheo ask '@docs/philosophy.md How does the implicate order differ from the
+explicate order?'`. The code verbs take the path directly. Read prompts never
+write.
 
 ```bash
-# Guide-first project inventory: operations, duplicates, contracts, surface,
-# architecture contradictions, missing tests, and proposals (read-only).
-rheo ask "report ./"
-
-# Preview unified diffs for every law-backed simplification (read-only).
-rheo ask "simplify ./"
-
-# Apply only when a covering test / oracle passes (reverts on failure).
-rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
-
-# Compare the codebase against its whitepaper, and select a proposal.
-rheo ask "Does the code match whitepaper?"
-rheo ask "Does the code match whitepaper? accept 1"
+rheo ask "report ./"                    # guide, operations, duplicates, tests
+rheo ask "explain src/lib.rs"           # one line per function, state summary
+rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 ```
 
-Every proposal carries a deterministic short ID, both citations (spec and
-code), its oracle, and a unified diff when edits are present. Unproven
-generations and cross-boundary hoists are refused by name rather than guessed.
-A cut write needs a behavior oracle (`--suite=<cmd>`); a preview is free.
+`report` also prints `tests N public · M untested (lexical)`: the plan line for
+what to cover next. It is lexical, not the LSP law; treat it as a worklist.
+
+### The one write
+
+Two shapes, one gate.
+
+```bash
+# Whole file, proposal on stdin: nothing exists on disk before the gate.
+rheo heal src/lib.rs --from - < new.rs
+
+# Whole file, explicit goal.
+rheo heal src/lib.rs --from new.rs --goal "returns the sum of values" --write
+
+# A patch: one or more files, each changed crate's suite.
+rheo heal --diff change.patch --write
+```
+
+- **Commit first.** The tree must be clean; `--base REV` writes against an
+  older revision. The apply happens in a sibling worktree; your tree is
+  untouched until the copy.
+- **The subject is the changed code.** Every changed function with a `///` doc
+  is checked. `--goal` only narrows to the function it names; omit it and each
+  changed doc is the claim. A goal naming no changed function is a clarify.
+- **The gate** reads the doc, runs the suite, reverts the production for the
+  red-before, and copies back only on green, with a
+  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt.
+- **Tiers.** `documented` means the doc predates the body; `self-attested`
+  means the doc and body arrived together — agreement, not evidence. `proved`
+  is the shared key; `finding` is a two-citation mismatch; `unread` means the
+  reader could not match and the suite is the only witness.
+- **Reds.** `red: assert` is behavioral. `red: compile` on a new surface is a
+  compile witness, not behavior. A test-only diff is `coverage`, not a repair.
+- **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
+  scope); `2` is a contradiction (the goal denies the doc). Read the reason
+  before retrying; each names a next step.
+
+The same gate is the preview: drop `--write` for the diff and the plan. For a
+patch you did not author, `rheo receipt --diff change.patch` is the read-only
+receipt (`0` clean, `2` finding, `1` refused, `3` stale).
+
+### MCP
+
+The MCP server is stdio, not the HTTP service. Point the client at it:
+
+```json
+{
+  "mcp": {
+    "rheo": {
+      "type": "local",
+      "command": ["rheo", "mcp", "serve"]
+    }
+  }
+}
+```
+
+The three tools are `rheo_ask`, `rheo_write`, and `rheo_demo`.
+
+- `rheo_ask { question, source?, root? }` — the same read prompts as the CLI;
+  read-only.
+- `rheo_write { path?, content, goal?, root? }` — **the one mutation.**
+  `content` is a whole file or a unified patch (detected by shape);
+  `path` names the file unless it is a patch; `root` sets the working
+  directory. It applies immediately: preview with the CLI first. A refusal
+  returns `isError: true` and the receipt text.
+- `rheo_demo { dir }` — the six acts over a pinned repo.
+
+The MCP is a thin transport over the same CLI. Do not invent a second
+workflow for it: one tool call is one `heal` with `--write`.
+
+### The service (optional)
 
 An attached document is a session source: a later discourse question reuses it
 when the graph answers from it, a named turn always can, and a stale upload is
@@ -463,28 +537,20 @@ server-issued sessions only if you expose the port to untrusted users.
 A JSON-mode request (`response_format: {"type":"json_object"}`) returns a
 discourse answer as `{status, kind, answer, cites}`.
 
-The service is an OpenAI-compatible endpoint plus MCP over loopback:
-
 ```bash
 rheo serve start --bind 127.0.0.1:8787 --root . --reader book
 rheo serve status
 rheo serve stop
 ```
 
-The MCP server is stdio, not the HTTP service. An MCP client runs it directly:
+### Rule of thumb
 
-```json
-{
-  "mcp": {
-    "rheo": {
-      "type": "local",
-      "command": ["rheo", "mcp", "serve"]
-    }
-  }
-}
-```
-
-The three tools are `rheo_ask`, `rheo_write`, and `rheo_demo`.
+One change, one gate, one receipt. Use `report` to choose, `receipt --assess`
+to check a claim, `heal` to write, and `receipt --diff` to review. A refusal is
+an answer: it names the missing citation, the failing test, or the frozen path.
+A proposal has an ID, both citations, its oracle, and a diff; apply it with
+`accept N` in the prompt or `--yes`. A cut write needs `--suite=<cmd>`; a
+preview is free.
 
 ## Philosophy, in five statements
 
