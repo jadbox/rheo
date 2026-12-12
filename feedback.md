@@ -129,3 +129,24 @@ Two MCP-transport findings, resolved:
 
 The CLI remains the working path; restart the MCP after a rebuild to pick up
 the text-only payload.
+
+## MCP retest after 0608b751 (2026-12-12, 19:00)
+
+Both transport bugs are fixed; the MCP now matches the CLI.
+
+- `rheo_ask { source: "crates/rheo-dzog/src/shell.rs", question, root }`
+  returns the full **code focus** packet: function line, contract, body and
+  mechanism, with the explicit note that a semantic claim is unattested.
+- `rheo_inspect_img` works with an **absolute path** and with a **relative path
+  + `root`** (`out/1102_review.png` + dzog3d root). `panels: 4, rows: 2` split
+  the 4x2 contact sheet into 8 correct 369x209 tiles.
+- The WGSL binding cross-check is useful: `spheres [group 0, binding 9]:
+  array<Sphere, 512>; host MAX_SPHERES = 512 (room.rs:129); match`.
+
+The image review is still advisory and its boxes often exceed the frame, but
+its focus check is direct. On a 1102 tile it named the concrete defect:
+“the hedge is composed of repetitive, blocky segments rather than organic
+foliage,” and called the sphere reflection simplified. That matches the current
+visual state; the field-grown replacement is in progress.
+
+No remaining MCP transport issue in this session.
