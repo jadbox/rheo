@@ -244,6 +244,13 @@ and a child at 300s (`RHEO_MCP_TIMEOUT_SECS` overrides); a hung child is a
 tool result with `isError` and a named reason, never a hung server. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
 binary.
 
+**Pre-launch [x].** `scripts/smoke.sh` proves a clean sibling worktree:
+build the CLI, `rheo demo examples/demo` (`acts: 6/6`), and `rheo mcp serve`
+initialize/tools-list. `scripts/release-gate.sh` is build, clippy
+`-D warnings`, the strict workspace suite, the demo, and `doctor`. Decision
+0214 records the launch state and the two probes (natural-prose floor 0%,
+code-cut named refusal).
+
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
 `prose_heal`). The claim is admitted by the same reader as `check`; the
