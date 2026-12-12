@@ -279,6 +279,17 @@ exit 2 with a machine `contradictions` row. Code routes reject an unknown flag
 top-level prose documents in parallel) and **63.2s** warm; the ledger is
 unchanged. clippy 0.
 
+**Next: the read-only diff receipt [ ].** Decision 0216. Win 1 is a diff as
+one `Change` over a workspace, not a second transaction: `ChangeSet::apply`
+already writes many files, runs one oracle, and restores on red. Slice 0 is
+`receipt --diff PATCH [--goal CLAIM] [--scope PATH]` in a detached worktree,
+checking only the changed crates: contracts, arch, frozen paths, proved prose
+contradictions, and a `narrow` row for an out-of-scope hunk. The gate is seven
+fixtures plus three real cases (`8220fee6`, `9f6ae6fd`, a seeded doc threshold);
+the write slice adds the revert oracle (patched green + reverted green =
+`UnknownWeakOracle`), not mutation testing. Cross-document precision is the
+measured risk; a natural-prose `Unknown` is a correct receipt.
+
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
 `prose_heal`). The claim is admitted by the same reader as `check`; the
