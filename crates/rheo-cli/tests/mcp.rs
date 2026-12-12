@@ -674,11 +674,6 @@ fn rheo_inspect_img_reads_an_image() {
         .map(|line| serde_json::from_str(line).expect("json response"))
         .expect("response");
     assert_eq!(response["result"]["isError"], false, "{response}");
-    assert_eq!(response["result"]["structuredContent"]["status"], "ok", "{response}");
-    assert_eq!(
-        response["result"]["structuredContent"]["exitCode"], 0,
-        "{response}"
-    );
     let text = response["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
@@ -771,6 +766,49 @@ fn rheo_ask_reads_an_image_with_a_question() {
 const PANELS_PNG: [u8; 144] = [
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9, 0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0, 0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B, 0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44, 0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
+
+#[test]
+fn rheo_inspect_img_names_the_root_for_a_relative_path() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_inspect_img",
+                "arguments":{"path":"out/nope.png","panels":4,"rows":2}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let response = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .expect("response");
+    let message = response["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("pass `root` or an absolute path"),
+        "{response}"
+    );
+}
 
 #[test]
 fn rheo_inspect_img_accepts_a_question() {

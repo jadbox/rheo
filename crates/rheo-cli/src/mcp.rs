@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -150,7 +150,7 @@ fn tools() -> Value {
             "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet into columns and `rows` adds rows.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
-                "source": {"type": "string", "description": "Optional document, code, or image source."},
+                "source": {"type": "string", "description": "Optional document, code, or image source. A relative path resolves under `root` or the server's working directory."},
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal columns."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split the contact sheet into R rows (default 1); panels is the column count."},
                 "region": {"type": "string", "description": "For an image source, an optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
@@ -173,7 +173,7 @@ fn tools() -> Value {
             "rheo_inspect_img",
             "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal columns and `rows` makes a 2-D grid. Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
-                "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
+                "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to `root` or the server's working directory."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal columns and assess each."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split the contact sheet into R rows (default 1); panels is the column count."},
@@ -227,6 +227,19 @@ fn call(params: &Value) -> Result<Value, String> {
     let goal = text("goal");
     let content = text("content");
     let mut cleanup: Option<PathBuf> = None;
+    if name == "rheo_inspect_img"
+        && let Some(path) = path
+        && Path::new(path).is_relative()
+        && !Path::new(path).is_file()
+        && root.is_none()
+    {
+        let cwd = std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| ".".to_string());
+        return Err(format!(
+            "image not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
+        ));
+    }
     let cli = match name {
         "rheo_ask" => {
             let question = text("question").ok_or("question is required")?;
@@ -339,39 +352,14 @@ fn call(params: &Value) -> Result<Value, String> {
         Err(reason) => {
             return Ok(json!({
                 "content": [{"type": "text", "text": reason}],
-                "structuredContent": {"status": "error", "tool": name, "reason": reason},
                 "isError": true
             }));
         }
     };
     let mut content = String::from_utf8_lossy(&output.stdout).to_string();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
-    let status = if output.status.success() {
-        "ok"
-    } else if content.contains("refused:") {
-        "refused"
-    } else {
-        "error"
-    };
-    let reason = content
-        .lines()
-        .find(|line| line.trim_start().starts_with("refused:"))
-        .or_else(|| content.lines().find(|line| line.trim_start().starts_with("rheo:")))
-        .map(|line| line.trim().to_string());
-    let next: Vec<String> = content
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("next:"))
-        .map(|line| line.trim().to_string())
-        .collect();
     Ok(json!({
         "content": [{"type": "text", "text": content}],
-        "structuredContent": {
-            "status": status,
-            "exitCode": output.status.code(),
-            "tool": name,
-            "reason": reason,
-            "next": next,
-        },
         "isError": !output.status.success()
     }))
 }

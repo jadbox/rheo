@@ -634,9 +634,9 @@ the Undivided book **direct 69**, a **hypothetical** property
 - [x] **Patch `path` and `.rheo/`.** A redundant `path` on a patch is ignored;
   the first receipt/backup creates `.rheo/.gitignore` containing `*`, so the
   tree stays out of `git status`. Tests `mcp` 14, `diff_write` 9.
-- [x] **MCP structure.** Tool results carry
-  `structuredContent { status, exitCode, tool, reason, next }` beside the
-  text. Test `mcp` 14.
+- [ ] **MCP structured payload.** `structuredContent` is deferred: the
+  client displayed the bare status object and hid the packet text. Text content
+  is the payload; a structured result needs a client-compatible shape.
 - [x] **Image region.** `--region x1,y1,x2,y2` (MCP `region`) scopes the
   focus; panels and out-of-frame regions refuse by name. Tests `image` 6.
 - [ ] **Struct layout/stride.** Array length is checked; WGSL layout against

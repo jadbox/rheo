@@ -365,11 +365,19 @@ fn run(
     let mut file = PathBuf::from(path);
     if !file.is_file() {
         let Some(root) = root else {
-            return Err(format!("image not found: {path}"));
+            let cwd = std::env::current_dir()
+                .map(|dir| dir.display().to_string())
+                .unwrap_or_else(|_| ".".to_string());
+            return Err(format!(
+                "image not found: {path} (relative to {cwd}; pass --root or an absolute path)"
+            ));
         };
         let candidate = root.join(path);
         if !candidate.is_file() {
-            return Err(format!("image not found: {path} (or under {})", root.display()));
+            return Err(format!(
+                "image not found: {path} (or under {})",
+                root.display()
+            ));
         }
         file = candidate;
     }

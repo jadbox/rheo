@@ -117,15 +117,15 @@ The CLI now verifies the three main asks:
 - **CLI image grids work.** `rheo ask <sheet.png> "..." --panels 4x2` split the
   4x2 contact sheet into 8 tiles with correct 369x209 panels.
 
-Two MCP-transport issues in this session:
+Two MCP-transport findings, resolved:
 
 - `rheo_inspect_img { path, question, panels: 4, rows: 2 }` returned
-  `rheo: No such file or directory (os error 2)`, while the same CLI call
-  worked. The running MCP process may be older than the rebuilt CLI.
-- `rheo_ask` over MCP returned only `{"exitCode":0,"next":[],"reason":null,
-  "status":"ok","tool":"rheo_ask"}` with no packet body. The CLI returned the
-  full packet. A fresh MCP session / restart may be required to see the new
-  payload.
+  `rheo: No such file or directory (os error 2)` because the MCP server's
+  working directory is the Rheo repo, not dzog3d. Pass `root` (or an absolute
+  path); the tool now says so.
+- `rheo_ask` over MCP returned only the status object because the server had
+  added `structuredContent`; the client displayed that and hid the packet.
+  Tool results are text-only again; the packet is back.
 
-The CLI is the working path; restart the MCP transport before judging the tool
-surface.
+The CLI remains the working path; restart the MCP after a rebuild to pick up
+the text-only payload.
