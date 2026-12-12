@@ -445,6 +445,7 @@ command, and nothing is written unless you ask for it with `--write` (CLI) or
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
 | Review a patch, read-only | `rheo receipt --diff change.patch` | 0/1/2/3 |
 | Apply a change | `rheo heal … --write` | 0/1/2 |
+| What is in this image? | `rheo ask "assess shot.png"` | 0/3 |
 
 `ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
 `simplify`, `compact`, and prose questions. `@path` names a document target:
@@ -466,6 +467,54 @@ passes refuse with the true capability (`WGSL reads`).
 
 `report` also prints `tests N public · M untested (lexical)`: the plan line for
 what to cover next. It is lexical, not the LSP law; treat it as a worklist.
+
+### Image assessment (advisory)
+
+`rheo ask "assess shot.png"` (or `inspect`, or the source-first
+`rheo ask shot.png "assess this"`) runs a local vision model once per image and
+prints an overall impression, the objects and regions it sees, and any oddities.
+It is an **advisory observation, not attested reasoning**; the pixel boxes are
+model estimates and can exceed the frame. JPG/JPEG and PNG only.
+
+**Method.** One `llama-mtmd-cli` process per image, with Qwen3VL-8B and its
+multimodal projector. The model is asked, in order, for:
+
+1. the overall kind of image, setting, composition, and visual impression;
+2. every distinct object, person, creature, text block, UI element, or region,
+   with an approximate `[x1, y1, x2, y2]`;
+3. oddities — artifacts, broken layout, clipping, missing or duplicated
+   elements, inconsistent lighting, corrupted text, aliasing, impossible
+   geometry, watermarks; `clean` if none.
+
+Output is capped at 1024 tokens, temperature 0.1, GPU offload when available.
+No file is written and the engine's answer path is untouched.
+
+**Requires.** `llama-mtmd-cli` (llama.cpp) and the Qwen3VL model + projector.
+Defaults:
+
+```text
+/mnt/storage/models/llama.cpp/Qwen3VL-8B-Instruct-Q4_K_M.gguf
+/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf
+```
+
+If a piece is missing, the command names it and the override; it never falls
+back to prose:
+
+```text
+rheo: image assessment needs llama.cpp and Qwen3VL:
+  missing binary `llama-mtmd-cli` (install llama.cpp, or set RHEO_VISION_BIN)
+```
+
+| Override | What it sets |
+|---|---|
+| `RHEO_VISION_BIN` | `llama-mtmd-cli` path |
+| `RHEO_VISION_MODEL` | Qwen3VL GGUF |
+| `RHEO_VISION_MMPROJ` | multimodal projector GGUF |
+| `RHEO_VISION_TIMEOUT` | seconds (default 180) |
+
+`--root` resolves a relative image path. MCP exposes the same tool as
+`rheo_inspect_img { path, root? }`. Measured: a 640×360 screenshot takes about
+10 s on this machine.
 
 ### The one write
 
