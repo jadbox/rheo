@@ -321,9 +321,8 @@ beyond the count/sum/route fragment. Those are named, not hidden.
 ```bash
 cargo build --release
 
-# First run: fetch the lexicons (WordNet, VerbNet), then check the setup.
-./scripts/fetch-training.sh
-./target/release/rheo doctor
+# First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
+./target/release/rheo doctor --fix
 
 # One command, six acts, on a bundled crate (no corpus needed).
 ./target/release/rheo demo examples/demo

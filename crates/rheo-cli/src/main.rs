@@ -128,7 +128,11 @@ fn run() -> Result<ExitCode, String> {
         }
         Some("clarify") => return clarify_cmd::clarify_command(&raw[1..]),
         Some("doctor") => {
+            let fix = raw.iter().any(|arg| arg == "--fix");
             let root = std::env::current_dir().map_err(|error| error.to_string())?;
+            if fix && !doctor::find_lexicon(&root) {
+                doctor::fix_lexicon(&root)?;
+            }
             let report = doctor::run(&doctor::Probe {
                 has: &doctor::on_path,
                 lexicon: doctor::find_lexicon(&root),
@@ -1020,6 +1024,7 @@ Service and recovery:
   rheo undo [--root DIR] [--session ID] [--json]
 
 Other:
+  rheo doctor [--fix]                  check tools and lexicons; --fix fetches them
   rheo help [command]
   rheo --version
 

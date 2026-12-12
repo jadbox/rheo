@@ -139,6 +139,39 @@ pub(crate) fn on_path(tool: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Run the workspace download script for the lexical resources. The script
+/// owns the network; a missing script or a failed run is a named refusal.
+pub(crate) fn fix_lexicon(root: &Path) -> Result<(), String> {
+    let mut directory = Some(root);
+    let mut script = None;
+    while let Some(current) = directory {
+        let candidate = current.join("scripts/fetch-training.sh");
+        if candidate.is_file() {
+            script = Some((current.to_path_buf(), candidate));
+            break;
+        }
+        directory = current.parent();
+    }
+    let Some((workspace, script)) = script else {
+        return Err(
+            "doctor --fix: no scripts/fetch-training.sh; run it from the repository root"
+                .to_string(),
+        );
+    };
+    let status = std::process::Command::new("bash")
+        .arg(&script)
+        .current_dir(&workspace)
+        .status()
+        .map_err(|error| format!("doctor --fix: {}: {error}", script.display()))?;
+    if !status.success() {
+        return Err(format!(
+            "doctor --fix: {} failed; see its output",
+            script.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Whether the workspace lexicon is found at or above `root`.
 pub(crate) fn find_lexicon(root: &Path) -> bool {
     let mut directory = Some(root);
@@ -192,6 +225,21 @@ mod tests {
                 .any(|check| check.name == "lexicon" && check.status == Status::Fail)
         );
         assert!(report.format().contains("next:"));
+    }
+
+    #[test]
+    fn fix_lexicon_runs_the_workspace_script() {
+        let dir = std::env::temp_dir().join(format!("rheo-doctor-fix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("scripts")).expect("scripts");
+        std::fs::write(
+            dir.join("scripts/fetch-training.sh"),
+            "#!/usr/bin/env bash\nset -e\ntouch \"$PWD/fetched\"\n",
+        )
+        .expect("script");
+        fix_lexicon(&dir).expect("fix");
+        assert!(dir.join("fetched").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
