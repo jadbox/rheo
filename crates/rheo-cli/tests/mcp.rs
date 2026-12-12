@@ -659,6 +659,7 @@ fn rheo_inspect_img_reads_an_image() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", &script)
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
@@ -735,6 +736,7 @@ fn rheo_ask_reads_an_image_with_a_question() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", &script)
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
@@ -811,6 +813,7 @@ fn rheo_inspect_img_accepts_a_question() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", &script)
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)

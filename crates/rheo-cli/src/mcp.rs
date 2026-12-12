@@ -284,6 +284,17 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
+    if name == "rheo_inspect_img"
+        || (name == "rheo_ask"
+            && arguments
+                .get("source")
+                .and_then(Value::as_str)
+                .is_some_and(is_image_source))
+    {
+        // The long-lived MCP owns the vision session lease; the reaper stops
+        // the shared server when this process dies.
+        command.env("RHEO_VISION_SESSION", std::process::id().to_string());
+    }
     let result = run_bounded(command, budget(), "rheo");
     if let Some(path) = &cleanup {
         let _ = std::fs::remove_file(path);
@@ -303,6 +314,17 @@ fn call(params: &Value) -> Result<Value, String> {
         "content": [{"type": "text", "text": content}],
         "isError": !output.status.success()
     }))
+}
+
+fn is_image_source(path: &str) -> bool {
+    matches!(
+        std::path::Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("jpg" | "jpeg" | "png")
+    )
 }
 
 fn budget() -> Duration {

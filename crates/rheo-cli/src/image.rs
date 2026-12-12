@@ -274,6 +274,21 @@ fn vision() -> Result<Vision, String> {
     Ok(Vision { bin, model, mmproj })
 }
 
+enum Backend {
+    Server(String),
+    Cli(Vision),
+}
+
+fn server_enabled() -> bool {
+    if std::env::var("RHEO_VISION_URL").is_ok_and(|url| !url.trim().is_empty()) {
+        return true;
+    }
+    !matches!(
+        std::env::var("RHEO_VISION_SERVER").as_deref(),
+        Ok("0") | Ok("off")
+    )
+}
+
 fn run(
     path: &str,
     root: Option<&Path>,
@@ -294,7 +309,15 @@ fn run(
         file = candidate;
     }
     let shown = file.display().to_string();
-    let vision = vision()?;
+    let mut lease = None;
+    let backend = if server_enabled() {
+        let (url, guard) = crate::vision_server::lease()?;
+        lease = Some(guard);
+        Backend::Server(url)
+    } else {
+        Backend::Cli(vision()?)
+    };
+    let _lease = lease;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
     if panels > 1 {
@@ -304,10 +327,10 @@ fn run(
             ));
         };
         return run_panels(
-            &file, &shown, width, height, panels, question, json, timeout, &vision,
+            &file, &shown, width, height, panels, question, json, timeout, &backend,
         );
     }
-    let (assessment, boxes) = assess_image(&file, dimensions, question, None, &vision, timeout)?;
+    let (assessment, boxes) = assess_image(&file, dimensions, question, None, &backend, timeout)?;
     if json {
         println!(
             "{}",
@@ -347,10 +370,32 @@ fn assess_image(
     dimensions: Option<(u32, u32)>,
     question: &str,
     panel: Option<(usize, usize)>,
-    vision: &Vision,
+    backend: &Backend,
     timeout: u64,
 ) -> Result<(String, Option<BoxStats>), String> {
     let prompt = build_prompt(question, dimensions, panel);
+    let assessment = match backend {
+        Backend::Server(url) => request_server(url, image, &prompt, timeout)?,
+        Backend::Cli(vision) => run_cli(vision, image, &prompt, timeout)?,
+    };
+    if assessment.trim().is_empty() {
+        return Err("the vision model returned no text".to_string());
+    }
+    Ok(match dimensions {
+        Some(dimensions) => {
+            let (checked, stats) = box_check(assessment.trim(), dimensions);
+            (checked, Some(stats))
+        }
+        None => (assessment.trim().to_string(), None),
+    })
+}
+
+fn run_cli(
+    vision: &Vision,
+    image: &Path,
+    prompt: &str,
+    timeout: u64,
+) -> Result<String, String> {
     let arguments = vec![
         "-m".to_string(),
         vision.model.display().to_string(),
@@ -359,7 +404,7 @@ fn assess_image(
         "--image".to_string(),
         image.display().to_string(),
         "-p".to_string(),
-        prompt,
+        prompt.to_string(),
         "-n".to_string(),
         "1024".to_string(),
         "--temp".to_string(),
@@ -391,8 +436,6 @@ fn assess_image(
     let output = command
         .output()
         .map_err(|error| format!("{}: {error}", vision.bin))?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let assessment = stdout.trim();
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let tail = stderr
@@ -418,16 +461,107 @@ fn assess_image(
             }
         ));
     }
-    if assessment.is_empty() {
-        return Err("the vision model returned no text".to_string());
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn request_server(
+    url: &str,
+    image: &Path,
+    prompt: &str,
+    timeout: u64,
+) -> Result<String, String> {
+    if !command_exists("curl") {
+        return Err("the shared vision server needs `curl`".to_string());
     }
-    Ok(match dimensions {
-        Some(dimensions) => {
-            let (checked, stats) = box_check(assessment, dimensions);
-            (checked, Some(stats))
-        }
-        None => (assessment.to_string(), None),
-    })
+    if !command_exists("base64") {
+        return Err("the shared vision server needs `base64`".to_string());
+    }
+    let encoded = Command::new("base64")
+        .arg("-w0")
+        .arg(image)
+        .output()
+        .map_err(|error| format!("base64: {error}"))?;
+    if !encoded.status.success() {
+        return Err(format!(
+            "base64 failed for {}: {}",
+            image.display(),
+            String::from_utf8_lossy(&encoded.stderr).trim()
+        ));
+    }
+    let base64 = String::from_utf8_lossy(&encoded.stdout).trim().to_string();
+    let mime = match image
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        _ => "image/jpeg",
+    };
+    let payload = serde_json::json!({
+        "model": "default",
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{base64}")}},
+            ],
+        }],
+        "max_tokens": 1024,
+        "temperature": 0.1,
+    });
+    let body = serde_json::to_vec(&payload).map_err(|error| format!("image: {error}"))?;
+    use std::io::Write;
+    let mut child = Command::new("curl")
+        .args([
+            "-sS",
+            "--max-time",
+            &timeout.to_string(),
+            "-X",
+            "POST",
+            &format!("{url}/v1/chat/completions"),
+            "-H",
+            "Content-Type: application/json",
+            "--data-binary",
+            "@-",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("curl: {error}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or("curl: no stdin")?
+        .write_all(&body)
+        .map_err(|error| format!("curl: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("curl: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = if output.status.code() == Some(28) {
+            format!("timed out after {timeout}s")
+        } else {
+            format!("exit {}", output.status)
+        };
+        return Err(format!(
+            "the vision server failed ({reason}): {}",
+            stderr.trim()
+        ));
+    }
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("vision server response: {error}"))?;
+    response["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| {
+            format!(
+                "vision server response has no text: {}",
+                String::from_utf8_lossy(&output.stdout).trim()
+            )
+        })
 }
 
 fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
@@ -454,7 +588,7 @@ fn run_panels(
     question: &str,
     json: bool,
     timeout: u64,
-    vision: &Vision,
+    backend: &Backend,
 ) -> Result<ExitCode, String> {
     if width < panels as u32 {
         return Err(format!(
@@ -503,7 +637,7 @@ fn run_panels(
             Some((panel_w, height)),
             question,
             Some((index + 1, panels)),
-            vision,
+            backend,
             timeout,
         )
         .map_err(|error| format!("panel {}: {error}", index + 1))?;

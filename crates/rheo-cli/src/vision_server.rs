@@ -1,0 +1,420 @@
+//! The shared vision server: one fixed-port `llama-server` for every Rheo
+//! image request, reused across processes and shut down by a detached reaper.
+//!
+//! Leases make the lifecycle crash-safe: every image request holds an
+//! `active/<pid>` file; an MCP image call also names its long-lived session
+//! (`RHEO_VISION_SESSION`), so a killed MCP stops the server without orphaning
+//! a 5 GB child. The reaper prunes dead PIDs and stops the server after
+//! `RHEO_VISION_IDLE_SECS` (default 120) of no active lease.
+
+use std::fs::{self, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+const PORT: u16 = 8936;
+const IDLE: u64 = 120;
+const MODEL: &str = "/mnt/storage/models/llama.cpp/Qwen3VL-8B-Instruct-Q4_K_M.gguf";
+const MMPROJ: &str = "/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf";
+const SERVER_BIN: &str = "llama-server";
+
+pub(crate) struct Lease {
+    active: Option<PathBuf>,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(path) = &self.active {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Ensure the shared server is up and register this request as an active lease.
+pub(crate) fn lease() -> Result<(String, Lease), String> {
+    let url = ensure()?;
+    let dir = dir();
+    let active = dir.join("active");
+    fs::create_dir_all(&active).map_err(|error| format!("{}: {error}", active.display()))?;
+    let path = active.join(std::process::id().to_string());
+    fs::write(&path, b"").map_err(|error| format!("{}: {error}", path.display()))?;
+    if let Some(session) = std::env::var_os("RHEO_VISION_SESSION") {
+        let sessions = dir.join("sessions");
+        let _ = fs::create_dir_all(&sessions);
+        let _ = fs::write(sessions.join(session), b"");
+        let _ = fs::write(dir.join("session_seen"), b"");
+    }
+    touch(&dir);
+    Ok((url, Lease { active: Some(path) }))
+}
+
+/// The hidden `rheo vision-reaper` entry. Returns `None` for a normal command.
+pub(crate) fn maybe_command(args: &[String]) -> Result<Option<ExitCode>, String> {
+    if args.first().map(String::as_str) != Some("vision-reaper") {
+        return Ok(None);
+    }
+    let dir = flag(args, "--dir").ok_or("vision-reaper: --dir is required")?;
+    let idle = flag(args, "--idle")
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(IDLE);
+    reap(Path::new(&dir), idle)?;
+    Ok(Some(ExitCode::SUCCESS))
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|arg| arg == name)
+        .and_then(|at| args.get(at + 1))
+        .cloned()
+}
+
+fn dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("RHEO_VISION_DIR") {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".cache").join("rheo").join("vision")
+}
+
+fn port() -> u16 {
+    std::env::var("RHEO_VISION_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .unwrap_or(PORT)
+}
+
+fn url() -> String {
+    format!("http://127.0.0.1:{}", port())
+}
+
+fn idle() -> u64 {
+    std::env::var("RHEO_VISION_IDLE_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(IDLE)
+}
+
+fn external() -> Option<String> {
+    std::env::var("RHEO_VISION_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .map(|url| url.trim_end_matches('/').to_string())
+}
+
+fn ensure() -> Result<String, String> {
+    if let Some(url) = external() {
+        return Ok(url);
+    }
+    let dir = dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let url = url();
+    if healthy(&url) {
+        touch(&dir);
+        ensure_reaper(&dir)?;
+        return Ok(url);
+    }
+    let lock = dir.join("startup");
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        if healthy(&url) {
+            touch(&dir);
+            ensure_reaper(&dir)?;
+            return Ok(url);
+        }
+        match fs::create_dir(&lock) {
+            Ok(()) => {
+                if healthy(&url) {
+                    let _ = fs::remove_dir_all(&lock);
+                    touch(&dir);
+                    ensure_reaper(&dir)?;
+                    return Ok(url);
+                }
+                let result = start_server(&dir, &url);
+                let _ = fs::remove_dir_all(&lock);
+                result?;
+                touch(&dir);
+                ensure_reaper(&dir)?;
+                return Ok(url);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if stale(&lock) {
+                    let _ = fs::remove_dir_all(&lock);
+                    continue;
+                }
+                if Instant::now() > deadline {
+                    return Err(format!(
+                        "timed out waiting for the shared vision server at {url}"
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(format!("{}: {error}", lock.display())),
+        }
+    }
+}
+
+fn stale(path: &Path) -> bool {
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|age| age > Duration::from_secs(90))
+}
+
+fn touch(dir: &Path) {
+    let _ = fs::write(dir.join("last_used"), b"");
+}
+
+fn start_server(dir: &Path, url: &str) -> Result<(), String> {
+    let bin = std::env::var("RHEO_VISION_SERVER_BIN")
+        .unwrap_or_else(|_| SERVER_BIN.to_string());
+    if !command_exists(&bin) {
+        return Err(format!(
+            "the shared vision server needs `{bin}` (install llama.cpp; or set RHEO_VISION_SERVER_BIN, RHEO_VISION_URL, or RHEO_VISION_SERVER=0 for the one-shot CLI)"
+        ));
+    }
+    let model = std::env::var("RHEO_VISION_MODEL").unwrap_or_else(|_| MODEL.to_string());
+    let mmproj = std::env::var("RHEO_VISION_MMPROJ").unwrap_or_else(|_| MMPROJ.to_string());
+    let mut missing = Vec::new();
+    if !Path::new(&model).is_file() {
+        missing.push(format!("model `{model}` (set RHEO_VISION_MODEL)"));
+    }
+    if !Path::new(&mmproj).is_file() {
+        missing.push(format!("mmproj `{mmproj}` (set RHEO_VISION_MMPROJ)"));
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "the shared vision server needs Qwen3VL:\n  missing {}",
+            missing.join("\n  missing ")
+        ));
+    }
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("server.log"))
+        .map_err(|error| format!("{}: {error}", dir.join("server.log").display()))?;
+    let mut command = Command::new(&bin);
+    command.args([
+        "-m",
+        &model,
+        "--mmproj",
+        &mmproj,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &port().to_string(),
+        "-ngl",
+        "999",
+        "-fa",
+        "on",
+        "-c",
+        "32768",
+        "--image-min-tokens",
+        "1024",
+        "--parallel",
+        "2",
+        "--cont-batching",
+    ]);
+    command.stdin(Stdio::null());
+    command.stdout(log.try_clone().map_err(|error| error.to_string())?);
+    command.stderr(log);
+    detach(&mut command)?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("{bin}: {error}"))?;
+    fs::write(dir.join("server.pid"), child.id().to_string())
+        .map_err(|error| format!("{}: {error}", dir.join("server.pid").display()))?;
+    for _ in 0..600 {
+        if healthy(url) {
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            let _ = fs::remove_file(dir.join("server.pid"));
+            return Err(format!(
+                "llama-server exited ({status}); see {}",
+                dir.join("server.log").display()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = fs::remove_file(dir.join("server.pid"));
+    Err(format!(
+        "llama-server did not become healthy in 60s; see {}",
+        dir.join("server.log").display()
+    ))
+}
+
+fn ensure_reaper(dir: &Path) -> Result<(), String> {
+    let pid_file = dir.join("reaper.pid");
+    if let Some(pid) = read_pid(&pid_file)
+        && alive(pid)
+    {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|error| format!("current executable: {error}"))?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("reaper.log"))
+        .map_err(|error| format!("{}: {error}", dir.join("reaper.log").display()))?;
+    let mut command = Command::new(exe);
+    command.args([
+        "vision-reaper",
+        "--dir",
+        &dir.display().to_string(),
+        "--idle",
+        &idle().to_string(),
+    ]);
+    command.stdin(Stdio::null());
+    command.stdout(log.try_clone().map_err(|error| error.to_string())?);
+    command.stderr(log);
+    detach(&mut command)?;
+    let child = command
+        .spawn()
+        .map_err(|error| format!("vision-reaper: {error}"))?;
+    fs::write(&pid_file, child.id().to_string())
+        .map_err(|error| format!("{}: {error}", pid_file.display()))?;
+    Ok(())
+}
+
+fn detach(command: &mut Command) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    // A new session leaves the server and the reaper alive after this CLI
+    // process exits; the reaper, not the starter, owns shutdown.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
+fn healthy(url: &str) -> bool {
+    Command::new("curl")
+        .args(["-s", "--max-time", "1", &format!("{url}/health")])
+        .output()
+        .map(|output| {
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("\"status\":\"ok\"")
+        })
+        .unwrap_or(false)
+}
+
+fn command_exists(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
+    std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| dir.join(program).is_file())
+    })
+}
+
+fn read_pid(path: &Path) -> Option<i32> {
+    fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn live_count(dir: &Path, name: &str) -> usize {
+    let path = dir.join(name);
+    let Ok(entries) = fs::read_dir(&path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()))
+        .filter(|pid| alive(*pid))
+        .count()
+}
+
+fn prune(dir: &Path, name: &str) {
+    let path = dir.join(name);
+    let Ok(entries) = fs::read_dir(&path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|name| name.parse::<i32>().ok()) else {
+            continue;
+        };
+        if !alive(pid) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn idle_done(dir: &Path, idle: u64) -> bool {
+    fs::metadata(dir.join("last_used"))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_none_or(|age| age >= Duration::from_secs(idle))
+}
+
+fn reap(dir: &Path, idle: u64) -> Result<(), String> {
+    loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let Some(server) = read_pid(&dir.join("server.pid")) else {
+            cleanup(dir);
+            return Ok(());
+        };
+        if !alive(server) {
+            cleanup(dir);
+            return Ok(());
+        }
+        prune(dir, "active");
+        prune(dir, "sessions");
+        let leases = live_count(dir, "active");
+        let sessions = live_count(dir, "sessions");
+        if leases == 0 && idle_done(dir, idle) {
+            stop(dir, server);
+            return Ok(());
+        }
+        if leases == 0 && sessions == 0 && dir.join("session_seen").exists() {
+            stop(dir, server);
+            return Ok(());
+        }
+    }
+}
+
+fn stop(dir: &Path, pid: i32) {
+    unsafe {
+        libc::kill(pid, libc::SIGTERM);
+    }
+    for _ in 0..30 {
+        if !alive(pid) {
+            cleanup(dir);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+    }
+    cleanup(dir);
+}
+
+fn cleanup(dir: &Path) {
+    for name in [
+        "server.pid",
+        "reaper.pid",
+        "last_used",
+        "session_seen",
+    ] {
+        let _ = fs::remove_file(dir.join(name));
+    }
+    for name in ["active", "sessions", "startup"] {
+        let _ = fs::remove_dir_all(dir.join(name));
+    }
+}

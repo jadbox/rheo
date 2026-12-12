@@ -40,6 +40,7 @@ mod route;
 mod spec;
 mod tool;
 mod tool_exec;
+mod vision_server;
 
 mod sarif;
 mod undo;
@@ -87,6 +88,9 @@ fn run() -> Result<ExitCode, String> {
         return Err(format!("`{missing}` does not name a file or directory"));
     }
     let raw: Vec<String> = route::strip_at_paths(&args);
+    if let Some(code) = vision_server::maybe_command(&raw)? {
+        return Ok(code);
+    }
     match raw.first().map(String::as_str) {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {

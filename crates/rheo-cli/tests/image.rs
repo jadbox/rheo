@@ -47,7 +47,8 @@ fn assess_reads_an_image_with_the_local_tool() {
     ] {
         let output = Command::new(binary())
             .args(["ask", &prompt])
-            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
             .env("RHEO_VISION_MODEL", &model)
             .env("RHEO_VISION_MMPROJ", &mmproj)
             .output()
@@ -66,6 +67,7 @@ fn assess_reads_an_image_with_the_local_tool() {
             image.to_str().expect("image"),
             "Analyze the door for clipping.",
         ])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
@@ -86,6 +88,7 @@ fn assess_reads_an_image_with_the_local_tool() {
             "ask",
             &format!("assess {} for clipping", image.display()),
         ])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
@@ -107,6 +110,7 @@ fn a_missing_vision_tool_names_the_install() {
     let (dir, image, model, mmproj) = fixture("missing");
     let output = Command::new(binary())
         .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", "/nope/llama-mtmd-cli")
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
@@ -152,6 +156,7 @@ fn panels_split_a_contact_sheet() {
             "--panels",
             "2",
         ])
+        .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)

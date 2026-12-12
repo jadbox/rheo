@@ -4,7 +4,8 @@ Status: landed 2026-12-12.
 
 `rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
 `ask image.png "assess this"`, and MCP `rheo_inspect_img`) runs a local
-Qwen3VL-8B through `llama-mtmd-cli` and prints a scene assessment.
+Qwen3VL-8B through a shared `llama-server` (or the one-shot `llama-mtmd-cli`
+when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
 
 ## The boundary
 
@@ -15,11 +16,13 @@ Qwen3VL-8B through `llama-mtmd-cli` and prints a scene assessment.
   file, a ledger, or a worktree.
 - **JPG and PNG only.** `.jpeg` is accepted as JPG. An existing non-image after
   `assess` is a named refusal, not a prose fallback.
-- **A missing dependency names itself.** The error lists the missing binary,
-  model, or projector and the override:
-  `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and
-  `RHEO_VISION_TIMEOUT` (default 180 s). Defaults follow the local
-  `implicatemodel` tool: `Qwen3VL-8B-Instruct-Q4_K_M` and its Q8 projector.
+- **A missing dependency names itself.** The shared path needs `llama-server`,
+  the Qwen3VL model, and its projector; the one-shot fallback needs
+  `llama-mtmd-cli`. Overrides: `RHEO_VISION_SERVER_BIN`, `RHEO_VISION_BIN`,
+  `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, `RHEO_VISION_URL`,
+  `RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT` (default
+  180 s), `RHEO_VISION_DIR`. Defaults: `Qwen3VL-8B-Instruct-Q4_K_M` and its Q8
+  projector.
 - **Boxes are estimates.** The model can report a box outside the frame. The
   header says so; the numbers are not measurements.
 
@@ -54,16 +57,38 @@ floating wood shards the full sheet missed. The model still often emits
 sheet-sized boxes per panel, so the box check stays essential.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 999`, flash attention,
-and a 1024 minimum image-token budget. The measured 640×360 screenshot takes
-**10.3 s** on this machine (RTX 4090 laptop), so the CLI is a one-shot tool,
-not a hot loop.
+and a 1024 minimum image-token budget.
+
+## Shared server lifecycle
+
+A fixed port (`8936`) makes the server visible to every Rheo process. The first
+image request starts `llama-server` in a new session; later CLI or MCP requests
+reuse it. A detached `rheo vision-reaper` owns shutdown:
+
+- each request holds `active/<pid>`;
+- an MCP image call additionally names its own process in
+  `sessions/<mcp-pid>` via `RHEO_VISION_SESSION`;
+- the reaper prunes dead PIDs; when a session lease dies, the server stops;
+  with no session, the idle window is `RHEO_VISION_IDLE_SECS` (default 120);
+- a crash cannot orphan a 5 GB child; the reaper is a separate session too, so
+  it survives the CLI, not the machine.
+
+`RHEO_VISION_URL` points at an external server and disables management.
+`RHEO_VISION_SERVER=0` keeps the old one-shot `llama-mtmd-cli` path (no reuse;
+the tests use it with a fake binary).
+
+Measured on the 640×360 screenshot and the 2064×292 contact sheet: first
+request **8.9 s** cold, second **4.1 s** on the same server; a 5 s idle test
+stopped the server; SIGKILL of the MCP process stopped it through the dead
+session lease within one reaper cycle.
 
 ## Tests
 
-- `image` 4: a fake `llama-mtmd-cli` proves the route, dimensions, header, and
-  advisory label; a missing binary names the install and `RHEO_VISION_BIN`; an
-  existing `.md` is refused by name; a 64x32 sheet splits into two 32x32
-  panels through ffmpeg.
+- `image` 4: with `RHEO_VISION_SERVER=0`, a fake `llama-mtmd-cli` proves the
+  route, dimensions, header, and advisory label; a missing binary names the
+  install and `RHEO_VISION_BIN`; an existing `.md` is refused by name; a 64x32
+  sheet splits into two 32x32 panels through ffmpeg. The shared server is
+  measured manually (no fake `llama-server`).
 - `mcp` 14: the tool is listed; `rheo_inspect_img { path, root }` is the
   default, `rheo_inspect_img { path, question, root }` and
   `rheo_ask { source, question, root }` focus it, and the fake records the
@@ -71,4 +96,6 @@ not a hot loop.
 
 Falsifier: a missing model falls back to prose instead of the named error, an
 image assessment is reported as attested, a source question is parsed as a
-path or dropped, or the tool writes a file.
+path or dropped, the tool writes a file, a second request reloads the model, a
+killed MCP leaves `llama-server` alive, or a live session's server is stopped
+by another session's death.
