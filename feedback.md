@@ -41,3 +41,22 @@ verified path.
 Keep the WGSL adapter and the dead-code verdict. The current large-function
 review items (shade, surface_split_mode, fs_base, by-value Hit) are useful
 follow-up work, but they are not blocking this project.
+
+## Image inspection (2026-12-12, later)
+
+`rheo_inspect_img` works with the local Qwen3VL model. On a single 1280×720
+frame from `out/1096_one_wave_wood.mp4` it identified the tree, table, wall,
+sphere and beam, and reported clean lighting with no clipping. On a contact
+sheet it described the four panels and the stylized layout. That is useful as
+a coarse second opinion.
+
+Limits observed:
+
+- The inspection is advisory and coarse: the single-frame boxes are estimates,
+  and it did not flag the silk tear or the wood shard as defects.
+- `rheo_ask` with an image source returned
+  `refused: spec_not_found: no document named 'obvious'`; the dedicated
+  `rheo_inspect_img` is the working entry. Either route image sources from
+  `rheo_ask` to inspection or return a clearer "use rheo_inspect_img" message.
+- Keep the model path/status visible; the tool already reports the model and
+  advisory status, which is good.
