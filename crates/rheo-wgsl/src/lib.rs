@@ -177,6 +177,306 @@ pub fn entry_point(source: &str, name: &str) -> bool {
     }
 }
 
+/// One function's structural facts. Counts, not verdicts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Metrics {
+    pub name: String,
+    pub lines: usize,
+    pub depth: usize,
+    pub callees: usize,
+    pub texture_samples: usize,
+    pub dynamic_indexes: usize,
+    pub array_types: usize,
+}
+
+/// The compile-time review: the factors Perplexity's sources support (unused
+/// helpers, source size, arrays, dynamic indexing) plus the structural
+/// outliers. A review list, never a claim that a construct is 10x slower.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    pub functions: usize,
+    pub unused: Vec<String>,
+    pub largest: Vec<(String, usize)>,
+    pub deepest: Vec<(String, usize)>,
+    pub dynamic_indexes: usize,
+    pub array_types: usize,
+    pub texture_samples: usize,
+    pub struct_copies: usize,
+    pub largest_struct: Option<(String, usize)>,
+}
+
+/// Every function name with its byte range, scanning the masked source once.
+fn ranges(source: &str) -> Vec<(String, usize, usize)> {
+    let masked = masked(source);
+    let bytes = masked.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while let Some(offset) = masked[at..].find("fn") {
+        let fn_at = at + offset;
+        if fn_token(bytes, fn_at)
+            && let Some((start, end)) = name_after(bytes, fn_at)
+            && let Some(open) = masked[end..].find('{').map(|offset| end + offset)
+            && let Some(close) = matching_brace(&masked, open)
+        {
+            out.push((masked[start..end].to_string(), fn_at, close + 1));
+            at = close + 1;
+            continue;
+        }
+        at = fn_at + 2;
+    }
+    out
+}
+
+/// Identifiers followed by `(` in a masked body.
+fn calls(body: &str) -> Vec<&str> {
+    let bytes = body.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at].is_ascii_alphabetic() || bytes[at] == b'_' {
+            let start = at;
+            while at < bytes.len() && is_ident(bytes[at]) {
+                at += 1;
+            }
+            let mut after = at;
+            while after < bytes.len() && bytes[after].is_ascii_whitespace() {
+                after += 1;
+            }
+            if bytes.get(after) == Some(&b'(') {
+                out.push(&body[start..at]);
+            }
+        } else {
+            at += 1;
+        }
+    }
+    out
+}
+
+fn dynamic_indexes(body: &str) -> usize {
+    let bytes = body.as_bytes();
+    let mut count = 0usize;
+    for (at, byte) in bytes.iter().enumerate() {
+        if *byte != b'[' {
+            continue;
+        }
+        let mut next = at + 1;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if bytes
+            .get(next)
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The declared structs and their field-line counts. Approximate by design:
+/// a review census, not a layout calculator.
+fn struct_fields(masked: &str) -> std::collections::BTreeMap<String, usize> {
+    let bytes = masked.as_bytes();
+    let mut out = std::collections::BTreeMap::new();
+    let mut at = 0usize;
+    while let Some(offset) = masked[at..].find("struct") {
+        let start = at + offset;
+        if start > 0 && is_ident(bytes[start - 1]) {
+            at = start + 6;
+            continue;
+        }
+        let mut name_at = start + 6;
+        while name_at < bytes.len() && bytes[name_at].is_ascii_whitespace() {
+            name_at += 1;
+        }
+        let name_start = name_at;
+        while name_at < bytes.len() && is_ident(bytes[name_at]) {
+            name_at += 1;
+        }
+        let name = &masked[name_start..name_at];
+        while name_at < bytes.len() && bytes[name_at].is_ascii_whitespace() {
+            name_at += 1;
+        }
+        if bytes.get(name_at) != Some(&b'{') {
+            at = start + 6;
+            continue;
+        }
+        let Some(close) = matching_brace(masked, name_at) else {
+            break;
+        };
+        let fields = masked[name_at + 1..close]
+            .lines()
+            .filter(|line| {
+                let line = line.trim_start();
+                !line.is_empty() && line.contains(':')
+            })
+            .count();
+        out.insert(name.to_string(), fields);
+        at = close + 1;
+    }
+    out
+}
+
+/// The by-value struct parameters: `fn f(hit: Hit)` is a copy; a
+/// `ptr<function, Hit>` is not. A review count, not a verdict.
+fn struct_params(
+    source: &str,
+    structs: &std::collections::BTreeMap<String, usize>,
+) -> (usize, Option<(String, usize)>) {
+    let masked = masked(source);
+    let mut count = 0usize;
+    let mut largest: Option<(String, usize)> = None;
+    for (_, start, _) in ranges(source) {
+        let Some(open) = masked[start..].find('(').map(|offset| start + offset) else {
+            continue;
+        };
+        let mut depth = 0usize;
+        let mut close = None;
+        for (offset, byte) in masked[open..].bytes().enumerate() {
+            match byte {
+                b'(' => depth += 1,
+                b')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        close = Some(open + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            continue;
+        };
+        let params = &masked[open + 1..close];
+        // Split the parameter list at top-level commas; `array<a, 4>` and
+        // `ptr<function, T>` carry commas inside angle brackets.
+        let mut angle = 0usize;
+        let mut paren = 0usize;
+        let mut from = 0usize;
+        for (at, byte) in params.bytes().enumerate() {
+            match byte {
+                b'<' => angle += 1,
+                b'>' => angle = angle.saturating_sub(1),
+                b'(' => paren += 1,
+                b')' => paren = paren.saturating_sub(1),
+                b',' if angle == 0 && paren == 0 => {
+                    count_param(&params[from..at], structs, &mut count, &mut largest);
+                    from = at + 1;
+                }
+                _ => {}
+            }
+        }
+        count_param(&params[from..], structs, &mut count, &mut largest);
+    }
+    (count, largest)
+}
+
+fn count_param(
+    param: &str,
+    structs: &std::collections::BTreeMap<String, usize>,
+    count: &mut usize,
+    largest: &mut Option<(String, usize)>,
+) {
+    let Some((_, ty)) = param.rsplit_once(':') else {
+        return;
+    };
+    let ty = ty.trim();
+    if ty.starts_with("ptr<") || ty.starts_with("array<") {
+        return;
+    }
+    let name: String = ty
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
+    if let Some(fields) = structs.get(&name) {
+        *count += 1;
+        if largest.as_ref().is_none_or(|(_, known)| *fields > *known) {
+            *largest = Some((name, *fields));
+        }
+    }
+}
+
+/// The review census for one shader module.
+pub fn review(source: &str) -> Review {
+    let masked = masked(source);
+    let ranges = ranges(source);
+    let names: std::collections::BTreeSet<&str> =
+        ranges.iter().map(|(name, _, _)| name.as_str()).collect();
+    let mut used: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    let mut metrics = Vec::new();
+    let mut dynamic = 0usize;
+    let mut arrays = 0usize;
+    let mut textures = 0usize;
+    let structs = struct_fields(&masked);
+    let (struct_copies, largest_struct) = struct_params(source, &structs);
+    for (name, start, end) in &ranges {
+        let body = &masked[*start..*end];
+        let mut callees = 0usize;
+        for callee in calls(body) {
+            if callee != name && names.contains(callee) {
+                used.insert(callee);
+                callees += 1;
+            }
+        }
+        let mut depth = 0usize;
+        let mut deepest = 0usize;
+        for byte in body.bytes() {
+            match byte {
+                b'{' => {
+                    depth += 1;
+                    deepest = deepest.max(depth);
+                }
+                b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        let dynamic_indexes = dynamic_indexes(body);
+        let array_types = body.matches("array<").count();
+        let texture_samples = body.matches("textureSample").count();
+        dynamic += dynamic_indexes;
+        arrays += array_types;
+        textures += texture_samples;
+        metrics.push(Metrics {
+            name: name.clone(),
+            lines: body.bytes().filter(|byte| *byte == b'\n').count() + 1,
+            depth: deepest,
+            callees,
+            texture_samples,
+            dynamic_indexes,
+            array_types,
+        });
+    }
+    let unused = ranges
+        .iter()
+        .map(|(name, _, _)| name.clone())
+        .filter(|name| !used.contains(name.as_str()) && !entry_point(source, name))
+        .collect();
+    let mut largest: Vec<(String, usize)> = metrics
+        .iter()
+        .map(|metrics| (metrics.name.clone(), metrics.lines))
+        .collect();
+    largest.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    largest.truncate(5);
+    let mut deepest: Vec<(String, usize)> = metrics
+        .iter()
+        .map(|metrics| (metrics.name.clone(), metrics.depth))
+        .collect();
+    deepest.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    deepest.truncate(5);
+    Review {
+        functions: ranges.len(),
+        unused,
+        largest,
+        deepest,
+        dynamic_indexes: dynamic,
+        array_types: arrays,
+        texture_samples: textures,
+        struct_copies,
+        largest_struct,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +530,47 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
         assert!(entry_point(SHADER, "vs"));
         assert!(!entry_point(SHADER, "pulse"));
         assert!(!entry_point(SHADER, "hidden"));
+    }
+
+    #[test]
+    fn the_review_finds_unused_helpers_and_structural_facts() {
+        let source = r#"
+struct Big {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+}
+
+fn used(x: u32) -> u32 { return x; }
+fn unused_helper() -> u32 { return 1u; }
+fn caller() -> u32 { return used(1u); }
+fn sample(t: texture_2d<f32>, s: sampler) -> vec4<f32> {
+    return textureSample(t, s, vec2<f32>(0.0));
+}
+
+fn takes_big(x: Big) -> f32 { return x.a; }
+@compute @workgroup_size(1)
+fn main() {
+    var<workgroup> data: array<u32, 8>;
+    let i = 0u;
+    if (data[i] > 0u) { if (data[1] > 0u) { } }
+    caller();
+}
+"#;
+        let review = review(source);
+        assert_eq!(review.functions, 6, "{review:?}");
+        assert!(review.unused.contains(&"unused_helper".to_string()), "{review:?}");
+        assert!(review.unused.contains(&"sample".to_string()), "{review:?}");
+        assert!(!review.unused.contains(&"used".to_string()), "{review:?}");
+        assert!(!review.unused.contains(&"main".to_string()), "{review:?}");
+        assert!(review.array_types >= 1, "{review:?}");
+        assert!(review.texture_samples >= 1, "{review:?}");
+        assert!(review.dynamic_indexes >= 1, "{review:?}");
+        assert!(review.struct_copies >= 1, "{review:?}");
+        assert_eq!(review.largest_struct, Some(("Big".to_string(), 4)), "{review:?}");
+        assert!(review.largest.iter().any(|(name, _)| name == "sample"), "{review:?}");
+        assert!(review.deepest[0].1 >= 3, "{review:?}");
     }
 
     #[test]

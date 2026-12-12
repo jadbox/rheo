@@ -318,8 +318,12 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - **WGSL (read-only):** the thin adapter reads `fn` names, the declaration
   contract, and the shared mechanism sentence. `dzog3d/rheo-dzog-render/src`
   is **14 files / 261 functions / 0 refused**; `room.wgsl` is **214 / 214** in
-  1.05 s. `check` and the rewrite passes refuse by name (`WGSL reads`). The
-  Tour of WGSL (BSD-3) is the global-library manual (decision 0218).
+  1.05 s. `audit` adds a compile-time review: unused helpers, the largest and
+  deepest functions, dynamic indexing, arrays, texture samples, and by-value
+  struct copies (7 unused, `shade` 286 lines / depth 8, 38 struct copies with a
+  23-field `Hit` on `room.wgsl`). `check` and the rewrite passes
+  refuse by name (`WGSL reads`). The Tour of WGSL (BSD-3) is the
+  global-library manual (decision 0218).
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 265; `rheo-lint` green.
 

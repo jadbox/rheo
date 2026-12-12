@@ -45,6 +45,49 @@ PDF; the Tour is the practical markdown manual.
   comment), `rheo-code` 1 (adapter + audit), `rheo-cli` `wgsl` 2 (audit,
   check refusal); clippy 0.
 
+## The compile-time review
+
+Perplexity's answer was blunt: there is no universal WGSL construct that
+reliably costs 10x across Tint, Naga, and drivers. The defensible factors are
+source size, **unused generated helpers**, array copies, and dynamic indexing;
+long functions and deep nesting are hypotheses to measure.
+
+`audit` now prints a review census for WGSL when it is notable (an unused
+helper, a function >= 100 lines, or depth >= 5):
+
+```text
+review (compile-time factors): 214 functions, 7 unused, max 286 lines, max depth 8
+  unused: ray_aperture, plane_t, in_rect, thin_transmitted, dielectric_reflected, water_shade_for_hit, capture_normal
+  largest: shade 286, surface_split_mode 262, fs_base 196, observed_glass 166, resolve_shade_out 116
+  deepest: shade 8, fs_base 6, gi_coarse_update 6, glass_shade_for_hit 6, holon_bevel_normal 6
+  dynamic index reads 221 · array<> 11 · textureSample 14
+  structs by value 38 · largest Hit 23 fields
+  a review list, not a measured 10x; benchmark the pipeline
+```
+
+The 100-line, depth-7, and 8-struct-copy thresholds are **review heuristics**,
+named in the code; they are not measured limits and the census never refuses a
+file. The review is a worklist: remove an unused helper, split the 286-line
+`shade`, pass only the fields a helper needs instead of the 23-field `Hit`, then
+measure the pipeline cold-cache on the target.
+
+The full `../dzog3d` corpus (15 files, 261 functions) has **8 unused**,
+`room::shade` **286 / depth 8**, `observed_comp::fs` **264 / depth 9**,
+`gi_cascade_sparse` 120, and **38 by-value struct params** (largest `Hit`, 23
+fields). Those are the review list.
+
+**What is not guarded, deliberately.** A derivative or `textureSample` in
+divergent control flow, and a barrier in a non-uniform path, are rejected by
+the WGSL uniformity analysis; a lexical guard would duplicate the validator and
+false-positive on uniform conditions. Dynamic indexing is proper WGSL (and
+often necessary), so it is counted, never warned. The two `while` loops in the
+corpus are bounded by a stack depth; an `if`-free lexical "unbounded loop"
+warning would be noise. No `const` array tables and no barriers exist in the
+corpus.
+
 Falsifier: a `fn` inside a nested comment is read as a definition, a body is
 explained as a mechanism it does not contain, or `audit` reports a shader
-function as refused with no named cause.
+function as refused with no named cause. For the review: a function called only
+from a dead helper is reported used (the scan is not a reachability proof), or
+an unused helper is missed because a call sits in a comment (the mask prevents
+that).

@@ -360,7 +360,22 @@ Measured on `dzog3d/crates/rheo-dzog-render/src`: **14 files / 261 functions /
 `rheo-code` 1, `rheo-cli` `wgsl` 2; clippy 0. The manual is the Tour of WGSL
 (BSD-3, commit `cffb757`) assembled to 48 KB and added once to the global
 library (`rheo add tour-of-wgsl.md --name tour-of-wgsl`); the library answers
-`rheo ask tour-of-wgsl "what is an entry point?"`. Decision 0218.
+`rheo ask tour-of-wgsl "what is an entry point?"`. **Compile-time review:**
+`audit` prints unused helpers, the five largest/deepest functions, dynamic
+index reads, `array<>` uses, `textureSample` calls, and by-value struct copies
+when notable. Corpus findings (`../dzog3d`, 15 files / 261 functions): **8
+unused** (7 in `room.wgsl`: `ray_aperture`, `plane_t`, `in_rect`,
+`thin_transmitted`, `dielectric_reflected`, `water_shade_for_hit`,
+`capture_normal`; 1 in `room_observed`), **`room::shade` 286 lines / depth 8**,
+**`observed_comp::fs` 264 / depth 9**, `room::surface_split_mode` 262,
+`fs_base` 196, `observed_glass` 166, `gi_cascade_sparse` 120; **38 by-value
+struct params, largest `Hit` 23 fields**; 221 dynamic reads in `room`, 90 in
+`observed_comp`. Not guarded, because the compiler or the language owns them:
+derivative/sampling uniformity, barriers, dynamic indexing, bounded loops. The
+100-line/7-depth/8-copy thresholds are review heuristics, not measured limits;
+Perplexity found no universal 10x construct (the defensible factors are source
+size, unused helpers, struct copies, array copies, dynamic indexing). Decision
+0218.
 
 **Content gate honesty [x].** The red-before is `assert` or `compile`: a
 changed function needs an assert-red (Pac-Man ghost chase), a new surface's

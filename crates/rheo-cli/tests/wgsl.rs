@@ -49,3 +49,30 @@ fn check_refuses_a_wgsl_file_by_name() {
     assert!(text.contains("has no WGSL pass"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn audit_reviews_a_large_wgsl_file() {
+    let dir = std::env::temp_dir().join(format!("rheo-wgsl-review-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("big.wgsl");
+    let mut source = String::from(
+        "fn unused_helper() -> u32 { return 1u; }\n\n@compute @workgroup_size(1)\nfn main() {\n    var x = 0u;\n",
+    );
+    for _ in 0..120 {
+        source.push_str("    x = x + 1u;\n");
+    }
+    source.push_str("}\n");
+    fs::write(&file, source).expect("shader");
+    let output = Command::new(binary())
+        .arg(format!("audit {}", file.display()))
+        .output()
+        .expect("audit");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("review (compile-time factors)"), "{text}");
+    assert!(text.contains("unused: unused_helper"), "{text}");
+    assert!(text.contains("largest: main"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}

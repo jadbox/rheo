@@ -263,7 +263,79 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
             Err(reason) => out.push_str(&format!("  {:<24} refused: {reason}\n", function.name)),
         }
     }
+    if language == Language::Wgsl {
+        out.push_str(&wgsl_review(&source));
+    }
     Ok(out)
+}
+
+/// The WGSL compile-time review block, or an empty string when the shader is
+/// small and clean. Thresholds are review heuristics, not measured limits.
+pub fn wgsl_review(source: &str) -> String {
+    // Review thresholds, not measured limits: the point is to surface the
+    // outlier, not to call every shader risky.
+    const REVIEW_LINES: usize = 100;
+    const REVIEW_DEPTH: usize = 7;
+    const REVIEW_STRUCTS: usize = 8;
+    let review = rheo_wgsl::review(source);
+    let notable = !review.unused.is_empty()
+        || review
+            .largest
+            .first()
+            .is_some_and(|(_, lines)| *lines >= REVIEW_LINES)
+        || review
+            .deepest
+            .first()
+            .is_some_and(|(_, depth)| *depth >= REVIEW_DEPTH)
+        || review.struct_copies >= REVIEW_STRUCTS;
+    if !notable {
+        return String::new();
+    }
+    let top = |pairs: &[(String, usize)]| {
+        pairs
+            .iter()
+            .map(|(name, value)| format!("{name} {value}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut out = format!(
+        "review (compile-time factors): {} functions, {} unused, max {} lines, max depth {}\n",
+        review.functions,
+        review.unused.len(),
+        review.largest.first().map(|(_, lines)| *lines).unwrap_or(0),
+        review.deepest.first().map(|(_, depth)| *depth).unwrap_or(0),
+    );
+    if !review.unused.is_empty() {
+        out.push_str(&format!("  unused: {}\n", review.unused.join(", ")));
+    }
+    if !review.largest.is_empty() {
+        out.push_str(&format!("  largest: {}\n", top(&review.largest)));
+    }
+    if !review.deepest.is_empty() {
+        out.push_str(&format!("  deepest: {}\n", top(&review.deepest)));
+    }
+    out.push_str(&format!(
+        "  dynamic index reads {} \u{b7} array<> {} \u{b7} textureSample {}\n",
+        review.dynamic_indexes, review.array_types, review.texture_samples
+    ));
+    if review.struct_copies > 0 {
+        let name = review
+            .largest_struct
+            .as_ref()
+            .map(|(name, _)| name.as_str())
+            .unwrap_or("none");
+        let fields = review
+            .largest_struct
+            .as_ref()
+            .map(|(_, fields)| *fields)
+            .unwrap_or(0);
+        out.push_str(&format!(
+            "  structs by value {} \u{b7} largest {name} {fields} fields\n",
+            review.struct_copies
+        ));
+    }
+    out.push_str("  a review list, not a measured 10x; benchmark the pipeline\n");
+    out
 }
 
 /// Every function in `source`, with the explainer's verdict and its reason.
