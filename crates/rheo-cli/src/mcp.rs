@@ -153,6 +153,7 @@ fn tools() -> Value {
                 "source": {"type": "string", "description": "Optional document, code, or image source."},
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal columns."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split the contact sheet into R rows (default 1); panels is the column count."},
+                "region": {"type": "string", "description": "For an image source, an optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
                 "root": root_property()
             }),
             &["question"]
@@ -176,6 +177,7 @@ fn tools() -> Value {
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal columns and assess each."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split the contact sheet into R rows (default 1); panels is the column count."},
+                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
                 "root": root_property()
             }),
             &["path"]
@@ -202,6 +204,15 @@ fn panels_argument(arguments: &Value) -> Option<String> {
     } else {
         cols.to_string()
     })
+}
+
+fn region_argument(arguments: &Value) -> Option<String> {
+    arguments
+        .get("region")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|region| !region.is_empty())
+        .map(str::to_string)
 }
 
 fn call(params: &Value) -> Result<Value, String> {
@@ -231,6 +242,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 args.push("--panels".to_string());
                 args.push(panels);
             }
+            if let Some(region) = region_argument(&arguments) {
+                args.push("--region".to_string());
+                args.push(region);
+            }
             args
         }
         "rheo_write" => {
@@ -245,9 +260,8 @@ fn call(params: &Value) -> Result<Value, String> {
                     .next()
                     .is_some_and(|line| line.trim_start().starts_with("--- "));
             if is_patch {
-                if path.is_some() {
-                    return Err("a patch names its own files; omit `path`".to_string());
-                }
+                // A patch names its own files; a redundant `path` is ignored,
+                // not a contradiction. The patch is still the only content.
                 let mut args = vec![
                     "heal".to_string(),
                     "--diff".to_string(),
@@ -285,6 +299,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 args.push("--panels".to_string());
                 args.push(panels);
             }
+            if let Some(region) = region_argument(&arguments) {
+                args.push("--region".to_string());
+                args.push(region);
+            }
             args
         }
         "rheo_demo" => vec![
@@ -321,14 +339,39 @@ fn call(params: &Value) -> Result<Value, String> {
         Err(reason) => {
             return Ok(json!({
                 "content": [{"type": "text", "text": reason}],
+                "structuredContent": {"status": "error", "tool": name, "reason": reason},
                 "isError": true
             }));
         }
     };
     let mut content = String::from_utf8_lossy(&output.stdout).to_string();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
+    let status = if output.status.success() {
+        "ok"
+    } else if content.contains("refused:") {
+        "refused"
+    } else {
+        "error"
+    };
+    let reason = content
+        .lines()
+        .find(|line| line.trim_start().starts_with("refused:"))
+        .or_else(|| content.lines().find(|line| line.trim_start().starts_with("rheo:")))
+        .map(|line| line.trim().to_string());
+    let next: Vec<String> = content
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("next:"))
+        .map(|line| line.trim().to_string())
+        .collect();
     Ok(json!({
         "content": [{"type": "text", "text": content}],
+        "structuredContent": {
+            "status": status,
+            "exitCode": output.status.code(),
+            "tool": name,
+            "reason": reason,
+            "next": next,
+        },
         "isError": !output.status.success()
     }))
 }

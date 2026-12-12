@@ -316,6 +316,10 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
   (definition, comparison, passage, refusal), including through
   `/v1/chat/completions`.
+- **Code focus:** a code file plus a free-form question prints the named
+  functions (or the file's functions) with line, stated contract, body, and
+  mechanism. A semantic claim is `unattested`; the packet is evidence, not an
+  LLM answer. `explain <file>:<fn>` and `audit` rows carry the start line.
 - **WGSL (read-only):** the thin adapter reads `fn` names, the declaration
   contract, and the shared mechanism sentence. `dzog3d/rheo-dzog-render/src`
   is **14 files / 261 functions / 0 refused**; `room.wgsl` is **214 / 214** in
@@ -483,11 +487,11 @@ JPG/JPEG and PNG only.
 A question with an image source is the **focus** of the assessment: it is
 prepended to the canned prompt ("The reviewer asks: …") and the model is told
 to address it inside the three sections, without repeating the summary.
-`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, root }`
-is the focused form; `rheo_inspect_img { path, question?, panels?, root }` is the
+`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, rows?, region?, root }`
+is the focused form; `rheo_inspect_img { path, question?, panels?, rows?, region?, root }` is the
 shortcut — no question is the default overall/objects/oddities review, a
-question focuses it, `panels` splits a contact sheet into columns, and `rows`
-adds rows for a 2-D grid.
+question focuses it, `panels` splits a contact sheet into columns, `rows` adds
+rows for a 2-D grid, and `region` (`x1,y1,x2,y2`) scopes the focus to one box.
 
 **Method.** A shared `llama-server` on `127.0.0.1:8936` (override with
 `RHEO_VISION_PORT`) with Gemma-4-12B, its projector, and the matching MTP draft
@@ -523,8 +527,10 @@ For a contact sheet, `--panels N` (or MCP `panels`) splits the image into N
 equal columns; `--panels COLSxROWS` (MCP `panels` + `rows`, e.g. `4` + `2`)
 makes a 2-D grid. Each cell is assessed separately. It costs one request per
 cell, and it is how the 4-panel One Wave sheet exposed the floating wood shards
-that the full sheet missed. No file is written and the engine's answer path is
-untouched.
+that the full sheet missed. `--region x1,y1,x2,y2` (MCP `region`) scopes the
+focus to one pixel box; defects outside it are marked `outside the region`.
+Panels and a region refuse together. No file is written and the engine's answer
+path is untouched.
 
 **Requires.** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 (optionally) the MTP draft head. The one-shot fallback needs
@@ -591,7 +597,9 @@ rheo heal --diff change.patch --write
   changed doc is the claim. A goal naming no changed function is a clarify.
 - **The gate** reads the doc, runs the suite, reverts the production for the
   red-before, and copies back only on green, with a
-  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt.
+  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. The
+  first receipt/backup writes `.rheo/.gitignore` with `*`, so the backup tree
+  never appears in `git status`.
 - **Tiers.** `documented` means the doc predates the body; `self-attested`
   means the doc and body arrived together — agreement, not evidence. `proved`
   is the shared key; `finding` is a two-citation mismatch; `unread` means the
@@ -627,11 +635,12 @@ The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`
   read-only.
 - `rheo_write { path?, content, goal?, root? }` — **the one mutation.**
   `content` is a whole file or a unified patch (detected by shape);
-  `path` names the file unless it is a patch; `root` sets the working
+  `path` names the file, or is ignored when `content` is a patch; `root` sets the working
   directory. It applies immediately: preview with the CLI first. A refusal
   returns `isError: true` and the receipt text.
-- `rheo_inspect_img { path, root? }` — the same local image assessment
-  (`assess`/`inspect`), as a shortcut.
+- `rheo_inspect_img { path, question?, panels?, rows?, region?, root? }` — the
+  same local image assessment (`assess`/`inspect`), as a shortcut; `region` is
+  one `x1,y1,x2,y2` focus box.
 - `rheo_demo { dir }` — the six acts over a pinned repo.
 
 The MCP is a thin transport over the same CLI. Do not invent a second

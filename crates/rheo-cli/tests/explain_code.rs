@@ -25,8 +25,8 @@ pub fn opaque(name: &str) -> usize {
 }
 "#;
 
-fn fixture() -> PathBuf {
-    rheo_host::test_support::temp_crate("explain", &[("lib.rs", SOURCE)]).join("lib.rs")
+fn fixture(name: &str) -> PathBuf {
+    rheo_host::test_support::temp_crate(name, &[("lib.rs", SOURCE)]).join("lib.rs")
 }
 
 fn ask(path: &PathBuf, question: &str) -> (String, String, Option<i32>) {
@@ -44,8 +44,34 @@ fn ask(path: &PathBuf, question: &str) -> (String, String, Option<i32>) {
 }
 
 #[test]
+fn a_free_form_question_returns_evidence_not_a_refusal() {
+    let path = fixture("explain-body");
+    let (stdout, stderr, code) = ask(&path, "does classify have an edge case?");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr}");
+    assert!(stdout.contains("code focus:"), "{stdout}");
+    assert!(stdout.contains("classify:"), "{stdout}");
+    assert!(stdout.contains("body:"), "{stdout}");
+    assert!(stdout.contains("attested structure, not a prose answer"), "{stdout}");
+    assert!(!stderr.contains("use a compaction or audit prompt"), "{stderr}");
+    // The spec resolver no longer steals a "for a …" question from a source.
+    let (stdout, stderr, code) = ask(&path, "Review this function for a collision edge case.");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr}");
+    assert!(
+        !format!("{stdout}{stderr}").contains("spec_not_found"),
+        "{stdout:?} {stderr}"
+    );
+    assert!(stdout.contains("4 functions, 4 explained"), "{stdout}");
+    // No name in the question is still evidence: the file's functions.
+    let (stdout, _, code) = ask(&path, "is there a risk in this file?");
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(stdout.contains("matched: none"), "{stdout}");
+    assert!(stdout.contains("add:"), "{stdout}");
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
 fn a_function_is_explained_from_its_body() {
-    let path = fixture();
+    let path = fixture("explain-focus");
     for (question, expected) in [
         ("what does fn add do?", "`add` returns `a + b`."),
         (

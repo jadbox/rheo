@@ -127,6 +127,9 @@ fn a_one_file_patch_is_written() {
     assert!(output.contains("red: assert"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
     assert!(dir.join(".rheo").join("proposal").is_dir(), "{output}");
+    assert!(dir.join(".rheo/.gitignore").is_file(), "{output}");
+    let status = String::from_utf8_lossy(&git(&dir, &["status", "--porcelain"]).stdout).into_owned();
+    assert!(!status.contains(".rheo"), "{status}");
     let test = Command::new("cargo")
         .args(["test", "-q"])
         .current_dir(&dir)

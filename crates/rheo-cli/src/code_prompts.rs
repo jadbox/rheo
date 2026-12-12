@@ -2271,23 +2271,34 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
         if explain {
             for function in &report {
                 match &function.outcome {
-                    Ok(prose) => println!("  {:<24} explained: {prose}", function.name),
-                    Err(reason) => println!("  {:<24} refused: {reason}", function.name),
+                    Ok(prose) => println!(
+                        "  {:<24} line {:<6} explained: {prose}",
+                        function.name, function.line
+                    ),
+                    Err(reason) => println!(
+                        "  {:<24} line {:<6} refused: {reason}",
+                        function.name, function.line
+                    ),
                 }
                 // The contract half of the audit: a documented obligation
                 // checked against the body. A directory reports `Unknown`
                 // without failing; a violation fails.
                 match contract_line(language, &source, &function.name, file) {
-                    Some(ContractLine::Holds) => {
-                        println!("  {:<24} contract: holds", function.name)
-                    }
+                    Some(ContractLine::Holds) => println!(
+                        "  {:<24} line {:<6} contract: holds",
+                        function.name, function.line
+                    ),
                     Some(ContractLine::Violated(detail)) => {
-                        println!("  {:<24} contract: violated {detail}", function.name);
+                        println!(
+                            "  {:<24} line {:<6} contract: violated {detail}",
+                            function.name, function.line
+                        );
                         unread = true;
                     }
-                    Some(ContractLine::Refused(reason)) => {
-                        println!("  {:<24} contract: refused: {reason}", function.name)
-                    }
+                    Some(ContractLine::Refused(reason)) => println!(
+                        "  {:<24} line {:<6} contract: refused: {reason}",
+                        function.name, function.line
+                    ),
                     None => {}
                 }
             }

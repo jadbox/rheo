@@ -29,6 +29,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     let json = args.iter().any(|arg| arg == "--json");
     let timeout = timeout_seconds(args);
     let panels = panels_arg(args)?;
+    let region = region_arg(args)?;
     let root = args
         .windows(2)
         .find(|pair| pair[0] == "--root")
@@ -47,7 +48,8 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                 continue;
             }
             if has_image_extension(path) {
-                return run(path, root.as_deref(), json, timeout, question, panels).map(Some);
+                return run(path, root.as_deref(), json, timeout, question, panels, region)
+                    .map(Some);
             }
             // An existing non-image after the verb is a named refusal, not a
             // prose fall-through: the user asked for an image assessment.
@@ -70,7 +72,8 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     if let Some(image) = image {
         let path = unquote_path(image);
         let question = question_from_args(args, path);
-        return run(path, root.as_deref(), json, timeout, &question, panels).map(Some);
+        return run(path, root.as_deref(), json, timeout, &question, panels, region)
+            .map(Some);
     }
     Ok(None)
 }
@@ -109,7 +112,7 @@ fn question_from_args(args: &[String], image: &str) -> String {
             continue;
         }
         match arg.as_str() {
-            "--root" | "--timeout" | "--panels" => {
+            "--root" | "--timeout" | "--panels" | "--region" => {
                 skip = true;
                 continue;
             }
@@ -149,6 +152,7 @@ fn build_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
     panel: Option<(usize, usize)>,
+    region: Option<Region>,
 ) -> String {
     let mut prompt = String::from(ROLE);
     prompt.push_str("\n\n");
@@ -160,6 +164,12 @@ fn build_prompt(
     if let Some((index, count)) = panel {
         prompt.push_str(&format!(
             "This is panel {index} of {count}; coordinates are relative to this panel.\n\n"
+        ));
+    }
+    if let Some(region) = region {
+        prompt.push_str(&format!(
+            "The reviewer's region of interest is [{}, {}, {}, {}] in full-image pixels. Judge each reported defect inside or outside that region; mark one outside it as `outside the region`.\n\n",
+            region.x1, region.y1, region.x2, region.y2
         ));
     }
     let question = question.trim();
@@ -203,6 +213,39 @@ fn timeout_seconds(args: &[String]) -> u64 {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(DEFAULT_TIMEOUT)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Region {
+    x1: u32,
+    y1: u32,
+    x2: u32,
+    y2: u32,
+}
+
+fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
+    let value = args
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "--region")
+        .map(|pair| pair[1].clone())
+        .or_else(|| std::env::var("RHEO_VISION_REGION").ok());
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+    let [x1, y1, x2, y2] = parts.as_slice() else {
+        return Err("`--region` needs x1,y1,x2,y2 in pixels".to_string());
+    };
+    let parse = |part: &str| {
+        part.parse::<u32>()
+            .map_err(|_| "`--region` needs four pixel integers x1,y1,x2,y2".to_string())
+    };
+    let (x1, y1, x2, y2) = (parse(x1)?, parse(y1)?, parse(x2)?, parse(y2)?);
+    if x1 >= x2 || y1 >= y2 {
+        return Err("`--region` needs x1 < x2 and y1 < y2".to_string());
+    }
+    Ok(Some(Region { x1, y1, x2, y2 }))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,6 +360,7 @@ fn run(
     timeout: u64,
     question: &str,
     grid: Grid,
+    region: Option<Region>,
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
@@ -341,6 +385,22 @@ fn run(
     let _lease = lease;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
+    if let Some(region) = region {
+        if grid.count() > 1 {
+            return Err(
+                "`--region` is one image; use the full image or split the panels first".to_string(),
+            );
+        }
+        let Some((width, height)) = dimensions else {
+            return Err("`--region` needs a readable image size".to_string());
+        };
+        if region.x2 > width || region.y2 > height {
+            return Err(format!(
+                "`--region` [{}, {}, {}, {}] is outside the {width}x{height} frame",
+                region.x1, region.y1, region.x2, region.y2
+            ));
+        }
+    }
     if grid.count() > 1 {
         let Some((width, height)) = dimensions else {
             return Err(format!(
@@ -351,7 +411,8 @@ fn run(
             &file, &shown, width, height, grid, question, json, timeout, &backend,
         );
     }
-    let (assessment, boxes) = assess_image(&file, dimensions, question, None, &backend, timeout)?;
+    let (assessment, boxes) =
+        assess_image(&file, dimensions, question, None, &backend, timeout, region)?;
     if json {
         println!(
             "{}",
@@ -393,8 +454,9 @@ fn assess_image(
     panel: Option<(usize, usize)>,
     backend: &Backend,
     timeout: u64,
+    region: Option<Region>,
 ) -> Result<(String, Option<BoxStats>), String> {
-    let prompt = build_prompt(question, dimensions, panel);
+    let prompt = build_prompt(question, dimensions, panel, region);
     let assessment = match backend {
         Backend::Server(url) => request_server(url, image, &prompt, timeout)?,
         Backend::Cli(vision) => run_cli(vision, image, &prompt, timeout)?,
@@ -672,6 +734,7 @@ fn run_panels(
                 Some((index, count)),
                 backend,
                 timeout,
+                None,
             )
             .map_err(|error| format!("panel {index}: {error}"))?;
             results.push((index, panel_w, panel_h, assessment, boxes));

@@ -119,17 +119,21 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let answer =
-        rheo_code::code_reader::explain(rheo_code::code_reader::language_of(file), &source, name);
+    let language = rheo_code::code_reader::language_of(file);
+    let line = rheo_code::code_reader::function_line(language, &source, name);
+    let answer = rheo_code::code_reader::explain(language, &source, name);
     match answer {
         Ok(prose) => {
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"status": "ok", "function": name, "prose": prose})
+                    serde_json::json!({"status": "ok", "function": name, "line": line, "prose": prose})
                 );
             } else {
-                println!("{prose}");
+                match line {
+                    Some(line) => println!("{name}:{line}  {prose}"),
+                    None => println!("{prose}"),
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -137,7 +141,7 @@ fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, Str
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"status": "refused", "function": name, "reason": reason, "next": "name a Rust file and function"})
+                    serde_json::json!({"status": "refused", "function": name, "line": line, "reason": reason, "next": "name a Rust file and function"})
                 );
             } else {
                 println!("refused: `{name}`: {reason}");
@@ -145,6 +149,129 @@ fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, Str
             Ok(ExitCode::from(1))
         }
     }
+}
+
+/// A whole-word hit of `name` in a free-form question.
+fn contains_name(prompt: &str, name: &str) -> bool {
+    let mut at = 0usize;
+    while let Some(found) = prompt[at..].find(name) {
+        let start = at + found;
+        let before = prompt[..start].chars().next_back();
+        let after = prompt[start + name.len()..].chars().next();
+        let boundary = |ch: Option<char>| !ch.is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+        if boundary(before) && boundary(after) {
+            return true;
+        }
+        at = start + name.len();
+    }
+    false
+}
+
+fn focused_names(prompt: &str, names: &[String]) -> Vec<String> {
+    let mut hits: Vec<(usize, String)> = names
+        .iter()
+        .filter(|name| name.len() >= 3 && contains_name(prompt, name))
+        .map(|name| (prompt.find(name).unwrap_or(usize::MAX), name.clone()))
+        .collect();
+    hits.sort_by_key(|(at, _)| *at);
+    hits.dedup_by(|left, right| left.1 == right.1);
+    hits.into_iter().map(|(_, name)| name).collect()
+}
+
+/// A free-form question over a code file. The answer is attested evidence —
+/// line, contract, body, mechanism — never prose invented for the question.
+fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, String> {
+    let source = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let language = rheo_code::code_reader::language_of(file);
+    let audits = rheo_code::code_reader::audit(language, &source);
+    if audits.is_empty() {
+        let message = format!("refused: `{}` has no functions to focus", file.display());
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"status": "refused", "target": file.display().to_string(), "reason": message})
+            );
+        } else {
+            println!("{message}");
+        }
+        return Ok(ExitCode::from(1));
+    }
+    let names: Vec<String> = audits.iter().map(|audit| audit.name.clone()).collect();
+    let matched = focused_names(prompt, &names);
+    let selected: Vec<&rheo_code::code_reader::FunctionAudit> = if matched.is_empty() {
+        audits.iter().take(8).collect()
+    } else {
+        audits
+            .iter()
+            .filter(|audit| matched.contains(&audit.name))
+            .take(4)
+            .collect()
+    };
+    if json {
+        let rows: Vec<Value> = selected
+            .iter()
+            .map(|audit| {
+                let contract =
+                    rheo_code::code_reader::documented_contract(language, &source, &audit.name);
+                serde_json::json!({
+                    "name": audit.name,
+                    "line": audit.line,
+                    "contract": contract,
+                    "body": audit.sentence.as_ref().ok(),
+                    "explain": audit.outcome.as_ref().ok(),
+                    "refusal": audit.sentence.as_ref().err(),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "ok",
+                "target": file.display().to_string(),
+                "language": language.name(),
+                "question": prompt.trim(),
+                "matched": matched,
+                "functions": rows,
+            })
+        );
+    } else {
+        println!("code focus: {}", file.display());
+        println!("language: {}", language.name());
+        println!("question: {}", prompt.trim());
+        if matched.is_empty() {
+            println!(
+                "matched: none; showing {} of {} functions",
+                selected.len(),
+                audits.len()
+            );
+        } else {
+            println!("matched: {}", matched.join(", "));
+        }
+        for audit in &selected {
+            println!();
+            println!("  {}:{}", audit.name, audit.line);
+            match rheo_code::code_reader::documented_contract(language, &source, &audit.name) {
+                Some(contract) => println!(
+                    "    contract: {}",
+                    contract.lines().next().unwrap_or("").trim()
+                ),
+                None => println!("    contract: none stated"),
+            }
+            match &audit.sentence {
+                Ok(body) => println!("    body: {body}"),
+                Err(reason) => println!("    body: refused: {reason}"),
+            }
+            match &audit.outcome {
+                Ok(line) => println!("    explain: {line}"),
+                Err(reason) => println!("    explain: refused: {reason}"),
+            }
+        }
+        println!();
+        println!(
+            "focus: attested structure, not a prose answer. A semantic claim is unknown unless the contract states it; name a function for its line, contract, and body."
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `is fn X illogical?`, `is this function illogical?`. `Some(None)` names no
@@ -590,7 +717,6 @@ pub fn execute(
         }
         TargetKind::CodeFile(file) => {
             let kind_label = "code_file";
-            let target_str = file.display().to_string();
             // A file the adapter recognises but cannot read is not a routing
             // question: say which verb is missing, not "use audit" when audit
             // denies the same file.
@@ -612,13 +738,8 @@ pub fn execute(
             if rheo_reason::adapter::is_construction(req.prompt) {
                 return Ok(None);
             }
-            if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
-                return Ok(Some(refuse_code_query(
-                    kind_label,
-                    &target_str,
-                    req.intent,
-                    req.json,
-                )));
+            if req.intent == AskIntent::Query {
+                return Ok(Some(focus_code_file(file, req.prompt, req.json)?));
             }
             let report = plugin_lsp::compact::compact_file(file)?;
             finish_code_report(&report, kind_label, req, "ok", edit_applier)?;

@@ -89,6 +89,35 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     if is_definition_prompt(question) {
         return Ok(None);
     }
+    // A code source plus a free-form question is the code route's. Only a
+    // spec cue (`using …`, `match …`, generate/update/delete) makes the same
+    // prompt a spec request; a question like "does X have an edge case?" must
+    // not be refused as a missing document named `a`.
+    let code_source = common.positionals.first().is_some_and(|source| {
+        let path = Path::new(source);
+        path.is_file() && rheo_code::code_reader::is_code_path(path)
+    });
+    if code_source {
+        let lower = question.to_lowercase();
+        let spec_cue = [
+            "using ",
+            "spec",
+            "whitepaper",
+            "match",
+            "reflect",
+            "generate",
+            "make ",
+            "write ",
+            "create ",
+            "update ",
+            "delete ",
+        ]
+        .iter()
+        .any(|cue| lower.contains(cue));
+        if !spec_cue {
+            return Ok(None);
+        }
+    }
     // A prompt the file planner detects (replace/remove/move/rename over a
     // named file) is the planner's: its quoted body may itself carry `in`
     // clauses that look like document mentions to the spec resolver.

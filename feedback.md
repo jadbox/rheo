@@ -40,8 +40,8 @@ Remaining limits:
 ## MCP capability test (2026-12-12, WGSL + write + panels)
 
 Tested the current `rheo` MCP from the dzog3d P5 revision. The short version:
-the read tools are useful, the write gate works, and the remaining gap is a
-free-form prose question over a code file.
+the read tools are useful, the write gate works, and a free-form code question
+returns evidence rather than a refusal.
 
 ### WGSL audit works
 
@@ -83,15 +83,7 @@ receipt: .rheo/heal/heal_1797116693370.json
 ```
 
 The changed crate's **328 tests** passed. The backup and receipt paths are
-useful. One UX friction:
-
-1. A patch that names its own files must omit `path`; the error
-   `a patch names its own files; omit path` is clear, but an agent will try
-   `path` first because the tool schema has it. Consider ignoring `path` when a
-   patch is detected, or include the hint in the schema description.
-
-`.rheo/` was untracked; we added it to dzog3d's `.gitignore`. Consider a
-default ignore hint in the receipt.
+useful.
 
 ### Image review: focus check is the useful part
 
@@ -103,22 +95,10 @@ on a frame where the cloth was out of shot it answered
 The boxes still routinely exceed the frame; the tool reports this, which is
 good.
 
-The focus check also treats "particles outside the hedge" as any particles in
-front of or above the hedge, not outside the court. That is a prompt-semantics
-issue, not a bug, but a region-relative check would be sharper.
-
-### The real gap: prose Q&A over a code file
+### A code question gets evidence
 
 `rheo_ask { source: "crates/rheo-dzog/src/shell.rs", question: "Review this
-function..." }` is refused:
-
-```text
-refused: `crates/rheo-dzog/src/shell.rs` is a code_file (intent: Query);
-use a compaction or audit prompt (no prose/library fallback)
-```
-
-This is the most wanted capability for "help analyze code": a free-form
-question about a source file. The structural `audit` is not a substitute for
-"does this collision law have an edge case?" Consider allowing a prose source
-question or auto-routing it to `explain`/`audit` with the question as the
-focus, the way image questions work.
+function..." }` no longer refuses. A source plus a free-form question returns a
+code focus packet: the named function (or the file's functions) with its line,
+stated contract, body, and mechanism. A semantic claim is explicitly
+`unattested`; the packet is evidence, not an LLM answer.

@@ -367,7 +367,7 @@ fn a_missing_argument_is_invalid_params_not_an_unknown_method() {
 }
 
 #[test]
-fn rheo_write_refuses_a_patch_with_a_path_and_an_empty_call() {
+fn rheo_write_refuses_an_empty_call() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -376,28 +376,13 @@ fn rheo_write_refuses_a_patch_with_a_path_and_an_empty_call() {
         .spawn()
         .expect("spawn rheo-mcp");
     let mut stdin = child.stdin.take().expect("stdin");
-    for request in [
-        json!({
-            "jsonrpc":"2.0",
-            "id":1,
-            "method":"tools/call",
-            "params":{
-                "name":"rheo_write",
-                "arguments":{
-                    "path":"/tmp/x.json",
-                    "content":"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
-                }
-            }
-        }),
-        json!({
-            "jsonrpc":"2.0",
-            "id":2,
-            "method":"tools/call",
-            "params":{"name":"rheo_write","arguments":{}}
-        }),
-    ] {
-        writeln!(stdin, "{request}").expect("write request");
-    }
+    let request = json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{"name":"rheo_write","arguments":{}}
+    });
+    writeln!(stdin, "{request}").expect("write request");
     drop(stdin);
     let output = child.wait_with_output().expect("rheo-mcp output");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -406,15 +391,6 @@ fn rheo_write_refuses_a_patch_with_a_path_and_an_empty_call() {
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
         .collect();
-    let patch = responses.iter().find(|r| r["id"] == 1).expect("patch");
-    assert_eq!(patch["error"]["code"], -32602, "{patch}");
-    assert!(
-        patch["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("patch"),
-        "{patch}"
-    );
     let empty = responses.iter().find(|r| r["id"] == 2).expect("empty");
     assert_eq!(empty["error"]["code"], -32602, "{empty}");
     assert!(
@@ -555,6 +531,7 @@ fn rheo_write_accepts_a_patch() {
                 "name":"rheo_write",
                 "arguments":{
                     "content": patch,
+                    "path": "/tmp/ignored.patch",
                     "goal": "returns the sum of values",
                     "root": dir.to_string_lossy()
                 }
@@ -681,6 +658,7 @@ fn rheo_inspect_img_reads_an_image() {
                 "name":"rheo_inspect_img",
                 "arguments":{
                     "path":"shot.png",
+                    "region":"0,0,1,1",
                     "root":dir.to_string_lossy()
                 }
             }
@@ -696,12 +674,18 @@ fn rheo_inspect_img_reads_an_image() {
         .map(|line| serde_json::from_str(line).expect("json response"))
         .expect("response");
     assert_eq!(response["result"]["isError"], false, "{response}");
+    assert_eq!(response["result"]["structuredContent"]["status"], "ok", "{response}");
+    assert_eq!(
+        response["result"]["structuredContent"]["exitCode"], 0,
+        "{response}"
+    );
     let text = response["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("A test scene with a door."), "{text}");
     assert!(text.contains("advisory, not attested"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("region of interest is [0, 0, 1, 1]"), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(!seen.contains("The reviewer asks"), "{seen}");
     assert!(!seen.contains("FOCUS CHECK"), "{seen}");

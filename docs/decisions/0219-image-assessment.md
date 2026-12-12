@@ -41,9 +41,10 @@ A source image plus any question is the focused form: the question is
 prepended as "The reviewer asks: …" and the model is told to address it inside
 the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
 frame for clipping."` and MCP `rheo_ask { source: "shot.png", question: "…" }`
-are the same path; `rheo_inspect_img { path, question?, panels?, root }` is the
+are the same path; `rheo_inspect_img { path, question?, panels?, rows?, region?, root }` is the
 shortcut: no question is the canned overall/objects/oddities review, a question
-focuses it, and `panels` splits a contact sheet.
+focuses it, `panels`/`rows` split a contact sheet, and `region` scopes the focus
+to one pixel box.
 
 Every box is validated against the frame; impossible coordinates are appended
 as `box check: N of M boxes out of frame`, never trusted. A focused question
@@ -56,6 +57,11 @@ boxes per cell. A 4-panel 2064x292 contact sheet takes **22.1 s** with the draft
 head (44.1 s without); panel 3 then reported the floating wood pieces the full
 sheet missed. The model still often emits sheet-sized boxes per panel, so the
 box check stays essential.
+
+`--region x1,y1,x2,y2` (MCP `region`) states the reviewer's focus box in
+full-image pixels: the model marks a defect outside it as `outside the region`.
+A region with panels is refused, as is a box outside the frame; neither is
+silently clipped.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 16384

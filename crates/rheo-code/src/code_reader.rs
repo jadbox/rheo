@@ -217,6 +217,8 @@ pub use rheo_reason::adapter::{SKIP_DIRS, skipped_dir};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionAudit {
     pub name: String,
+    /// The 1-based line where the function definition starts.
+    pub line: usize,
     /// The body's clause sentence on success, the named refusal otherwise.
     /// This is the logical form `map` replays; it is not the audit's line.
     pub sentence: Result<String, String>,
@@ -259,8 +261,14 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
     );
     for function in &report {
         match &function.outcome {
-            Ok(line) => out.push_str(&format!("  {:<24} explained: {line}\n", function.name)),
-            Err(reason) => out.push_str(&format!("  {:<24} refused: {reason}\n", function.name)),
+            Ok(line) => out.push_str(&format!(
+                "  {:<24} line {:<6} explained: {line}\n",
+                function.name, function.line
+            )),
+            Err(reason) => out.push_str(&format!(
+                "  {:<24} line {:<6} refused: {reason}\n",
+                function.name, function.line
+            )),
         }
     }
     if language == Language::Wgsl {
@@ -594,6 +602,7 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
         // the same file must not count differently from `check`.
         .filter(|name| defined(language, source, name))
         .map(|name| {
+            let line = function_line(language, source, &name).unwrap_or(0);
             let sentence = explain(language, source, &name);
             let outcome = match &sentence {
                 Ok(text) => Ok(contract_line(language, source, &name, text)),
@@ -601,6 +610,7 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
             };
             FunctionAudit {
                 name,
+                line,
                 sentence,
                 outcome,
             }
@@ -707,6 +717,29 @@ fn defined(language: Language, source: &str, name: &str) -> bool {
         Language::TypeScript => rheo_ts::function_range(source, name).is_some(),
         Language::Python => true,
         Language::Wgsl => rheo_wgsl::function_slice(source, name).is_some(),
+    }
+}
+
+/// The 1-based line where `name` starts.
+pub fn function_line(language: Language, source: &str, name: &str) -> Option<usize> {
+    let start = match language {
+        Language::Rust => {
+            let slice = rheo_reason::adapter::function_slice(source, name)?;
+            source.find(slice)?
+        }
+        Language::TypeScript => rheo_ts::function_range(source, name)?.0,
+        Language::Python => rheo_py::function_range(source, name)?.0,
+        Language::Wgsl => rheo_wgsl::function_range(source, name)?.0,
+    };
+    Some(source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+}
+
+/// The documented contract text, when the adapter has a doc reader.
+pub fn documented_contract(language: Language, source: &str, name: &str) -> Option<String> {
+    match language {
+        Language::Rust => rheo_reason::code_source::documented_contract(source, name),
+        Language::TypeScript => rheo_ts::documented_contract(source, name),
+        _ => None,
     }
 }
 

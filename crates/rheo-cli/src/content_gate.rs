@@ -1120,6 +1120,7 @@ pub(crate) fn heal_diff(
         );
     }
     let digest = format!("{:016x}", digest(&patch_text));
+    crate::receipt::ensure_ignore(&root);
     let backup_root = root.join(".rheo").join("proposal").join(&digest);
     copy_back(&root, &backup_root, &files, &before, &after)?;
     let functions: Vec<String> = changed

@@ -622,6 +622,32 @@ the Undivided book **direct 69**, a **hypothetical** property
    `jadbox/rheo`; `origin` is `https://github.com/jadbox/rheo.git`.
    **Gate:** `git remote -v` shows the new URL and `main` is pushed.
 
+## Polish for the dzog3d agent (2026-12-12)
+
+- [x] **Code focus packet.** `ask <file.rs> "<question>"` no longer refuses a
+  free-form question. It prints the named functions (or the file's functions)
+  with line, stated contract, body, and mechanism, plus a `focus` line that
+  semantics are unattested. The spec resolver no longer steals a "for a …"
+  question from a code source. Tests `explain_code` 2.
+- [x] **Line spans.** `audit` rows and `explain <file>:<fn>` print the start
+  line; the binding review cites the host `file:line`. Test `wgsl` 7.
+- [x] **Patch `path` and `.rheo/`.** A redundant `path` on a patch is ignored;
+  the first receipt/backup creates `.rheo/.gitignore` containing `*`, so the
+  tree stays out of `git status`. Tests `mcp` 14, `diff_write` 9.
+- [x] **MCP structure.** Tool results carry
+  `structuredContent { status, exitCode, tool, reason, next }` beside the
+  text. Test `mcp` 14.
+- [x] **Image region.** `--region x1,y1,x2,y2` (MCP `region`) scopes the
+  focus; panels and out-of-frame regions refuse by name. Tests `image` 6.
+- [ ] **Struct layout/stride.** Array length is checked; WGSL layout against
+  Rust `size_of` is deferred until it can use the alignment/padding rules and a
+  host oracle. Falsifier: a binding review that guesses a stride.
+
+**Falsifier:** a free-form code question still reaches `spec_not_found`, a
+semantic claim is reported as attested, a patch with `path` is refused, `.rheo`
+appears in `git status`, or an out-of-frame region is sent to the model.
+
+
 ## Standing rules
 
 - **Every claim has a gate.** No "fast", "tiny", or "instant" without a

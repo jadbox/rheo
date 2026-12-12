@@ -1094,9 +1094,24 @@ fn verify_heal_receipt(
     Ok(ExitCode::SUCCESS)
 }
 
+/// `.rheo/` is local state. A `*` .gitignore keeps a write from leaving an
+/// untracked tree in the user's repository; the `.gitignore` itself is ignored,
+/// so the directory stays invisible to `git status`.
+pub(crate) fn ensure_ignore(root: &Path) {
+    let dir = root.join(".rheo");
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let ignore = dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = fs::write(ignore, "*\n");
+    }
+}
+
 /// Write the heal receipt under `<root>/.rheo/heal/`. A receipt is part of
 /// the admission: a failed write restores the source at the call site.
 pub(crate) fn write_heal_receipt(root: &Path, record: serde_json::Value) -> Result<String, String> {
+    ensure_ignore(root);
     let dir = root.join(".rheo").join("heal");
     fs::create_dir_all(&dir).map_err(|error| format!("heal receipt dir: {error}"))?;
     let stamp = SystemTime::now()

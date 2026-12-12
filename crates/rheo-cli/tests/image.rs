@@ -106,6 +106,56 @@ fn assess_reads_an_image_with_the_local_tool() {
 }
 
 #[test]
+fn a_region_focuses_the_assessment() {
+    let (dir, image, model, mmproj) = fixture("region");
+    let capture = dir.join("region-args.txt");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {} for clipping", image.display()),
+            "--region",
+            "0,0,1,1",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("region of interest is [0, 0, 1, 1]"), "{seen}");
+    assert!(seen.contains("outside the region"), "{seen}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_region_outside_the_frame_is_refused() {
+    let (dir, image, model, mmproj) = fixture("region-out");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {}", image.display()),
+            "--region",
+            "0,0,2,2",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("outside the 1x1 frame"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_missing_vision_tool_names_the_install() {
     let (dir, image, model, mmproj) = fixture("missing");
     let output = Command::new(binary())

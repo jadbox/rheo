@@ -30,6 +30,7 @@ fn audit_reads_a_wgsl_file() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("2 functions, 2 explained, 0 refused"), "{text}");
+    assert!(text.contains("line 3"), "{text}");
     assert!(text.contains("distance_to"), "{text}");
     assert!(text.contains("update"), "{text}");
     let _ = fs::remove_dir_all(&dir);
