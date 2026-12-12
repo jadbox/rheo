@@ -585,6 +585,13 @@ The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`
 The MCP is a thin transport over the same CLI. Do not invent a second
 workflow for it: one tool call is one `heal` with `--write`.
 
+After a rebuild, `scripts/restart-mcp.sh [--build]` stops the running
+`rheo mcp serve` children for the configured binary, reconnects the OpenCode
+`rheo` server through its API, and restarts the HTTP service if it was running.
+Set `RHEO_BIN` when the OpenCode config points at a different binary. A session
+that cached its tool list before the reconnect may need a fresh session to see
+a newly added tool.
+
 ### The service (optional)
 
 An attached document is a session source: a later discourse question reuses it
