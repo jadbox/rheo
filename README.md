@@ -471,7 +471,7 @@ what to cover next. It is lexical, not the LSP law; treat it as a worklist.
 ### Image assessment (advisory)
 
 `rheo ask "assess shot.png"` (or `inspect`, or the source-first
-`rheo ask shot.png "Analyze this frame for clipping."`) runs a local vision
+`rheo ask shot.png "Analyze this frame for clipping." --panels 4`) runs a local vision
 model once per image and prints an overall impression, the objects and regions
 it sees, and any oddities. It is an **advisory observation, not attested
 reasoning**; the pixel boxes are model estimates and can exceed the frame.
@@ -480,10 +480,10 @@ JPG/JPEG and PNG only.
 A question with an image source is the **focus** of the assessment: it is
 prepended to the canned prompt ("The reviewer asks: …") and the model is told
 to address it inside the three sections, without repeating the summary.
-`assess <path> for clipping` works too. MCP `rheo_ask { source, question, root }`
-is the focused form; `rheo_inspect_img { path, question?, root }` is the
-shortcut — no question is the default overall/objects/oddities review, and a
-question focuses it.
+`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, root }`
+is the focused form; `rheo_inspect_img { path, question?, panels?, root }` is the
+shortcut — no question is the default overall/objects/oddities review, a
+question focuses it, and `panels` splits a contact sheet.
 
 **Method.** One `llama-mtmd-cli` process per image, with Qwen3VL-8B and its
 multimodal projector. The model is asked, in order, for:
@@ -496,7 +496,15 @@ multimodal projector. The model is asked, in order, for:
    geometry, watermarks; `clean` if none.
 
 Output is capped at 1024 tokens, temperature 0.1, GPU offload when available.
-No file is written and the engine's answer path is untouched.
+Every box is checked against the frame: an impossible coordinate is reported as
+`box check: N of M boxes out of frame`, not silently trusted. When the question
+names defects, the model is asked to finish with a `FOCUS CHECK` line per item
+(present / not visible / uncertain).
+
+For a contact sheet, `--panels N` (or MCP `panels`) splits the image into N
+equal panels and assesses each. It is about N× slower, and it is how the
+4-panel One Wave sheet exposed the floating wood shards that the full sheet
+missed. No file is written and the engine's answer path is untouched.
 
 **Requires.** `llama-mtmd-cli` (llama.cpp) and the Qwen3VL model + projector.
 Defaults:

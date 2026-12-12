@@ -265,9 +265,12 @@ default overall/objects/oddities review; a question focuses it.
 No engine change, no writes, and no image in the prose/code answer path. A source image plus **any question** is the
 focused form: the question is prepended to the canned prompt ("The reviewer
 asks: …") and mapped into the three sections; `assess <path> for clipping`
-works too. Measured: the 640x360 dzog3d screenshot assesses in **10.3s**
-(1024-token cap).
-Tests `image` 3 (fake binary success, missing binary, non-image refusal), `mcp`
+works too. Every box is checked against the frame (`box check: …`), and a
+question asks for a per-item `FOCUS CHECK`. `--panels N` / MCP `panels` splits a
+contact sheet into N equal crops; the 4-panel One Wave sheet then exposed the
+floating wood shards (34.9s, boxes still estimates). Measured: the 640x360
+dzog3d screenshot assesses in **10.3s** (1024-token cap).
+Tests `image` 4 (fake binary success, missing binary, non-image refusal, panel split), `mcp`
 12. Falsifier: a missing model falls back to prose instead of the named error,
 or the output is called attested.
 

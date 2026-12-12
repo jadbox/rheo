@@ -147,10 +147,11 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Qwen3VL assessment with the question as its focus.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Qwen3VL assessment with the question as its focus; `panels` splits a contact sheet.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
-                "source": {"type": "string", "description": "Optional document or file source."},
+                "source": {"type": "string", "description": "Optional document, code, or image source."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal panels."},
                 "root": root_property()
             }),
             &["question"]
@@ -168,10 +169,11 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_img",
-            "Assess a local .jpg or .png with Qwen3VL via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain. Advisory, not attested; boxes are estimates. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "Assess a local .jpg or .png with Qwen3VL via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal panels (2–16). Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
                 "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal panels and assess each."},
                 "root": root_property()
             }),
             &["path"]
@@ -200,14 +202,19 @@ fn call(params: &Value) -> Result<Value, String> {
     let cli = match name {
         "rheo_ask" => {
             let question = text("question").ok_or("question is required")?;
-            match text("source") {
+            let mut args = match text("source") {
                 Some(source) => vec![
                     "ask".to_string(),
                     source.to_string(),
                     question.to_string(),
                 ],
                 None => vec!["ask".to_string(), question.to_string()],
+            };
+            if let Some(panels) = arguments.get("panels").and_then(Value::as_u64) {
+                args.push("--panels".to_string());
+                args.push(panels.to_string());
             }
+            args
         }
         "rheo_write" => {
             let content = content.ok_or("content is required")?;
@@ -256,6 +263,10 @@ fn call(params: &Value) -> Result<Value, String> {
             let mut args = vec!["ask".to_string(), path.to_string()];
             if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
                 args.push(question.to_string());
+            }
+            if let Some(panels) = arguments.get("panels").and_then(Value::as_u64) {
+                args.push("--panels".to_string());
+                args.push(panels.to_string());
             }
             args
         }

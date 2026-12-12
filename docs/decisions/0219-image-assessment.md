@@ -38,9 +38,20 @@ A source image plus any question is the focused form: the question is
 prepended as "The reviewer asks: …" and the model is told to address it inside
 the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
 frame for clipping."` and MCP `rheo_ask { source: "shot.png", question: "…" }`
-are the same path; `rheo_inspect_img { path, question?, root }` is the shortcut:
-no question is the canned overall/objects/oddities review, a question focuses
-it.
+are the same path; `rheo_inspect_img { path, question?, panels?, root }` is the
+shortcut: no question is the canned overall/objects/oddities review, a question
+focuses it, and `panels` splits a contact sheet.
+
+Every box is validated against the frame; impossible coordinates are appended
+as `box check: N of M boxes out of frame`, never trusted. A focused question
+ends with a `FOCUS CHECK` line per named defect (present / not visible /
+uncertain).
+
+`--panels N` (2–16) crops the image into N equal panels with ffmpeg, assesses
+each with a panel-local coordinate instruction, and validates boxes per panel.
+A 4-panel 2064x292 contact sheet takes **34.9 s**; panel 3 then reported the
+floating wood shards the full sheet missed. The model still often emits
+sheet-sized boxes per panel, so the box check stays essential.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 999`, flash attention,
 and a 1024 minimum image-token budget. The measured 640×360 screenshot takes
@@ -49,9 +60,10 @@ not a hot loop.
 
 ## Tests
 
-- `image` 3: a fake `llama-mtmd-cli` proves the route, dimensions, header, and
+- `image` 4: a fake `llama-mtmd-cli` proves the route, dimensions, header, and
   advisory label; a missing binary names the install and `RHEO_VISION_BIN`; an
-  existing `.md` is refused by name.
+  existing `.md` is refused by name; a 64x32 sheet splits into two 32x32
+  panels through ffmpeg.
 - `mcp` 14: the tool is listed; `rheo_inspect_img { path, root }` is the
   default, `rheo_inspect_img { path, question, root }` and
   `rheo_ask { source, question, root }` focus it, and the fake records the

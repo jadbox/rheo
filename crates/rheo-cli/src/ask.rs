@@ -5715,6 +5715,7 @@ An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
 a local Qwen3VL via llama.cpp describes the scene; advisory, not attested.
 An image source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
+`--panels N` splits a contact sheet into N equal panels and assesses each.
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob

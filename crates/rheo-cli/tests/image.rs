@@ -14,6 +14,10 @@ const PNG: [u8; 24] = [
     0, 1, 0, 0, 0, 1,
 ];
 
+const PANELS: [u8; 144] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9, 0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0, 0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B, 0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44, 0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
 fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("rheo-image-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -27,7 +31,7 @@ fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let script = dir.join("vision.sh");
     fs::write(
         &script,
-        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene: a red door and a window.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene: a red door and a window.'\n",
     )
     .expect("script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -75,6 +79,7 @@ fn assess_reads_an_image_with_the_local_tool() {
     let seen = fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Analyze the door for clipping."), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
+    assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let capture = dir.join("verb-args.txt");
     let verb_first = Command::new(binary())
         .args([
@@ -93,6 +98,7 @@ fn assess_reads_an_image_with_the_local_tool() {
     let seen = fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("for clipping"), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
+    assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -130,5 +136,38 @@ fn an_existing_non_image_is_refused_by_name() {
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
     assert!(text.contains("supports .jpg and .png"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn panels_split_a_contact_sheet() {
+    let (dir, _image, model, mmproj) = fixture("panels");
+    let image = dir.join("sheet.png");
+    fs::write(&image, PANELS).expect("image");
+    let capture = dir.join("panel-args.txt");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {}", image.display()),
+            "--panels",
+            "2",
+        ])
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("panels: 2 (32x32)"), "{text}");
+    assert!(text.contains("## panel 1/2 (32x32)"), "{text}");
+    assert!(text.contains("## panel 2/2 (32x32)"), "{text}");
+    assert!(text.matches("A test scene").count() >= 2, "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("panel-1.png"), "{seen}");
+    assert!(seen.contains("panel-2.png"), "{seen}");
+    assert!(seen.contains("coordinates are relative to this panel"), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }

@@ -28,6 +28,7 @@ Be concrete and do not invent detail. Mark uncertain identifications as uncertai
 pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
     let timeout = timeout_seconds(args);
+    let panels = panels_arg(args)?;
     let root = args
         .windows(2)
         .find(|pair| pair[0] == "--root")
@@ -46,7 +47,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                 continue;
             }
             if has_image_extension(path) {
-                return run(path, root.as_deref(), json, timeout, question).map(Some);
+                return run(path, root.as_deref(), json, timeout, question, panels).map(Some);
             }
             // An existing non-image after the verb is a named refusal, not a
             // prose fall-through: the user asked for an image assessment.
@@ -69,7 +70,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     if let Some(image) = image {
         let path = unquote_path(image);
         let question = question_from_args(args, path);
-        return run(path, root.as_deref(), json, timeout, &question).map(Some);
+        return run(path, root.as_deref(), json, timeout, &question, panels).map(Some);
     }
     Ok(None)
 }
@@ -108,7 +109,7 @@ fn question_from_args(args: &[String], image: &str) -> String {
             continue;
         }
         match arg.as_str() {
-            "--root" | "--timeout" => {
+            "--root" | "--timeout" | "--panels" => {
                 skip = true;
                 continue;
             }
@@ -144,12 +145,21 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-fn build_prompt(question: &str, dimensions: Option<(u32, u32)>) -> String {
+fn build_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    panel: Option<(usize, usize)>,
+) -> String {
     let mut prompt = String::from(ROLE);
     prompt.push_str("\n\n");
     if let Some((width, height)) = dimensions {
         prompt.push_str(&format!(
             "Image size: {width}x{height} (width={width}px, height={height}px).\n\n"
+        ));
+    }
+    if let Some((index, count)) = panel {
+        prompt.push_str(&format!(
+            "This is panel {index} of {count}; coordinates are relative to this panel.\n\n"
         ));
     }
     let question = question.trim();
@@ -161,6 +171,11 @@ fn build_prompt(question: &str, dimensions: Option<(u32, u32)>) -> String {
         );
     }
     prompt.push_str(SECTIONS);
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str(
+            "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
+        );
+    }
     prompt
 }
 
@@ -188,6 +203,25 @@ fn timeout_seconds(args: &[String]) -> u64 {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(DEFAULT_TIMEOUT)
+}
+
+fn panels_arg(args: &[String]) -> Result<usize, String> {
+    let value = args
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "--panels")
+        .map(|pair| pair[1].clone())
+        .or_else(|| std::env::var("RHEO_VISION_PANELS").ok());
+    let Some(value) = value else {
+        return Ok(1);
+    };
+    let panels = value
+        .parse::<usize>()
+        .map_err(|_| "`--panels` needs a number 1..16".to_string())?;
+    if !(1..=16).contains(&panels) {
+        return Err("`--panels` must be 1..16".to_string());
+    }
+    Ok(panels)
 }
 
 fn command_exists(program: &str) -> bool {
@@ -246,6 +280,7 @@ fn run(
     json: bool,
     timeout: u64,
     question: &str,
+    panels: usize,
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
@@ -262,14 +297,67 @@ fn run(
     let vision = vision()?;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
-    let prompt = build_prompt(question, dimensions);
+    if panels > 1 {
+        let Some((width, height)) = dimensions else {
+            return Err(format!(
+                "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
+            ));
+        };
+        return run_panels(
+            &file, &shown, width, height, panels, question, json, timeout, &vision,
+        );
+    }
+    let (assessment, boxes) = assess_image(&file, dimensions, question, None, &vision, timeout)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "assessed",
+                "image": shown,
+                "width": dimensions.map(|(width, _)| width),
+                "height": dimensions.map(|(_, height)| height),
+                "model": "Qwen3VL-8B",
+                "runtime": "llama.cpp",
+                "advisory": true,
+                "question": question,
+                "boxes": boxes_json(&boxes),
+                "assessment": assessment,
+            }))
+            .map_err(|error| format!("image: {error}"))?
+        );
+    } else {
+        match dimensions {
+            Some((width, height)) => println!("image: {shown} ({width}x{height})"),
+            None => println!("image: {shown}"),
+        }
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
+        }
+        println!(
+            "model: Qwen3VL-8B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+        );
+        println!();
+        println!("{assessment}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn assess_image(
+    image: &Path,
+    dimensions: Option<(u32, u32)>,
+    question: &str,
+    panel: Option<(usize, usize)>,
+    vision: &Vision,
+    timeout: u64,
+) -> Result<(String, Option<BoxStats>), String> {
+    let prompt = build_prompt(question, dimensions, panel);
     let arguments = vec![
         "-m".to_string(),
         vision.model.display().to_string(),
         "--mmproj".to_string(),
         vision.mmproj.display().to_string(),
         "--image".to_string(),
-        shown.clone(),
+        image.display().to_string(),
         "-p".to_string(),
         prompt,
         "-n".to_string(),
@@ -333,37 +421,229 @@ fn run(
     if assessment.is_empty() {
         return Err("the vision model returned no text".to_string());
     }
+    Ok(match dimensions {
+        Some(dimensions) => {
+            let (checked, stats) = box_check(assessment, dimensions);
+            (checked, Some(stats))
+        }
+        None => (assessment.to_string(), None),
+    })
+}
+
+fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
+    boxes
+        .as_ref()
+        .map(|stats| {
+            serde_json::json!({
+                "total": stats.total,
+                "valid": stats.valid,
+                "invalid": stats.invalid,
+                "examples": stats.examples,
+            })
+        })
+        .unwrap_or(serde_json::Value::Null)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_panels(
+    file: &Path,
+    shown: &str,
+    width: u32,
+    height: u32,
+    panels: usize,
+    question: &str,
+    json: bool,
+    timeout: u64,
+    vision: &Vision,
+) -> Result<ExitCode, String> {
+    if width < panels as u32 {
+        return Err(format!(
+            "{width}px is too narrow for {panels} panels; use fewer panels"
+        ));
+    }
+    if !command_exists("ffmpeg") {
+        return Err("panel mode needs ffmpeg (install it, or use panels=1)".to_string());
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("rheo-panels-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(dir.clone());
+    let panel_width = width / panels as u32;
+    let mut results = Vec::new();
+    for index in 0..panels {
+        let x = index as u32 * panel_width;
+        let panel_w = if index + 1 == panels {
+            width - x
+        } else {
+            panel_width
+        };
+        let out = dir.join(format!("panel-{}.png", index + 1));
+        let filter = format!("crop={panel_w}:{height}:{x}:0");
+        let status = Command::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-i"])
+            .arg(file)
+            .args(["-vf", &filter, "-frames:v", "1"])
+            .arg(&out)
+            .status()
+            .map_err(|error| format!("ffmpeg: {error}"))?;
+        if !status.success() {
+            return Err(format!("panel {} crop failed", index + 1));
+        }
+        let (assessment, boxes) = assess_image(
+            &out,
+            Some((panel_w, height)),
+            question,
+            Some((index + 1, panels)),
+            vision,
+            timeout,
+        )
+        .map_err(|error| format!("panel {}: {error}", index + 1))?;
+        results.push((index + 1, panel_w, height, assessment, boxes));
+    }
     if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "status": "assessed",
                 "image": shown,
-                "width": dimensions.map(|(width, _)| width),
-                "height": dimensions.map(|(_, height)| height),
+                "width": width,
+                "height": height,
+                "panel_width": panel_width,
                 "model": "Qwen3VL-8B",
                 "runtime": "llama.cpp",
                 "advisory": true,
                 "question": question,
-                "assessment": assessment,
+                "panels": results.iter().map(|(index, panel_w, panel_h, assessment, boxes)| {
+                    serde_json::json!({
+                        "panel": index,
+                        "width": panel_w,
+                        "height": panel_h,
+                        "boxes": boxes_json(boxes),
+                        "assessment": assessment,
+                    })
+                }).collect::<Vec<_>>(),
             }))
             .map_err(|error| format!("image: {error}"))?
         );
     } else {
-        match dimensions {
-            Some((width, height)) => println!("image: {shown} ({width}x{height})"),
-            None => println!("image: {shown}"),
-        }
+        println!("image: {shown} ({width}x{height})");
+        println!("panels: {panels} ({panel_width}x{height})");
         if !question.trim().is_empty() {
             println!("question: {}", question.trim());
         }
         println!(
             "model: Qwen3VL-8B via llama.cpp (local; advisory, not attested; boxes are estimates)"
         );
-        println!();
-        println!("{assessment}");
+        for (index, panel_w, panel_h, assessment, _) in &results {
+            println!();
+            println!("## panel {index}/{panels} ({panel_w}x{panel_h})");
+            println!("{assessment}");
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BoxStats {
+    total: usize,
+    valid: usize,
+    invalid: usize,
+    examples: Vec<String>,
+}
+
+/// Validate `[x1, y1, x2, y2]` and `[x1=…, y1=…, x2=…, y2=…]` boxes against
+/// the frame. The model text is kept; a short check is appended so an
+/// impossible coordinate is visible, not silently trusted.
+fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
+    let mut stats = BoxStats::default();
+    let mut from = 0usize;
+    while let Some(open) = text[from..].find('[') {
+        let open = from + open;
+        let Some(close) = text[open..].find(']').map(|offset| open + offset) else {
+            break;
+        };
+        let content = &text[open + 1..close];
+        if content.len() <= 120
+            && let Some((x1, y1, x2, y2)) = parse_box(content)
+        {
+            stats.total += 1;
+            let reason = if x1 >= x2 {
+                Some(format!("x1 {x1} >= x2 {x2}"))
+            } else if y1 >= y2 {
+                Some(format!("y1 {y1} >= y2 {y2}"))
+            } else if x2 > width {
+                Some(format!("x2 {x2} > width {width}"))
+            } else if y2 > height {
+                Some(format!("y2 {y2} > height {height}"))
+            } else {
+                None
+            };
+            match reason {
+                None => stats.valid += 1,
+                Some(reason) => {
+                    stats.invalid += 1;
+                    if stats.examples.len() < 3 {
+                        stats.examples.push(format!("[{x1},{y1},{x2},{y2}] {reason}"));
+                    }
+                }
+            }
+        }
+        from = close + 1;
+    }
+    if stats.total == 0 {
+        return (text.to_string(), stats);
+    }
+    let note = if stats.invalid == 0 {
+        format!(
+            "box check: {} boxes, all within {width}x{height}",
+            stats.total
+        )
+    } else {
+        format!(
+            "box check: {} of {} boxes out of frame ({}); coordinates are estimates",
+            stats.invalid,
+            stats.total,
+            stats.examples.join("; ")
+        )
+    };
+    (format!("{text}\n\n{note}"), stats)
+}
+
+fn parse_box(content: &str) -> Option<(u32, u32, u32, u32)> {
+    if content.contains('=') {
+        return Some((
+            labelled(content, "x1")?,
+            labelled(content, "y1")?,
+            labelled(content, "x2")?,
+            labelled(content, "y2")?,
+        ));
+    }
+    let values: Vec<u32> = content
+        .split(',')
+        .map(|value| value.trim().parse::<u32>())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    match values.as_slice() {
+        [x1, y1, x2, y2] => Some((*x1, *y1, *x2, *y2)),
+        _ => None,
+    }
+}
+
+fn labelled(content: &str, key: &str) -> Option<u32> {
+    let at = content.find(key)? + key.len();
+    let rest = content[at..].trim_start();
+    let rest = rest.strip_prefix('=').unwrap_or(rest).trim_start();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 /// PNG or JPEG dimensions from the header; a named image with an unreadable
@@ -424,6 +704,25 @@ mod tests {
             b'R', 0, 0, 0, 7, 0, 0, 0, 5,
         ];
         assert_eq!(dimensions(&bytes), Some((7, 5)));
+    }
+
+    #[test]
+    fn boxes_outside_the_frame_are_counted() {
+        let text = "one [10, 20, 30, 40]; two [x1=0, y1=0, x2=60, y2=10]; three [0, 0, 10, 200]";
+        let (checked, stats) = box_check(text, (50, 50));
+        assert_eq!(stats.total, 3);
+        assert_eq!(stats.valid, 1);
+        assert_eq!(stats.invalid, 2);
+        assert!(checked.contains("box check: 2 of 3 boxes out of frame"), "{checked}");
+        assert!(checked.contains("x2 60 > width 50"), "{checked}");
+        assert!(checked.contains("y2 200 > height 50"), "{checked}");
+    }
+
+    #[test]
+    fn compliant_boxes_get_a_clean_check() {
+        let (checked, stats) = box_check("a [1, 2, 30, 40] b [0,0,50,50]", (50, 50));
+        assert_eq!(stats.invalid, 0);
+        assert!(checked.contains("box check: 2 boxes, all within 50x50"), "{checked}");
     }
 
     #[test]
