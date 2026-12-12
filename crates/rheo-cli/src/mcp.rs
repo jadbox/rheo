@@ -157,7 +157,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or preview one file, or a patch (one or more files, read-only). With `ledger`, verify a persisted receipt. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). With `diff`, apply a unified patch in a detached worktree and report the two-span findings; no write. Without `goal`/`claim`/`content`/`diff`, assess the contract.",
+            "Assess or preview one file, or a patch (one or more files, read-only). With `ledger`, verify a persisted receipt. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a whole-file write: JSON/YAML parse, Markdown contradictions, or a Rust goal and the suite plan. With `diff`, apply a unified patch in a detached worktree and report the two-span findings; no write. Without `goal`/`claim`/`content`/`diff`, assess the contract.",
             json!({
                 "file": {"type": "string"},
                 "diff": {"type": "string", "description": "Unified patch, one or more files; read-only preview."},
@@ -173,7 +173,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_write",
-            "Apply one file (the common case), one mode: code `file` + `function` + `goal` (heals, runs the suite, restores on red); prose `file` + `claim` (appends, or `replace` a sentence; refuses a new contradiction with two citations); structured `file` + `content` (parses JSON/YAML, reports the shape, refuses a malformed document). Exactly one mode; the one mutation.",
+            "Apply one file (the common case), one mode: code `file` + `function` + `goal` (heals, runs the suite, restores on red); prose `file` + `claim` (appends, or `replace` a sentence; refuses a new contradiction with two citations); whole file `file` + `content` (JSON/YAML parses and reports the shape; Markdown checks contradictions; Rust checks the goal, runs the suite, and requires a red-before). Exactly one mode; the one mutation.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
@@ -243,13 +243,18 @@ fn call(params: &Value) -> Result<Value, String> {
             if let Some(content) = content {
                 let path = content_file(content)?;
                 cleanup = Some(path.clone());
-                vec![
+                let mut args = vec![
                     "heal".to_string(),
                     file.to_string(),
                     "--from".to_string(),
                     path.display().to_string(),
                     "--write".to_string(),
-                ]
+                ];
+                if let Some(goal) = goal {
+                    args.push("--goal".to_string());
+                    args.push(goal.to_string());
+                }
+                args
             } else if let Some(claim) = claim {
                 let mut args = vec![
                     "heal".to_string(),
@@ -306,12 +311,17 @@ fn call(params: &Value) -> Result<Value, String> {
                 if let Some(content) = content {
                     let path = content_file(content)?;
                     cleanup = Some(path.clone());
-                    vec![
+                    let mut args = vec![
                         "heal".to_string(),
                         file.to_string(),
                         "--from".to_string(),
                         path.display().to_string(),
-                    ]
+                    ];
+                    if let Some(goal) = goal {
+                        args.push("--goal".to_string());
+                        args.push(goal.to_string());
+                    }
+                    args
                 } else if let Some(claim) = claim {
                     let mut args = vec![
                         "heal".to_string(),

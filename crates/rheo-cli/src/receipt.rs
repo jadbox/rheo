@@ -265,7 +265,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
 /// The goal/change comparison: the goal projects to a `Body`, the function's
 /// explanation projects to a `Body`, and the two keys decide. A mismatch is a
 /// two-citation finding; an unreadable goal or body is a named refusal.
-struct GoalCheck {
+pub(crate) struct GoalCheck {
     status: &'static str,
     claim: String,
     goal_sentence: Option<String>,
@@ -292,7 +292,11 @@ impl GoalCheck {
         }
     }
 
-    fn summary(&self) -> String {
+    pub(crate) fn status(&self) -> &'static str {
+        self.status
+    }
+
+    pub(crate) fn summary(&self) -> String {
         match self.status {
             "proved" => "proved".to_string(),
             "finding" => format!(
@@ -313,7 +317,7 @@ impl GoalCheck {
         }
     }
 
-    fn to_json(&self) -> serde_json::Value {
+    pub(crate) fn to_json(&self) -> serde_json::Value {
         json!({
             "status": self.status,
             "claim": self.claim,
@@ -328,7 +332,7 @@ impl GoalCheck {
     }
 }
 
-fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
+pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
     let goal_spec = match rheo_reason::adapter::project_prose("goal", goal) {
         Ok(spec) => spec,
         Err(reason) => return GoalCheck::refused(goal, format!("the goal does not project: {reason}")),
@@ -524,10 +528,22 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(from) = from {
         let proposed =
             fs::read_to_string(&from).map_err(|error| format!("heal: {from}: {error}"))?;
-        return structured_heal(&target, &proposed, write, as_json);
+        return crate::content_gate::content_heal(
+            &target,
+            &proposed,
+            goal.as_deref(),
+            write,
+            as_json,
+        );
     }
     if let Some(content) = content {
-        return structured_heal(&target, &content, write, as_json);
+        return crate::content_gate::content_heal(
+            &target,
+            &content,
+            goal.as_deref(),
+            write,
+            as_json,
+        );
     }
     if let Some(claim) = claim {
         return prose_heal(&target, &claim, replace.as_deref(), write, as_json);
@@ -864,7 +880,7 @@ fn verify_heal_receipt(
 
 /// Write the heal receipt under `<root>/.rheo/heal/`. A receipt is part of
 /// the admission: a failed write restores the source at the call site.
-fn write_heal_receipt(root: &Path, record: serde_json::Value) -> Result<String, String> {
+pub(crate) fn write_heal_receipt(root: &Path, record: serde_json::Value) -> Result<String, String> {
     let dir = root.join(".rheo").join("heal");
     fs::create_dir_all(&dir).map_err(|error| format!("heal receipt dir: {error}"))?;
     let stamp = SystemTime::now()
@@ -1146,7 +1162,7 @@ fn prose_heal(
 /// gate. JSON and YAML must parse; the shape is compared to the existing
 /// document, and a write is re-read before it is kept. A malformed document is
 /// the LLM's most common write defect, so the parser is the oracle.
-fn structured_heal(
+pub(crate) fn structured_heal(
     file: &str,
     content: &str,
     write: bool,

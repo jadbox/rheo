@@ -1,0 +1,203 @@
+//! `heal FILE --content NEW --goal CLAIM`: the whole-file gate. The model
+//! writes one file; the gate checks the goal, runs the suite, and requires a
+//! red-before (the test kept, the production reverted).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_rheo")
+}
+
+fn temp(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("rheo-content-{name}-{}", std::process::id()))
+}
+
+fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git")
+}
+
+fn repo(name: &str, lib: &str) -> PathBuf {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"content_gate_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    fs::write(dir.join("src/lib.rs"), lib).expect("lib");
+    assert!(git(&dir, &["init", "-q"]).status.success());
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    dir
+}
+
+fn heal(root: &Path, content: &str, goal: &str, write: bool) -> (Option<i32>, String) {
+    let after = root.join("after.rs");
+    fs::write(&after, content).expect("after");
+    let mut command = Command::new(binary());
+    command.args([
+        "heal",
+        root.join("src/lib.rs").to_str().expect("file"),
+        "--from",
+        after.to_str().expect("after"),
+        "--goal",
+        goal,
+    ]);
+    if write {
+        command.arg("--write");
+    }
+    let output = command.output().expect("heal");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
+const COUNT: &str = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n}\n";
+const SUM: &str = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+
+#[test]
+fn a_whole_file_change_is_written_after_green_and_red() {
+    let dir = repo("write", COUNT);
+    let (code, output) = heal(&dir, SUM, "returns the sum of values", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: written"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        SUM
+    );
+    assert!(dir.join(".rheo").join("heal").is_dir(), "{output}");
+    let test = Command::new("cargo")
+        .args(["test", "-q"])
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    assert!(test.status.success(), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_preview_does_not_write() {
+    let dir = repo("preview", COUNT);
+    let (code, output) = heal(&dir, SUM, "returns the sum of values", false);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: preview"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        COUNT
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_test_that_passes_on_the_reverted_production_refuses() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let dir = repo("weak", before);
+    let (code, output) = heal(&dir, after, "returns 2", true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("UnknownWeakOracle"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_prose_content_contradiction_is_refused() {
+    let dir = temp("prose");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("doc.md");
+    fs::write(&file, "The door is open.\n").expect("doc");
+    assert!(git(&dir, &["init", "-q"]).status.success());
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    let after = dir.join("after.md");
+    fs::write(&after, "The door is open.\n\nThe door is not open.\n").expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            file.to_str().expect("file"),
+            "--from",
+            after.to_str().expect("after"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if text.contains("no WordNet found") || stderr.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("content prose: {text}{stderr}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(output.status.code(), Some(2), "{text}{stderr}");
+    assert!(text.contains("contradicts an attested claim"), "{text}");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "The door is open.\n");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_test_only_content_is_coverage_not_a_production_repair() {
+    let after = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n\n    #[test]\n    fn count_two() {\n        assert_eq!(super::total(&[7, 8]), 2);\n    }\n}\n";
+    let dir = repo("coverage", COUNT);
+    let (code, output) = heal(&dir, after, "the count is the number of values", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("test-only coverage"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    let test = Command::new("cargo")
+        .args(["test", "-q"])
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    assert!(test.status.success(), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}

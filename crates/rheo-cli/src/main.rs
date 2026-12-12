@@ -17,6 +17,7 @@ mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
 mod core;
+mod content_gate;
 mod crawl;
 mod docs;
 mod doctor;
@@ -41,6 +42,7 @@ mod tool_exec;
 
 mod sarif;
 mod undo;
+mod worktree;
 mod update_cmd;
 
 mod plugins;

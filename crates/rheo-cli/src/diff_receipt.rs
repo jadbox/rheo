@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::diff::Patch;
 use crate::receipt::{prose_contradictions, prose_wordnet};
+use crate::worktree::{dirty, git_rev, git_toplevel, Worktree};
 
 /// One receipt row. A finding cites both sides; a narrow/unknown/refused row
 /// names one side or a reason.
@@ -78,7 +79,7 @@ pub(crate) fn diff_receipt(
         );
     }
     let rev = git_rev(&root, base)?;
-    let worktree = Worktree::new(&root, &rev, &patch_text)?;
+    let worktree = Worktree::new(&root, &rev, "diff", &patch_text)?;
     let files = patch.paths();
     let added: BTreeMap<String, Vec<usize>> = patch
         .files
@@ -87,7 +88,7 @@ pub(crate) fn diff_receipt(
         .collect();
     let mut rows = Vec::new();
 
-    if let Err(reason) = apply(&worktree.dir, &patch_text) {
+    if let Err(reason) = apply(worktree.dir(), &patch_text) {
         rows.push(Row {
             kind: "refused",
             left: String::new(),
@@ -109,9 +110,9 @@ pub(crate) fn diff_receipt(
 
     frozen_rows(&root, &files, &mut rows);
     scope_rows(&files, scopes, strict, &mut rows);
-    contract_rows(&worktree.dir, &files, &added, &mut rows);
-    arch_rows(&worktree.dir, &files, &added, &mut rows);
-    prose_rows(&worktree.dir, &files, &added, &mut rows);
+    contract_rows(worktree.dir(), &files, &added, &mut rows);
+    arch_rows(worktree.dir(), &files, &added, &mut rows);
+    prose_rows(worktree.dir(), &files, &added, &mut rows);
 
     print_report(
         &patch,
@@ -484,102 +485,6 @@ fn cites(citation: &str, files: &[String]) -> bool {
             || citation.starts_with(&format!("{path}:"))
             || citation.starts_with(&format!("{path}("))
     })
-}
-
-/// A detached worktree at `rev`; removed on drop, so the user's tree is never
-/// touched and a failed check leaves no worktree behind.
-struct Worktree {
-    root: PathBuf,
-    dir: PathBuf,
-}
-
-impl Worktree {
-    fn new(root: &Path, rev: &str, patch: &str) -> Result<Self, String> {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-diff-{}-{:016x}",
-            std::process::id(),
-            rheo_read::index::document_hash(patch)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        let _ = git(root, &["worktree", "prune"]);
-        let output = git(
-            root,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                dir.to_str().unwrap_or_default(),
-                rev,
-            ],
-        )?;
-        if !output.status.success() {
-            return Err(format!(
-                "worktree add: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        Ok(Self {
-            root: root.to_path_buf(),
-            dir,
-        })
-    }
-}
-
-impl Drop for Worktree {
-    fn drop(&mut self) {
-        let _ = Command::new("git")
-            .arg("-C")
-            .arg(&self.root)
-            .args(["worktree", "remove", "--force"])
-            .arg(&self.dir)
-            .output();
-        let _ = fs::remove_dir_all(&self.dir);
-        let _ = git(&self.root, &["worktree", "prune"]);
-    }
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .map_err(|error| format!("git {}: {error}", args.join(" ")))
-}
-
-fn git_toplevel(root: &Path) -> Result<PathBuf, String> {
-    let output = git(root, &["rev-parse", "--show-toplevel"])?;
-    if !output.status.success() {
-        return Err(format!(
-            "{} is not a git repository: {}",
-            root.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    Ok(PathBuf::from(path))
-}
-
-fn git_rev(root: &Path, base: &str) -> Result<String, String> {
-    let output = git(root, &["rev-parse", "--verify", base])?;
-    if !output.status.success() {
-        return Err(format!(
-            "base `{base}`: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-fn dirty(root: &Path) -> Result<bool, String> {
-    let output = git(root, &["status", "--porcelain", "--untracked-files=no"])?;
-    if !output.status.success() {
-        return Err(format!(
-            "git status: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
 }
 
 /// `git apply --check` then `git apply`; the context is the oracle, not this
