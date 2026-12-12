@@ -195,7 +195,7 @@ fn rust_content(
         None => {
             let names = changed.join(", ");
             let detail = format!(
-                "the content changes {} functions ({names}); the goal must name one",
+                "the content changes {} functions ({names}); name one as the goal subject (or backtick it)",
                 changed.len()
             );
             if as_json {
@@ -573,11 +573,34 @@ fn choose_function(changed: &[String], goal: Option<&str>) -> Option<String> {
         return Some(changed[0].clone());
     }
     let goal = goal?;
-    let named: Vec<&String> = changed
-        .iter()
-        .filter(|name| goal.contains(name.as_str()))
+    let lower = goal.to_lowercase();
+    let tokens: Vec<String> = lower
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
         .collect();
-    (named.len() == 1).then(|| named[0].clone())
+    // The goal's subject is the target: `step moves ...` names `step`, and
+    // the object (`... not a wall`) does not steal it.
+    let first = tokens.iter().find(|token| {
+        !matches!(
+            token.as_str(),
+            "the" | "a" | "an" | "this" | "that" | "it" | "its"
+        )
+    });
+    if let Some(first) = first
+        && let Some(name) = changed.iter().find(|name| name.to_lowercase() == *first)
+    {
+        return Some(name.clone());
+    }
+    // A backticked name is explicit.
+    let segments: Vec<&str> = goal.split('`').collect();
+    for segment in segments.iter().skip(1).step_by(2) {
+        let segment = segment.trim();
+        if let Some(name) = changed.iter().find(|name| name.as_str() == segment) {
+            return Some(name.clone());
+        }
+    }
+    None
 }
 
 /// The test module at the end is kept; the production before it is reverted.
@@ -726,6 +749,19 @@ mod tests {
         let before = "pub fn f() -> i64 { 1 }\n";
         let after = "pub fn f() -> i64 { 2 }\n";
         assert_eq!(changed_functions(before, after), vec!["f"]);
+    }
+
+    #[test]
+    fn the_first_word_names_the_target() {
+        let changed = vec!["step".to_string(), "wall".to_string()];
+        assert_eq!(
+            choose_function(&changed, Some("step moves the player, not a wall")),
+            Some("step".to_string())
+        );
+        assert_eq!(
+            choose_function(&changed, Some("moves the player, not a wall")),
+            None
+        );
     }
 
     #[test]
