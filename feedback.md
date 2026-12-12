@@ -102,3 +102,30 @@ function..." }` no longer refuses. A source plus a free-form question returns a
 code focus packet: the named function (or the file's functions) with its line,
 stated contract, body, and mechanism. A semantic claim is explicitly
 `unattested`; the packet is evidence, not an LLM answer.
+
+## Addressed feedback re-test (2026-12-12, later)
+
+The CLI now verifies the three main asks:
+
+- **WGSL binding cross-check works.** `rheo ask "audit .../room.wgsl"` prints
+  `spheres [group 0, binding 9]: array<Sphere, 512>; host MAX_SPHERES = 512
+  (room.rs:129); match`. That is the contract check we asked for.
+- **Code prose returns a code focus packet.** `rheo ask <file> "Review
+  resolve_support..."` returns the function line, contract, body and mechanism,
+  and explicitly says a semantic claim is unknown unless the contract states
+  it. That is the honest evidence form, not a refused question.
+- **CLI image grids work.** `rheo ask <sheet.png> "..." --panels 4x2` split the
+  4x2 contact sheet into 8 tiles with correct 369x209 panels.
+
+Two MCP-transport issues in this session:
+
+- `rheo_inspect_img { path, question, panels: 4, rows: 2 }` returned
+  `rheo: No such file or directory (os error 2)`, while the same CLI call
+  worked. The running MCP process may be older than the rebuilt CLI.
+- `rheo_ask` over MCP returned only `{"exitCode":0,"next":[],"reason":null,
+  "status":"ok","tool":"rheo_ask"}` with no packet body. The CLI returned the
+  full packet. A fresh MCP session / restart may be required to see the new
+  payload.
+
+The CLI is the working path; restart the MCP transport before judging the tool
+surface.
