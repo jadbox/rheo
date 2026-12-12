@@ -5970,10 +5970,14 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
                 rewritten.push(' ');
             }
             let marked = token.strip_prefix('@').unwrap_or(token);
-            let bare = !marked.contains('/');
             let path = root.join(marked);
-            if bare && is_document_file(&path) && !marked.is_empty() && !Path::new(marked).is_file()
-            {
+            // A source (a document or a code file) named relative to `--root`
+            // is resolved there, so the audit/ask form does not depend on the
+            // caller's cwd. A path that already exists from the cwd is left
+            // alone, and a non-source token is never rewritten.
+            let source = is_document_file(&path)
+                || rheo_code::code_reader::is_code_path(&path);
+            if source && !marked.is_empty() && !Path::new(marked).exists() {
                 changed = true;
                 if token.starts_with('@') {
                     rewritten.push('@');

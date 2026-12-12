@@ -306,7 +306,10 @@ pub fn wgsl_review(source: &str) -> String {
         review.deepest.first().map(|(_, depth)| *depth).unwrap_or(0),
     );
     if !review.unused.is_empty() {
-        out.push_str(&format!("  unused: {}\n", review.unused.join(", ")));
+        out.push_str(&format!(
+        "  unused (unreachable from an entry point): {}\n",
+        review.unused.join(", ")
+    ));
     }
     if !review.largest.is_empty() {
         out.push_str(&format!("  largest: {}\n", top(&review.largest)));

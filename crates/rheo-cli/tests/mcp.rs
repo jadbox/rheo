@@ -578,3 +578,55 @@ fn rheo_write_accepts_a_patch() {
     assert_eq!(std::fs::read_to_string(&file).expect("read"), after);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rheo_ask_reads_a_source_under_root() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-wgsl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("room.wgsl"),
+        "fn distance_to(p: vec3<f32>) -> f32 {\n    return length(p);\n}\n\n@compute @workgroup_size(1)\nfn update() {\n}\n",
+    )
+    .expect("shader");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_ask",
+                "arguments":{
+                    "source":"room.wgsl",
+                    "question":"Audit this WGSL file.",
+                    "root":dir.to_string_lossy()
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("2 functions, 2 explained"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

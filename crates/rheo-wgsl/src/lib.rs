@@ -403,7 +403,8 @@ pub fn review(source: &str) -> Review {
     let ranges = ranges(source);
     let names: std::collections::BTreeSet<&str> =
         ranges.iter().map(|(name, _, _)| name.as_str()).collect();
-    let mut used: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    let mut callees_by: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
     let mut metrics = Vec::new();
     let mut dynamic = 0usize;
     let mut arrays = 0usize;
@@ -413,12 +414,14 @@ pub fn review(source: &str) -> Review {
     for (name, start, end) in &ranges {
         let body = &masked[*start..*end];
         let mut callees = 0usize;
+        let mut called = Vec::new();
         for callee in calls(body) {
             if callee != name && names.contains(callee) {
-                used.insert(callee);
                 callees += 1;
+                called.push(callee.to_string());
             }
         }
+        callees_by.insert(name.clone(), called);
         let mut depth = 0usize;
         let mut deepest = 0usize;
         for byte in body.bytes() {
@@ -447,10 +450,26 @@ pub fn review(source: &str) -> Review {
             array_types,
         });
     }
+    // Reachability from the stage entry points, not just "has a caller": a
+    // helper called only by a dead helper is dead too.
+    let mut reachable: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut stack: Vec<String> = ranges
+        .iter()
+        .filter(|(name, _, _)| entry_point(source, name))
+        .map(|(name, _, _)| name.clone())
+        .collect();
+    while let Some(name) = stack.pop() {
+        if !reachable.insert(name.clone()) {
+            continue;
+        }
+        if let Some(callees) = callees_by.get(&name) {
+            stack.extend(callees.iter().cloned());
+        }
+    }
     let unused = ranges
         .iter()
         .map(|(name, _, _)| name.clone())
-        .filter(|name| !used.contains(name.as_str()) && !entry_point(source, name))
+        .filter(|name| !reachable.contains(name))
         .collect();
     let mut largest: Vec<(String, usize)> = metrics
         .iter()

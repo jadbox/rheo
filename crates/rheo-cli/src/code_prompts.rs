@@ -3013,18 +3013,94 @@ fn local_project() -> Option<String> {
     (manifest || code).then(|| ".".to_string())
 }
 
+/// A question that points at its source ("this file", "the shader") rather than
+/// naming a second target. A concrete name is left to the verb's own parser.
+fn deictic_object(text: &str) -> bool {
+    let text = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+    if text.is_empty() {
+        return true;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.len() <= 5
+        && (matches!(words[0], "this" | "the" | "it" | "its")
+            || words[0].ends_with("'s"))
+}
+
+/// Resolve a target from the cwd first, then under `--root`. The error is the
+/// cwd error, so a genuinely missing path still names the path.
+fn resolve_target_in(
+    root: Option<&std::path::Path>,
+    text: &str,
+) -> Result<Target, String> {
+    match resolve_target(text) {
+        Ok(target) => Ok(target),
+        Err(reason) => {
+            let Some(root) = root else {
+                return Err(reason);
+            };
+            let path = root.join(text);
+            if path.exists() {
+                resolve_target(&path.to_string_lossy())
+            } else {
+                Err(reason)
+            }
+        }
+    }
+}
+
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
     // Flags the common parser did not consume. A code route reads only its
     // own (`--explain`, `--dead-code`, `--docstring`, `--code`, `--prose`);
     // any other leftover is a typo, not a pass-through.
-    let rest = crate::route::parse_common(args)?
-        .map(|common| common.rest)
-        .unwrap_or_default();
+    let common = crate::route::parse_common(args)?;
+    let root = common.as_ref().and_then(|common| common.root.clone());
+    let source = common
+        .as_ref()
+        .and_then(|common| common.positionals.first().cloned());
+    let rest = common.map(|common| common.rest).unwrap_or_default();
     // `--write` / `--yes` before the prompt means apply, not preview.
     let write = args
         .iter()
         .any(|arg| matches!(arg.as_str(), "--write" | "--yes" | "-y"));
+    // A source positional plus a code verb ("Audit this file.") is a request
+    // about the source. A named path after the verb still wins.
+    if let Some(source) = &source
+        && (rheo_code::code_reader::is_code_path(std::path::Path::new(source))
+            || rheo_code::code_reader::is_prose_path(std::path::Path::new(source)))
+    {
+        for arg in args {
+            if arg == source {
+                continue;
+            }
+            let trimmed = arg.trim();
+            let lower = trimmed.to_lowercase();
+            for (verb, explain) in [
+                ("code review ", false),
+                ("audit ", false),
+                ("review ", false),
+                ("explain ", true),
+                ("describe ", true),
+                ("summarize ", true),
+                ("summarise ", true),
+                ("map ", true),
+            ] {
+                if !lower.starts_with(verb) {
+                    continue;
+                }
+                let object = trimmed[verb.len()..].trim();
+                if resolve_target(object).is_err() && deictic_object(object) {
+                    if verb == "map " {
+                        if rheo_code::code_reader::is_code_path(std::path::Path::new(source)) {
+                            return Ok(Some(map_path(source)?));
+                        }
+                        continue;
+                    }
+                    return Ok(Some(audit_path(source, explain)?));
+                }
+            }
+        }
+    }
     for arg in args {
         let trimmed = arg.trim();
         // A2: a code path with a prose question is ambiguous; the parser never
@@ -3447,7 +3523,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 if text.is_empty() {
                     continue;
                 }
-                let resolved = resolve_target(text);
+                let resolved = resolve_target_in(root.as_deref(), text);
                 if strong || resolved.is_ok() {
                     let path = match resolved {
                         Ok(Target::File(file) | Target::Function { file, .. }) => {

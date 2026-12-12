@@ -72,7 +72,53 @@ fn audit_reviews_a_large_wgsl_file() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("review (compile-time factors)"), "{text}");
-    assert!(text.contains("unused: unused_helper"), "{text}");
+    assert!(text.contains("unreachable from an entry point"), "{text}");
+    assert!(text.contains("unused_helper"), "{text}");
     assert!(text.contains("largest: main"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_plus_an_audit_question_reads_the_source() {
+    let (dir, file) = shader("source-question");
+    for args in [
+        vec![
+            "ask".to_string(),
+            file.clone(),
+            "Audit this WGSL file.".to_string(),
+        ],
+        vec![
+            "ask".to_string(),
+            file.clone(),
+            "-p".to_string(),
+            "Audit this WGSL file.".to_string(),
+        ],
+    ] {
+        let output = Command::new(binary()).args(&args).output().expect("ask");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {text}");
+        assert!(text.contains("2 functions, 2 explained"), "{args:?}: {text}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_under_root_is_resolved_for_audit() {
+    let (dir, _file) = shader("root");
+    let output = Command::new(binary())
+        .current_dir(std::env::temp_dir())
+        .args([
+            "ask",
+            "audit room.wgsl",
+            "--root",
+            dir.to_str().expect("root"),
+        ])
+        .output()
+        .expect("ask");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("2 functions, 2 explained"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }

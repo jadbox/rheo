@@ -56,18 +56,19 @@ long functions and deep nesting are hypotheses to measure.
 helper, a function >= 100 lines, or depth >= 5):
 
 ```text
-review (compile-time factors): 214 functions, 7 unused, max 286 lines, max depth 8
-  unused: ray_aperture, plane_t, in_rect, thin_transmitted, dielectric_reflected, water_shade_for_hit, capture_normal
-  largest: shade 286, surface_split_mode 262, fs_base 196, observed_glass 166, resolve_shade_out 116
+review (compile-time factors): 214 functions, 6 unused, max 286 lines, max depth 8
+  unused (unreachable from an entry point): ray_aperture, plane_t, in_rect, thin_transmitted, dielectric_reflected, capture_normal
+  largest: shade 286, surface_split_mode 262, fs_base 197, observed_glass 166, resolve_shade_out 117
   deepest: shade 8, fs_base 6, gi_coarse_update 6, glass_shade_for_hit 6, holon_bevel_normal 6
-  dynamic index reads 221 · array<> 11 · textureSample 14
-  structs by value 38 · largest Hit 23 fields
+  dynamic index reads 219 · array<> 11 · textureSample 14
+  structs by value 37 · largest Hit 23 fields
   a review list, not a measured 10x; benchmark the pipeline
 ```
 
-The 100-line, depth-7, and 8-struct-copy thresholds are **review heuristics**,
-named in the code; they are not measured limits and the census never refuses a
-file. The review is a worklist: remove an unused helper, split the 286-line
+`unused` means **unreachable from a stage entry point**, not merely "no direct
+caller": a helper called only by a dead helper is dead too. The 100-line,
+depth-7, and 8-struct-copy thresholds are **review heuristics**, named in the
+code; they are not measured limits and the census never refuses a file. The review is a worklist: remove an unused helper, split the 286-line
 `shade`, pass only the fields a helper needs instead of the 23-field `Hit`, then
 measure the pipeline cold-cache on the target.
 

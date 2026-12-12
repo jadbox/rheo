@@ -320,8 +320,8 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   is **14 files / 261 functions / 0 refused**; `room.wgsl` is **214 / 214** in
   1.05 s. `audit` adds a compile-time review: unused helpers, the largest and
   deepest functions, dynamic indexing, arrays, texture samples, and by-value
-  struct copies (7 unused, `shade` 286 lines / depth 8, 38 struct copies with a
-  23-field `Hit` on `room.wgsl`). `check` and the rewrite passes
+  struct copies (unused means unreachable from a stage entry point; `shade` 286
+  lines / depth 8, 38 struct copies with a 23-field `Hit` on `room.wgsl`). `check` and the rewrite passes
   refuse by name (`WGSL reads`). The Tour of WGSL (BSD-3) is the
   global-library manual (decision 0218).
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
@@ -456,6 +456,7 @@ rheo ask "report ./"                    # guide, operations, duplicates, tests
 rheo ask "explain src/lib.rs"           # one line per function, state summary
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
+rheo ask src/room.wgsl "Audit this shader."   # the same audit, source first
 ```
 
 WGSL is **read-only**: `audit` and `explain` work; `check` and the rewrite

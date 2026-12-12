@@ -244,13 +244,26 @@ matrix. Tests:
 `rheo_write_attests_a_doc_that_arrives_with_the_body`,
 `the_transport_refuses_bad_input_and_a_notification_has_no_response`,
 `a_missing_argument_is_invalid_params_not_an_unknown_method`; `rheo-cli` mcp
-7, cli 79. The server bounds a request at 8 MiB and a child at 600s
+11, cli 79. The server bounds a request at 8 MiB and a child at 600s
 (`RHEO_MCP_TIMEOUT_SECS` overrides); a missing tool argument is `-32602`, an
 unknown method is `-32601`, and a hung child is a tool result with `isError`
 and a named reason, never a hung server. The 300s default was shorter than
 the project report it advertises (`report ./` cold 261s), so it was raised.
 The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
 binary.
+
+**dzog3d feedback 2026-12-12 [x].** The source-plus-question form was
+broken: `ask <source> "Audit this file."` parsed the question as a second
+target, and `-p` did the same; a code source under `--root` was cwd-resolved
+only. Fixed in the front door: with a source positional, a code verb in the
+question applies to the source when its object is deictic ("this file", "the
+shader"); a named path after the verb still wins. `absolutize_documents` now
+resolves code sources under `--root`. MCP `rheo_ask` keeps
+`ask <source> <question>` and is tested end to end. The audit's `unused`
+verdict is now **reachability from the stage entry points** (a helper called
+only by a dead helper is dead), printed as `unused (unreachable from an entry
+point)`. Tests: `wgsl` 5 (source+question, `-p`, `--root`), `mcp` 11. The fifth
+item (image input) is a named scope limit, not fixed.
 
 **Pre-launch [x].** `scripts/smoke.sh` proves a clean sibling worktree:
 build the CLI, `rheo demo examples/demo` (`acts: 6/6`), and `rheo mcp serve`
@@ -289,7 +302,7 @@ declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
 The same read-only receipt is available as `receipt --diff`; the write is
 `heal --diff`. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
-strict, prose contradiction, stale patch, dirty tree), `mcp` 10. Real commits:
+strict, prose contradiction, stale patch, dirty tree), `mcp` 11. Real commits:
 `9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
 `spec.rs`; a finding is now the patch's only when it lands on an added line or
 in a function that contains one), `8220fee6` **finding** (2 missing tests for
@@ -311,7 +324,7 @@ refusal is the change, not a missing lexicon. `rheo_write` takes `path` +
 from stdin. **Dogfood:** the gate admitted the `reply.rs` test-only
 coverage change (`a_contradiction_note_is_contradicted`) that names
 `contradicted`/`contradictions`, the two functions the `8220fee6` receipt
-found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 10,
+found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 11,
 `cli` 79. **Pac-Man dogfood [x].** Built `tmpagent/pacman` (seven core functions + a
 terminal bin, 5 lib tests + 1 bin test) with three content-gate writes; the
 suite/red admitted the core (`step` goal) and the bin (`parse_move` goal).
@@ -347,7 +360,7 @@ claim, and `--goal` only narrows; a goal naming no changed function is still a
 clarify. A doc that arrived in the same patch is **`self-attested`**, not
 `documented`; a doc unchanged from the base is `documented`. Tests `diff_write`
 8 (adds the no-goal two-doc write), `content_gate` 8 (the doc is the goal),
-`mcp` 10; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
+`mcp` 11; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
 
 **WGSL adapter [x].** `rheo-wgsl` is the thin adapter: a lexer (line and
 nested block comments), a `fn … { … }` block splitter, and the entry-point
