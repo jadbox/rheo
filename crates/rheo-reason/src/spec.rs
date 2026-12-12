@@ -2621,9 +2621,18 @@ pub fn condition_key(text: &str) -> String {
     // `X.is_none()` is `!X`; `has no X` / `no X` is `!X`; `or`/`and` are the
     // boolean operators. A function name (`is_ident`) is not a spelling.
     while let Some(at) = text.find(".is_none()") {
+        // The separator may be multi-byte (an ellipsis, an accented letter):
+        // advance by its UTF-8 length, never by one byte.
         let start = text[..at]
             .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
-            .map(|index| index + 1)
+            .map(|index| {
+                index
+                    + text[index..]
+                        .chars()
+                        .next()
+                        .map(char::len_utf8)
+                        .unwrap_or(1)
+            })
             .unwrap_or(0);
         let receiver = text[start..at].to_string();
         text.replace_range(start..at + ".is_none()".len(), &format!("!{receiver}"));
@@ -11450,7 +11459,7 @@ mod finite_clause_quad_tests {
 
 #[cfg(test)]
 mod key_tests {
-    use super::{Effect, Spec, Span};
+    use super::{Effect, Spec, Span, condition_key};
 
     fn effect() -> Effect {
         Effect {
@@ -11503,5 +11512,13 @@ mod key_tests {
             effects: Vec::new(),
         };
         assert_eq!(bare.key(), "claim:bare");
+    }
+
+    #[test]
+    fn a_multibyte_separator_does_not_split_a_condition() {
+        // The `.is_none()` rewrite advances past the separator by its UTF-8
+        // length; a one-byte advance lands inside `…` and panics.
+        let key = condition_key("… is absent");
+        assert!(key.contains('!'), "{key}");
     }
 }
