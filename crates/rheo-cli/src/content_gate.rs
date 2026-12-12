@@ -191,88 +191,128 @@ fn rust_content(
         }
         return coverage_content(file, content, &before, goal, write, as_json);
     }
-    let name = match choose_function(&changed, goal) {
-        Some(name) => name,
-        None => {
-            let names = changed.join(", ");
-            let detail = format!(
-                "the content changes {} functions ({names}); name one as the goal subject (or backtick it)",
-                changed.len()
-            );
-            if as_json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "status": "clarify",
-                        "file": file,
-                        "goal": goal,
-                        "functions": changed,
-                        "reason": detail,
-                    }))
-                    .map_err(|error| format!("heal: {error}"))?
-                );
-            } else {
-                println!("content: {file}");
-                println!("status: clarify");
-                println!("functions: {names}");
-                println!("reason: {detail}");
-            }
-            return Ok(ExitCode::from(1));
-        }
-    };
-    let Some(goal) = goal else {
-        return Err("heal: --content on a code file needs --goal".to_string());
-    };
-    let check = crate::receipt::goal_check(file, content, &name, goal);
-    let goal_status = check.status();
-    // A goal that contradicts the doc is refused; a goal the reader cannot
-    // match to the body (a quote) is `unknown`, and the suite is the witness.
-    if goal_status == "contradicted" {
+    // The subject is every changed function's own doc; `--goal` narrows to the
+    // one it names. A doc that arrives with the body is self-attested, not the
+    // prior attestation `documented` promises.
+    let named = goal.and_then(|goal| choose_function(&changed, Some(goal)));
+    if goal.is_some() && named.is_none() {
+        let detail = format!(
+            "the goal names no changed function ({}); omit --goal to check each function's doc",
+            changed.join(", ")
+        );
         if as_json {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
-                    "status": "refused",
+                    "status": "clarify",
                     "file": file,
-                    "function": name,
                     "goal": goal,
-                    "goal_check": check.to_json(),
-                    "reason": check.summary(),
+                    "functions": changed,
+                    "reason": detail,
                 }))
                 .map_err(|error| format!("heal: {error}"))?
             );
         } else {
             println!("content: {file}");
-            println!("function: {name}");
-            println!("goal: {}", check.summary());
-            println!("status: refused");
+            println!("status: clarify");
+            println!("functions: {}", changed.join(", "));
+            println!("reason: {detail}");
         }
-        return Ok(ExitCode::from(2));
+        return Ok(ExitCode::from(1));
     }
-    let ledger = |name: &str| {
+    let mut checks: Vec<(String, crate::receipt::GoalCheck, bool)> = Vec::new();
+    for changed_name in &changed {
+        let claim = match (named.as_deref(), goal) {
+            (Some(target), Some(goal)) if target == changed_name => goal.to_string(),
+            _ => match crate::receipt::doc_claim(content, changed_name) {
+                Some((doc, _)) => as_goal(&doc),
+                None => continue,
+            },
+        };
+        let check = crate::receipt::goal_check(file, content, changed_name, &claim);
+        // A claim the doc denies is a refusal; a body the reader cannot match
+        // is unread, and the suite/red is the witness.
+        if check.status() == "contradicted" {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "refused",
+                        "file": file,
+                        "function": changed_name,
+                        "goal": claim,
+                        "goal_check": check.to_json(),
+                        "reason": check.summary(),
+                    }))
+                    .map_err(|error| format!("heal: {error}"))?
+                );
+            } else {
+                println!("content: {file}");
+                println!("function: {changed_name}");
+                println!("goal: {}", check.summary());
+                println!("status: refused");
+            }
+            return Ok(ExitCode::from(2));
+        }
+        let predates = match (
+            crate::receipt::doc_claim(&before, changed_name),
+            crate::receipt::doc_claim(content, changed_name),
+        ) {
+            (Some((base, _)), Some((after, _))) => base == after,
+            _ => false,
+        };
+        checks.push((changed_name.clone(), check, predates));
+    }
+    let name = named
+        .clone()
+        .or_else(|| checks.first().map(|(checked, _, _)| checked.clone()))
+        .unwrap_or_else(|| changed[0].clone());
+    let role = |function: &str| -> &'static str {
+        if named.as_deref() == Some(function) {
+            "goal"
+        } else if let Some((_, check, predates)) = checks.iter().find(|(name, _, _)| name == function) {
+            check.tier(*predates)
+        } else {
+            "unchecked"
+        }
+    };
+    let goal_status = checks
+        .iter()
+        .find(|(checked, _, _)| *checked == name)
+        .map(|(_, check, predates)| check.tier(*predates))
+        .unwrap_or("unread");
+    let ledger = |_name: &str| {
         changed
             .iter()
-            .map(|function| {
-                if function == name {
-                    format!("{function} (goal)")
-                } else {
-                    format!("{function} (unchecked)")
-                }
-            })
+            .map(|function| format!("{function} ({})", role(function)))
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let ledger_json = |name: &str| {
+    let ledger_json = |_name: &str| {
         changed
             .iter()
             .map(|function| {
                 json!({
                     "name": function,
-                    "role": if function == name { "goal" } else { "unchecked" },
+                    "role": role(function),
                 })
             })
             .collect::<Vec<_>>()
     };
+    let named_check = checks
+        .iter()
+        .find(|(checked, _, _)| Some(checked.as_str()) == named.as_deref());
+    let checks_json: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|(checked, check, predates)| {
+            json!({
+                "name": checked,
+                "tier": check.tier(*predates),
+                "status": check.status(),
+                "summary": check.summary_tier(*predates),
+            })
+        })
+        .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = Path::new(file)
         .canonicalize()
@@ -306,7 +346,8 @@ fn rust_content(
                     "function": name,
                     "goal": goal,
                     "goal_status": goal_status,
-                    "goal_check": check.to_json(),
+                    "goal_check": named_check.map(|(_, check, _)| check.to_json()),
+                    "checks": checks_json,
                     "functions": ledger_json(&name),
                     "test": test,
                     "red": red_content(&before, content).is_some(),
@@ -319,16 +360,16 @@ fn rust_content(
             println!("content: {file}");
             println!("function: {name}");
             println!("functions: {}", ledger(&name));
-            println!(
-                "goal: {}",
-                match goal_status {
-                    "proved" => "proved".to_string(),
-                    "documented" => {
-                        "documented (the doc states it; the suite is the witness)".to_string()
-                    }
-                    _ => "unread (the suite is the witness)".to_string(),
+            if let Some((checked, check, predates)) = named_check {
+                println!("goal: {checked} {}", check.summary_tier(*predates));
+            } else if goal.is_some() {
+                println!("goal: unread (the suite is the witness)");
+            }
+            for (checked, check, predates) in &checks {
+                if Some(checked.as_str()) != named.as_deref() {
+                    println!("docs: {checked} {}", check.summary_tier(*predates));
                 }
-            );
+            }
             println!("test: {test}");
             println!(
                 "red-before: {}",
@@ -382,7 +423,7 @@ fn rust_content(
     let Some(red) = red_content(&before, content) else {
         return refused(
             file,
-            Some(goal),
+            goal,
             "no test module at the end; the suite is green but the change is not witnessed",
             as_json,
         );
@@ -392,7 +433,7 @@ fn rust_content(
     if red_green {
         return refused(
             file,
-            Some(goal),
+            goal,
             "the test passes on the reverted production (UnknownWeakOracle)",
             as_json,
         );
@@ -402,11 +443,13 @@ fn rust_content(
     } else {
         "assert"
     };
-    let existed = rheo_reason::adapter::function_slice(&before, &name).is_some();
+    let existed = changed
+        .iter()
+        .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
     if existed && red == "compile" {
         return refused(
             file,
-            Some(goal),
+            goal,
             "the test did not compile against the reverted production; an existing function needs an assert-red (a compile-red is a new surface)",
             as_json,
         );
@@ -430,6 +473,7 @@ fn rust_content(
             "after": digest(&written),
             "test": test,
             "functions": ledger_json(&name),
+            "checks": checks_json,
             "red": red,
             "red_new_surface": !existed && red == "compile",
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
@@ -457,6 +501,7 @@ fn rust_content(
         println!("functions: {}", ledger(&name));
         println!("status: written (suite green; red-before: {red})");
         println!("backup: {}", backup.display());
+        println!("restore: cp -a {} {file}", backup.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
@@ -630,6 +675,16 @@ fn changed_functions(before: &str, after: &str) -> Vec<String> {
         }
     }
     changed
+}
+
+/// A doc sentence is the goal when no goal was given: lowercase the opener so
+/// the reader sees a claim, not a title.
+fn as_goal(doc: &str) -> String {
+    let mut chars = doc.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 /// One changed function is the target. Several require the goal to name one;
@@ -901,43 +956,19 @@ pub(crate) fn heal_diff(
             }
         }
     }
+    // The subject is every changed function's own doc; `--goal` narrows to the
+    // one it names. A doc that arrives with the body is self-attested.
     let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
-    let target = match goal {
-        Some(goal) => match choose_function(&names, Some(goal)) {
-            Some(name) => {
-                let Some((file, _)) = changed.iter().find(|(_, n)| *n == name) else {
-                    return diff_refused(patch_arg, "the goal names no changed function", None, 1, as_json);
-                };
-                let check = crate::receipt::goal_check(
-                    file,
-                    after
-                        .get(file)
-                        .and_then(|value| value.as_ref())
-                        .map(String::as_str)
-                        .unwrap_or(""),
-                    &name,
-                    goal,
-                );
-                // A goal the doc denies is a refusal; a body the reader cannot
-                // match is unread, and the suite/red is the witness (the same
-                // tier as the content gate).
-                if check.status() == "contradicted" {
-                    return diff_refused(patch_arg, check.summary().as_str(), None, 2, as_json);
-                }
-                Some((file.clone(), name))
-            }
-            None => {
-                return diff_refused(
-                    patch_arg,
-                    "the diff changes several functions; name one as the goal subject",
-                    None,
-                    1,
-                    as_json,
-                )
-            }
-        },
-        None => None,
-    };
+    let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
+    if goal.is_some() && named.is_none() {
+        return diff_refused(
+            patch_arg,
+            "the goal names no changed function; omit --goal to check each function's doc",
+            None,
+            1,
+            as_json,
+        );
+    }
     if changed.is_empty() && goal.is_some() {
         return diff_refused(
             patch_arg,
@@ -947,7 +978,63 @@ pub(crate) fn heal_diff(
             as_json,
         );
     }
-    // One crate: the changed code files must share a test command.
+    let mut checks: Vec<(String, String, crate::receipt::GoalCheck, bool)> = Vec::new();
+    for (file, name) in &changed {
+        let source = after
+            .get(file)
+            .and_then(|value| value.as_ref())
+            .map(String::as_str)
+            .unwrap_or("");
+        let base_source = before
+            .get(file)
+            .and_then(|value| value.as_ref())
+            .map(String::as_str)
+            .unwrap_or("");
+        let claim = match (named.as_deref(), goal) {
+            (Some(target), Some(goal)) if target == name => goal.to_string(),
+            _ => match crate::receipt::doc_claim(source, name) {
+                Some((doc, _)) => as_goal(&doc),
+                None => continue,
+            },
+        };
+        let check = crate::receipt::goal_check(file, source, name, &claim);
+        if check.status() == "contradicted" {
+            return diff_refused(patch_arg, check.summary().as_str(), None, 2, as_json);
+        }
+        let predates = match (
+            crate::receipt::doc_claim(base_source, name),
+            crate::receipt::doc_claim(source, name),
+        ) {
+            (Some((base, _)), Some((after, _))) => base == after,
+            _ => false,
+        };
+        checks.push((file.clone(), name.clone(), check, predates));
+    }
+    let tier_of = |file: &str, name: &str| -> &'static str {
+        if named.as_deref() == Some(name) {
+            "goal"
+        } else if let Some((_, _, check, predates)) = checks
+            .iter()
+            .find(|(checked_file, checked, _, _)| checked_file == file && checked == name)
+        {
+            check.tier(*predates)
+        } else {
+            "unchecked"
+        }
+    };
+    let checks_json: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|(file, name, check, predates)| {
+            json!({
+                "file": file,
+                "name": name,
+                "tier": check.tier(*predates),
+                "status": check.status(),
+                "summary": check.summary_tier(*predates),
+            })
+        })
+        .collect();
+    // Every changed crate's suite runs; the copy is already multi-file.
     let mut commands: Vec<String> = Vec::new();
     for path in &code_files {
         let command = test_command(&root, &root.join(path))?;
@@ -955,18 +1042,10 @@ pub(crate) fn heal_diff(
             commands.push(command);
         }
     }
-    if commands.len() > 1 {
-        return diff_refused(
-            patch_arg,
-            "the diff write handles one crate; split the change",
-            None,
-            1,
-            as_json,
-        );
-    }
-    let test = commands.first().cloned();
+    let tests = commands;
+    let test = tests.first().cloned();
     let coverage = changed.is_empty() && goal.is_none();
-    let mut red_kind = if test.is_none() {
+    let mut red_kind = if tests.is_empty() {
         "none (prose)"
     } else if coverage {
         "none (coverage)"
@@ -974,37 +1053,43 @@ pub(crate) fn heal_diff(
         "assert"
     };
     let mut red_output = String::new();
-    if let Some(test) = &test {
-        let (green, output) = run_suite(worktree.dir(), test, &root)?;
+    for command in &tests {
+        let (green, output) = run_suite(worktree.dir(), command, &root)?;
         if !green {
             return diff_refused(
                 patch_arg,
-                "the suite failed on the patch",
+                &format!("the suite failed on the patch ({command})"),
                 Some(&output),
                 1,
                 as_json,
             );
         }
-        if !coverage {
-            let red = diff_red(&before, &after, &files)?;
-            for (path, content) in &red {
-                match content {
-                    Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
-                    None => {
-                        let _ = fs::remove_file(worktree.dir().join(path));
-                    }
+    }
+    if !coverage && !tests.is_empty() {
+        let red = diff_red(&before, &after, &files)?;
+        for (path, content) in &red {
+            match content {
+                Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
+                None => {
+                    let _ = fs::remove_file(worktree.dir().join(path));
                 }
             }
-            let (red_green, output) = run_suite(worktree.dir(), test, &root)?;
-            red_output = output;
-            if red_green {
-                red_kind = "weak";
-            } else if red_output.contains("could not compile") || red_output.contains("error[E") {
-                red_kind = "compile";
-            } else {
-                red_kind = "assert";
-            }
         }
+        let mut weak = false;
+        let mut compile = false;
+        for command in &tests {
+            let (red_green, output) = run_suite(worktree.dir(), command, &root)?;
+            weak |= red_green;
+            compile |= output.contains("could not compile") || output.contains("error[E");
+            red_output.push_str(&output);
+        }
+        red_kind = if weak {
+            "weak"
+        } else if compile {
+            "compile"
+        } else {
+            "assert"
+        };
     }
     if red_kind == "weak" {
         return diff_refused(
@@ -1036,14 +1121,7 @@ pub(crate) fn heal_diff(
     copy_back(&root, &backup_root, &files, &before, &after)?;
     let functions: Vec<String> = changed
         .iter()
-        .map(|(file, name)| {
-            let role = if target.as_ref().is_some_and(|(f, n)| f == file && n == name) {
-                "goal"
-            } else {
-                "unchecked"
-            };
-            format!("{file}:{name} ({role})")
-        })
+        .map(|(file, name)| format!("{file}:{name} ({})", tier_of(file, name)))
         .collect();
     let receipt = crate::receipt::write_heal_receipt(
         &root,
@@ -1054,8 +1132,10 @@ pub(crate) fn heal_diff(
             "base": rev,
             "files": files,
             "functions": functions,
+            "checks": checks_json,
             "goal": goal,
             "test": test,
+            "tests": tests,
             "red": red_kind,
             "coverage": coverage,
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
@@ -1071,8 +1151,10 @@ pub(crate) fn heal_diff(
                 "base": rev,
                 "files": files,
                 "functions": functions,
+                "checks": checks_json,
                 "goal": goal,
                 "test": test,
+                "tests": tests,
                 "red": red_kind,
                 "coverage": coverage,
                 "backup": backup_root.display().to_string(),
@@ -1087,15 +1169,32 @@ pub(crate) fn heal_diff(
         if !functions.is_empty() {
             println!("functions: {}", functions.join(", "));
         }
-        if let Some(goal) = goal {
-            println!("goal: {goal}");
+        if let Some(name) = &named
+            && let Some((file, _, check, predates)) =
+                checks.iter().find(|(_, checked, _, _)| checked == name)
+        {
+            println!("goal: {file}:{name} {}", check.summary_tier(*predates));
         }
-        if let Some(test) = &test {
-            println!("test: {test}");
+        for (file, name, check, predates) in &checks {
+            if named.as_deref() != Some(name.as_str()) {
+                println!("docs: {file}:{name} {}", check.summary_tier(*predates));
+            }
+        }
+        if !tests.is_empty() {
+            println!("test: {}", tests.join(", "));
         }
         println!("red: {red_kind}");
-        println!("written: {} file{}", files.len(), if files.len() == 1 { "" } else { "s" });
+        println!(
+            "written: {} file{}",
+            files.len(),
+            if files.len() == 1 { "" } else { "s" }
+        );
         println!("backup: {}", backup_root.display());
+        println!(
+            "restore: cp -a {}/. {}/",
+            backup_root.display(),
+            root.display()
+        );
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)

@@ -224,10 +224,34 @@ fn a_state_goal_is_documented_by_its_doc() {
     let dir = repo("documented", before);
     let (code, output) = heal(&dir, after, "step moves the player one cell.", false);
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("goal: documented"), "{output}");
+    assert!(output.contains("goal: step documented"), "{output}");
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         before
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_doc_is_the_goal_when_none_is_given() {
+    let before = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n}\n";
+    let after = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 2;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 2);\n    }\n}\n";
+    let dir = repo("doc-goal", before);
+    let after_file = dir.join("after.rs");
+    fs::write(&after_file, after).expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            dir.join("src/lib.rs").to_str().expect("file"),
+            "--from",
+            after_file.to_str().expect("after"),
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("docs: step documented"), "{text}");
+    assert!(!text.contains("needs --goal"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }

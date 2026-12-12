@@ -232,16 +232,16 @@ green.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
 **MCP server [x].** `rheo mcp serve` is the stdio MCP server over the shipped
-CLI (`crates/rheo-cli/src/mcp.rs`). Four tools, all prefixed `rheo_`:
+CLI (`crates/rheo-cli/src/mcp.rs`). Three tools, all prefixed `rheo_`:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_heal` (code goal/body or prose claim preview; no
-goal/claim is the contract assess; `ledger` verifies a persisted receipt),
-`rheo_write` (the one mutation: a code heal runs the suite and restores on red;
-a prose claim is re-read against the claim pack and restores on a new
-contradiction), and `rheo_demo`. Tests:
+simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
+or a unified patch, detected by shape; prose/code/JSON/YAML by extension; the
+gate reads each changed function's doc, runs the changed crates' suites, and
+keeps a backup), and `rheo_demo`. `rheo_heal` is gone: one write tool, no mode
+matrix. Tests:
 `the_mcp_server_lists_and_calls_rheo_tools`,
 `rheo_write_refuses_a_contradicting_prose_claim`,
-`rheo_write_heals_a_code_goal_on_the_bundled_fixture`,
+`rheo_write_attests_a_doc_that_arrives_with_the_body`,
 `the_transport_refuses_bad_input_and_a_notification_has_no_response`,
 `a_missing_argument_is_invalid_params_not_an_unknown_method`; `rheo-cli` mcp
 7, cli 79. The server bounds a request at 8 MiB and a child at 600s
@@ -286,7 +286,8 @@ removes the worktree on every exit. The user's tree is never written. It
 checks only the changed files: contracts (two-citation doc/body), arch
 (no-link, missing test), frozen paths, proved prose contradictions, and the
 declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
-`rheo_heal` exposes the same preview as a `diff` argument. Tests
+The same read-only receipt is available as `receipt --diff`; the write is
+`heal --diff`. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
 strict, prose contradiction, stale patch, dirty tree), `mcp` 10. Real commits:
 `9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
@@ -305,8 +306,9 @@ reverted production is `UnknownWeakOracle`; a test-only content is
 contradiction. `.json/.yaml`: the structured gate. The user's tree is copied
 only on green with a `.rheo/proposal/<digest>/` backup and a `content/v1`
 receipt; the worktree symlinks `training/lexicons` and `corpora/text` so a
-refusal is the change, not a missing lexicon. `rheo_write`/`rheo_heal` take
-`content` + `goal`. **Dogfood:** the gate admitted the `reply.rs` test-only
+refusal is the change, not a missing lexicon. `rheo_write` takes `path` +
+`content` (or a patch) and an optional `goal`; `--from -` reads the proposal
+from stdin. **Dogfood:** the gate admitted the `reply.rs` test-only
 coverage change (`a_contradiction_note_is_contradicted`) that names
 `contradicted`/`contradictions`, the two functions the `8220fee6` receipt
 found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 10,
@@ -333,15 +335,19 @@ functions. Pac-Man `step` is the witness: the old "sets `self.player`" became
 the guard/set signature. A goal the reader cannot project is `unread`, not
 `refused`; the suite is the witness.
 
-**Diff write [x].** `heal --diff PATCH --goal CLAIM --write` is the
+**Diff write [x].** `heal --diff PATCH [--goal CLAIM] --write` is the
 multi-file write: the read-only receipt is the gate; the apply is in a sibling
-worktree; the changed crate suite runs; the red keeps the tests and reverts the
-production (assert for an existing function, compile on a new surface; an
+worktree; each changed crate's suite runs; the red keeps the tests and reverts
+the production (assert for an existing function, compile on a new surface; an
 existing function on a compile-red refuses; a test-only diff is coverage); the
-copy is hash-pinned with a `.rheo/proposal/<digest>/` backup and a `diff/v1`
-receipt. One crate; `.rs` and `.md`/`.txt`; JSON/YAML/TOML refuse by name.
-`rheo_write` takes `diff`; the MCP patch write is tested. Tests `diff_write` 7,
-`mcp` 11; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
+copy is hash-pinned with a `.rheo/proposal/<digest>/` backup, a `restore:`
+line, and a `diff/v1` receipt. `.rs` and `.md`/`.txt`; JSON/YAML/TOML refuse
+by name. **Slice 1c:** the subject is every changed function that has a doc
+claim, and `--goal` only narrows; a goal naming no changed function is still a
+clarify. A doc that arrived in the same patch is **`self-attested`**, not
+`documented`; a doc unchanged from the base is `documented`. Tests `diff_write`
+8 (adds the no-goal two-doc write), `content_gate` 8 (the doc is the goal),
+`mcp` 10; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
 
 **Content gate honesty [x].** The red-before is `assert` or `compile`: a
 changed function needs an assert-red (Pac-Man ghost chase), a new surface's
@@ -356,8 +362,9 @@ built by the gate; the state summary reads the paddle/ball/bricks, the report
 defect.
 
 **Next:** the real-commit corpus (a seeded doc threshold, a natural-prose
-`Unknown`), a prose goal outside the function's doc (still `unread`), and
-cross-document precision (the measured risk).
+`Unknown`), a prose goal outside the function's doc (still `unread`), a
+multi-crate write fixture, and `report`'s lexical untested line (which is a
+plan, not the LSP law).
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`

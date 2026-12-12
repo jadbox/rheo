@@ -899,6 +899,77 @@ fn attach_surface(
     }
 }
 
+/// The lexical plan line: public functions a test file or the file's own test
+/// module names. The LSP law (`arch`) is the exact check; this is the cheap
+/// inventory the report shows before a write.
+fn test_surface(dir: &Path) -> (usize, usize) {
+    let mut test_text = String::new();
+    let mut sources: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), 0usize)];
+    while let Some((current, depth)) = stack.pop() {
+        if depth > 8 {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() {
+                if name.starts_with('.')
+                    || (rheo_code::code_reader::skipped_dir(&name) && name != "tests")
+                {
+                    continue;
+                }
+                stack.push((path, depth + 1));
+            } else if name.ends_with(".rs") {
+                let in_tests = path
+                    .components()
+                    .any(|component| component.as_os_str() == "tests");
+                if in_tests {
+                    if let Ok(text) = fs::read_to_string(&path) {
+                        test_text.push_str(&text);
+                    }
+                } else {
+                    sources.push(path);
+                }
+            }
+        }
+    }
+    let mut public = 0usize;
+    let mut untested = 0usize;
+    for path in sources {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let own_tests = &text[text.find("#[cfg(test)]").unwrap_or(text.len())..];
+        for name in rheo_code::code_reader::function_names(
+            rheo_code::code_reader::Language::Rust,
+            &text,
+        ) {
+            let is_public = rheo_reason::adapter::function_slice(&text, &name)
+                .and_then(|slice| text.find(slice))
+                .map(|at| {
+                    let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+                    let head = &text[line_start..at];
+                    head.contains("pub ")
+                })
+                .unwrap_or(false);
+            if !is_public {
+                continue;
+            }
+            public += 1;
+            let call = format!("{name}(");
+            if !test_text.contains(&call) && !own_tests.contains(&call) {
+                untested += 1;
+            }
+        }
+    }
+    (public, untested)
+}
+
 /// The smallest project report: the guide, the operation basis, and the
 /// duplicate groups. It is a projection, not a rewrite.
 fn report(dir: &Path) -> Result<(), String> {
@@ -988,6 +1059,8 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     let pairs = contract_program.contract_pairs();
     tick("contracts");
+    let (public_functions, untested_functions) = test_surface(dir);
+    tick("tests");
     let drift = rheo_host::docdrift::report(dir);
     tick("drift");
     let any_denominators = !(contract_report.proofs.is_empty()
@@ -1004,7 +1077,8 @@ fn report(dir: &Path) -> Result<(), String> {
     tick("surface");
     let any_denominators = any_denominators
         || surface.total_documented() > 0
-        || !route_surface.routes.is_empty();
+        || !route_surface.routes.is_empty()
+        || public_functions > 0;
     if any_denominators {
         println!("denominators:");
         println!(
@@ -1013,6 +1087,11 @@ fn report(dir: &Path) -> Result<(), String> {
             pairs.len(),
             contract_report.refusals.len()
         );
+        if public_functions > 0 {
+            println!(
+                "  tests {public_functions} public \u{b7} {untested_functions} untested (lexical)"
+            );
+        }
         println!(
             "  doc drift proven {} \u{b7} findings {} \u{b7} refused {} \u{b7} skipped {}",
             drift.proofs.len(),

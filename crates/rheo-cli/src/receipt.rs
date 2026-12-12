@@ -298,6 +298,30 @@ impl GoalCheck {
         self.status
     }
 
+    /// A doc that arrived with the body is self-attested: it is evidence of
+    /// agreement, not the prior attestation that `documented` promises.
+    pub(crate) fn tier(&self, predates: bool) -> &'static str {
+        match self.status {
+            "documented" if !predates => "self-attested",
+            "refused" => "unread",
+            status => status,
+        }
+    }
+
+    pub(crate) fn summary_tier(&self, predates: bool) -> String {
+        if self.status == "refused" {
+            return format!("unread: {}", self.reason.as_deref().unwrap_or("unknown"));
+        }
+        if self.status == "documented" && !predates {
+            return format!(
+                "self-attested: the doc and the body arrived together ({} vs {})",
+                self.goal_cite.as_deref().unwrap_or(""),
+                self.body_cite.as_deref().unwrap_or(""),
+            );
+        }
+        self.summary()
+    }
+
     pub(crate) fn summary(&self) -> String {
         match self.status {
             "proved" => "proved".to_string(),
@@ -619,6 +643,15 @@ fn doc_comment(source: &str, line_start: usize) -> Option<(String, usize)> {
     Some((collected.join(" "), doc_line))
 }
 
+/// The doc claim of a named function, when its slice starts with `///` lines.
+/// One reader for the content gate and the diff write.
+pub(crate) fn doc_claim(source: &str, name: &str) -> Option<(String, usize)> {
+    let slice = rheo_reason::adapter::function_slice(source, name)?;
+    let at = source.find(slice)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    doc_comment(source, line_start)
+}
+
 /// `rheo heal <FILE:FN> --goal CLAIM [--write]`: preview the healed function,
 /// and with `--write` replace it and run the crate's suite. A red suite
 /// restores the source; the goal/change comparison is the admission gate.
@@ -645,7 +678,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "       rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH [--write] [--json]"
+                    "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]"
                 );
                 println!(
                     "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
@@ -703,8 +736,14 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let target = target.ok_or("heal: <FILE> or <FILE:FN> is required")?;
     if let Some(from) = from {
-        let proposed =
-            fs::read_to_string(&from).map_err(|error| format!("heal: {from}: {error}"))?;
+        let proposed = if from == "-" {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+                .map_err(|error| format!("heal: stdin: {error}"))?;
+            text
+        } else {
+            fs::read_to_string(&from).map_err(|error| format!("heal: {from}: {error}"))?
+        };
         return crate::content_gate::content_heal(
             &target,
             &proposed,

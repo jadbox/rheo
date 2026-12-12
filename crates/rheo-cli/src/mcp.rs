@@ -2,7 +2,7 @@
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. Every
 //! tool is prefixed `rheo_`, so a call is visibly Rheo's, and the read-only
-//! tools stay read-only. `rheo_heal_write` is the one mutation and says so.
+//! tools stay read-only. `rheo_write` is the one mutation and says so.
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
@@ -156,35 +156,15 @@ fn tools() -> Value {
             &["question"]
         ),
         tool(
-            "rheo_heal",
-            "Assess or preview one file, or a patch (one or more files, read-only). With `ledger`, verify a persisted receipt. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a whole-file write: JSON/YAML parse, Markdown contradictions, or a Rust goal and the suite plan. With `diff`, apply a unified patch in a detached worktree and report the two-span findings; no write. Without `goal`/`claim`/`content`/`diff`, assess the contract.",
-            json!({
-                "file": {"type": "string"},
-                "diff": {"type": "string", "description": "Unified patch, one or more files; read-only preview."},
-                "function": {"type": "string", "description": "Code function; omit for prose."},
-                "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
-                "claim": {"type": "string", "description": "Prose sentence to preview; omit for code."},
-                "content": {"type": "string", "description": "Proposed JSON/YAML document; parses and reports the shape."},
-                "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
-                "ledger": {"type": "string", "description": "Verify a persisted receipt instead of a file."},
-                "root": root_property()
-            }),
-            &[]
-        ),
-        tool(
             "rheo_write",
-            "Apply one file (the common case), one mode: code `file` + `function` + `goal` (heals, runs the suite, restores on red); prose `file` + `claim` (appends, or `replace` a sentence; refuses a new contradiction with two citations); whole file `file` + `content` (JSON/YAML parses and reports the shape; Markdown checks contradictions; Rust checks the goal, runs the suite, and requires a red-before); or a patch `diff` (one or more files) + `goal` (the diff write: the read-only receipt, the crate suite, the red-before, then the copy with a backup). Exactly one mode; the one mutation.",
+            "Apply one write. `content` is the whole file (prose, code, JSON/YAML by `path`) or a unified patch (one or more files). The gate reads each changed function's doc, runs the changed crates' suites, keeps a backup, and refuses on a contradiction, a failed suite, a weak red, or a frozen path. `goal` narrows to the function it names; when omitted, each changed function's own doc is the subject. One mutation.",
             json!({
-                "file": {"type": "string"},
-                "diff": {"type": "string", "description": "Unified patch, one or more files; the multi-file write."},
-                "function": {"type": "string", "description": "Code function; omit for prose."},
-                "goal": {"type": "string", "description": "Code goal; required with function or diff."},
-                "claim": {"type": "string", "description": "Prose sentence to add or replace; omit for code."},
-                "content": {"type": "string", "description": "Proposed JSON/YAML document; must parse."},
-                "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
+                "path": {"type": "string", "description": "The file to write; omit for a patch."},
+                "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
+                "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
                 "root": root_property()
             }),
-            &[]
+            &["content"]
         ),
         tool(
             "rheo_demo",
@@ -203,14 +183,9 @@ fn call(params: &Value) -> Result<Value, String> {
     let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
     let root = text("root");
-    let file = text("file");
-    let function = text("function");
+    let path = text("path");
     let goal = text("goal");
-    let claim = text("claim");
     let content = text("content");
-    let replace = text("replace");
-    let ledger = text("ledger");
-    let diff = text("diff");
     let mut cleanup: Option<PathBuf> = None;
     let cli = match name {
         "rheo_ask" => {
@@ -225,167 +200,45 @@ fn call(params: &Value) -> Result<Value, String> {
             }
         }
         "rheo_write" => {
-            if let Some(diff) = diff {
-                if file.is_some() || content.is_some() || claim.is_some() || function.is_some() {
-                    return Err("use `diff` alone; the patch already names the files".to_string());
+            let content = content.ok_or("content is required")?;
+            let proposed = content_file(content)?;
+            cleanup = Some(proposed.clone());
+            // A patch names its own files; a whole file names one. Detection
+            // by shape, not by a mode.
+            let is_patch = content.trim_start().starts_with("diff --git ")
+                || content
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.trim_start().starts_with("--- "));
+            if is_patch {
+                if path.is_some() {
+                    return Err("a patch names its own files; omit `path`".to_string());
                 }
-                let path = content_file(diff)?;
-                cleanup = Some(path.clone());
                 let mut args = vec![
                     "heal".to_string(),
                     "--diff".to_string(),
-                    path.display().to_string(),
+                    proposed.display().to_string(),
                     "--write".to_string(),
                 ];
                 if let Some(goal) = goal {
                     args.push("--goal".to_string());
                     args.push(goal.to_string());
                 }
-                if let Some(root) = root {
-                    args.push("--root".to_string());
-                    args.push(root.to_string());
-                }
                 args
             } else {
-                let file = file.ok_or("file or diff is required")?;
-                // One file, one mode: a silent precedence (content over claim
-                // over code) hides a confused call.
-                let modes = [content.is_some(), claim.is_some(), function.is_some()];
-                if modes.iter().filter(|chosen| **chosen).count() != 1 {
-                    return Err(
-                        "pass exactly one of `content` (JSON/YAML), `claim` (prose), or `function` + `goal` (code)"
-                            .to_string(),
-                    );
-                }
-                if function.is_some() && goal.is_none() {
-                    return Err("`function` needs `goal`".to_string());
-                }
-                if replace.is_some() && claim.is_none() {
-                    return Err("`replace` needs `claim`".to_string());
-                }
-                if let Some(content) = content {
-                    let path = content_file(content)?;
-                    cleanup = Some(path.clone());
-                    let mut args = vec![
-                        "heal".to_string(),
-                        file.to_string(),
-                        "--from".to_string(),
-                        path.display().to_string(),
-                        "--write".to_string(),
-                    ];
-                    if let Some(goal) = goal {
-                        args.push("--goal".to_string());
-                        args.push(goal.to_string());
-                    }
-                    args
-                } else if let Some(claim) = claim {
-                    let mut args = vec![
-                        "heal".to_string(),
-                        file.to_string(),
-                        "--claim".to_string(),
-                        claim.to_string(),
-                        "--write".to_string(),
-                    ];
-                    if let Some(replace) = replace {
-                        args.push("--replace".to_string());
-                        args.push(replace.to_string());
-                    }
-                    args
-                } else {
-                    let function = function.ok_or("function or claim is required")?;
-                    let goal = goal.ok_or("goal is required with function")?;
-                    vec![
-                        "heal".to_string(),
-                        format!("{file}:{function}"),
-                        "--goal".to_string(),
-                        goal.to_string(),
-                        "--write".to_string(),
-                    ]
-                }
-            }
-        }
-        "rheo_heal" => {
-            if let Some(diff) = diff {
-                if file.is_some() || ledger.is_some() {
-                    return Err("use `diff` or `file`/`ledger`, not both".to_string());
-                }
-                let path = content_file(diff)?;
-                cleanup = Some(path.clone());
+                let path = path.ok_or("`path` is required for a whole-file write")?;
                 let mut args = vec![
-                    "receipt".to_string(),
-                    "--diff".to_string(),
-                    path.display().to_string(),
+                    "heal".to_string(),
+                    path.to_string(),
+                    "--from".to_string(),
+                    proposed.display().to_string(),
+                    "--write".to_string(),
                 ];
-                if let Some(root) = root {
-                    args.push("--root".to_string());
-                    args.push(root.to_string());
+                if let Some(goal) = goal {
+                    args.push("--goal".to_string());
+                    args.push(goal.to_string());
                 }
                 args
-            } else if let Some(ledger) = ledger {
-                if file.is_some() {
-                    return Err("use file or ledger, not both".to_string());
-                }
-                vec![
-                    "receipt".to_string(),
-                    "--ledger".to_string(),
-                    ledger.to_string(),
-                ]
-            } else {
-                let file = file.ok_or("file or ledger is required")?;
-                if let Some(content) = content {
-                    let path = content_file(content)?;
-                    cleanup = Some(path.clone());
-                    let mut args = vec![
-                        "heal".to_string(),
-                        file.to_string(),
-                        "--from".to_string(),
-                        path.display().to_string(),
-                    ];
-                    if let Some(goal) = goal {
-                        args.push("--goal".to_string());
-                        args.push(goal.to_string());
-                    }
-                    args
-                } else if let Some(claim) = claim {
-                    let mut args = vec![
-                        "heal".to_string(),
-                        file.to_string(),
-                        "--claim".to_string(),
-                        claim.to_string(),
-                    ];
-                    if let Some(replace) = replace {
-                        args.push("--replace".to_string());
-                        args.push(replace.to_string());
-                    }
-                    args
-                } else {
-                    match (function, goal) {
-                        (Some(function), Some(goal)) => vec![
-                            "heal".to_string(),
-                            format!("{file}:{function}"),
-                            "--goal".to_string(),
-                            goal.to_string(),
-                        ],
-                        (Some(function), None) => vec![
-                            "receipt".to_string(),
-                            "--assess".to_string(),
-                            format!("{file}:{function}"),
-                        ],
-                        (None, Some(goal)) => vec![
-                            "receipt".to_string(),
-                            "--assess".to_string(),
-                            file.to_string(),
-                            "--prose".to_string(),
-                            "--goal".to_string(),
-                            goal.to_string(),
-                        ],
-                        (None, None) => vec![
-                            "receipt".to_string(),
-                            "--assess".to_string(),
-                            file.to_string(),
-                        ],
-                    }
-                }
             }
         }
         "rheo_demo" => vec![

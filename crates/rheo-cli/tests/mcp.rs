@@ -3,19 +3,7 @@
 
 use serde_json::{Value, json};
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-
-fn demo_fixture() -> PathBuf {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
-    let dir = std::env::temp_dir().join(format!("rheo-mcp-demo-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("src")).expect("demo dir");
-    for file in ["Cargo.toml", "demo.json", "src/lib.rs"] {
-        std::fs::copy(source.join(file), dir.join(file)).expect("copy fixture");
-    }
-    dir
-}
 
 #[test]
 fn the_mcp_server_lists_and_calls_rheo_tools() {
@@ -64,7 +52,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["rheo_ask", "rheo_heal", "rheo_write", "rheo_demo"] {
+    for name in ["rheo_ask", "rheo_write", "rheo_demo"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -102,8 +90,8 @@ fn rheo_write_refuses_a_contradicting_prose_claim() {
         "params":{
             "name":"rheo_write",
             "arguments":{
-                "file": doc.to_string_lossy(),
-                "claim": "The door is not open."
+                "path": doc.to_string_lossy(),
+                "content": "The door is open.\n\nThe door is not open.\n"
             }
         }
     });
@@ -129,8 +117,7 @@ fn rheo_write_refuses_a_contradicting_prose_claim() {
     }
     assert_eq!(response["result"]["isError"], true, "{response:?}");
     assert!(text.contains("refused"), "{text}");
-    assert!(text.contains("doc:1:0"), "{text}");
-    assert!(text.contains("doc:2:1"), "{text}");
+    assert!(text.contains("vs doc:"), "{text}");
     assert_eq!(
         std::fs::read_to_string(&doc).unwrap(),
         "The door is open.\n",
@@ -140,8 +127,10 @@ fn rheo_write_refuses_a_contradicting_prose_claim() {
 }
 
 #[test]
-fn rheo_write_heals_a_code_goal_on_the_bundled_fixture() {
-    let root = demo_fixture();
+fn rheo_write_attests_a_doc_that_arrives_with_the_body() {
+    let dir = git_crate("whole-file");
+    let file = dir.join("src/lib.rs");
+    let content = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n}\n";
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -157,10 +146,9 @@ fn rheo_write_heals_a_code_goal_on_the_bundled_fixture() {
         "params":{
             "name":"rheo_write",
             "arguments":{
-                "file":"src/lib.rs",
-                "function":"total",
-                "goal":"returns the sum of values",
-                "root":root.to_string_lossy()
+                "path": file.to_string_lossy(),
+                "content": content,
+                "root": dir.to_string_lossy()
             }
         }
     });
@@ -174,14 +162,14 @@ fn rheo_write_heals_a_code_goal_on_the_bundled_fixture() {
         .map(|line| serde_json::from_str(line).expect("json response"))
         .next()
         .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response:?}");
     let text = response["result"]["content"][0]["text"]
         .as_str()
-        .expect("text content");
-    assert_eq!(response["result"]["isError"], false, "{response:?}");
-    assert!(text.contains("admitted"), "{text}");
-    let healed = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
-    assert!(healed.contains("values.iter().copied().sum()"), "{healed}");
-    let _ = std::fs::remove_dir_all(&root);
+        .unwrap_or_default();
+    assert!(text.contains("written"), "{text}");
+    assert!(text.contains("self-attested"), "{text}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), content);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -198,7 +186,7 @@ fn the_transport_refuses_bad_input_and_a_notification_has_no_response() {
         r#"{"jsonrpc":"2.0","id":1,"method":"unknown"}"#,
         r#"not json"#,
         r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rheo_heal","arguments":{}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rheo_write","arguments":{}}}"#,
     ] {
         writeln!(stdin, "{line}").expect("write request");
     }
@@ -309,7 +297,7 @@ fn rheo_write_accepts_valid_json_and_refuses_a_malformed_document() {
             "params":{
                 "name":"rheo_write",
                 "arguments":{
-                    "file":"config.json",
+                    "path":"config.json",
                     "content":content,
                     "root":dir.to_string_lossy()
                 }
@@ -379,9 +367,7 @@ fn a_missing_argument_is_invalid_params_not_an_unknown_method() {
 }
 
 #[test]
-fn rheo_write_refuses_an_ambiguous_or_empty_mode() {
-    // One file, one mode. `content` + `claim` used to let content win
-    // silently; an empty call used to fail with a code-shaped message.
+fn rheo_write_refuses_a_patch_with_a_path_and_an_empty_call() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -397,14 +383,17 @@ fn rheo_write_refuses_an_ambiguous_or_empty_mode() {
             "method":"tools/call",
             "params":{
                 "name":"rheo_write",
-                "arguments":{"file":"/tmp/x.json","content":"{}","claim":"the cat is black."}
+                "arguments":{
+                    "path":"/tmp/x.json",
+                    "content":"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+                }
             }
         }),
         json!({
             "jsonrpc":"2.0",
             "id":2,
             "method":"tools/call",
-            "params":{"name":"rheo_write","arguments":{"file":"/tmp/x.json"}}
+            "params":{"name":"rheo_write","arguments":{}}
         }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
@@ -417,26 +406,28 @@ fn rheo_write_refuses_an_ambiguous_or_empty_mode() {
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
         .collect();
-    for id in [1, 2] {
-        let response = responses
-            .iter()
-            .find(|response| response["id"] == id)
-            .expect("mode response");
-        assert_eq!(response["error"]["code"], -32602, "{response}");
-        assert!(
-            response["error"]["message"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("exactly one"),
-            "{response}"
-        );
-    }
+    let patch = responses.iter().find(|r| r["id"] == 1).expect("patch");
+    assert_eq!(patch["error"]["code"], -32602, "{patch}");
+    assert!(
+        patch["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("patch"),
+        "{patch}"
+    );
+    let empty = responses.iter().find(|r| r["id"] == 2).expect("empty");
+    assert_eq!(empty["error"]["code"], -32602, "{empty}");
+    assert!(
+        empty["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("content"),
+        "{empty}"
+    );
 }
 
 #[test]
-fn rheo_heal_advertises_and_accepts_a_patch() {
-    // A patch is the read-only preview of one or more files; the schema must
-    // name it, and the handler must route it to `receipt --diff`.
+fn rheo_write_advertises_the_patch_shape() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -451,7 +442,7 @@ fn rheo_heal_advertises_and_accepts_a_patch() {
             "jsonrpc":"2.0",
             "id":2,
             "method":"tools/call",
-            "params":{"name":"rheo_heal","arguments":{"diff":"not a patch"}}
+            "params":{"name":"rheo_write","arguments":{"content":"not a patch"}}
         }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
@@ -465,22 +456,28 @@ fn rheo_heal_advertises_and_accepts_a_patch() {
         .map(|line| serde_json::from_str(line).expect("json response"))
         .collect();
     let tools = responses.iter().find(|r| r["id"] == 1).expect("tools");
-    let heal = tools["result"]["tools"]
+    let write = tools["result"]["tools"]
         .as_array()
         .expect("tools")
         .iter()
-        .find(|tool| tool["name"] == "rheo_heal")
-        .expect("rheo_heal");
-    assert!(
-        heal["inputSchema"]["properties"]["diff"]["type"] == "string",
-        "{heal}"
-    );
+        .find(|tool| tool["name"] == "rheo_write")
+        .expect("rheo_write");
+    for property in ["content", "path", "goal"] {
+        assert_eq!(
+            write["inputSchema"]["properties"][property]["type"], "string",
+            "{write}"
+        );
+    }
+    assert_eq!(write["inputSchema"]["required"][0], "content", "{write}");
     let call = responses.iter().find(|r| r["id"] == 2).expect("call");
-    assert_eq!(call["result"]["isError"], true, "{call}");
-    let text = call["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default();
-    assert!(text.contains("patch"), "{call}");
+    assert_eq!(call["error"]["code"], -32602, "{call}");
+    assert!(
+        call["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("path"),
+        "{call}"
+    );
 }
 
 fn git_crate(name: &str) -> std::path::PathBuf {
@@ -525,55 +522,6 @@ fn git_crate(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn rheo_heal_previews_a_whole_file_content_with_a_goal() {
-    let dir = git_crate("content-preview");
-    let file = dir.join("src/lib.rs");
-    let content = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["mcp", "serve"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn rheo-mcp");
-    let mut stdin = child.stdin.take().expect("stdin");
-    writeln!(
-        stdin,
-        "{}",
-        json!({
-            "jsonrpc":"2.0",
-            "id":1,
-            "method":"tools/call",
-            "params":{
-                "name":"rheo_heal",
-                "arguments":{
-                    "file": file.to_string_lossy(),
-                    "content": content,
-                    "goal": "returns the sum of values"
-                }
-            }
-        })
-    )
-    .expect("write request");
-    drop(stdin);
-    let output = child.wait_with_output().expect("rheo-mcp output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let response: Value = stdout
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("json response"))
-        .expect("response");
-    assert_eq!(response["result"]["isError"], false, "{response}");
-    let text = response["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default();
-    assert!(text.contains("function: total"), "{text}");
-    assert!(text.contains("status: preview"), "{text}");
-    assert!(text.contains("red-before: planned"), "{text}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn rheo_write_accepts_a_patch() {
     let dir = git_crate("patch-write");
     let file = dir.join("src/lib.rs");
@@ -606,7 +554,7 @@ fn rheo_write_accepts_a_patch() {
             "params":{
                 "name":"rheo_write",
                 "arguments":{
-                    "diff": patch,
+                    "content": patch,
                     "goal": "returns the sum of values",
                     "root": dir.to_string_lossy()
                 }

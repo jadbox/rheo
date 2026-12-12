@@ -1031,7 +1031,7 @@ Library:
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--write] [--json]
-  rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH [--write] [--json]
+  rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
 

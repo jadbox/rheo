@@ -1,11 +1,12 @@
 # 0216 — Win 1: a patch is one proposal; a single-file write is the common case
 
 Status: Slice 0 landed (the read-only diff receipt and the MCP preview), the
-**whole-file content gate** landed (the common case), and the **diff write**
+**whole-file content gate** landed (the common case), the **diff write**
 landed (`heal --diff … --write`, one or more files, with the receipt, the
-suite, the red-before, and the copy). The real-commit corpus is open.
-Cross-document precision is `hypothesis`; the tests prove the plumbing, not
-the natural-prose rate.
+suite, the red-before, and the copy), and **Slice 1c** landed (the doc is the
+subject, `self-attested` is its own tier, one MCP write tool). The real-commit
+corpus is open. Cross-document precision is `hypothesis`; the tests prove the
+plumbing, not the natural-prose rate.
 
 ## What Neon proposed
 
@@ -188,8 +189,8 @@ rheo heal --diff PATCH|– [--goal CLAIM] [--root DIR] [--base REV]
 
 - The read-only receipt is the gate: a contract, arch, prose, frozen, or scope
   finding stops the write with its citations.
-- On clean, the apply is in a sibling worktree; the changed crate’s suite
-  runs (one crate per write, named refusal otherwise).
+- On clean, the apply is in a sibling worktree; **each changed crate's suite**
+  runs (the one-crate refusal is gone).
 - **Red-before:** the test files keep the after; a same-file test is split at
   the first `#[cfg(test)]` (the before production + the after test); a
   production file with no test reverts to the before. The suite must fail.
@@ -197,15 +198,38 @@ rheo heal --diff PATCH|– [--goal CLAIM] [--root DIR] [--base REV]
   - `assert` for an existing function; a `compile` red is a **new surface**;
   - an existing function on a compile-red refuses;
   - a test-only diff is **coverage** (the suite green, no red), not a
-  production repair.
+    production repair.
 - `.rs` and `.md`/`.txt`; JSON/YAML/TOML refuse by name (`heal --content` owns
   the structured gate). The copy is hash-pinned, with a
-  `.rheo/proposal/<digest>/` backup and a `diff/v1` receipt. `rheo_write`
-  takes `diff`; the MCP patch write is tested.
-- Tests: `diff_write` 7 (one-file, multi-file + a new `tests/` file, weak,
-  goal/doc contradicted, prose, frozen, compile-red existing), `mcp` 11.
-  Dogfood: a Pac-Man `tests/smoke.rs` added by the diff write (coverage).
-- The claim is “the suite witnesses the diff”, never “mutants die”.
+  `.rheo/proposal/<digest>/` backup, a printed `restore:` command, and a
+  `diff/v1` receipt.
+- Tests: `diff_write` 8 (one-file, multi-file + a new `tests/` file, weak,
+  goal/doc contradicted, prose, frozen, compile-red existing, no-goal two-doc),
+  `mcp` 10. Dogfood: a Pac-Man `tests/smoke.rs` added by the diff write
+  (coverage).
+- The claim is "the suite witnesses the diff", never "mutants die".
+
+## Slice 1c — the doc is the subject; self-attested is its own tier
+
+A goal parameter on every write is a mode by another name. The gate now takes
+the changed code as its subject:
+
+- **Every changed function that has a doc claim is checked.** `--goal` narrows
+  to the function it names; when the goal names none of the changed functions
+  the call is still a clarify. With no goal, each changed doc is the claim and
+  a function with no doc is `unchecked`. The old "name one as the goal
+  subject" refusal is gone, and a content write no longer requires `--goal`.
+- **A doc that arrives with the body is `self-attested`.** `documented` now
+  means the doc predates the body: the doc text is compared against the base
+  blob and only an unchanged doc keeps the tier. A new file is always
+  `self-attested`. The check itself is the same; the tier is what changed.
+- **One MCP tool.** `rheo_write { path?, content, goal? }`: `content` is a
+  patch if it starts with `diff --git`/`--- `, otherwise a whole file;
+  prose/code/JSON/YAML by extension. `rheo_heal` is removed; the CLI keeps the
+  read-only preview. Four fields, no mode matrix.
+- **`--from -`** reads the proposal from stdin, so the draft exists only inside
+  the gate; **`report`** prints `tests N public · M untested (lexical)` as the
+  plan line.
 
 ## The corpus and the gate
 
@@ -249,8 +273,8 @@ admitted; a natural-prose sentence is called a contradiction.
 
 ## Recommendation
 
-Slice 0, the content gate, and the diff write are landed. Next is the
-**real-commit corpus** (the three cases above), a prose goal outside the
-function’s doc (still `unread`), and cross-document prose (`unknown`). The
-write is the product; the real corpus is what makes it trustworthy. Win 2 and
-Win 3 wait.
+Slice 0, the content gate, the diff write, and Slice 1c are landed. Next is
+the **real-commit corpus** (the three cases above), a prose goal outside the
+function's doc (still `unread`), multi-crate coverage, and cross-document prose
+(`unknown`). The write is the product; the real corpus is what makes it
+trustworthy. Win 2 and Win 3 wait.

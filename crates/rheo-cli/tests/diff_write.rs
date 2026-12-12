@@ -216,3 +216,20 @@ fn a_compile_red_on_an_existing_function_refuses() {
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_diff_without_a_goal_checks_every_doc() {
+    let before = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n}\n";
+    let after = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n/// Tick advances the counter by one.\npub fn tick(counter: &mut i32) {\n    *counter += 1;\n}\n\n/// Tock advances the counter by two.\npub fn tock(counter: &mut i32) {\n    *counter += 2;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n\n    #[test]\n    fn ticks() {\n        let mut counter = 0;\n        super::tick(&mut counter);\n        super::tock(&mut counter);\n        assert_eq!(counter, 3);\n    }\n}\n";
+    let dir = repo("docs", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(!output.contains("name one as the goal subject"), "{output}");
+    assert!(output.contains("tick (self-attested)"), "{output}");
+    assert!(output.contains("tock (self-attested)"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
