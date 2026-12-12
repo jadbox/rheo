@@ -22,6 +22,7 @@ mod crawl;
 mod docs;
 mod doctor;
 mod fix;
+mod image;
 mod ledger_io;
 mod library;
 mod plugin_host;

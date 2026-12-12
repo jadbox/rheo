@@ -143,12 +143,13 @@ verify, compact, summarize, heal, generate. Each line carries a citation;
 `unsupported: 0` and `acts: 6/6` are the gate. The fixture's verify is a real
 finding, the heal is suite-gated, and the generate adds a tested function.
 
-**MCP.** `rheo mcp serve` exposes three `rheo_*` tools over stdio:
+**MCP.** `rheo mcp serve` exposes four `rheo_*` tools over stdio:
 `rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
 simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
 or a unified patch, detected by shape; the gate reads each changed function's
-doc, runs the changed crates' suites, and keeps a backup), and `rheo_demo`
-(six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so a tool call
+doc, runs the changed crates' suites, and keeps a backup), `rheo_inspect_img`
+(a local .jpg/.png assessment through Qwen3VL and llama.cpp; advisory), and
+`rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so a tool call
 is visibly Rheo's.
 
 The acts are not a pipeline. A query may observe and verify in one pass; a
@@ -457,6 +458,7 @@ rheo ask "explain src/lib.rs"           # one line per function, state summary
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
 rheo ask src/room.wgsl "Audit this shader."   # the same audit, source first
+rheo ask "assess shot.png"              # local Qwen3VL; advisory, not attested
 ```
 
 WGSL is **read-only**: `audit` and `explain` work; `check` and the rewrite
@@ -518,7 +520,7 @@ The MCP server is stdio, not the HTTP service. Point the client at it:
 }
 ```
 
-The three tools are `rheo_ask`, `rheo_write`, and `rheo_demo`.
+The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`.
 
 - `rheo_ask { question, source?, root? }` — the same read prompts as the CLI;
   read-only.
@@ -527,6 +529,8 @@ The three tools are `rheo_ask`, `rheo_write`, and `rheo_demo`.
   `path` names the file unless it is a patch; `root` sets the working
   directory. It applies immediately: preview with the CLI first. A refusal
   returns `isError: true` and the receipt text.
+- `rheo_inspect_img { path, root? }` — the same local image assessment
+  (`assess`/`inspect`), as a shortcut.
 - `rheo_demo { dir }` — the six acts over a pinned repo.
 
 The MCP is a thin transport over the same CLI. Do not invent a second

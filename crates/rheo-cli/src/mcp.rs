@@ -167,6 +167,15 @@ fn tools() -> Value {
             &["content"]
         ),
         tool(
+            "rheo_inspect_img",
+            "Assess a local .jpg or .png with Qwen3VL via llama.cpp: overall impression, objects, and oddities. Advisory, not attested; boxes are estimates. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            json!({
+                "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
+                "root": root_property()
+            }),
+            &["path"]
+        ),
+        tool(
             "rheo_demo",
             "Run the six acts over a pinned repo with a demo.json; prints one ledger.",
             json!({"dir": {"type": "string"}}),
@@ -240,6 +249,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 args
             }
+        }
+        "rheo_inspect_img" => {
+            let path = path.ok_or("`path` is required")?;
+            vec!["ask".to_string(), format!("assess {path}")]
         }
         "rheo_demo" => vec![
             "demo".to_string(),

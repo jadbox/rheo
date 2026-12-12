@@ -52,7 +52,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["rheo_ask", "rheo_write", "rheo_demo"] {
+    for name in ["rheo_ask", "rheo_write", "rheo_inspect_img", "rheo_demo"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -628,5 +628,71 @@ fn rheo_ask_reads_a_source_under_root() {
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("2 functions, 2 explained"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rheo_inspect_img_reads_an_image() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-image-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("shot.png"),
+        [
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
+            b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+        ],
+    )
+    .expect("image");
+    let model = dir.join("model.gguf");
+    std::fs::write(&model, b"model").expect("model");
+    let mmproj = dir.join("mmproj.gguf");
+    std::fs::write(&mmproj, b"mmproj").expect("mmproj");
+    let script = dir.join("vision.sh");
+    std::fs::write(&script, "#!/bin/sh\necho 'A test scene with a door.'\n").expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_inspect_img",
+                "arguments":{
+                    "path":"shot.png",
+                    "root":dir.to_string_lossy()
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("A test scene with a door."), "{text}");
+    assert!(text.contains("advisory, not attested"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }

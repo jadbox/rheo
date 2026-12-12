@@ -1,0 +1,51 @@
+# 0219 — image assessment is an advisory tool, not an engine act
+
+Status: landed 2026-12-12.
+
+`rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
+`ask image.png "assess this"`, and MCP `rheo_inspect_img`) runs a local
+Qwen3VL-8B through `llama-mtmd-cli` and prints a scene assessment.
+
+## The boundary
+
+- **Advisory, not attested.** The engine does not read pixels. The text is a
+  local model observation, labeled `advisory, not attested`; it never enters
+  the answer path for prose or code and is never `Observed`.
+- **No writes.** The tool reads one image and shells out; it does not edit a
+  file, a ledger, or a worktree.
+- **JPG and PNG only.** `.jpeg` is accepted as JPG. An existing non-image after
+  `assess` is a named refusal, not a prose fallback.
+- **A missing dependency names itself.** The error lists the missing binary,
+  model, or projector and the override:
+  `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and
+  `RHEO_VISION_TIMEOUT` (default 180 s). Defaults follow the local
+  `implicatemodel` tool: `Qwen3VL-8B-Instruct-Q4_K_M` and its Q8 projector.
+- **Boxes are estimates.** The model can report a box outside the frame. The
+  header says so; the numbers are not measurements.
+
+## The prompt
+
+General-purpose scene analysis, not the original render-QA prompt:
+
+1. overall kind and setting, the visual impression;
+2. every distinct object, person, creature, text block, UI element, or region,
+   with an approximate `[x1, y1, x2, y2]` when possible;
+3. oddities: artifacts, broken layout, clipping, missing/duplicated elements,
+   inconsistent lighting, corrupted text, aliasing, impossible geometry,
+   watermarks. If none, say clean.
+
+The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 999`, flash attention,
+and a 1024 minimum image-token budget. The measured 640×360 screenshot takes
+**10.3 s** on this machine (RTX 4090 laptop), so the CLI is a one-shot tool,
+not a hot loop.
+
+## Tests
+
+- `image` 3: a fake `llama-mtmd-cli` proves the route, dimensions, header, and
+  advisory label; a missing binary names the install and `RHEO_VISION_BIN`; an
+  existing `.md` is refused by name.
+- `mcp` 12: the tool is listed and `rheo_inspect_img { path, root }` returns
+  the assessment through a fake binary.
+
+Falsifier: a missing model falls back to prose instead of the named error, an
+image assessment is reported as attested, or the tool writes a file.

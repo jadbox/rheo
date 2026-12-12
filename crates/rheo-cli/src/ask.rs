@@ -1290,6 +1290,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::spec::maybe_spec(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::image::maybe_image_prompt(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);
     }
@@ -5706,7 +5709,10 @@ hard-codes none of them.
 
 A code inventory is a question: `rheo ask "audit <path>"` (also
 `"review <path>"` or `"code review <path>"`) lists every function in a Rust,
-TypeScript, or Python file or directory with the explainer's verdict.
+TypeScript, Python, or WGSL file or directory with the explainer's verdict.
+
+An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
+a local Qwen3VL via llama.cpp describes the scene; advisory, not attested.
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob
