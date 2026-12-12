@@ -97,6 +97,24 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
 }
 
 #[test]
+fn a_goal_that_names_no_changed_function_lists_the_names() {
+    let before = "pub fn alpha() -> i64 {\n    1\n}\n\npub fn beta() -> i64 {\n    1\n}\n";
+    let after = "pub fn alpha() -> i64 {\n    2\n}\n\npub fn beta() -> i64 {\n    2\n}\n";
+    let dir = repo("goal-names", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("make the number bigger"), true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains("names no changed function (alpha, beta)"),
+        "{output}"
+    );
+    assert!(output.contains("name it in the goal"), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_one_file_patch_is_written() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";

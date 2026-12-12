@@ -2,7 +2,7 @@
 
 ## Boundaries, not bugs
 
-- **Image inspection is advisory and coarse.** The local Qwen3VL model is a
+- **Image inspection is advisory and coarse.** The local Gemma-4-12B model is a
   second opinion: boxes are estimates and can exceed the frame, and it can miss
   a real defect (a silk tear, a wood shard). A question focuses the assessment
   but does not make it a gate.
@@ -40,8 +40,8 @@ Remaining limits:
 ## MCP capability test (2026-12-12, WGSL + write + panels)
 
 Tested the current `rheo` MCP from the dzog3d P5 revision. The short version:
-the read tools are useful, the write gate works, and the two gaps are free-form
-prose questions over a code file and 2-D contact-sheet panels.
+the read tools are useful, the write gate works, and the remaining gap is a
+free-form prose question over a code file.
 
 ### WGSL audit works
 
@@ -55,15 +55,13 @@ prose questions over a code file and 2-D contact-sheet panels.
 - 220 dynamic index reads, 11 `array<>`, 14 `textureSample`
 - 37 structs by value, largest `Hit` 23 fields
 
-That is a good structural worklist. Two limits:
+That is a good structural worklist. One limit:
 
 - It is lexical/structure, not a host/shader contract check. It did not catch
   that the WGSL sphere uniform declared `array<Sphere, 32>` while the host
   buffer and validator admit `MAX_SPHERES = 128`; we found that by hand.
   A binding-size/array-size cross-check against the Rust upload would be a
   high-value addition.
-- WGSL remains read-only; `check`/rewrite refuse with `WGSL reads`. Fine, but
-  say it plainly in the tool result when an agent asks for a WGSL write.
 
 ### Rust check is exact
 
@@ -91,17 +89,12 @@ receipt: .rheo/heal/heal_1797116693370.json
 ```
 
 The changed crate's **328 tests** passed. The backup and receipt paths are
-useful. Two UX frictions:
+useful. One UX friction:
 
 1. A patch that names its own files must omit `path`; the error
    `a patch names its own files; omit path` is clear, but an agent will try
    `path` first because the tool schema has it. Consider ignoring `path` when a
    patch is detected, or include the hint in the schema description.
-2. A `goal` that does not literally name the changed function is refused:
-   `the goal names no changed function; omit --goal to check each function's
-   doc`. The message is accurate but the goal was a real sentence about the
-   change. Suggest accepting the goal and deriving the changed function, or
-   saying "name `resolve_support` in the goal" explicitly.
 
 `.rheo/` was untracked; we added it to dzog3d's `.gitignore`. Consider a
 default ignore hint in the receipt.
@@ -113,11 +106,8 @@ Gemma-4-12B works through both `rheo_ask { source, question }` and
 on a frame where the cloth was out of shot it answered
 `Cloth clipped into a wall: not visible`, which was correct.
 
-`panels` is the limitation. On a 4x2 contact sheet, `panels: 8` split it into
-**eight vertical strips**, each containing two frames, so it described each
-strip as a split-screen. A `rows`/`cols` option or `panels: [4, 2]` would make
-contact sheets usable. The boxes still routinely exceed the frame; the tool
-reports this, which is good.
+The boxes still routinely exceed the frame; the tool reports this, which is
+good.
 
 The focus check also treats "particles outside the hedge" as any particles in
 front of or above the hedge, not outside the court. That is a prompt-semantics

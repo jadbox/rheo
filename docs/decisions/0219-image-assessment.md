@@ -50,12 +50,12 @@ as `box check: N of M boxes out of frame`, never trusted. A focused question
 ends with a `FOCUS CHECK` line per named defect (present / not visible /
 uncertain).
 
-`--panels N` (2–16) crops the image into N equal panels with ffmpeg, assesses
-each with a panel-local coordinate instruction, and validates boxes per panel.
-A 4-panel 2064x292 contact sheet takes **22.1 s** with the draft head (44.1 s
-without); panel 3 then reported the floating wood pieces the full sheet missed.
-The model still often emits sheet-sized boxes per panel, so the box check stays
-essential.
+`--panels N` (or `COLSxROWS`, e.g. `4x2`) crops the image into equal cells with
+ffmpeg, assesses each with a cell-local coordinate instruction, and validates
+boxes per cell. A 4-panel 2064x292 contact sheet takes **22.1 s** with the draft
+head (44.1 s without); panel 3 then reported the floating wood pieces the full
+sheet missed. The model still often emits sheet-sized boxes per panel, so the
+box check stays essential.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 16384

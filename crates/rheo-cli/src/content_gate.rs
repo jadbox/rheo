@@ -35,6 +35,11 @@ pub(crate) fn content_heal(
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
         "md" | "txt" => prose_content(file, content, goal, write, as_json),
         "rs" => rust_content(file, content, goal, write, as_json),
+        "wgsl" => Err(
+            "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
+             (read-only), or edit the file outside Rheo."
+                .to_string(),
+        ),
         other => Err(format!(
             "heal: --content on .{other} has no gate; use --claim (prose), \
              --goal (code), or --content on .json/.yaml/.md/.rs"
@@ -961,13 +966,11 @@ pub(crate) fn heal_diff(
     let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
     let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
     if goal.is_some() && named.is_none() {
-        return diff_refused(
-            patch_arg,
-            "the goal names no changed function; omit --goal to check each function's doc",
-            None,
-            1,
-            as_json,
+        let detail = format!(
+            "the goal names no changed function ({}); name it in the goal, or omit --goal to check each function's doc",
+            names.join(", ")
         );
+        return diff_refused(patch_arg, &detail, None, 1, as_json);
     }
     if changed.is_empty() && goal.is_some() {
         return diff_refused(

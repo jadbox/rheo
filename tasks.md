@@ -269,14 +269,15 @@ Missing pieces are named with overrides: `RHEO_VISION_SERVER_BIN`,
 `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`,
 `RHEO_VISION_DRAFT` (`off` disables speculation),
 `RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT`.
-MCP adds `rheo_inspect_img { path, question?, panels?, root? }`: no question is
-the default review; a question focuses it; `panels` splits a contact sheet.
+MCP adds `rheo_inspect_img { path, question?, panels?, rows?, root? }`: no
+question is the default review; a question focuses it; `panels` is the column
+count and `rows` adds rows.
 No engine change, no writes, and no image in the prose/code answer path.
 A source image plus **any question** is the focused form: the question is
 prepended and mapped into the three sections; `assess <path> for clipping`
 works too. Every box is checked against the frame (`box check: …`), and a
 question asks for a per-item `FOCUS CHECK`. `--panels N` splits a contact sheet
-into N equal crops; the 4-panel One Wave sheet exposed the floating wood shards
+into N equal columns (`COLSxROWS` makes a grid); the 4-panel One Wave sheet exposed the floating wood shards
 (22.1s, boxes still estimates). The MTP output is not byte-identical to the
 non-draft path; the checklist findings are the same on the four test images.
 Tests `image` 4 (fake binary, missing binary, non-image refusal, panel split),

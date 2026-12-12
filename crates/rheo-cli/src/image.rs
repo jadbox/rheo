@@ -205,7 +205,21 @@ fn timeout_seconds(args: &[String]) -> u64 {
         .unwrap_or(DEFAULT_TIMEOUT)
 }
 
-fn panels_arg(args: &[String]) -> Result<usize, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Grid {
+    cols: usize,
+    rows: usize,
+}
+
+impl Grid {
+    const ONE: Grid = Grid { cols: 1, rows: 1 };
+
+    fn count(self) -> usize {
+        self.cols * self.rows
+    }
+}
+
+fn panels_arg(args: &[String]) -> Result<Grid, String> {
     let value = args
         .windows(2)
         .rev()
@@ -213,15 +227,22 @@ fn panels_arg(args: &[String]) -> Result<usize, String> {
         .map(|pair| pair[1].clone())
         .or_else(|| std::env::var("RHEO_VISION_PANELS").ok());
     let Some(value) = value else {
-        return Ok(1);
+        return Ok(Grid::ONE);
     };
-    let panels = value
-        .parse::<usize>()
-        .map_err(|_| "`--panels` needs a number 1..16".to_string())?;
-    if !(1..=16).contains(&panels) {
-        return Err("`--panels` must be 1..16".to_string());
+    let (cols, rows) = match value.split_once('x').or_else(|| value.split_once('X')) {
+        Some((cols, rows)) => (cols, rows),
+        None => (value.as_str(), "1"),
+    };
+    let parse = |part: &str| {
+        part.parse::<usize>()
+            .map_err(|_| "`--panels` needs N or COLSxROWS (e.g. 4x2)".to_string())
+    };
+    let cols = parse(cols)?;
+    let rows = parse(rows)?;
+    if !(1..=16).contains(&cols) || !(1..=16).contains(&rows) || cols * rows > 16 {
+        return Err("`--panels` must have 1..16 rows and columns, and at most 16 panels".to_string());
     }
-    Ok(panels)
+    Ok(Grid { cols, rows })
 }
 
 fn command_exists(program: &str) -> bool {
@@ -295,7 +316,7 @@ fn run(
     json: bool,
     timeout: u64,
     question: &str,
-    panels: usize,
+    grid: Grid,
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
@@ -320,14 +341,14 @@ fn run(
     let _lease = lease;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
-    if panels > 1 {
+    if grid.count() > 1 {
         let Some((width, height)) = dimensions else {
             return Err(format!(
                 "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
             ));
         };
         return run_panels(
-            &file, &shown, width, height, panels, question, json, timeout, &backend,
+            &file, &shown, width, height, grid, question, json, timeout, &backend,
         );
     }
     let (assessment, boxes) = assess_image(&file, dimensions, question, None, &backend, timeout)?;
@@ -585,15 +606,17 @@ fn run_panels(
     shown: &str,
     width: u32,
     height: u32,
-    panels: usize,
+    grid: Grid,
     question: &str,
     json: bool,
     timeout: u64,
     backend: &Backend,
 ) -> Result<ExitCode, String> {
-    if width < panels as u32 {
+    let Grid { cols, rows } = grid;
+    let count = grid.count();
+    if width < cols as u32 || height < rows as u32 {
         return Err(format!(
-            "{width}px is too narrow for {panels} panels; use fewer panels"
+            "{width}x{height} is too small for a {cols}x{rows} panel grid; use fewer panels"
         ));
     }
     if !command_exists("ffmpeg") {
@@ -612,37 +635,47 @@ fn run_panels(
         }
     }
     let _cleanup = Cleanup(dir.clone());
-    let panel_width = width / panels as u32;
+    let cell_width = width / cols as u32;
+    let cell_height = height / rows as u32;
     let mut results = Vec::new();
-    for index in 0..panels {
-        let x = index as u32 * panel_width;
-        let panel_w = if index + 1 == panels {
-            width - x
-        } else {
-            panel_width
-        };
-        let out = dir.join(format!("panel-{}.png", index + 1));
-        let filter = format!("crop={panel_w}:{height}:{x}:0");
-        let status = Command::new("ffmpeg")
-            .args(["-y", "-loglevel", "error", "-i"])
-            .arg(file)
-            .args(["-vf", &filter, "-frames:v", "1"])
-            .arg(&out)
-            .status()
-            .map_err(|error| format!("ffmpeg: {error}"))?;
-        if !status.success() {
-            return Err(format!("panel {} crop failed", index + 1));
+    for row in 0..rows {
+        for col in 0..cols {
+            let index = row * cols + col + 1;
+            let x = col as u32 * cell_width;
+            let y = row as u32 * cell_height;
+            let panel_w = if col + 1 == cols {
+                width - x
+            } else {
+                cell_width
+            };
+            let panel_h = if row + 1 == rows {
+                height - y
+            } else {
+                cell_height
+            };
+            let out = dir.join(format!("panel-{index}.png"));
+            let filter = format!("crop={panel_w}:{panel_h}:{x}:{y}");
+            let status = Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-i"])
+                .arg(file)
+                .args(["-vf", &filter, "-frames:v", "1"])
+                .arg(&out)
+                .status()
+                .map_err(|error| format!("ffmpeg: {error}"))?;
+            if !status.success() {
+                return Err(format!("panel {index} crop failed"));
+            }
+            let (assessment, boxes) = assess_image(
+                &out,
+                Some((panel_w, panel_h)),
+                question,
+                Some((index, count)),
+                backend,
+                timeout,
+            )
+            .map_err(|error| format!("panel {index}: {error}"))?;
+            results.push((index, panel_w, panel_h, assessment, boxes));
         }
-        let (assessment, boxes) = assess_image(
-            &out,
-            Some((panel_w, height)),
-            question,
-            Some((index + 1, panels)),
-            backend,
-            timeout,
-        )
-        .map_err(|error| format!("panel {}: {error}", index + 1))?;
-        results.push((index + 1, panel_w, height, assessment, boxes));
     }
     if json {
         println!(
@@ -652,7 +685,10 @@ fn run_panels(
                 "image": shown,
                 "width": width,
                 "height": height,
-                "panel_width": panel_width,
+                "cols": cols,
+                "rows": rows,
+                "panel_width": cell_width,
+                "panel_height": cell_height,
                 "model": "Gemma-4-12B",
                 "runtime": "llama.cpp",
                 "advisory": true,
@@ -671,7 +707,13 @@ fn run_panels(
         );
     } else {
         println!("image: {shown} ({width}x{height})");
-        println!("panels: {panels} ({panel_width}x{height})");
+        if rows == 1 {
+            println!("panels: {count} ({cell_width}x{cell_height})");
+        } else {
+            println!(
+                "panels: {count} ({cols} cols x {rows} rows, {cell_width}x{cell_height} each)"
+            );
+        }
         if !question.trim().is_empty() {
             println!("question: {}", question.trim());
         }
@@ -680,7 +722,7 @@ fn run_panels(
         );
         for (index, panel_w, panel_h, assessment, _) in &results {
             println!();
-            println!("## panel {index}/{panels} ({panel_w}x{panel_h})");
+            println!("## panel {index}/{count} ({panel_w}x{panel_h})");
             println!("{assessment}");
         }
     }

@@ -837,6 +837,7 @@ fn rheo_inspect_img_accepts_a_question() {
                     "path":"shot.png",
                     "question":"Check the door for clipping.",
                     "panels":2,
+                    "rows":2,
                     "root":dir.to_string_lossy()
                 }
             }
@@ -856,9 +857,12 @@ fn rheo_inspect_img_accepts_a_question() {
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("A test scene with a door."), "{text}");
-    assert!(text.contains("panels: 2 (32x32)"), "{text}");
-    assert!(text.contains("## panel 1/2"), "{text}");
-    assert!(text.contains("## panel 2/2"), "{text}");
+    assert!(
+        text.contains("panels: 4 (2 cols x 2 rows, 32x16 each)"),
+        "{text}"
+    );
+    assert!(text.contains("## panel 1/4"), "{text}");
+    assert!(text.contains("## panel 4/4"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Check the door for clipping."), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");

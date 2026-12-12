@@ -147,11 +147,12 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet into columns and `rows` adds rows.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document, code, or image source."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal panels."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal columns."},
+                "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split the contact sheet into R rows (default 1); panels is the column count."},
                 "root": root_property()
             }),
             &["question"]
@@ -169,11 +170,12 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_img",
-            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal panels (2–16). Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal columns and `rows` makes a 2-D grid. Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
                 "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal panels and assess each."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal columns and assess each."},
+                "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split the contact sheet into R rows (default 1); panels is the column count."},
                 "root": root_property()
             }),
             &["path"]
@@ -185,6 +187,21 @@ fn tools() -> Value {
             &["dir"]
         )
     ])
+}
+
+fn panels_argument(arguments: &Value) -> Option<String> {
+    let cols = arguments.get("panels").and_then(Value::as_u64);
+    let rows = arguments.get("rows").and_then(Value::as_u64);
+    if cols.is_none() && rows.is_none() {
+        return None;
+    }
+    let cols = cols.unwrap_or(1);
+    let rows = rows.unwrap_or(1);
+    Some(if rows > 1 {
+        format!("{cols}x{rows}")
+    } else {
+        cols.to_string()
+    })
 }
 
 fn call(params: &Value) -> Result<Value, String> {
@@ -210,9 +227,9 @@ fn call(params: &Value) -> Result<Value, String> {
                 ],
                 None => vec!["ask".to_string(), question.to_string()],
             };
-            if let Some(panels) = arguments.get("panels").and_then(Value::as_u64) {
+            if let Some(panels) = panels_argument(&arguments) {
                 args.push("--panels".to_string());
-                args.push(panels.to_string());
+                args.push(panels);
             }
             args
         }
@@ -264,9 +281,9 @@ fn call(params: &Value) -> Result<Value, String> {
             if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
                 args.push(question.to_string());
             }
-            if let Some(panels) = arguments.get("panels").and_then(Value::as_u64) {
+            if let Some(panels) = panels_argument(&arguments) {
                 args.push("--panels".to_string());
-                args.push(panels.to_string());
+                args.push(panels);
             }
             args
         }

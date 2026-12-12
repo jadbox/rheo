@@ -483,7 +483,8 @@ to address it inside the three sections, without repeating the summary.
 `assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, root }`
 is the focused form; `rheo_inspect_img { path, question?, panels?, root }` is the
 shortcut — no question is the default overall/objects/oddities review, a
-question focuses it, and `panels` splits a contact sheet.
+question focuses it, `panels` splits a contact sheet into columns, and `rows`
+adds rows for a 2-D grid.
 
 **Method.** A shared `llama-server` on `127.0.0.1:8936` (override with
 `RHEO_VISION_PORT`) with Gemma-4-12B, its projector, and the matching MTP draft
@@ -516,9 +517,11 @@ names defects, the model is asked to finish with a `FOCUS CHECK` line per item
 (present / not visible / uncertain).
 
 For a contact sheet, `--panels N` (or MCP `panels`) splits the image into N
-equal panels and assesses each. It is about N× slower, and it is how the
-4-panel One Wave sheet exposed the floating wood shards that the full sheet
-missed. No file is written and the engine's answer path is untouched.
+equal columns; `--panels COLSxROWS` (MCP `panels` + `rows`, e.g. `4` + `2`)
+makes a 2-D grid. Each cell is assessed separately. It costs one request per
+cell, and it is how the 4-panel One Wave sheet exposed the floating wood shards
+that the full sheet missed. No file is written and the engine's answer path is
+untouched.
 
 **Requires.** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 (optionally) the MTP draft head. The one-shot fallback needs

@@ -51,6 +51,25 @@ fn check_refuses_a_wgsl_file_by_name() {
 }
 
 #[test]
+fn heal_refuses_a_wgsl_write_by_name() {
+    let (dir, file) = shader("heal");
+    let new = dir.join("new.wgsl");
+    fs::write(&new, "fn update() {}\n").expect("new");
+    let output = Command::new(binary())
+        .args(["heal", &file, "--from"])
+        .arg(&new)
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("WGSL reads"), "{text}");
+    assert!(text.contains("no write pass"), "{text}");
+    assert!(text.contains("edit the file outside Rheo"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn audit_reviews_a_large_wgsl_file() {
     let dir = std::env::temp_dir().join(format!("rheo-wgsl-review-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

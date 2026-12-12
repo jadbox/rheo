@@ -5715,7 +5715,8 @@ An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
 a local Gemma-4-12B via llama.cpp describes the scene; advisory, not attested.
 An image source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
-`--panels N` splits a contact sheet into N equal panels and assesses each.
+`--panels N` splits a contact sheet into N equal columns and assesses each;
+`--panels COLSxROWS` (e.g. 4x2) makes a 2-D grid.
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob
