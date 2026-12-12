@@ -195,7 +195,7 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
 
     // Generate: the codegen add writes the function and its test, then runs
     // the crate suite.
-    let (generate_ok, generated) = run(&["-y", "-p", generate]);
+    let (generate_ok, generated) = run(&["-y", "--root", &dir, "-p", generate]);
     let edited = first(&generated, "edited");
     let verify_line = first(&generated, "verify: behavior");
     let status = if generate_ok && !edited.is_empty() {

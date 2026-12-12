@@ -1,0 +1,6 @@
+{
+  "file": "src/lib.rs",
+  "function": "total",
+  "goal": "returns the sum of values",
+  "generate": "add a function named has_positive(xs: &[i64]) -> bool that returns whether any `x` in `xs` satisfies `*x > 0` to src/lib.rs"
+}

@@ -325,6 +325,9 @@ cargo build --release
 ./scripts/fetch-training.sh
 ./target/release/rheo doctor
 
+# One command, six acts, on a bundled crate (no corpus needed).
+./target/release/rheo demo examples/demo
+
 # A cited answer, or a refusal that names what the ledger holds.
 ./target/release/rheo ask book.pdf "who was possessed?"
 ./target/release/rheo ask book.pdf "how many summarize events"
