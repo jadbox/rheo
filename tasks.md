@@ -239,7 +239,9 @@ contradiction), and `rheo_demo`. Tests:
 `rheo_write_refuses_a_contradicting_prose_claim`,
 `rheo_write_heals_a_code_goal_on_the_bundled_fixture`,
 `the_transport_refuses_bad_input_and_a_notification_has_no_response`;
-`rheo-cli` mcp 4, bin 117, cli 75. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
+`rheo-cli` mcp 5, bin 117, cli 75. The server bounds a request at 8 MiB
+and a child at 300s (`RHEO_MCP_TIMEOUT_SECS` overrides); a hung child is a
+tool result with `isError` and a named reason, never a hung server. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
 binary.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]

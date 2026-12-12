@@ -5,9 +5,18 @@
 //! tools stay read-only. `rheo_heal_write` is the one mutation and says so.
 
 use serde_json::{json, Value};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// One request is bounded; an unbounded line is a refusal, not a read.
+const MAX_FRAME: usize = 8 * 1024 * 1024;
+
+/// The default wall-clock budget for one child CLI call. A code heal runs
+/// `cargo test`; a hung suite must not hang the server.
+const DEFAULT_BUDGET: Duration = Duration::from_secs(300);
 
 pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     match args {
@@ -24,10 +33,26 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
 
 fn serve_stdio() -> Result<ExitCode, String> {
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
         if line.trim().is_empty() {
+            continue;
+        }
+        if line.len() > MAX_FRAME {
+            let _ = writeln!(
+                stdout,
+                "{}",
+                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":format!("a request exceeds {MAX_FRAME} bytes")}})
+            );
+            let _ = stdout.flush();
             continue;
         }
         let request: Value = match serde_json::from_str(&line) {
@@ -262,15 +287,85 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    let output = command
-        .output()
-        .map_err(|error| format!("rheo: {}: {error}", bin.display()))?;
+    let output = match run_bounded(command, budget(), "rheo") {
+        Ok(output) => output,
+        Err(reason) => {
+            return Ok(json!({
+                "content": [{"type": "text", "text": reason}],
+                "isError": true
+            }));
+        }
+    };
     let mut content = String::from_utf8_lossy(&output.stdout).to_string();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok(json!({
         "content": [{"type": "text", "text": content}],
         "isError": !output.status.success()
     }))
+}
+
+fn budget() -> Duration {
+    std::env::var("RHEO_MCP_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
+        .unwrap_or(DEFAULT_BUDGET)
+}
+
+/// Run the child with a wall-clock budget. Stdout and stderr drain on their
+/// own threads, so a chatty child cannot deadlock the pipe and be mistaken for
+/// a timeout. A timeout kills and reaps the child, then names itself.
+fn run_bounded(
+    mut command: Command,
+    budget: Duration,
+    phase: &str,
+) -> Result<std::process::Output, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{phase}: {error}"))?;
+    let mut stdout = child.stdout.take().ok_or("no stdout pipe")?;
+    let mut stderr = child.stderr.take().ok_or("no stderr pipe")?;
+    let out_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let err_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{phase}: wait failed: {error}"));
+            }
+        }
+        if started.elapsed() >= budget {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "timeout: `{phase}` exceeded {}s; the child was killed",
+                budget.as_secs()
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn rheo_bin() -> PathBuf {

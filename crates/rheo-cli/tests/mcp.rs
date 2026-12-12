@@ -234,3 +234,53 @@ fn the_transport_refuses_bad_input_and_a_notification_has_no_response() {
         "{responses:?}"
     );
 }
+
+#[test]
+fn a_hung_child_is_a_named_timeout() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-hang-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let script = dir.join("hang.sh");
+    std::fs::write(&script, "#!/bin/sh\nexec sleep 60\n").expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_BIN", &script)
+        .env("RHEO_MCP_TIMEOUT_SECS", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let request = json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{"name":"rheo_ask","arguments":{"question":"report ."}}
+    });
+    writeln!(stdin, "{request}").expect("write request");
+    let started = std::time::Instant::now();
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "the server returned: {elapsed:?}"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .next()
+        .expect("response");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text content");
+    assert_eq!(response["result"]["isError"], true, "{response:?}");
+    assert!(text.contains("timeout"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
