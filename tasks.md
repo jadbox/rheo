@@ -326,9 +326,30 @@ law for guard/assignment/loop bodies; a compile-red vs assert-red red-before; a
 file-level goal that lists every changed function; a state-run/dispatch/loop
 census class; the diff write for lib+bin.
 
-**Next:** the diff write (`heal --diff`) and the real-commit corpus
-(a seeded doc threshold, a natural-prose `Unknown`); cross-document precision
-is the measured risk.
+**Read-side state run [x].** Decision 0217. `mechanism_summary` reports the
+effect signature of a state run (`binds N; guards …; loops over …; sets …`), a
+boolean quote as "a boolean expression", and an opaque quote as quoted; the
+report prints the non-operation `shapes` and labels the context graph as
+functions. Pac-Man `step` is the witness: the old "sets `self.player`" became
+the guard/set signature. A goal the reader cannot project is `unread`, not
+`refused`; the suite is the witness.
+
+**Content gate honesty [x].** The red-before is `assert` or `compile`: a
+changed function needs an assert-red (Pac-Man ghost chase), a new surface's
+compile-red is labelled and not claimed as a behavioral witness (Breakout
+core). The receipt lists every changed function (`goal`/`unchecked`) and the
+preview shows the goal function and the test module, not the whole file. Tests
+`content_gate` 6 (incl. `an_existing_function_with_a_compile_red_refuses`).
+
+**Breakout dogfood [x].** A second game (`tmpagent/breakout`, 4 lib + 1 bin)
+built by the gate; the state summary reads the paddle/ball/bricks, the report
+`shapes: control 1, loop 2, sequence 2`. The second shape found no new gate
+defect.
+
+**Next:** a state/guard goal law (the goal is still `unread` for a state run),
+the diff write (`heal --diff`), and the real-commit corpus (a seeded doc
+threshold, a natural-prose `Unknown`); cross-document precision is the measured
+risk.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
