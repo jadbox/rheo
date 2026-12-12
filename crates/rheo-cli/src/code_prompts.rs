@@ -3016,14 +3016,19 @@ fn local_project() -> Option<String> {
 /// A question that points at its source ("this file", "the shader") rather than
 /// naming a second target. A concrete name is left to the verb's own parser.
 fn deictic_object(text: &str) -> bool {
-    let text = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
-    if text.is_empty() {
+    // The object is the first clause: "Audit this WGSL file. Focus on X."
+    // still points at the source, not at a path named "this WGSL file".
+    let head = text
+        .split(['.', ';', ','])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if head.is_empty() {
         return true;
     }
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.len() <= 5
-        && (matches!(words[0], "this" | "the" | "it" | "its")
-            || words[0].ends_with("'s"))
+    let first = head.split_whitespace().next().unwrap_or("");
+    matches!(first, "this" | "the" | "it" | "its") || first.ends_with("'s")
 }
 
 /// Resolve a target from the cwd first, then under `--root`. The error is the

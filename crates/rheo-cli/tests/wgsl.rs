@@ -93,6 +93,11 @@ fn a_source_plus_an_audit_question_reads_the_source() {
             "-p".to_string(),
             "Audit this WGSL file.".to_string(),
         ],
+        vec![
+            "ask".to_string(),
+            file.clone(),
+            "Audit this WGSL file. Focus on distance_to.".to_string(),
+        ],
     ] {
         let output = Command::new(binary()).args(&args).output().expect("ask");
         let text = String::from_utf8_lossy(&output.stdout).into_owned()

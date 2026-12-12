@@ -257,7 +257,8 @@ broken: `ask <source> "Audit this file."` parsed the question as a second
 target, and `-p` did the same; a code source under `--root` was cwd-resolved
 only. Fixed in the front door: with a source positional, a code verb in the
 question applies to the source when its object is deictic ("this file", "the
-shader"); a named path after the verb still wins. `absolutize_documents` now
+shader"); a focus clause after the first sentence ("Focus on pulse_air.") is
+not a target, and a named path after the verb still wins. `absolutize_documents` now
 resolves code sources under `--root`. MCP `rheo_ask` keeps
 `ask <source> <question>` and is tested end to end. The audit's `unused`
 verdict is now **reachability from the stage entry points** (a helper called
