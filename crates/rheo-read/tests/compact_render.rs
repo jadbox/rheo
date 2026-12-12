@@ -1696,6 +1696,36 @@ fn a_modal_case_reduction_is_admitted_and_the_description_is_the_gap() {
 }
 
 #[test]
+fn a_description_with_a_candidate_modifier_is_a_hypothetical_alias() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "The implicate order will have the kind of general necessity that is suitable for expressing the basic laws of physics.\n\nThe implicate order is universal.\n\nThe explicate order will be important within this approach only as a particular case of the general order.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("hypothetical alias corpus");
+    assert!(
+        report
+            .closure
+            .aliases
+            .iter()
+            .any(|alias| alias.contains("general order = implicate order")
+                && alias.contains("hypothetical")),
+        "{:?}",
+        report.closure.aliases
+    );
+    assert!(
+        report
+            .closure
+            .properties
+            .iter()
+            .any(|property| property.contains("explicate order is universal via general order")
+                && property.contains("hypothetical")),
+        "{:?}",
+        report.closure.properties
+    );
+}
+
+#[test]
 fn the_reduction_measures_the_smallest_distinctions() {
     let Some(wordnet) = wordnet() else {
         return;

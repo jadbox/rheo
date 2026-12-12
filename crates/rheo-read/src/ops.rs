@@ -2019,6 +2019,12 @@ pub struct ClosureReport {
     pub properties: Vec<String>,
     /// The number of derived class properties.
     pub property_derived: usize,
+    /// A definite description resolved to a named term: `general order =
+    /// implicate order`. An inferred reference, not a class edge.
+    pub aliases: Vec<String>,
+    /// Descriptions refused because no unique same-head referent carried the
+    /// modifier.
+    pub refused_aliases: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2288,6 +2294,8 @@ impl CompactReport {
                     "redundant_pairs": self.closure.redundant_pairs,
                     "properties": self.closure.properties,
                     "property_derived": self.closure.property_derived,
+                    "aliases": self.closure.aliases,
+                    "refused_aliases": self.closure.refused_aliases,
                 },
                 "unparsed_frontier": self.unparsed_count,
                 "term_basis": self
@@ -4679,8 +4687,84 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         closure.insert(start.clone(), seen);
     }
     pairs.sort();
+    // A definite description is an object `<modifier> <head>` that is not a
+    // named subject. It resolves to the nearest preceding subject with the same
+    // head on the same page whose claim carries the modifier; zero or several
+    // candidates refuse. The alias is an inferred reference, not a class edge.
+    let mut referents: Vec<(usize, String, String, String, bool)> = Vec::new();
+    for (index, claim) in claims.iter().enumerate() {
+        if claim.subject.trim().is_empty() {
+            continue;
+        }
+        // A candidate modifier is a hypothesis, not an admission; the alias
+        // carries the tier, never upgrades it.
+        let admitted = claim.status == "admitted";
+        if !admitted && claim.status != "candidate" {
+            continue;
+        }
+        if claim.subject.split_whitespace().count() > 8 {
+            continue;
+        }
+        let subject = lemma(&claim.subject);
+        let head = lemma(claim.subject.split_whitespace().last().unwrap_or(""));
+        let words = claim.object.to_ascii_lowercase();
+        referents.push((index, subject, head, words, admitted));
+    }
+    let subjects: BTreeSet<String> = referents
+        .iter()
+        .map(|(_, subject, _, _, _)| subject.clone())
+        .collect();
+    let mut alias_map: BTreeMap<String, String> = BTreeMap::new();
+    let mut hypothetical_aliases: BTreeSet<String> = BTreeSet::new();
+    let mut aliases = Vec::new();
+    let mut refused_aliases = Vec::new();
+    for (index, claim) in claims.iter().enumerate() {
+        if claim.status != "admitted" || claim.pattern != "definition" {
+            continue;
+        }
+        let parts: Vec<&str> = claim.object.split_whitespace().collect();
+        if parts.len() != 2 {
+            continue;
+        }
+        let description = lemma(&claim.object);
+        if subjects.contains(&description) {
+            continue;
+        }
+        let modifier = parts[0].to_ascii_lowercase();
+        let head = lemma(parts[1]);
+        let candidates: Vec<(&str, bool)> = referents
+            .iter()
+            .filter(|(other, subject, other_head, words, _)| {
+                *other < index
+                    && *other_head == head
+                    && *subject != description
+                    && claims[*other].page == claim.page
+                    && words.split_whitespace().any(|word| word == modifier)
+            })
+            .map(|(_, subject, _, _, admitted)| (subject.as_str(), *admitted))
+            .collect();
+        match candidates.as_slice() {
+            [(referent, admitted)] => {
+                alias_map.insert(description.clone(), referent.to_string());
+                if *admitted {
+                    aliases.push(format!("{description} = {referent}"));
+                } else {
+                    hypothetical_aliases.insert(description.clone());
+                    aliases.push(format!(
+                        "{description} = {referent} (hypothetical: the modifier is a candidate)"
+                    ));
+                }
+            }
+            [] => {}
+            _ => refused_aliases.push(format!(
+                "{description}: {} same-head candidates",
+                candidates.len()
+            )),
+        }
+    }
     // A class edge `a -> b` and a class-level property `b is p` give `a is p`.
-    // A property the text states directly is not reported as derived.
+    // A property the text states directly is not reported as derived. A
+    // description resolved to a named term uses the term's property.
     let mut direct_properties: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for claim in claims {
         if claim.status != "admitted" || claim.pattern != "property" {
@@ -4706,13 +4790,20 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
     let mut properties = Vec::new();
     for (subject, reaches) in &closure {
         for middle in reaches {
-            if let Some(inherited) = direct_properties.get(middle) {
-                for property in inherited {
-                    if direct_properties
-                        .get(subject)
-                        .is_none_or(|own| !own.contains(property))
-                    {
-                        properties.push(format!("{subject} is {property} via {middle}"));
+            let mut candidates = vec![(middle.clone(), false)];
+            if let Some(referent) = alias_map.get(middle) {
+                candidates.push((referent.clone(), hypothetical_aliases.contains(middle)));
+            }
+            for (candidate, hypothetical) in candidates {
+                if let Some(inherited) = direct_properties.get(&candidate) {
+                    for property in inherited {
+                        if direct_properties
+                            .get(subject)
+                            .is_none_or(|own| !own.contains(property))
+                        {
+                            let suffix = if hypothetical { " (hypothetical)" } else { "" };
+                            properties.push(format!("{subject} is {property} via {middle}{suffix}"));
+                        }
                     }
                 }
             }
@@ -4773,6 +4864,8 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         redundant_pairs,
         properties,
         property_derived,
+        aliases,
+        refused_aliases,
     }
 }
 
@@ -7141,6 +7234,8 @@ mod tests {
                 redundant_pairs: Vec::new(),
                 properties: Vec::new(),
                 property_derived: 0,
+                aliases: Vec::new(),
+                refused_aliases: Vec::new(),
             },
             weed: vec![WeedFinding {
                 kind: "contradiction".to_string(),

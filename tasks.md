@@ -287,6 +287,18 @@ reduction (`X is important as a particular case of Y`) is the class relation
 general order" is a description, not the named implicate order. The description
 resolution is the next general law, not a domain pack. Clippy 0.
 
+**Description alias [x].** A definite description (`the <modifier> <head>`,
+the object of a definition and not a named subject) resolves to the nearest
+preceding same-head subject on the same page whose claim carries the modifier;
+exactly one candidate, else refused; a candidate modifier makes the alias
+hypothetical; the alias is read-only. `ClosureReport.aliases`/`refused_aliases`
+and the `core.closure` JSON carry it. Measured: the clean fixture derives
+`explicate order is universal via general order`; the isolated book passage
+derives it as `hypothetical` (the modifier "will have general necessity" is a
+candidate); the full book's paragraph is a **reader coverage** gap (the
+modifier sentence is a reporting-frame candidate), so `properties` stays 0
+there. `compact_render` 4 new tests; clippy 0.
+
 ### P1 — Close the measured gaps
 
 6. **The `last_segment` escaped-separator lexer.**

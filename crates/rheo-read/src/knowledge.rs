@@ -288,6 +288,8 @@ fn parse_closure(input: &str) -> Option<ClosureReport> {
         redundant_pairs: Vec::new(),
         properties: Vec::new(),
         property_derived: 0,
+        aliases: Vec::new(),
+        refused_aliases: Vec::new(),
     };
     let mut counts = false;
     for line in input.lines().filter(|line| !line.is_empty()) {
@@ -381,6 +383,8 @@ mod tests {
                 redundant_pairs: Vec::new(),
                 properties: Vec::new(),
                 property_derived: 0,
+                aliases: Vec::new(),
+                refused_aliases: Vec::new(),
             },
             weed: vec![WeedFinding {
                 kind: "contradiction".to_string(),

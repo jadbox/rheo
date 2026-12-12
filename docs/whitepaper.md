@@ -301,7 +301,11 @@ property and does not inherit. A class-inclusion cue (`is a kind/special/
 particular/limiting case of`) is a definition `A is B`, and a reduction
 (`X is important as a particular case of Y`) states `X is Y`: the comment is
 not the relation. The derived property is read-only; a stated conclusion is
-cut, an unstated one is a labelled derivation.
+cut, an unstated one is a labelled derivation. A definite description (`the
+<modifier> <head>`) resolves to the nearest preceding same-head named term
+whose claim carries the modifier; zero or several candidates refuse, a
+candidate modifier makes the alias hypothetical, and the alias never upgrades
+a tier.
 
 **The division of labor is hemispheric.** As an engineering metaphor, the LLM
 is the right brain: broad, fluent, associative, a proposer of explicate forms.
