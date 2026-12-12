@@ -346,10 +346,9 @@ built by the gate; the state summary reads the paddle/ball/bricks, the report
 `shapes: control 1, loop 2, sequence 2`. The second shape found no new gate
 defect.
 
-**Next:** a state/guard goal law (the goal is still `unread` for a state run),
-the diff write (`heal --diff`), and the real-commit corpus (a seeded doc
-threshold, a natural-prose `Unknown`); cross-document precision is the measured
-risk.
+**Next:** the diff write (`heal --diff`), a prose goal outside the function's
+doc (still `unread`), and the real-commit corpus (a seeded doc threshold, a
+natural-prose `Unknown`); cross-document precision is the measured risk.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
