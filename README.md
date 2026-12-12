@@ -392,6 +392,9 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # A whole-file change (the common case): the goal, the suite, and a red-before.
 ./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
 
+# A multi-file patch: the receipt, the suite, the red-before, then the copy.
+./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
+
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
 

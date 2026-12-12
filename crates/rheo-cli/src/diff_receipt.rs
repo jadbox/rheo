@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, Stdio};
 
 use serde_json::json;
 
@@ -56,8 +56,9 @@ pub(crate) fn diff_receipt(
     scopes: &[String],
     base: Option<&str>,
     strict: bool,
+    quiet: bool,
     as_json: bool,
-) -> Result<ExitCode, String> {
+) -> Result<u8, String> {
     let patch_text = if patch_arg == "-" {
         let mut text = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
@@ -104,6 +105,7 @@ pub(crate) fn diff_receipt(
                 files,
                 rows,
             },
+            quiet,
             as_json,
         );
     }
@@ -123,6 +125,7 @@ pub(crate) fn diff_receipt(
             files,
             rows,
         },
+        quiet,
         as_json,
     )
 }
@@ -132,10 +135,18 @@ fn print_report(
     rev: &str,
     scopes: &[String],
     report: DiffReport,
+    quiet: bool,
     as_json: bool,
-) -> Result<ExitCode, String> {
+) -> Result<u8, String> {
     let files = &report.files;
     let status = report.status();
+    if quiet {
+        return Ok(match status {
+            "refused" => 1,
+            "finding" => 2,
+            _ => 0,
+        });
+    }
     if as_json {
         let json_rows = |kind: &str| {
             report
@@ -215,9 +226,9 @@ fn print_report(
         println!("status: {status}");
     }
     Ok(match status {
-        "refused" => ExitCode::from(1),
-        "finding" => ExitCode::from(2),
-        _ => ExitCode::SUCCESS,
+        "refused" => 1,
+        "finding" => 2,
+        _ => 0,
     })
 }
 
@@ -489,7 +500,7 @@ fn cites(citation: &str, files: &[String]) -> bool {
 
 /// `git apply --check` then `git apply`; the context is the oracle, not this
 /// crate's parser. A failure is the patch's own refusal.
-fn apply(worktree: &Path, patch: &str) -> Result<(), String> {
+pub(crate) fn apply(worktree: &Path, patch: &str) -> Result<(), String> {
     for check in [true, false] {
         let mut command = Command::new("git");
         command.arg("-C").arg(worktree).arg("apply");

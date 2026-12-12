@@ -1,0 +1,218 @@
+//! `heal --diff PATCH --goal CLAIM --write`: the multi-file write. The read-only
+//! receipt is the gate; the write runs the crate suite, keeps the tests and
+//! reverts the production for the red-before, then copies back.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_rheo")
+}
+
+fn temp(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("rheo-diffwrite-{name}-{}", std::process::id()))
+}
+
+fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git")
+}
+
+fn repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"diff_write_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    for (path, content) in files {
+        let path = dir.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("parent");
+        }
+        fs::write(path, content).expect("file");
+    }
+    assert!(git(&dir, &["init", "-q"]).status.success());
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    dir
+}
+
+fn patch_after(dir: &Path, edit: impl FnOnce()) -> String {
+    edit();
+    let _ = git(dir, &["add", "-N", "."]);
+    let output = git(dir, &["diff"]);
+    let _ = git(dir, &["reset", "-q"]);
+    let _ = git(dir, &["checkout", "--", "."]);
+    let _ = git(dir, &["clean", "-fdq"]);
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32>, String) {
+    let path = dir.join("change.patch");
+    fs::write(&path, patch).expect("patch");
+    let mut command = Command::new(binary());
+    command.args([
+        "heal",
+        "--diff",
+        path.to_str().expect("patch"),
+        "--root",
+        dir.to_str().expect("root"),
+    ]);
+    if let Some(goal) = goal {
+        command.args(["--goal", goal]);
+    }
+    if write {
+        command.arg("--write");
+    }
+    let output = command.output().expect("heal");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
+#[test]
+fn a_one_file_patch_is_written() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("one", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: assert"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert!(dir.join(".rheo").join("proposal").is_dir(), "{output}");
+    let test = Command::new("cargo")
+        .args(["test", "-q"])
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    assert!(test.status.success(), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_multi_file_patch_adds_the_test() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
+    let test = "use diff_write_fixture::f;\n\n#[test]\nfn f_is_two() {\n    assert_eq!(f(), 2);\n}\n";
+    let dir = repo("multi", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+        fs::create_dir_all(dir.join("tests")).expect("tests");
+        fs::write(dir.join("tests/check.rs"), test).expect("test");
+    });
+    let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: assert"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(fs::read_to_string(dir.join("tests/check.rs")).expect("test"), test);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_weak_test_refuses() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let dir = repo("weak", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("UnknownWeakOracle"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_doc_goal_contradiction_refuses() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("goal", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("returns 3"), true);
+    assert_eq!(code, Some(2), "{output}");
+    assert!(output.contains("contradicted"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_prose_patch_is_written() {
+    let dir = repo("prose", &[("doc.md", "The door is open.\n")]);
+    let after = "The door is open.\n\nThe window is shut.\n";
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("doc.md"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: none (prose)"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("doc.md")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_frozen_path_refuses_before_the_write() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
+    let dir = repo(
+        "frozen",
+        &[
+            ("src/lib.rs", before),
+            ("rheo.toml", "frozen = [\"src/lib.rs\"]\n"),
+        ],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("frozen"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_compile_red_on_an_existing_function_refuses() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\npub fn g() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn g_is_two() {\n        assert_eq!(super::g(), 2);\n    }\n}\n";
+    let dir = repo("compile", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("f returns 2"), true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("assert-red"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}

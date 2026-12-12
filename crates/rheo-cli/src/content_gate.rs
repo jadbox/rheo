@@ -11,13 +11,14 @@
 //! The write runs in a sibling worktree; the user's tree is copied only after
 //! green and red-before, with a backup and a digest receipt.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use serde_json::json;
 
-use crate::worktree::{dirty, git_toplevel, Worktree};
+use crate::worktree::{dirty, git_rev, git_toplevel, Worktree};
 
 pub(crate) fn content_heal(
     file: &str,
@@ -796,6 +797,458 @@ fn backup(root: &Path, file: &str, before: &str, after: &str) -> Result<PathBuf,
 
 fn digest(text: &str) -> u64 {
     rheo_read::index::document_hash(text)
+}
+
+/// `heal --diff PATCH --goal CLAIM [--write]`: the multi-file write.
+///
+/// The read-only receipt is the gate. On a clean patch, the write applies it
+/// in a sibling worktree, runs the changed crate's suite, keeps the tests and
+/// reverts the production for the red-before, and copies the files back only
+/// on green with a backup and a `diff/v1` receipt.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn heal_diff(
+    patch_arg: &str,
+    root_arg: Option<&str>,
+    scopes: &[String],
+    base: Option<&str>,
+    strict: bool,
+    goal: Option<&str>,
+    write: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    if !write {
+        let code = crate::diff_receipt::diff_receipt(
+            patch_arg, root_arg, scopes, base, strict, false, as_json,
+        )?;
+        if !as_json {
+            println!("heal: preview (pass --write to apply the patch)");
+        }
+        return Ok(ExitCode::from(code));
+    }
+    // The receipt is the gate; a finding or a refusal stops the write.
+    let gate = crate::diff_receipt::diff_receipt(
+        patch_arg, root_arg, scopes, base, strict, true, false,
+    )?;
+    if gate != 0 {
+        let code = crate::diff_receipt::diff_receipt(
+            patch_arg, root_arg, scopes, base, strict, false, as_json,
+        )?;
+        return Ok(ExitCode::from(code));
+    }
+    let patch_text = read_patch(patch_arg)?;
+    let patch = crate::diff::parse(&patch_text)?;
+    let files = patch.paths();
+    if files.is_empty() {
+        return diff_refused(patch_arg, "the patch names no file", None, 1, as_json);
+    }
+    let root = root_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let root = git_toplevel(&root)?;
+    if base.is_none() && dirty(&root)? {
+        return Err("heal: the tree has uncommitted changes; commit first".to_string());
+    }
+    let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
+    let code_files: Vec<String> = files
+        .iter()
+        .filter(|path| path.ends_with(".rs"))
+        .cloned()
+        .collect();
+    let other: Vec<&String> = files
+        .iter()
+        .filter(|path| {
+            !path.ends_with(".rs") && !path.ends_with(".md") && !path.ends_with(".txt")
+        })
+        .collect();
+    if !other.is_empty() {
+        return diff_refused(
+            patch_arg,
+            "the diff write handles .rs and .md/.txt; use heal --content for JSON/YAML/TOML",
+            None,
+            1,
+            as_json,
+        );
+    }
+    let worktree = Worktree::new(&root, &rev, "diff-write", &patch_text)?;
+    link_local_inputs(&root, worktree.dir());
+    let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for path in &files {
+        before.insert(
+            path.clone(),
+            fs::read_to_string(worktree.dir().join(path)).ok(),
+        );
+    }
+    crate::diff_receipt::apply(worktree.dir(), &patch_text)?;
+    let mut after: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for path in &files {
+        after.insert(
+            path.clone(),
+            fs::read_to_string(worktree.dir().join(path)).ok(),
+        );
+    }
+    // The changed production functions, excluding test files.
+    let mut changed: Vec<(String, String)> = Vec::new();
+    for path in &code_files {
+        if is_test_path(path) {
+            continue;
+        }
+        if let (Some(b), Some(a)) = (
+            before.get(path).and_then(|value| value.as_ref()),
+            after.get(path).and_then(|value| value.as_ref()),
+        ) {
+            for name in changed_functions(b, a) {
+                changed.push((path.clone(), name));
+            }
+        }
+    }
+    let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
+    let target = match goal {
+        Some(goal) => match choose_function(&names, Some(goal)) {
+            Some(name) => {
+                let Some((file, _)) = changed.iter().find(|(_, n)| *n == name) else {
+                    return diff_refused(patch_arg, "the goal names no changed function", None, 1, as_json);
+                };
+                let check = crate::receipt::goal_check(
+                    file,
+                    after
+                        .get(file)
+                        .and_then(|value| value.as_ref())
+                        .map(String::as_str)
+                        .unwrap_or(""),
+                    &name,
+                    goal,
+                );
+                // A goal the doc denies is a refusal; a body the reader cannot
+                // match is unread, and the suite/red is the witness (the same
+                // tier as the content gate).
+                if check.status() == "contradicted" {
+                    return diff_refused(patch_arg, check.summary().as_str(), None, 2, as_json);
+                }
+                Some((file.clone(), name))
+            }
+            None => {
+                return diff_refused(
+                    patch_arg,
+                    "the diff changes several functions; name one as the goal subject",
+                    None,
+                    1,
+                    as_json,
+                )
+            }
+        },
+        None => None,
+    };
+    if changed.is_empty() && goal.is_some() {
+        return diff_refused(
+            patch_arg,
+            "the diff changes no production function; omit --goal for a coverage write",
+            None,
+            1,
+            as_json,
+        );
+    }
+    // One crate: the changed code files must share a test command.
+    let mut commands: Vec<String> = Vec::new();
+    for path in &code_files {
+        let command = test_command(&root, &root.join(path))?;
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+    if commands.len() > 1 {
+        return diff_refused(
+            patch_arg,
+            "the diff write handles one crate; split the change",
+            None,
+            1,
+            as_json,
+        );
+    }
+    let test = commands.first().cloned();
+    let coverage = changed.is_empty() && goal.is_none();
+    let mut red_kind = if test.is_none() {
+        "none (prose)"
+    } else if coverage {
+        "none (coverage)"
+    } else {
+        "assert"
+    };
+    let mut red_output = String::new();
+    if let Some(test) = &test {
+        let (green, output) = run_suite(worktree.dir(), test, &root)?;
+        if !green {
+            return diff_refused(
+                patch_arg,
+                "the suite failed on the patch",
+                Some(&output),
+                1,
+                as_json,
+            );
+        }
+        if !coverage {
+            let red = diff_red(&before, &after, &files)?;
+            for (path, content) in &red {
+                match content {
+                    Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
+                    None => {
+                        let _ = fs::remove_file(worktree.dir().join(path));
+                    }
+                }
+            }
+            let (red_green, output) = run_suite(worktree.dir(), test, &root)?;
+            red_output = output;
+            if red_green {
+                red_kind = "weak";
+            } else if red_output.contains("could not compile") || red_output.contains("error[E") {
+                red_kind = "compile";
+            } else {
+                red_kind = "assert";
+            }
+        }
+    }
+    if red_kind == "weak" {
+        return diff_refused(
+            patch_arg,
+            "the test passes on the reverted production (UnknownWeakOracle)",
+            None,
+            1,
+            as_json,
+        );
+    }
+    let existed = changed.iter().any(|(file, name)| {
+        before
+            .get(file)
+            .and_then(|value| value.as_ref())
+            .and_then(|before| rheo_reason::adapter::function_slice(before, name))
+            .is_some()
+    });
+    if red_kind == "compile" && existed {
+        return diff_refused(
+            patch_arg,
+            "the test did not compile against the reverted production; an existing function needs an assert-red",
+            None,
+            1,
+            as_json,
+        );
+    }
+    let digest = format!("{:016x}", digest(&patch_text));
+    let backup_root = root.join(".rheo").join("proposal").join(&digest);
+    copy_back(&root, &backup_root, &files, &before, &after)?;
+    let functions: Vec<String> = changed
+        .iter()
+        .map(|(file, name)| {
+            let role = if target.as_ref().is_some_and(|(f, n)| f == file && n == name) {
+                "goal"
+            } else {
+                "unchecked"
+            };
+            format!("{file}:{name} ({role})")
+        })
+        .collect();
+    let receipt = crate::receipt::write_heal_receipt(
+        &root,
+        json!({
+            "semantics": "diff/v1",
+            "patch": patch_arg,
+            "patch_digest": digest,
+            "base": rev,
+            "files": files,
+            "functions": functions,
+            "goal": goal,
+            "test": test,
+            "red": red_kind,
+            "coverage": coverage,
+            "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
+            "backup": backup_root.display().to_string(),
+        }),
+    )?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": "written",
+                "patch": patch_arg,
+                "base": rev,
+                "files": files,
+                "functions": functions,
+                "goal": goal,
+                "test": test,
+                "red": red_kind,
+                "coverage": coverage,
+                "backup": backup_root.display().to_string(),
+                "receipt": receipt,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("patch: {patch_arg}");
+        println!("base: {rev}");
+        println!("files: {}", files.len());
+        if !functions.is_empty() {
+            println!("functions: {}", functions.join(", "));
+        }
+        if let Some(goal) = goal {
+            println!("goal: {goal}");
+        }
+        if let Some(test) = &test {
+            println!("test: {test}");
+        }
+        println!("red: {red_kind}");
+        println!("written: {} file{}", files.len(), if files.len() == 1 { "" } else { "s" });
+        println!("backup: {}", backup_root.display());
+        println!("receipt: {receipt}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read_patch(patch_arg: &str) -> Result<String, String> {
+    if patch_arg == "-" {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(|error| format!("heal: stdin: {error}"))?;
+        Ok(text)
+    } else {
+        fs::read_to_string(patch_arg).map_err(|error| format!("heal: {patch_arg}: {error}"))
+    }
+}
+
+fn is_test_path(path: &str) -> bool {
+    path.starts_with("tests/") || path.contains("/tests/")
+}
+
+fn diff_refused(
+    patch: &str,
+    reason: &str,
+    detail: Option<&str>,
+    code: u8,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": "refused",
+                "patch": patch,
+                "reason": reason,
+                "detail": detail,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("patch: {patch}");
+        println!("status: refused");
+        println!("reason: {reason}");
+        if let Some(detail) = detail {
+            println!("{detail}");
+        }
+    }
+    Ok(ExitCode::from(code))
+}
+
+/// The red map: the tests keep the after, the production takes the before. A
+/// same-file test is split at the first `#[cfg(test)]`; a test module that is
+/// not at the end is a named refusal.
+fn diff_red(
+    before: &BTreeMap<String, Option<String>>,
+    after: &BTreeMap<String, Option<String>>,
+    files: &[String],
+) -> Result<BTreeMap<String, Option<String>>, String> {
+    let mut red = BTreeMap::new();
+    for path in files {
+        let b = before.get(path).and_then(|value| value.as_ref());
+        let a = after.get(path).and_then(|value| value.as_ref());
+        if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
+            red.insert(path.clone(), a.cloned());
+        } else if path.ends_with(".rs") {
+            match (b, a) {
+                (Some(b), Some(a)) => {
+                    let b_test = test_module(b);
+                    let a_test = test_module(a);
+                    let b_prod = &b[..b.len() - b_test.len()];
+                    let a_prod = &a[..a.len() - a_test.len()];
+                    if b_prod == a_prod {
+                        red.insert(path.clone(), Some(a.to_string()));
+                    } else if a_test.is_empty() {
+                        red.insert(path.clone(), Some(b.to_string()));
+                    } else if let Some(content) = red_content(b, a) {
+                        red.insert(path.clone(), Some(content));
+                    } else {
+                        return Err(format!(
+                            "{path}: the test module is not at the end; split the change"
+                        ));
+                    }
+                }
+                (None, Some(_)) => {
+                    red.insert(path.clone(), None);
+                }
+                (Some(b), None) => {
+                    red.insert(path.clone(), Some(b.to_string()));
+                }
+                (None, None) => {}
+            }
+        } else {
+            red.insert(path.clone(), b.cloned());
+        }
+    }
+    Ok(red)
+}
+
+/// Copy the after files back, hash-pinned to the before. A failed write
+/// restores the files already written.
+fn copy_back(
+    root: &Path,
+    backup_root: &Path,
+    files: &[String],
+    before: &BTreeMap<String, Option<String>>,
+    after: &BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
+    let mut written: Vec<(PathBuf, Option<String>)> = Vec::new();
+    for path in files {
+        let real = root.join(path);
+        let previous = before.get(path).cloned().flatten();
+        let next = after.get(path).cloned().flatten();
+        let current = fs::read_to_string(&real).ok();
+        if current != previous {
+            restore(&written);
+            return Err(format!("{path} changed after the plan; retry"));
+        }
+        if let Some(previous) = &previous {
+            let backup = backup_root.join(path);
+            if let Some(parent) = backup.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("heal backup {}: {error}", parent.display()))?;
+            }
+            fs::write(&backup, previous)
+                .map_err(|error| format!("heal backup {}: {error}", backup.display()))?;
+        }
+        let result = match &next {
+            Some(content) => write_at(root, Path::new(path), content),
+            None => match fs::remove_file(&real) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("heal: remove {}: {error}", real.display())),
+            },
+        };
+        if let Err(error) = result {
+            restore(&written);
+            return Err(error);
+        }
+        written.push((real, previous));
+    }
+    Ok(())
+}
+
+fn restore(written: &[(PathBuf, Option<String>)]) {
+    for (path, before) in written.iter().rev() {
+        match before {
+            Some(content) => {
+                let _ = fs::write(path, content);
+            }
+            None => {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

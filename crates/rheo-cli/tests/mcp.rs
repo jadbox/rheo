@@ -572,3 +572,61 @@ fn rheo_heal_previews_a_whole_file_content_with_a_goal() {
     assert!(text.contains("red-before: planned"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rheo_write_accepts_a_patch() {
+    let dir = git_crate("patch-write");
+    let file = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&file).expect("before");
+    let after = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+    std::fs::write(&file, after).expect("after");
+    let diff = Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["diff"])
+        .output()
+        .expect("git diff");
+    let patch = String::from_utf8_lossy(&diff.stdout).into_owned();
+    std::fs::write(&file, &before).expect("restore");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{
+                    "diff": patch,
+                    "goal": "returns the sum of values",
+                    "root": dir.to_string_lossy()
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("written"), "{text}");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), after);
+    let _ = std::fs::remove_dir_all(&dir);
+}

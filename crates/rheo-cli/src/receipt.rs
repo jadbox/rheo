@@ -109,8 +109,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
             &scopes,
             base.as_deref(),
             strict,
+            false,
             as_json,
-        );
+        )
+        .map(ExitCode::from);
     }
     if !scopes.is_empty() || base.is_some() || strict {
         return Err("receipt: --scope, --base, and --strict need --diff".to_string());
@@ -627,6 +629,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut content: Option<String> = None;
     let mut from: Option<String> = None;
     let mut replace: Option<String> = None;
+    let mut diff: Option<String> = None;
+    let mut root: Option<String> = None;
+    let mut base: Option<String> = None;
+    let mut scopes: Vec<String> = Vec::new();
+    let mut strict = false;
     let mut write = false;
     let mut as_json = false;
     let mut index = 0usize;
@@ -640,6 +647,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 println!(
                     "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH [--write] [--json]"
                 );
+                println!(
+                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
@@ -648,6 +658,14 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 content = Some(value(args, &mut index, "heal: --content needs a document")?)
             }
             "--from" => from = Some(value(args, &mut index, "heal: --from needs a path")?),
+            "--diff" => diff = Some(value(args, &mut index, "heal: --diff needs a patch or `-`")?),
+            "--root" => root = Some(value(args, &mut index, "heal: --root needs a directory")?),
+            "--base" => base = Some(value(args, &mut index, "heal: --base needs a revision")?),
+            "--scope" => scopes.push(value(args, &mut index, "heal: --scope needs a path")?),
+            "--strict" => {
+                strict = true;
+                index += 1;
+            }
             "--replace" => {
                 replace = Some(value(args, &mut index, "heal: --replace needs a sentence")?)
             }
@@ -667,6 +685,21 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 index += 1;
             }
         }
+    }
+    if let Some(diff) = diff {
+        return crate::content_gate::heal_diff(
+            &diff,
+            root.as_deref(),
+            &scopes,
+            base.as_deref(),
+            strict,
+            goal.as_deref(),
+            write,
+            as_json,
+        );
+    }
+    if !scopes.is_empty() || base.is_some() || strict {
+        return Err("heal: --scope, --base, and --strict need --diff".to_string());
     }
     let target = target.ok_or("heal: <FILE> or <FILE:FN> is required")?;
     if let Some(from) = from {
