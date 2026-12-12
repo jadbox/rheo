@@ -486,13 +486,19 @@ shortcut — no question is the default overall/objects/oddities review, a
 question focuses it, and `panels` splits a contact sheet.
 
 **Method.** A shared `llama-server` on `127.0.0.1:8936` (override with
-`RHEO_VISION_PORT`) with Gemma-4-12B and its projector. The first image request
-starts it; later requests reuse the same process. A detached reaper tracks
-`active/<pid>` request leases and `sessions/<mcp-pid>` session leases, prunes
-dead PIDs, and stops the server after `RHEO_VISION_IDLE_SECS` (default 120) with
-no request. When an MCP server dies, its session lease is dead and the reaper
-stops the server; a CLI-only server has no session lease and stays for the idle
-window. The fixed port is what lets separate CLI and MCP processes share it.
+`RHEO_VISION_PORT`) with Gemma-4-12B, its projector, and the matching MTP draft
+head. The first image request starts it; later requests reuse the same process.
+A detached reaper tracks `active/<pid>` request leases and
+`sessions/<mcp-pid>` session leases, prunes dead PIDs, and stops the server
+after `RHEO_VISION_IDLE_SECS` (default 120) with no request. When an MCP server
+dies, its session lease is dead and the reaper stops the server; a CLI-only
+server has no session lease and stays for the idle window. The fixed port is
+what lets separate CLI and MCP processes share it.
+
+The server decodes with the draft head (`--spec-type draft-mtp
+--spec-draft-n-max 2`), reuses the KV cache (`--cache-reuse 256`), and uses one
+slot (`--parallel 1`), so the whole 16384 context is available to one image.
+The draft is a verification aid: the target model still decides every token.
 
 The model is asked, in order, for:
 
@@ -514,16 +520,19 @@ equal panels and assesses each. It is about N× slower, and it is how the
 4-panel One Wave sheet exposed the floating wood shards that the full sheet
 missed. No file is written and the engine's answer path is untouched.
 
-**Requires.** `llama-server` (llama.cpp) and the Gemma-4-12B model + projector. The
-one-shot fallback needs `llama-mtmd-cli`. Defaults:
+**Requires.** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
+(optionally) the MTP draft head. The one-shot fallback needs
+`llama-mtmd-cli`. Defaults:
 
 ```text
 /mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
 /mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf
+/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf
 ```
 
-If a piece is missing, the command names it and the override; it never falls
-back to prose:
+Without the draft file the server still works; it only loses the speculative
+speedup. If a required piece is missing, the command names it and the override;
+it never falls back to prose:
 
 ```text
 rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
@@ -539,6 +548,7 @@ rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
 | `RHEO_VISION_SERVER_BIN` | `llama-server` path |
 | `RHEO_VISION_MODEL` | Gemma-4-12B GGUF |
 | `RHEO_VISION_MMPROJ` | Multimodal projector GGUF |
+| `RHEO_VISION_DRAFT` | MTP draft head (default path; `off` disables) |
 | `RHEO_VISION_BIN` | `llama-mtmd-cli` fallback path |
 | `RHEO_VISION_SERVER=0` | Use the one-shot `llama-mtmd-cli` |
 | `RHEO_VISION_TIMEOUT` | Seconds (default 180) |
@@ -546,8 +556,10 @@ rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
 
 `--root` resolves a relative image path. MCP exposes the same tool as
 `rheo_inspect_img { path, question?, panels?, root }`. Measured: first request
-**16.5 s** cold, second **7.9 s** on the same server; `RHEO_VISION_IDLE_SECS=5`
-stopped it after the window; killing the MCP session stopped it through the
+**5.9–7.9 s** cold, second **3.4–3.7 s** on the same server; the 4-panel One
+Wave sheet **22.1 s** (was 44.1 s without the draft). Speculative decoding
+lifts generation from **62 to 121 tokens/s**; `RHEO_VISION_IDLE_SECS=5` stopped
+the server after the window; killing the MCP session stopped it through the
 session lease.
 
 ### The one write

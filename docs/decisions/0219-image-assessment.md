@@ -52,12 +52,46 @@ uncertain).
 
 `--panels N` (2–16) crops the image into N equal panels with ffmpeg, assesses
 each with a panel-local coordinate instruction, and validates boxes per panel.
-A 4-panel 2064x292 contact sheet takes **44.1 s**; panel 3 then reported the
-floating wood shards the full sheet missed. The model still often emits
-sheet-sized boxes per panel, so the box check stays essential.
+A 4-panel 2064x292 contact sheet takes **22.1 s** with the draft head (44.1 s
+without); panel 3 then reported the floating wood pieces the full sheet missed.
+The model still often emits sheet-sized boxes per panel, so the box check stays
+essential.
 
-The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 999`, flash attention,
-and a 1024 minimum image-token budget.
+The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
+and a 1024 minimum image-token budget. The server uses one slot and a 16384
+context, plus `--cache-reuse 256`.
+
+## Speculative decoding
+
+The server starts the matching MTP draft head with `--spec-type draft-mtp
+--spec-draft-n-max 2`. The target model verifies every token, so this is not a
+second model in the answer path; it only proposes candidates.
+
+Measured on the same prompts and temperature 0.1:
+
+| Case | Without draft | With MTP draft |
+|---|---|---|
+| One Wave frame, 1280×720 | 8.6–8.9 s | 4.2–4.5 s |
+| Contact sheet, one request | 12.8–13.4 s | 5.7–6.0 s |
+| Four panels, `--panels 4` | 44.1 s | 22.1 s |
+| Generation | 62 tok/s | 121 tok/s |
+| First request (cold) | 16.5 s | 5.9–7.9 s |
+| Second request | 7.9 s | 3.4–3.7 s |
+
+Draft acceptance was 0.64–0.78 with a mean accepted length of 2.3–2.6 tokens.
+The speedup is a generation win; image encoding and prompt evaluation are
+unchanged.
+
+The output is **not byte-identical**. At temperature 0.1 the draft path samples
+differently, and even temperature-0 repeats differ; the cause is not isolated
+(near-tie sensitivity or draft-path sampling), so the equality claim is the
+checklist, not the text. On the four dzog3d screenshots the findings are
+unchanged: the floating water orb, overhead beams, overexposure, clipping, and
+aliasing are all reported; there is no repetition, and Gemma's box problem is
+unchanged.
+
+The draft head adds a 242 MB file; model, projector, and draft fit the 16 GB
+laptop GPU (10.4 GB measured with the 16384 context).
 
 ## Shared server lifecycle
 
@@ -77,11 +111,11 @@ reuse it. A detached `rheo vision-reaper` owns shutdown:
 `RHEO_VISION_SERVER=0` keeps the old one-shot `llama-mtmd-cli` path (no reuse;
 the tests use it with a fake binary).
 
-Measured with Gemma-4-12B on the 640×360 screenshot and the 2064×292 contact
-sheet: first request **16.5 s** cold, second **7.9 s** on the same server; a
-5 s idle test stopped the server; SIGKILL of the MCP process stopped it
-through the dead session lease within one reaper cycle. The 4-panel contact
-sheet takes **44.1 s**.
+Measured with Gemma-4-12B and the MTP draft on the One Wave frame and the
+2064×292 contact sheet: first request **5.9–7.9 s** cold, second **3.4–3.7 s** on the same
+server; a 5 s idle test stopped the server; SIGKILL of the MCP process
+stopped it through the dead session lease within one reaper cycle. The 4-panel
+contact sheet takes **22.1 s**.
 
 ## Why Gemma replaced Qwen3VL
 
@@ -101,8 +135,9 @@ overall:
 
 Gemma's bounding boxes are worse than Qwen's: most use a 0–1000 scale and are
 flagged by `box check`. Its object coverage and oddity detection are better;
-the box check is what keeps the output honest. Gemma is ~2× slower and the
-model is 6.3 GB versus 4.7 GB. Qwen3VL files were deleted after the switch.
+the box check is what keeps the output honest. The model is 6.3 GB versus
+4.7 GB; the MTP draft head recovers the generation cost (see above). Qwen3VL
+files were deleted after the switch.
 
 ## Tests
 

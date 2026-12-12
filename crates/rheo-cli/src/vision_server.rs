@@ -16,6 +16,7 @@ const PORT: u16 = 8936;
 const IDLE: u64 = 120;
 const MODEL: &str = "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
 const MMPROJ: &str = "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
+const DRAFT: &str = "/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf";
 const SERVER_BIN: &str = "llama-server";
 
 pub(crate) struct Lease {
@@ -180,12 +181,22 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     }
     let model = std::env::var("RHEO_VISION_MODEL").unwrap_or_else(|_| MODEL.to_string());
     let mmproj = std::env::var("RHEO_VISION_MMPROJ").unwrap_or_else(|_| MMPROJ.to_string());
+    let draft = match std::env::var("RHEO_VISION_DRAFT") {
+        Ok(path) if path.is_empty() || path == "0" || path == "off" => None,
+        Ok(path) => Some(path),
+        Err(_) => Path::new(DRAFT).is_file().then(|| DRAFT.to_string()),
+    };
     let mut missing = Vec::new();
     if !Path::new(&model).is_file() {
         missing.push(format!("model `{model}` (set RHEO_VISION_MODEL)"));
     }
     if !Path::new(&mmproj).is_file() {
         missing.push(format!("mmproj `{mmproj}` (set RHEO_VISION_MMPROJ)"));
+    }
+    if let Some(path) = &draft
+        && !Path::new(path).is_file()
+    {
+        missing.push(format!("draft `{path}` (set RHEO_VISION_DRAFT)"));
     }
     if !missing.is_empty() {
         return Err(format!(
@@ -199,11 +210,18 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
         .open(dir.join("server.log"))
         .map_err(|error| format!("{}: {error}", dir.join("server.log").display()))?;
     let mut command = Command::new(&bin);
+    command.args(["-m", &model, "--mmproj", &mmproj]);
+    if let Some(draft) = &draft {
+        command.args([
+            "--model-draft",
+            draft,
+            "--spec-type",
+            "draft-mtp",
+            "--spec-draft-n-max",
+            "2",
+        ]);
+    }
     command.args([
-        "-m",
-        &model,
-        "--mmproj",
-        &mmproj,
         "--host",
         "127.0.0.1",
         "--port",
@@ -222,8 +240,10 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
         "{\"enable_thinking\":false}",
         "--image-min-tokens",
         "1024",
+        "--cache-reuse",
+        "256",
         "--parallel",
-        "2",
+        "1",
         "--cont-batching",
     ]);
     command.stdin(Stdio::null());

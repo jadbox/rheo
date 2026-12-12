@@ -258,12 +258,16 @@ binary.
 Gemma-4-12B: overall impression, every object/region with approximate boxes, and
 oddities. The prompt is general-purpose; output is labelled **advisory, not
 attested**, and boxes are estimates. The default backend is a shared
-`llama-server` on 8936: first request 8.9s cold, second 4.1s on the same
+`llama-server` on 8936: first request 5.9–7.9s cold, second 3.4–3.7s on the same
 server; a detached reaper stops it after 120s idle or when the MCP session
-lease dies. `RHEO_VISION_URL` uses an external server; `RHEO_VISION_SERVER=0`
+lease dies. The server starts the MTP draft head (`--spec-type draft-mtp`,
+`--spec-draft-n-max 2`), keeps one slot, and reuses the KV cache; generation
+moves 62 -> 121 tok/s and the 4-panel sheet 44.1s -> 22.1s. `RHEO_VISION_URL`
+uses an external server; `RHEO_VISION_SERVER=0`
 keeps the one-shot `llama-mtmd-cli` fallback (tests use a fake binary).
 Missing pieces are named with overrides: `RHEO_VISION_SERVER_BIN`,
 `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`,
+`RHEO_VISION_DRAFT` (`off` disables speculation),
 `RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT`.
 MCP adds `rheo_inspect_img { path, question?, panels?, root? }`: no question is
 the default review; a question focuses it; `panels` splits a contact sheet.
@@ -273,7 +277,8 @@ prepended and mapped into the three sections; `assess <path> for clipping`
 works too. Every box is checked against the frame (`box check: …`), and a
 question asks for a per-item `FOCUS CHECK`. `--panels N` splits a contact sheet
 into N equal crops; the 4-panel One Wave sheet exposed the floating wood shards
-(44.1s, boxes still estimates).
+(22.1s, boxes still estimates). The MTP output is not byte-identical to the
+non-draft path; the checklist findings are the same on the four test images.
 Tests `image` 4 (fake binary, missing binary, non-image refusal, panel split),
 `mcp` 14. Falsifier: a missing model falls back to prose, a second request
 reloads the model, a killed MCP leaves the server alive, or the output is
