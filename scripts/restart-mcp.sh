@@ -63,7 +63,15 @@ fi
 
 # Reconnect through OpenCode, so the service owns the new pipes.
 if command -v opencode >/dev/null 2>&1; then
-    if opencode api post "/api/experimental/mcp/$NAME/connect" >/dev/null 2>&1; then
+    reconnected=0
+    for _ in 1 2 3 4 5; do
+        if opencode api post "/api/experimental/mcp/$NAME/connect" >/dev/null 2>&1; then
+            reconnected=1
+            break
+        fi
+        sleep 1
+    done
+    if ((reconnected)); then
         echo "reconnected OpenCode MCP: $NAME"
     else
         echo "could not reconnect $NAME; restart the OpenCode session" >&2
