@@ -166,6 +166,19 @@ contradiction (`doc.md:1:0` vs `doc.md:3:1`); stale patch; dirty tree. The
 one-file case is five of the seven, so the common case is the one exercised
 most.
 
+**Real commits (measured on this repo):**
+
+- `9f6ae6fd` (one-file panic fix + test, base `635dc097`): **clean**, exit 0.
+  The first run reported **five pre-existing missing tests** for public
+  functions elsewhere in `spec.rs`; the finding is now the patch's only when
+  it lands on an added line or in a function that contains one. A changed-file
+  filter was too broad; the line filter is the law.
+- `8220fee6` (22 files, 62 hunks, +916 −194, base `2c22ec19`): **finding**,
+  exit 2 — `contradicted` and `contradictions` are new public functions in
+  `reply.rs` with no test that names them (the CLI test exercises the behavior
+  end to end). Cross-document prose is `unknown`; no false prose
+  contradiction on `log.md`/`README.md`.
+
 **Next (the measured corpus):**
 
 | Case | Files | Expected |

@@ -289,7 +289,11 @@ declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
 `rheo_heal` exposes the same preview as a `diff` argument; `rheo_write` stays
 single-file and refuses an ambiguous mode with `-32602`. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
-strict, prose contradiction, stale patch, dirty tree), `mcp` 9. The single-file
+strict, prose contradiction, stale patch, dirty tree), `mcp` 9. Real commits:
+`9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
+`spec.rs`; a finding is now the patch's only when it lands on an added line or
+in a function that contains one), `8220fee6` **finding** (2 missing tests for
+the new `contradicted`/`contradictions`; cross-document prose `unknown`). The single-file
 modes remain first-class; a patch is an additional input for agents that
 already produce one. **Next:** the real-commit corpus (`8220fee6`,
 `9f6ae6fd`, a seeded doc threshold) and Slice 1: apply the `Change` in the

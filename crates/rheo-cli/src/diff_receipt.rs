@@ -7,6 +7,7 @@
 //! outside the declared scope is a `narrow` row; an unchecked contract is
 //! `unknown`. The verdict is clean, finding, or refused.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -79,6 +80,11 @@ pub(crate) fn diff_receipt(
     let rev = git_rev(&root, base)?;
     let worktree = Worktree::new(&root, &rev, &patch_text)?;
     let files = patch.paths();
+    let added: BTreeMap<String, Vec<usize>> = patch
+        .files
+        .iter()
+        .map(|file| (file.path().to_string(), file.added_lines.clone()))
+        .collect();
     let mut rows = Vec::new();
 
     if let Err(reason) = apply(&worktree.dir, &patch_text) {
@@ -103,9 +109,9 @@ pub(crate) fn diff_receipt(
 
     frozen_rows(&root, &files, &mut rows);
     scope_rows(&files, scopes, strict, &mut rows);
-    contract_rows(&worktree.dir, &files, &mut rows);
-    arch_rows(&worktree.dir, &files, &mut rows);
-    prose_rows(&worktree.dir, &files, &mut rows);
+    contract_rows(&worktree.dir, &files, &added, &mut rows);
+    arch_rows(&worktree.dir, &files, &added, &mut rows);
+    prose_rows(&worktree.dir, &files, &added, &mut rows);
 
     print_report(
         &patch,
@@ -261,12 +267,20 @@ fn scope_rows(files: &[String], scopes: &[String], strict: bool, rows: &mut Vec<
     }
 }
 
-fn contract_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
+fn contract_rows(
+    worktree: &Path,
+    files: &[String],
+    added: &BTreeMap<String, Vec<usize>>,
+    rows: &mut Vec<Row>,
+) {
     let report = rheo_read::contracts::report(worktree);
     for finding in &report.findings {
         let doc = relative(&finding.doc, worktree);
         let body = relative(&finding.body, worktree);
         if !cites(&doc, files) && !cites(&body, files) {
+            continue;
+        }
+        if !line_added(&doc, added) && !function_contains_added(&body, added, worktree) {
             continue;
         }
         rows.push(Row {
@@ -279,7 +293,9 @@ fn contract_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
     for refusal in &report.refusals {
         let doc = relative(&refusal.doc, worktree);
         let body = relative(&refusal.body, worktree);
-        if cites(&doc, files) || cites(&body, files) {
+        if (cites(&doc, files) || cites(&body, files))
+            && (line_added(&doc, added) || function_contains_added(&body, added, worktree))
+        {
             rows.push(Row {
                 kind: "unknown",
                 left: doc,
@@ -290,11 +306,19 @@ fn contract_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
     }
 }
 
-fn arch_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
+fn arch_rows(
+    worktree: &Path,
+    files: &[String],
+    added: &BTreeMap<String, Vec<usize>>,
+    rows: &mut Vec<Row>,
+) {
     for finding in crate::arch::findings(worktree) {
         let claim = relative(&finding.claim, worktree);
         let manifest = relative(&finding.manifest, worktree);
         if !cites(&claim, files) && !cites(&manifest, files) {
+            continue;
+        }
+        if !line_added(&claim, added) && !line_added(&manifest, added) {
             continue;
         }
         rows.push(Row {
@@ -306,7 +330,7 @@ fn arch_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
     }
     for finding in crate::arch::test_findings(worktree) {
         let file = relative(&finding.file, worktree);
-        if !cites(&file, files) {
+        if !cites(&file, files) || !function_contains_added(&file, added, worktree) {
             continue;
         }
         rows.push(Row {
@@ -325,7 +349,12 @@ fn relative(citation: &str, worktree: &Path) -> String {
     citation.strip_prefix(&prefix).unwrap_or(citation).to_string()
 }
 
-fn prose_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
+fn prose_rows(
+    worktree: &Path,
+    files: &[String],
+    added: &BTreeMap<String, Vec<usize>>,
+    rows: &mut Vec<Row>,
+) {
     let docs: Vec<&String> = files
         .iter()
         .filter(|path| path.ends_with(".md") || path.ends_with(".txt"))
@@ -359,10 +388,15 @@ fn prose_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
             continue;
         };
         for (left, right) in prose_contradictions(&text, &is_verb) {
+            let left = re_cite(path, &left);
+            let right = re_cite(path, &right);
+            if !line_added(&left, added) && !line_added(&right, added) {
+                continue;
+            }
             rows.push(Row {
                 kind: "finding",
-                left: re_cite(path, &left),
-                right: re_cite(path, &right),
+                left,
+                right,
                 detail: "prose contradiction".to_string(),
             });
         }
@@ -373,6 +407,74 @@ fn prose_rows(worktree: &Path, files: &[String], rows: &mut Vec<Row>) {
 fn re_cite(path: &str, cite: &str) -> String {
     let rest = cite.split_once(':').map(|(_, rest)| rest).unwrap_or(cite);
     format!("{path}:{rest}")
+}
+
+/// The line of a citation: `path:line` or `path:line:order`.
+fn cite_line(cite: &str) -> Option<(String, usize)> {
+    let parts: Vec<&str> = cite.split(':').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let last = parts[parts.len() - 1].parse::<usize>().ok()?;
+    if parts.len() >= 3
+        && let Some(line) = parts[parts.len() - 2].parse::<usize>().ok()
+    {
+        return Some((parts[..parts.len() - 2].join(":"), line));
+    }
+    Some((parts[..parts.len() - 1].join(":"), last))
+}
+
+/// A citation's line is one the patch added.
+fn line_added(cite: &str, added: &BTreeMap<String, Vec<usize>>) -> bool {
+    let Some((path, line)) = cite_line(cite) else {
+        return false;
+    };
+    added
+        .get(&path)
+        .is_some_and(|lines| lines.contains(&line))
+}
+
+/// A function contains an added line: the citation names a function (its
+/// `fn` line) and the patch edits its body. A pre-existing missing test in an
+/// untouched function is not the patch's finding.
+fn function_contains_added(
+    cite: &str,
+    added: &BTreeMap<String, Vec<usize>>,
+    worktree: &Path,
+) -> bool {
+    let Some((path, line)) = cite_line(cite) else {
+        return false;
+    };
+    let Some(lines) = added.get(&path) else {
+        return false;
+    };
+    let Ok(source) = fs::read_to_string(worktree.join(&path)) else {
+        return false;
+    };
+    function_ranges(&source).iter().any(|(start, end)| {
+        line >= *start && line <= *end && lines.iter().any(|added| added >= start && added <= end)
+    })
+}
+
+/// The `(start, end)` line ranges of the functions in a Rust source. A
+/// duplicate name uses its first slice; a missing slice is skipped.
+fn function_ranges(source: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    for name in rheo_code::code_reader::function_names(
+        rheo_code::code_reader::Language::Rust,
+        source,
+    ) {
+        let Some(slice) = rheo_reason::adapter::function_slice(source, &name) else {
+            continue;
+        };
+        let Some(at) = source.find(slice) else {
+            continue;
+        };
+        let start = source[..at].matches('\n').count() + 1;
+        let end = start + slice.lines().count().saturating_sub(1);
+        ranges.push((start, end));
+    }
+    ranges
 }
 
 /// A citation names a changed path: `path`, `path:line`, or `path(suffix)`.

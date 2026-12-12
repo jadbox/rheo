@@ -17,6 +17,9 @@ pub(crate) struct PatchFile {
     pub hunks: usize,
     pub added: usize,
     pub removed: usize,
+    /// The new-side line numbers of the added lines. A finding is the patch's
+    /// only when it lands on one of them (or in a function that contains one).
+    pub added_lines: Vec<usize>,
 }
 
 impl PatchFile {
@@ -67,6 +70,7 @@ pub(crate) fn parse(text: &str) -> Result<Patch, String> {
     let mut patch = Patch::default();
     let mut current: Option<PatchFile> = None;
     let mut in_hunk = false;
+    let mut new_line = 0usize;
     let mut old: Option<String> = None;
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("--- ") {
@@ -90,6 +94,7 @@ pub(crate) fn parse(text: &str) -> Result<Patch, String> {
                 hunks: 0,
                 added: 0,
                 removed: 0,
+                added_lines: Vec::new(),
             });
             continue;
         }
@@ -98,6 +103,7 @@ pub(crate) fn parse(text: &str) -> Result<Patch, String> {
                 return Err("a hunk appears before a file header".to_string());
             };
             file.hunks += 1;
+            new_line = hunk_new_start(line).unwrap_or(1);
             in_hunk = true;
             continue;
         }
@@ -112,9 +118,13 @@ pub(crate) fn parse(text: &str) -> Result<Patch, String> {
             continue;
         };
         match line.as_bytes().first() {
-            Some(b'+') => file.added += 1,
+            Some(b'+') => {
+                file.added += 1;
+                file.added_lines.push(new_line);
+                new_line += 1;
+            }
             Some(b'-') => file.removed += 1,
-            _ => {}
+            _ => new_line += 1,
         }
     }
     if let Some(file) = current.take() {
@@ -137,6 +147,12 @@ pub(crate) fn parse(text: &str) -> Result<Patch, String> {
         }
     }
     Ok(patch)
+}
+
+/// The new-side start line of a `@@ -l,c +l,c @@` header.
+fn hunk_new_start(line: &str) -> Option<usize> {
+    let plus = line.split_whitespace().find(|part| part.starts_with('+'))?;
+    plus[1..].split(',').next()?.parse().ok()
 }
 
 /// The path in a `---`/`+++` header: strip the `a/`/`b/` prefix, a tab
@@ -182,6 +198,7 @@ mod tests {
         assert_eq!(patch.files.len(), 1);
         assert_eq!(patch.files[0].path(), "src/lib.rs");
         assert_eq!(patch.files[0].hunks, 1);
+        assert_eq!(patch.files[0].added_lines, vec![1]);
         assert_eq!(patch.added(), 1);
         assert_eq!(patch.removed(), 1);
     }
@@ -204,6 +221,8 @@ mod tests {
         .expect("parse");
         assert_eq!(patch.paths(), vec!["README.md", "src/lib.rs"]);
         assert_eq!(patch.files[1].hunks, 1);
+        assert_eq!(patch.files[0].added_lines, vec![1]);
+        assert_eq!(patch.files[1].added_lines, vec![3]);
         assert_eq!(patch.added(), 2);
         assert_eq!(patch.removed(), 1);
     }
