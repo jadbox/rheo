@@ -1774,7 +1774,7 @@ fn receipt_assesses_a_function_read_only() {
     assert!(stdout.contains("assess:"), "{stdout}");
     assert!(stdout.contains("area"), "{stdout}");
     assert!(
-        stdout.contains("goal: refused: the goal is not an operation"),
+        stdout.contains("goal: refused: the doc does not state the goal"),
         "{stdout}"
     );
     assert!(stdout.contains("refusal: none"), "{stdout}");
@@ -2033,7 +2033,7 @@ fn receipt_goal_refuses_a_non_operation_goal() {
         .output()
         .expect("non-op goal");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("goal: refused: the goal is not an operation"), "{stdout}");
+    assert!(stdout.contains("goal: refused: the doc does not state the goal"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 

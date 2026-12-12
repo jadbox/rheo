@@ -216,3 +216,18 @@ fn an_existing_function_with_a_compile_red_refuses() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_state_goal_is_documented_by_its_doc() {
+    let before = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n}\n";
+    let after = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 2;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 2);\n    }\n}\n";
+    let dir = repo("documented", before);
+    let (code, output) = heal(&dir, after, "step moves the player one cell.", false);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("goal: documented"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

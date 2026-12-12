@@ -320,10 +320,12 @@ fn rust_content(
             println!("functions: {}", ledger(&name));
             println!(
                 "goal: {}",
-                if goal_status == "proved" {
-                    "proved".to_string()
-                } else {
-                    "unread (the suite is the witness)".to_string()
+                match goal_status {
+                    "proved" => "proved".to_string(),
+                    "documented" => {
+                        "documented (the doc states it; the suite is the witness)".to_string()
+                    }
+                    _ => "unread (the suite is the witness)".to_string(),
                 }
             );
             println!("test: {test}");

@@ -299,6 +299,12 @@ impl GoalCheck {
     pub(crate) fn summary(&self) -> String {
         match self.status {
             "proved" => "proved".to_string(),
+            "documented" => format!(
+                "documented: the doc states `{}` ({} vs {})",
+                self.goal_sentence.as_deref().unwrap_or(""),
+                self.goal_cite.as_deref().unwrap_or(""),
+                self.body_cite.as_deref().unwrap_or(""),
+            ),
             "finding" => format!(
                 "finding: goal `{}` vs body `{}` ({} vs {})",
                 self.goal_sentence.as_deref().unwrap_or(""),
@@ -333,76 +339,214 @@ impl GoalCheck {
 }
 
 pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
-    let goal_spec = match rheo_reason::adapter::project_prose("goal", goal) {
-        Ok(spec) => spec,
-        Err(reason) => return GoalCheck::refused(goal, format!("the goal does not project: {reason}")),
-    };
-    let goal_body = match rheo_reason::adapter::body_from_spec(&goal_spec) {
-        Ok(body) => body,
-        Err(reason) => {
-            return GoalCheck::refused(goal, format!("the goal is not an operation: {reason}"))
-        }
-    };
+    let goal_spec = rheo_reason::adapter::project_prose("goal", goal).ok();
+    let goal_body = goal_spec
+        .as_ref()
+        .and_then(|spec| rheo_reason::adapter::body_from_spec(spec).ok());
     let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
         return GoalCheck::refused(goal, format!("no function `{name}` in {file}"));
     };
     let at = source.find(slice).unwrap_or(0);
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let line = source[..line_start].matches('\n').count() + 1;
+    let doc = doc_comment(source, line_start);
+    // A state/guard goal is a claim, not a mechanism: the doc's claim is its
+    // attestation, and the body is the implementation.
+    let Some(goal_body) = goal_body else {
+        return claim_goal_check(file, line, doc.as_ref(), goal);
+    };
     let goal_key = goal_body.key();
-    // The goal must not contradict the function's own doc contract.
-    if let Some((doc, doc_line)) = doc_comment(source, line_start)
-        && let Ok(doc_spec) = rheo_reason::adapter::project_prose("doc", &lower_first(&doc))
-        && let Ok(doc_body) = rheo_reason::adapter::body_from_spec(&doc_spec)
+    let doc_spec = doc.as_ref().and_then(|(doc, _)| {
+        rheo_reason::adapter::project_prose("doc", &lower_first(doc)).ok()
+    });
+    let doc_body = doc_spec
+        .as_ref()
+        .and_then(|spec| rheo_reason::adapter::body_from_spec(spec).ok());
+    // The doc's mechanism, when it builds, is the goal's contract.
+    let doc_match = match (&doc, &doc_body) {
+        (Some((doc, doc_line)), Some(doc_body)) => {
+            let doc_key = doc_body.key();
+            if doc_key != goal_key {
+                return goal_row(
+                    "contradicted",
+                    goal,
+                    goal.to_string(),
+                    doc.clone(),
+                    goal_key,
+                    doc_key,
+                    format!("{file}:{line}"),
+                    format!("{file}:{doc_line}"),
+                    Some("the goal contradicts the doc comment".to_string()),
+                );
+            }
+            true
+        }
+        _ => false,
+    };
+    let body = rheo_rust::code_prose::explain_function(slice)
+        .ok()
+        .and_then(|sentence| {
+            rheo_reason::adapter::project_prose("body", &sentence)
+                .ok()
+                .and_then(|spec| {
+                    rheo_reason::adapter::body_from_spec(&spec)
+                        .ok()
+                        .map(|body| (sentence, body))
+                })
+        });
+    if let Some((sentence, body)) = &body
+        && body.key() == goal_key
     {
-        let doc_key = doc_body.key();
-        if doc_key != goal_key {
-            return GoalCheck {
-                status: "contradicted",
-                claim: goal.to_string(),
-                goal_sentence: Some(goal.to_string()),
-                body_sentence: Some(doc),
-                goal_key: Some(goal_key),
-                body_key: Some(doc_key),
-                goal_cite: Some(format!("{file}:{line}")),
-                body_cite: Some(format!("{file}:{doc_line}")),
-                reason: Some("the goal contradicts the doc comment".to_string()),
-            };
-        }
+        let open = slice.find('{').unwrap_or(0);
+        return goal_row(
+                "proved",
+                goal,
+                goal.to_string(),
+                sentence.clone(),
+                goal_key,
+                body.key(),
+                format!("{file}:{line}"),
+                format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
+                None,
+            );
     }
-    let body_sentence = match rheo_rust::code_prose::explain_function(slice) {
-        Ok(sentence) => sentence,
-        Err(reason) => {
-            return GoalCheck::refused(goal, format!("the body does not explain: {reason}"))
-        }
-    };
-    let body_spec = match rheo_reason::adapter::project_prose("body", &body_sentence) {
-        Ok(spec) => spec,
-        Err(reason) => {
-            return GoalCheck::refused(goal, format!("the body does not project: {reason}"))
-        }
-    };
-    let body = match rheo_reason::adapter::body_from_spec(&body_spec) {
-        Ok(body) => body,
-        Err(reason) => {
-            return GoalCheck::refused(goal, format!("the body is not an operation: {reason}"))
-        }
-    };
-    let open = slice.find('{').unwrap_or(0);
-    let body_line = line + slice[..open].matches('\n').count() + 1;
-    let body_key = body.key();
-    let status = if goal_key == body_key { "proved" } else { "finding" };
+    if let Some((sentence, body)) = body {
+        let open = slice.find('{').unwrap_or(0);
+        return goal_row(
+            "finding",
+            goal,
+            goal.to_string(),
+            sentence,
+            goal_key,
+            body.key(),
+            format!("{file}:{line}"),
+            format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
+            None,
+        );
+    }
+    // The body is a state run or a quote, not a mechanism: the doc is the
+    // goal's only attestation, and the suite is the behavior.
+    if doc_match
+        && let Some((doc, doc_line)) = &doc
+    {
+        return goal_row(
+            "documented",
+            goal,
+            goal.to_string(),
+            doc.clone(),
+            goal_key.clone(),
+            goal_key,
+            format!("{file}:{line}"),
+            format!("{file}:{doc_line}"),
+            Some("the doc states the goal; the body is the implementation".to_string()),
+        );
+    }
+    GoalCheck::refused(goal, "the body does not explain or project".to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn goal_row(
+    status: &'static str,
+    goal: &str,
+    goal_sentence: String,
+    body_sentence: String,
+    goal_key: String,
+    body_key: String,
+    goal_cite: String,
+    body_cite: String,
+    reason: Option<String>,
+) -> GoalCheck {
     GoalCheck {
         status,
         claim: goal.to_string(),
-        goal_sentence: Some(goal.to_string()),
+        goal_sentence: Some(goal_sentence),
         body_sentence: Some(body_sentence),
         goal_key: Some(goal_key),
         body_key: Some(body_key),
-        goal_cite: Some(format!("{file}:{line}")),
-        body_cite: Some(format!("{file}:{body_line}")),
-        reason: None,
+        goal_cite: Some(goal_cite),
+        body_cite: Some(body_cite),
+        reason,
     }
+}
+
+fn prose_claim(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Option<rheo_reason::project_complex::SignedClaim> {
+    let document = rheo_read::query::prose::read_document("claim", text, is_verb);
+    document
+        .specs
+        .iter()
+        .find_map(rheo_reason::project_complex::signed_claim)
+}
+
+fn claim_key(claim: &rheo_reason::project_complex::SignedClaim) -> String {
+    format!(
+        "{}|{}|{}|{}|{}",
+        claim.subject, claim.predicate, claim.polarity, claim.modality, claim.condition
+    )
+}
+
+/// A claim goal (a state/guard sentence the mechanism projector refuses) is
+/// documented when the function's doc states the same claim. The body is the
+/// implementation; the suite is the behavior.
+fn claim_goal_check(
+    file: &str,
+    line: usize,
+    doc: Option<&(String, usize)>,
+    goal: &str,
+) -> GoalCheck {
+    let Some((doc, doc_line)) = doc else {
+        return GoalCheck::refused(goal, "the doc does not state the goal".to_string());
+    };
+    let wordnet = match prose_wordnet() {
+        Ok(wordnet) => wordnet,
+        Err(reason) => return GoalCheck::refused(goal, reason),
+    };
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let Some(goal_claim) = prose_claim(goal, &is_verb) else {
+        return GoalCheck::refused(goal, "the goal is not a claim".to_string());
+    };
+    let doc_claims: Vec<rheo_reason::project_complex::SignedClaim> =
+        rheo_read::query::prose::read_document("doc", &lower_first(doc), &is_verb)
+            .specs
+            .iter()
+            .filter_map(rheo_reason::project_complex::signed_claim)
+            .collect();
+    let Some(doc_claim) = doc_claims
+        .iter()
+        .find(|claim| claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate)
+    else {
+        return goal_row(
+            "finding",
+            goal,
+            goal.to_string(),
+            doc.clone(),
+            claim_key(&goal_claim),
+            doc_claims
+                .first()
+                .map(claim_key)
+                .unwrap_or_else(|| "empty".to_string()),
+            format!("{file}:{line}"),
+            format!("{file}:{doc_line}"),
+            Some("the doc states a different claim".to_string()),
+        );
+    };
+    let same = doc_claim.polarity == goal_claim.polarity
+        && doc_claim.condition == goal_claim.condition
+        && doc_claim.modality == goal_claim.modality;
+    goal_row(
+        if same { "documented" } else { "contradicted" },
+        goal,
+        goal.to_string(),
+        doc.clone(),
+        claim_key(&goal_claim),
+        claim_key(doc_claim),
+        format!("{file}:{line}"),
+        format!("{file}:{doc_line}"),
+        Some(if same {
+            "the doc states the goal; the body is the implementation".to_string()
+        } else {
+            "the doc denies the goal".to_string()
+        }),
+    )
 }
 
 /// The read-only heal preview: synthesize the goal's body from the goal, add
