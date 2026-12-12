@@ -255,24 +255,29 @@ binary.
 
 **Image assessment [x].** `rheo ask "assess <image.jpg|png>"` (also
 `inspect`, and the source-first `ask image.png "assess this"`) runs a local
-Qwen3VL-8B through `llama-mtmd-cli`: overall impression, every object/region
-with approximate boxes, and oddities. The prompt is general-purpose (screenshot,
-photo, render, UI); the output is labelled **advisory, not attested**, and the
-boxes are estimates. Missing pieces are a named error with the override:
+Qwen3VL-8B: overall impression, every object/region with approximate boxes, and
+oddities. The prompt is general-purpose; output is labelled **advisory, not
+attested**, and boxes are estimates. The default backend is a shared
+`llama-server` on 8936: first request 8.9s cold, second 4.1s on the same
+server; a detached reaper stops it after 120s idle or when the MCP session
+lease dies. `RHEO_VISION_URL` uses an external server; `RHEO_VISION_SERVER=0`
+keeps the one-shot `llama-mtmd-cli` fallback (tests use a fake binary).
+Missing pieces are named with overrides: `RHEO_VISION_SERVER_BIN`,
 `RHEO_VISION_BIN`, `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`,
-`RHEO_VISION_TIMEOUT` (default 180s). MCP adds `rheo_inspect_img { path, question?, root? }`: no question is the
-default overall/objects/oddities review; a question focuses it.
-No engine change, no writes, and no image in the prose/code answer path. A source image plus **any question** is the
-focused form: the question is prepended to the canned prompt ("The reviewer
-asks: …") and mapped into the three sections; `assess <path> for clipping`
+`RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT`.
+MCP adds `rheo_inspect_img { path, question?, panels?, root? }`: no question is
+the default review; a question focuses it; `panels` splits a contact sheet.
+No engine change, no writes, and no image in the prose/code answer path.
+A source image plus **any question** is the focused form: the question is
+prepended and mapped into the three sections; `assess <path> for clipping`
 works too. Every box is checked against the frame (`box check: …`), and a
-question asks for a per-item `FOCUS CHECK`. `--panels N` / MCP `panels` splits a
-contact sheet into N equal crops; the 4-panel One Wave sheet then exposed the
-floating wood shards (34.9s, boxes still estimates). Measured: the 640x360
-dzog3d screenshot assesses in **10.3s** (1024-token cap).
-Tests `image` 4 (fake binary success, missing binary, non-image refusal, panel split), `mcp`
-12. Falsifier: a missing model falls back to prose instead of the named error,
-or the output is called attested.
+question asks for a per-item `FOCUS CHECK`. `--panels N` splits a contact sheet
+into N equal crops; the 4-panel One Wave sheet exposed the floating wood shards
+(34.9s, boxes still estimates).
+Tests `image` 4 (fake binary, missing binary, non-image refusal, panel split),
+`mcp` 14. Falsifier: a missing model falls back to prose, a second request
+reloads the model, a killed MCP leaves the server alive, or the output is
+called attested.
 
 **dzog3d feedback 2026-12-12 [x].** The source-plus-question form was
 broken: `ask <source> "Audit this file."` parsed the question as a second
