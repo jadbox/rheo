@@ -168,9 +168,10 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_img",
-            "Assess a local .jpg or .png with Qwen3VL via llama.cpp: overall impression, objects, and oddities. Advisory, not attested; boxes are estimates. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "Assess a local .jpg or .png with Qwen3VL via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain. Advisory, not attested; boxes are estimates. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
                 "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
+                "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
                 "root": root_property()
             }),
             &["path"]
@@ -252,7 +253,11 @@ fn call(params: &Value) -> Result<Value, String> {
         }
         "rheo_inspect_img" => {
             let path = path.ok_or("`path` is required")?;
-            vec!["ask".to_string(), format!("assess {path}")]
+            let mut args = vec!["ask".to_string(), path.to_string()];
+            if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
+                args.push(question.to_string());
+            }
+            args
         }
         "rheo_demo" => vec![
             "demo".to_string(),

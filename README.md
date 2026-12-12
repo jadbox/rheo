@@ -481,7 +481,9 @@ A question with an image source is the **focus** of the assessment: it is
 prepended to the canned prompt ("The reviewer asks: …") and the model is told
 to address it inside the three sections, without repeating the summary.
 `assess <path> for clipping` works too. MCP `rheo_ask { source, question, root }`
-is the focused form; `rheo_inspect_img` is the canned shortcut.
+is the focused form; `rheo_inspect_img { path, question?, root }` is the
+shortcut — no question is the default overall/objects/oddities review, and a
+question focuses it.
 
 **Method.** One `llama-mtmd-cli` process per image, with Qwen3VL-8B and its
 multimodal projector. The model is asked, in order, for:

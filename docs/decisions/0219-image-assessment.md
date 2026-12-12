@@ -38,7 +38,9 @@ A source image plus any question is the focused form: the question is
 prepended as "The reviewer asks: …" and the model is told to address it inside
 the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
 frame for clipping."` and MCP `rheo_ask { source: "shot.png", question: "…" }`
-are the same path; `rheo_inspect_img` stays the canned shortcut.
+are the same path; `rheo_inspect_img { path, question?, root }` is the shortcut:
+no question is the canned overall/objects/oddities review, a question focuses
+it.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 999`, flash attention,
 and a 1024 minimum image-token budget. The measured 640×360 screenshot takes
@@ -50,9 +52,10 @@ not a hot loop.
 - `image` 3: a fake `llama-mtmd-cli` proves the route, dimensions, header, and
   advisory label; a missing binary names the install and `RHEO_VISION_BIN`; an
   existing `.md` is refused by name.
-- `mcp` 13: the tool is listed; `rheo_inspect_img { path, root }` and
-  `rheo_ask { source, question, root }` both return the assessment through a
-  fake binary, and the fake records the focused prompt.
+- `mcp` 14: the tool is listed; `rheo_inspect_img { path, root }` is the
+  default, `rheo_inspect_img { path, question, root }` and
+  `rheo_ask { source, question, root }` focus it, and the fake records the
+  prompt. The default capture has `OVERALL` and no `The reviewer asks`.
 
 Falsifier: a missing model falls back to prose instead of the named error, an
 image assessment is reported as attested, a source question is parsed as a
