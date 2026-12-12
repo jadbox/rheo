@@ -77,7 +77,7 @@ pub fn run(probe: &Probe<'_>) -> Report {
             status: Status::Fail,
             detail: "WordNet 3.1 is missing".to_string(),
             next: Some(
-                "place WordNet 3.1 in training/lexicons/wordnet-3.1/dict (see training/README.md)"
+                "run ./scripts/fetch-training.sh (WordNet 3.1 -> training/lexicons/wordnet-3.1/dict)"
                     .to_string(),
             ),
         }
