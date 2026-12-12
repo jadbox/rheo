@@ -445,6 +445,21 @@ rheo serve status
 rheo serve stop
 ```
 
+The MCP server is stdio, not the HTTP service. An MCP client runs it directly:
+
+```json
+{
+  "mcp": {
+    "rheo": {
+      "type": "local",
+      "command": ["rheo", "mcp", "serve"]
+    }
+  }
+}
+```
+
+The four tools are `rheo_ask`, `rheo_heal`, `rheo_write`, and `rheo_demo`.
+
 ## Philosophy, in five statements
 
 1. **A fact is a distinction.** Repetition is not truth: a claim attested five

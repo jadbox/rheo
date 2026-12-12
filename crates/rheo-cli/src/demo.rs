@@ -37,7 +37,12 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let dir = dir.ok_or("demo: <DIR> is required")?;
-    let root = Path::new(&dir);
+    // The child runs with `current_dir(root)`; `--root` must be absolute or it
+    // resolves against that dir a second time.
+    let absolute = std::fs::canonicalize(&dir)
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| dir.clone());
+    let root = Path::new(&absolute);
     let manifest = root.join("demo.json");
     let text = std::fs::read_to_string(&manifest)
         .map_err(|error| format!("demo: {}: {error}", manifest.display()))?;
@@ -195,7 +200,13 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
 
     // Generate: the codegen add writes the function and its test, then runs
     // the crate suite.
-    let (generate_ok, generated) = run(&["-y", "--root", &dir, "-p", generate]);
+    let (generate_ok, generated) = run(&[
+        "-y",
+        "--root",
+        absolute.as_str(),
+        "-p",
+        generate,
+    ]);
     let edited = first(&generated, "edited");
     let verify_line = first(&generated, "verify: behavior");
     let status = if generate_ok && !edited.is_empty() {
