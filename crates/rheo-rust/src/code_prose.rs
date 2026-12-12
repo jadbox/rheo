@@ -715,6 +715,11 @@ fn first_index_body(name: &str, body: &str) -> Option<String> {
     if !whole_body(flat) {
         return None;
     }
+    // The cast form (`…map(|index| index as i64).unwrap_or(-1)`) is the
+    // `find_index_value` row; this inverse owns the bare `Option<usize>` form.
+    if flat.contains(".map(") {
+        return None;
+    }
     let (collection, rest) = flat.split_once(".iter().position(|")?;
     let (item, rest) = rest.split_once("| ")?;
     let (condition, rest) = rest.split_once(").unwrap_or(")?;
