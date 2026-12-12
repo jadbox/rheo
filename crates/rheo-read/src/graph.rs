@@ -368,6 +368,10 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             continue;
         }
         let speculative = speculative_event(&proposal.sentence, &proposal.verb)
+            || proposal
+                .roles
+                .get("tier")
+                .is_some_and(|tier| tier == "candidate")
             || examples.contains(&(proposal.page, proposal.sentence.clone()));
         let id = event_id(
             &proposal.relation,
@@ -466,8 +470,12 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             page: parse.page,
             sentence: parse.sentence.clone(),
             clause: parse.clause.clone(),
-            status: if (speculative(&parse.sentence, wordnet)
-                && !parse.roles.contains_key("reduction"))
+            status: if parse
+                .roles
+                .get("tier")
+                .is_some_and(|tier| tier == "candidate")
+                || (speculative(&parse.sentence, wordnet)
+                    && !parse.roles.contains_key("reduction"))
                 || examples.contains(&(parse.page, parse.sentence.clone()))
             {
                 "candidate"

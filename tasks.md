@@ -299,6 +299,17 @@ candidate); the full book's paragraph is a **reader coverage** gap (the
 modifier sentence is a reporting-frame candidate), so `properties` stays 0
 there. `compact_render` 4 new tests; clippy 0.
 
+**Reportative frames + candidate-tier closure [x].** A frame's complement is
+the claim: `we say`/`it is clear`/`it follows` admit S; `we propose`/a
+third-person report/a passive source are candidates; a relative postmodifier is
+stripped, and a `while`/`whereas` clause is its own claim. A proposed class
+edge and property are hypothetical premises; the closure derives from them with
+a `(hypothetical)` suffix; the stated closure and the cut core do not change.
+Measured: `compact_render` frames, proposed reduction, ambiguous description;
+the Undivided book **direct 69**, a **hypothetical** property
+(`explicate order is universal via general order`), alias
+(`general order = implicate order`), arguments 542 / 18 stated. Clippy 0.
+
 ### P1 — Close the measured gaps
 
 6. **The `last_segment` escaped-separator lexer.**

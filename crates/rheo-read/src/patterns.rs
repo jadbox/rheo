@@ -80,6 +80,253 @@ pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> 
     parse_sentence_with(sentence, page, verbs, None)
 }
 
+/// The frame verbs that introduce a complement clause: a closed table, not a
+/// mechanism. `admitted` is the authors' assertion; `candidate` is a proposal,
+/// an attitude, or a report attributed to someone else.
+const FRAME_TABLE: &[(&str, &str)] = &[
+    ("say", "admitted"),
+    ("state", "admitted"),
+    ("note", "admitted"),
+    ("observe", "admitted"),
+    ("show", "admitted"),
+    ("mean", "admitted"),
+    ("know", "admitted"),
+    ("find", "admitted"),
+    ("conclude", "admitted"),
+    ("follow", "admitted"),
+    ("imply", "candidate"),
+    ("propose", "candidate"),
+    ("suggest", "candidate"),
+    ("suppose", "candidate"),
+    ("assume", "candidate"),
+    ("believe", "candidate"),
+    ("think", "candidate"),
+    ("expect", "candidate"),
+    ("hope", "candidate"),
+    ("claim", "candidate"),
+    ("argue", "candidate"),
+    ("maintain", "candidate"),
+    ("regard", "candidate"),
+    ("consider", "candidate"),
+    ("imagine", "candidate"),
+    ("wonder", "candidate"),
+];
+
+/// A frame token's base form. A closed irregular map plus the table; a token
+/// outside it is not a frame.
+fn frame_lemma(token: &str) -> Option<&'static str> {
+    let lower = token.to_ascii_lowercase();
+    let base = match lower.as_str() {
+        "said" | "says" => "say",
+        "stated" | "states" => "state",
+        "noted" | "notes" => "note",
+        "observed" | "observes" => "observe",
+        "shown" | "shows" => "show",
+        "meant" | "means" => "mean",
+        "knew" | "known" | "knows" => "know",
+        "found" | "finds" => "find",
+        "concluded" | "concludes" => "conclude",
+        "followed" | "follows" | "following" => "follow",
+        "implied" | "implies" | "implying" => "imply",
+        "proposed" | "proposes" => "propose",
+        "suggested" | "suggests" => "suggest",
+        "supposed" | "supposes" => "suppose",
+        "assumed" | "assumes" => "assume",
+        "believed" | "believes" => "believe",
+        "thought" | "thinks" => "think",
+        "expected" | "expects" => "expect",
+        "hoped" | "hopes" => "hope",
+        "claimed" | "claims" => "claim",
+        "argued" | "argues" => "argue",
+        "maintained" | "maintains" => "maintain",
+        "regarded" | "regards" => "regard",
+        "considered" | "considers" => "consider",
+        "imagined" | "imagines" | "imagining" => "imagine",
+        "wondered" | "wonders" | "wondering" => "wonder",
+        "saying" => "say",
+        "stating" => "state",
+        "noting" => "note",
+        "observing" => "observe",
+        "showing" => "show",
+        "meaning" => "mean",
+        "knowing" => "know",
+        "finding" => "find",
+        "concluding" => "conclude",
+        "proposing" => "propose",
+        "suggesting" => "suggest",
+        "supposing" => "suppose",
+        "assuming" => "assume",
+        "believing" => "believe",
+        "thinking" => "think",
+        "expecting" => "expect",
+        "hoping" => "hope",
+        "claiming" => "claim",
+        "arguing" => "argue",
+        "maintaining" => "maintain",
+        "regarding" => "regard",
+        "considering" => "consider",
+        other => {
+            return FRAME_TABLE
+                .iter()
+                .find(|(name, _)| *name == other)
+                .map(|(name, _)| *name)
+        }
+    };
+    FRAME_TABLE
+        .iter()
+        .find(|(name, _)| *name == base)
+        .map(|(name, _)| *name)
+}
+
+fn frame_tier(lemma: &str) -> &'static str {
+    FRAME_TABLE
+        .iter()
+        .find(|(base, _)| *base == lemma)
+        .map(|(_, tier)| *tier)
+        .unwrap_or("candidate")
+}
+
+fn factive_frame(token: &str) -> bool {
+    matches!(
+        token.to_ascii_lowercase().as_str(),
+        "clear" | "evident" | "obvious" | "true" | "known"
+    )
+}
+
+/// The matrix/complement split at a complementizer `that`: the complement is a
+/// full clause. A `that` after a noun (`the fact that ...`) is a relative
+/// pronoun, not this law; the trigger filter rejects it.
+fn split_complement(sentence: &str) -> Option<(String, String)> {
+    let lower = sentence.to_ascii_lowercase();
+    for marker in [" that ", " that,", " that;"] {
+        if let Some(at) = lower.find(marker) {
+            return Some((
+                sentence[..at].to_string(),
+                sentence[at + marker.len()..].to_string(),
+            ));
+        }
+    }
+    None
+}
+
+/// A contrast subordinator (`while`/`whereas`) is a clause boundary when both
+/// sides are non-empty.
+fn split_coordination(text: &str) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
+    for marker in [" while ", " whereas "] {
+        if let Some(at) = lower.find(marker) {
+            let left = text[..at].trim();
+            let right = text[at + marker.len()..].trim();
+            if !left.is_empty() && !right.is_empty() {
+                return vec![left.to_string(), right.to_string()];
+            }
+        }
+    }
+    vec![text.to_string()]
+}
+
+/// A relative clause after the complement's object is a postmodifier; the
+/// matrix before it is the claim.
+fn split_relative(text: &str) -> Option<&str> {
+    let lower = text.to_ascii_lowercase();
+    for marker in [" that ", " which ", " who "] {
+        if let Some(at) = lower.find(marker) {
+            let before = text[..at].trim();
+            if !before.is_empty() {
+                return Some(before);
+            }
+        }
+    }
+    None
+}
+
+/// `We say that S` states S; a proposal or an attributed report is a
+/// candidate. The complement is the claim, the sentence is its provenance.
+fn complement_frame(
+    sentence: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Option<Vec<PatternParse>> {
+    if sentence.contains(['"', '\u{201c}', '\u{201d}']) {
+        return None;
+    }
+    let (matrix, complement) = split_complement(sentence)?;
+    let matrix_tokens = tokenize(&matrix);
+    let trigger = matrix_tokens
+        .iter()
+        .rev()
+        .find(|token| frame_lemma(token.as_str()).is_some() || factive_frame(token.as_str()))?;
+    let lemma = frame_lemma(trigger);
+    let factive = factive_frame(trigger);
+    if lemma.is_none() && !factive {
+        return None;
+    }
+    // A negated or hedged frame does not assert the complement.
+    if matrix_tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "not" | "never" | "no" | "neither" | "nor" | "may" | "might" | "could" | "would"
+        )
+    }) {
+        return None;
+    }
+    let complement = complement.trim_end_matches(['.', '!', '?']).trim();
+    let complement_tokens = tokenize(complement);
+    if complement_tokens.len() < 2 {
+        return None;
+    }
+    let has_verb = complement_tokens
+        .iter()
+        .any(|token| is_copula_token(token) || is_auxiliary(token) || verbs.contains(token));
+    if !has_verb {
+        return None;
+    }
+    // The voice: first-person plural is the authors; an impersonal factive or
+    // `it follows` is the authors; anything else is attributed to another.
+    let authors = matrix_tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "we" | "us" | "our" | "i" | "my"))
+        || (matrix_tokens.first().map(String::as_str) == Some("it")
+            && (factive || lemma == Some("follow")));
+    // The weakest frame in the matrix wins: "what we are proposing ... and
+    // say that ..." is a proposal, not an assertion.
+    let weakest = matrix_tokens.iter().any(|token| {
+        frame_lemma(token).is_some_and(|lemma| frame_tier(lemma) == "candidate")
+    });
+    let tier = if !authors || weakest {
+        "candidate"
+    } else if factive {
+        "admitted"
+    } else {
+        frame_tier(lemma?)
+    };
+    // The complement's coordinated clauses are all claims; a relative clause
+    // inside a clause is a postmodifier, so the clause is truncated there. A
+    // contrast subordinator (`while`/`whereas`) is a clause boundary.
+    let mut parses = Vec::new();
+    for clause in split_clauses(complement, verbs) {
+        for part in split_coordination(&clause) {
+            let matrix = split_relative(&part).unwrap_or(&part);
+            parses.extend(parse_clause(sentence, matrix, page, verbs, nouns));
+        }
+    }
+    if parses.is_empty() {
+        return None;
+    }
+    for parse in &mut parses {
+        parse
+            .roles
+            .insert("frame".to_string(), lemma.unwrap_or("factive").to_string());
+        parse.roles.insert(
+            "voice".to_string(),
+            if authors { "authors" } else { "attributed" }.to_string(),
+        );
+        parse.roles.insert("tier".to_string(), tier.to_string());
+    }
+    Some(parses)
+}
+
 pub fn parse_sentence_with_wordnet(
     sentence: &str,
     page: usize,
@@ -96,6 +343,11 @@ fn parse_sentence_with(
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     if let Some(parses) = dictionary_definitions(sentence, page, verbs, nouns) {
+        return parses;
+    }
+    // The frame's complement is the claim; the sentence (with the frame) is
+    // its provenance. A proposal or an attributed report is a candidate.
+    if let Some(parses) = complement_frame(sentence, page, verbs, nouns) {
         return parses;
     }
     let clauses = split_clauses(sentence, verbs);

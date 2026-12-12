@@ -307,6 +307,17 @@ whose claim carries the modifier; zero or several candidates refuse, a
 candidate modifier makes the alias hypothetical, and the alias never upgrades
 a tier.
 
+**A frame's complement is the claim; the voice is its tier.** `We say that S`
+states S in the authors' voice; `we propose/suggest/assume`, a third-person
+report (`Bohr says that S`), and a passive source (`it is implied by current
+physics that S`) are candidates; `it is clear/evident that S` and `it follows
+that S` are the authors' assertion. The complement is the clause, the sentence
+with its frame is the provenance; a relative postmodifier is stripped, and a
+`while`/`whereas` contrast is its own claim. A proposed class edge or property
+is a hypothetical premise: the closure may derive from it, labelled
+`hypothetical`, never as a stated distinction; the stated closure and the cut
+core do not change.
+
 **The division of labor is hemispheric.** As an engineering metaphor, the LLM
 is the right brain: broad, fluent, associative, a proposer of explicate forms.
 Rheo is the left brain: exact, structural, accountable, the keeper of the

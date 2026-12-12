@@ -4656,6 +4656,24 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
             .or_default()
             .insert(lemma(&claim.object));
     }
+    // A proposed definition is not a stated distinction, but it can carry a
+    // hypothetical property chain; the tier is labelled, the stated closure is
+    // unchanged.
+    let mut candidate_edges: BTreeSet<(String, String)> = BTreeSet::new();
+    for claim in claims {
+        if claim.status != "candidate" || claim.pattern != "definition" {
+            continue;
+        }
+        if !matches!(claim.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        if claim.subject.split_whitespace().count() > 8
+            || claim.object.split_whitespace().count() > 8
+        {
+            continue;
+        }
+        candidate_edges.insert((lemma(&claim.subject), lemma(&claim.object)));
+    }
     let nodes: BTreeSet<String> = direct
         .keys()
         .chain(direct.values().flatten())
@@ -4719,9 +4737,12 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
     let mut aliases = Vec::new();
     let mut refused_aliases = Vec::new();
     for (index, claim) in claims.iter().enumerate() {
-        if claim.status != "admitted" || claim.pattern != "definition" {
+        if (claim.status != "admitted" && claim.status != "candidate")
+            || claim.pattern != "definition"
+        {
             continue;
         }
+        let description_hypothetical = claim.status == "candidate";
         let parts: Vec<&str> = claim.object.split_whitespace().collect();
         if parts.len() != 2 {
             continue;
@@ -4745,14 +4766,15 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
             .collect();
         match candidates.as_slice() {
             [(referent, admitted)] => {
+                let hypothetical = description_hypothetical || !*admitted;
                 alias_map.insert(description.clone(), referent.to_string());
-                if *admitted {
-                    aliases.push(format!("{description} = {referent}"));
-                } else {
+                if hypothetical {
                     hypothetical_aliases.insert(description.clone());
                     aliases.push(format!(
-                        "{description} = {referent} (hypothetical: the modifier is a candidate)"
+                        "{description} = {referent} (hypothetical: a premise is a candidate)"
                     ));
+                } else {
+                    aliases.push(format!("{description} = {referent}"));
                 }
             }
             [] => {}
@@ -4787,22 +4809,68 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
             .or_default()
             .insert(lemma(&claim.object));
     }
+    // A proposed property is a hypothesis; it can still carry a hypothetical
+    // chain. The stated property is the admitted map.
+    let mut candidate_properties: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for claim in claims {
+        if claim.status != "candidate" || claim.pattern != "property" {
+            continue;
+        }
+        if !matches!(claim.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        if claim.subject.split_whitespace().count() > 8
+            || claim.object.split_whitespace().count() > 8
+        {
+            continue;
+        }
+        let property = claim.object.trim().to_ascii_lowercase();
+        if !CLASS_PROPERTIES.contains(&property.as_str()) {
+            continue;
+        }
+        candidate_properties
+            .entry(lemma(&claim.subject))
+            .or_default()
+            .insert(lemma(&claim.object));
+    }
+    // A candidate class edge is a hypothetical premise; the stated closure
+    // stays the admitted direct edges.
+    let mut edges: BTreeMap<String, BTreeSet<String>> = closure.clone();
+    for (subject, object) in &candidate_edges {
+        edges.entry(subject.clone()).or_default().insert(object.clone());
+    }
     let mut properties = Vec::new();
-    for (subject, reaches) in &closure {
+    for (subject, reaches) in &edges {
         for middle in reaches {
-            let mut candidates = vec![(middle.clone(), false)];
+            let edge_hypothetical = candidate_edges.contains(&(subject.clone(), middle.clone()));
+            let mut candidates = vec![(middle.clone(), edge_hypothetical)];
             if let Some(referent) = alias_map.get(middle) {
-                candidates.push((referent.clone(), hypothetical_aliases.contains(middle)));
+                candidates.push((
+                    referent.clone(),
+                    edge_hypothetical || hypothetical_aliases.contains(middle),
+                ));
             }
             for (candidate, hypothetical) in candidates {
-                if let Some(inherited) = direct_properties.get(&candidate) {
+                for (inherited, property_hypothetical) in [
+                    (direct_properties.get(&candidate), hypothetical),
+                    (candidate_properties.get(&candidate), true),
+                ] {
+                    let Some(inherited) = inherited else {
+                        continue;
+                    };
                     for property in inherited {
                         if direct_properties
                             .get(subject)
                             .is_none_or(|own| !own.contains(property))
                         {
-                            let suffix = if hypothetical { " (hypothetical)" } else { "" };
-                            properties.push(format!("{subject} is {property} via {middle}{suffix}"));
+                            let suffix = if property_hypothetical {
+                                " (hypothetical)"
+                            } else {
+                                ""
+                            };
+                            properties.push(format!(
+                                "{subject} is {property} via {middle}{suffix}"
+                            ));
                         }
                     }
                 }

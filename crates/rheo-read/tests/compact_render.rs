@@ -1626,7 +1626,26 @@ fn the_undivided_closure_derives_nothing() {
     );
     let stated = report.derivations.iter().filter(|d| d.stated).count();
     assert_eq!(stated, 18, "the demonstrative conclusions are stated");
-    println!("undivided closure: 0 derived, 542 arguments, 18 stated");
+    // The book's proposed "general order" is the implicate order, labelled
+    // hypothetical because the modifier premise is a candidate.
+    assert!(
+        report.closure.aliases.iter().any(|alias| {
+            alias.contains("general order = implicate order") && alias.contains("hypothetical")
+        }),
+        "{:?}",
+        report.closure.aliases
+    );
+    assert!(
+        report.closure.properties.iter().any(|property| {
+            property.contains("explicate order is universal via general order")
+                && property.contains("hypothetical")
+        }),
+        "{:?}",
+        report.closure.properties
+    );
+    println!(
+        "undivided closure: 0 derived, 542 arguments, 18 stated, hypothetical general-order property"
+    );
 }
 
 #[test]
@@ -1723,6 +1742,75 @@ fn a_description_with_a_candidate_modifier_is_a_hypothetical_alias() {
         "{:?}",
         report.closure.properties
     );
+}
+
+#[test]
+fn a_frame_complement_is_the_claim_with_its_tier() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "We say that the implicate order is universal.\n\nWe propose that the implicate order has general necessity.\n\nBohr says that the implicate order is local.\n\nIt is clear that the explicate order is universal.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("frame corpus");
+    let status = |subject: &str, object: &str| {
+        report
+            .claims
+            .iter()
+            .find(|claim| claim.subject == subject && claim.object == object)
+            .map(|claim| claim.status.as_str())
+    };
+    assert_eq!(status("implicate order", "universal"), Some("admitted"));
+    assert_eq!(status("explicate order", "universal"), Some("admitted"));
+    assert_eq!(
+        status("implicate order", "general necessity"),
+        Some("candidate")
+    );
+    assert_eq!(status("implicate order", "local"), Some("candidate"));
+}
+
+#[test]
+fn a_proposed_reduction_is_a_hypothetical_property_chain() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "We propose that the implicate order has general necessity.\n\nWe propose that the explicate order is a particular case of the general order.\n\nThe implicate order is universal.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("proposed reduction corpus");
+    assert!(
+        report.closure.aliases.iter().any(|alias| {
+            alias.contains("general order = implicate order") && alias.contains("hypothetical")
+        }),
+        "{:?}",
+        report.closure.aliases
+    );
+    assert!(
+        report.closure.properties.iter().any(|property| {
+            property.contains("explicate order is universal via general order")
+                && property.contains("hypothetical")
+        }),
+        "{:?}",
+        report.closure.properties
+    );
+}
+
+#[test]
+fn an_ambiguous_description_is_refused() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "The implicate order has general necessity.\n\nThe explicate order has general necessity.\n\nThe explicate order is a particular case of the general order.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("ambiguous description corpus");
+    assert!(
+        report
+            .closure
+            .refused_aliases
+            .iter()
+            .any(|refusal| refusal.contains("general order")),
+        "{:?}",
+        report.closure.refused_aliases
+    );
+    assert!(report.closure.aliases.is_empty(), "{:?}", report.closure.aliases);
 }
 
 #[test]

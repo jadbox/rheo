@@ -326,8 +326,9 @@ one is refused by name, never smoothed over.
 
 - **Natural prose does not state its closure.** The derived core over *The
   Undivided Universe* is **0%**: the book states **542 argument forms** and
-  **18 demonstrative conclusions**, but no class chain and no cuttable
-  conclusion. An authored closed taxonomy is the positive control
+  **18 demonstrative conclusions**, and its proposed "general order" derives a
+  **hypothetical** property (`explicate order is universal`), never a stated
+  class chain. An authored closed taxonomy is the positive control
   (`claim-combined.md`, **41.9%**). A text that asserts premises without a
   conclusion derives nothing. That is the result, not a bug.
 - **A code core is a contract/mechanism summary, not a 25–50% rewrite.** The
