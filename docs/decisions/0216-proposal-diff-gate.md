@@ -1,8 +1,9 @@
 # 0216 — Win 1: a patch is one proposal; a single-file write is the common case
 
-Status: plan. The transaction is built; the diff adapter and the
-counterfactual workspace receipt are the new law. Cross-document precision is
-`hypothesis` until the corpus below is measured.
+Status: Slice 0 landed (the read-only diff receipt and the MCP preview).
+Slice 1 (the write and the revert oracle) is open. Cross-document precision is
+`hypothesis`; the seven Slice 0 tests prove the plumbing, not the natural-prose
+rate.
 
 ## What Neon proposed
 
@@ -107,20 +108,23 @@ A diff is **one** `Change`:
 A hunk whose context does not match the base is `stale`, never force-applied.
 A path outside the declared scope is `narrow`. A frozen path is `frozen`.
 
-## Slice 0 — the read-only diff receipt (3–5 days)
+## Slice 0 — the read-only diff receipt (landed)
 
 ```text
-rheo receipt --diff PATCH [--goal CLAIM] [--root DIR] [--scope PATH]... [--json]
+rheo receipt --diff PATCH [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
 ```
 
 - Accept **one file or many**: a one-file patch is the common case and takes
   the same path, not a separate command. A patch read from stdin (`--diff -`)
-  is the same input.
-- Parse `--- a/path`, `+++ b/path`, `@@ -l,c +l,c @@`; apply each hunk to the
-  base in memory; a context mismatch refuses (`stale`).
+  is the same input. `rheo_heal` exposes the same preview as a `diff`
+  argument; `rheo_write` keeps its single-file modes and does not take a patch
+  yet.
+- Parse `--- a/path`, `+++ b/path`, `@@ -l,c +l,c @@` for the receipt's
+  paths, hunks, and line counts. **`git apply` is the applier and the context
+  oracle**: a stale hunk refuses (`does not apply`), never force-applied.
 - Require a clean git tree (or an explicit `--base REV`); create a detached
-  worktree at the base; `git apply` the patch there; a failure refuses
-  (`does not apply`). The user's tree is never written.
+  worktree at the base; apply the patch there; remove the worktree on every
+  exit. The user's tree is never written.
 - In the worktree, check only the changed crates/files:
   - `contracts::report` — a doc/body finding is two citations;
   - `arch::findings` / `test_findings` — a forbidden dependency, a missing
@@ -129,11 +133,14 @@ rheo receipt --diff PATCH [--goal CLAIM] [--root DIR] [--scope PATH]... [--json]
   - `prose_contradictions` on changed docs — a **proved** contradiction only;
   - `--scope` — an out-of-scope hunk is `narrow`; `--strict` refuses it.
 - Rows: `finding` (two citations), `narrow`, `unknown` (an unchecked
-  contract), `refused` (named). Exit `0` clean, `2` finding, `1`
-  unknown/refused, `3` input.
-- Tests: the fixture corpus below; no write, no suite. **Five of the seven
-  fixtures are one-file patches**, so the common case is the one exercised
-  most; the two multi-file patches prove the same law at N > 1.
+  contract or cross-document prose), `refused` (named). Exit `0` clean, `2`
+  finding, `1` unknown/refused, `3` input.
+- The **goal** is Slice 1: without a function target it has nothing to check
+  against the diff. The patch audit is the prerequisite.
+- Tests (`crates/rheo-cli/tests/diff_receipt.rs`, 7): one-file clean,
+  doc/body two-citation finding, frozen refusal, out-of-scope `narrow` and
+  `--strict`, prose contradiction with two cites, stale patch, dirty tree.
+  The weak-oracle and the real-commit cases are Slice 1 / next.
 
 ## Slice 1 — the write (3–4 days, only after Slice 0 is measured)
 
@@ -153,22 +160,24 @@ rheo heal --diff PATCH --goal CLAIM [--write] [--json]
 
 ## The corpus and the gate
 
-Seven authored fixtures + three real cases. Five fixtures are one file; two
-are multi-file, so the common case is the one exercised most:
+**Landed (Slice 0, 7 tests):** one-file clean; doc/body threshold finding
+(two citations); frozen refusal; out-of-scope `narrow` and `--strict`; prose
+contradiction (`doc.md:1:0` vs `doc.md:3:1`); stale patch; dirty tree. The
+one-file case is five of the seven, so the common case is the one exercised
+most.
+
+**Next (the measured corpus):**
 
 | Case | Files | Expected |
 |---|---|---|
 | code + doc + covering test together | 3 | `clean` |
-| doc threshold changed, body not | 1 | `finding` (doc vs body) |
 | `Cargo.toml` dep vs guide no-link | 2 | `finding` (manifest vs guide) |
-| frozen test edited | 1 | `refused` |
-| unrelated file hunk | 1 (out of scope) | `narrow` |
 | no-op change, suite green on revert | 1 | `UnknownWeakOracle` (Slice 1) |
 | whitepaper sentence changed | 1 | `Unknown` / no finding |
 
 Real: `8220fee6` (a lawful multi-file subset), `9f6ae6fd` (a one-file fix
-with a test), and a seeded doc-only threshold on the fracture fixture (a
-one-file, two-citation finding). Metrics: **0 false admissions**, **100%
+with a test), and a seeded doc-only threshold on the fracture fixture. The
+metrics are not claimed until those run: **0 false admissions**, **100%
 two-citation findings**, **100% receipt verification**, and the measured p95
 on changed crates.
 
@@ -178,6 +187,7 @@ admitted; a natural-prose sentence is called a contradiction.
 
 ## Recommendation
 
-Start **Slice 0**. The transaction is the easy part and is already built; the
-read-only diff receipt is the capability, and its corpus is what makes Slice 1
-safe. Win 2 and Win 3 wait for this receipt.
+Slice 0 is landed. Next is the **real-commit corpus** (the three cases above)
+and then **Slice 1** (the write and the revert oracle). The transaction is the
+easy part and is already built; the read-only receipt is the capability, and
+its real corpus is what makes the write safe. Win 2 and Win 3 wait.

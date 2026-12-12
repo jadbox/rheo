@@ -279,20 +279,24 @@ exit 2 with a machine `contradictions` row. Code routes reject an unknown flag
 top-level prose documents in parallel) and **63.2s** warm; the ledger is
 unchanged. clippy 0.
 
-**Next: the read-only diff receipt [ ].** Decision 0216. Win 1 is a diff as
-one `Change` over a workspace, not a second transaction: `ChangeSet::apply`
-already writes many files, runs one oracle, and restores on red. The single-file
-modes (`file` + `content`/`claim`/`goal`) stay first-class; a patch is an
-additional `diff` input for agents that already produce one, and five of the
-seven fixtures are one-file patches. `rheo_write` accepts exactly one mode; an
-ambiguous call refuses with `-32602` (mcp 8). Slice 0 is
-`receipt --diff PATCH [--goal CLAIM] [--scope PATH]` in a detached worktree,
-checking only the changed crates: contracts, arch, frozen paths, proved prose
-contradictions, and a `narrow` row for an out-of-scope hunk. The gate is seven
-fixtures plus three real cases (`8220fee6`, `9f6ae6fd`, a seeded doc threshold);
-the write slice adds the revert oracle (patched green + reverted green =
-`UnknownWeakOracle`), not mutation testing. Cross-document precision is the
-measured risk; a natural-prose `Unknown` is a correct receipt.
+**Read-only diff receipt [x].** Decision 0216. `receipt --diff PATCH|-
+[--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]` parses the
+patch, applies it with `git apply` in a detached worktree at the base, and
+removes the worktree on every exit. The user's tree is never written. It
+checks only the changed files: contracts (two-citation doc/body), arch
+(no-link, missing test), frozen paths, proved prose contradictions, and the
+declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
+`rheo_heal` exposes the same preview as a `diff` argument; `rheo_write` stays
+single-file and refuses an ambiguous mode with `-32602`. Tests
+`diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
+strict, prose contradiction, stale patch, dirty tree), `mcp` 9. The single-file
+modes remain first-class; a patch is an additional input for agents that
+already produce one. **Next:** the real-commit corpus (`8220fee6`,
+`9f6ae6fd`, a seeded doc threshold) and Slice 1: apply the `Change` in the
+worktree, run the changed crate's covering scopes, and use the revert oracle
+(patched green + reverted green = `UnknownWeakOracle`), not mutation testing.
+Cross-document precision is the measured risk; a natural-prose `Unknown` is a
+correct receipt.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`

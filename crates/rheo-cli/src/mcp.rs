@@ -157,9 +157,10 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or preview one file: a code goal, a prose claim, or a JSON/YAML write; or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). Without `goal`/`claim`/`content`, assess the contract.",
+            "Assess or preview one file, or a patch (one or more files, read-only). With `ledger`, verify a persisted receipt. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). With `diff`, apply a unified patch in a detached worktree and report the two-span findings; no write. Without `goal`/`claim`/`content`/`diff`, assess the contract.",
             json!({
                 "file": {"type": "string"},
+                "diff": {"type": "string", "description": "Unified patch, one or more files; read-only preview."},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
                 "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
                 "claim": {"type": "string", "description": "Prose sentence to preview; omit for code."},
@@ -208,6 +209,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let content = text("content");
     let replace = text("replace");
     let ledger = text("ledger");
+    let diff = text("diff");
     let mut cleanup: Option<PathBuf> = None;
     let cli = match name {
         "rheo_ask" => {
@@ -274,7 +276,23 @@ fn call(params: &Value) -> Result<Value, String> {
             }
         }
         "rheo_heal" => {
-            if let Some(ledger) = ledger {
+            if let Some(diff) = diff {
+                if file.is_some() || ledger.is_some() {
+                    return Err("use `diff` or `file`/`ledger`, not both".to_string());
+                }
+                let path = content_file(diff)?;
+                cleanup = Some(path.clone());
+                let mut args = vec![
+                    "receipt".to_string(),
+                    "--diff".to_string(),
+                    path.display().to_string(),
+                ];
+                if let Some(root) = root {
+                    args.push("--root".to_string());
+                    args.push(root.to_string());
+                }
+                args
+            } else if let Some(ledger) = ledger {
                 if file.is_some() {
                     return Err("use file or ledger, not both".to_string());
                 }

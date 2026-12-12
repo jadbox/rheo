@@ -25,6 +25,11 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut ledger_path: Option<String> = None;
     let mut assess: Option<String> = None;
     let mut goal: Option<String> = None;
+    let mut diff: Option<String> = None;
+    let mut root: Option<String> = None;
+    let mut base: Option<String> = None;
+    let mut scopes: Vec<String> = Vec::new();
+    let mut strict = false;
     let mut core = false;
     let mut prose = false;
     let mut heal = false;
@@ -36,6 +41,9 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 println!("usage: rheo receipt --ledger <path> [--json]");
                 println!(
                     "       rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]"
+                );
+                println!(
+                    "       rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -50,6 +58,24 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 )?)
             }
             "--goal" => goal = Some(value(args, &mut index, "receipt: --goal needs a claim")?),
+            "--diff" => {
+                diff = Some(value(
+                    args,
+                    &mut index,
+                    "receipt: --diff needs a patch or `-`",
+                )?)
+            }
+            "--root" => root = Some(value(args, &mut index, "receipt: --root needs a directory")?),
+            "--base" => base = Some(value(args, &mut index, "receipt: --base needs a revision")?),
+            "--scope" => scopes.push(value(
+                args,
+                &mut index,
+                "receipt: --scope needs a path",
+            )?),
+            "--strict" => {
+                strict = true;
+                index += 1;
+            }
             "--core" => {
                 core = true;
                 index += 1;
@@ -72,6 +98,22 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
             }
             other => return Err(format!("receipt: unknown argument `{other}`")),
         }
+    }
+    if let Some(patch) = diff {
+        if assess.is_some() || ledger_path.is_some() {
+            return Err("receipt: --diff is its own receipt".to_string());
+        }
+        return crate::diff_receipt::diff_receipt(
+            &patch,
+            root.as_deref(),
+            &scopes,
+            base.as_deref(),
+            strict,
+            as_json,
+        );
+    }
+    if !scopes.is_empty() || base.is_some() || strict {
+        return Err("receipt: --scope, --base, and --strict need --diff".to_string());
     }
     if let Some(target) = assess {
         if ledger_path.is_some() {
@@ -1326,7 +1368,7 @@ fn structured_receipt(
     })
 }
 
-fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
+pub(crate) fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
     let Some((dir, _)) = crate::ask::find_lexicons() else {
         return Err("heal: no WordNet found; set RHEO_LEXICONS".to_string());
     };
@@ -1334,7 +1376,7 @@ fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
         .map_err(|error| format!("heal: load WordNet: {error}"))
 }
 
-fn prose_contradictions(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+pub(crate) fn prose_contradictions(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
     let document = rheo_read::query::prose::read_document("doc", text, is_verb);
     rheo_read::query::prose::claim_pack(&document).contradictions()
 }

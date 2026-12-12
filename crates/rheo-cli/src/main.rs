@@ -28,6 +28,8 @@ mod policy;
 mod project;
 mod proposal;
 mod demo;
+mod diff;
+mod diff_receipt;
 mod mcp;
 mod receipt;
 mod repair;
@@ -1023,6 +1025,7 @@ Library:
   rheo ledger [add <name>|reindex]
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
+  rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH [--write] [--json]

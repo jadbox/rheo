@@ -392,6 +392,10 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
 
+# A patch is audited read-only in a detached worktree: frozen paths,
+# doc/body contracts, architecture, and proved prose contradictions.
+./target/release/rheo receipt --diff change.patch --scope src
+
 # The discourse graph: a text's own definitions, arguments, contrasts, examples.
 ./target/release/rheo-discourse docs/philosophy.md \
   "How does the implicate order differ from the explicate order?"

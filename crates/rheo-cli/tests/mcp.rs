@@ -432,3 +432,53 @@ fn rheo_write_refuses_an_ambiguous_or_empty_mode() {
         );
     }
 }
+
+#[test]
+fn rheo_heal_advertises_and_accepts_a_patch() {
+    // A patch is the read-only preview of one or more files; the schema must
+    // name it, and the handler must route it to `receipt --diff`.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"rheo_heal","arguments":{"diff":"not a patch"}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let tools = responses.iter().find(|r| r["id"] == 1).expect("tools");
+    let heal = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "rheo_heal")
+        .expect("rheo_heal");
+    assert!(
+        heal["inputSchema"]["properties"]["diff"]["type"] == "string",
+        "{heal}"
+    );
+    let call = responses.iter().find(|r| r["id"] == 2).expect("call");
+    assert_eq!(call["result"]["isError"], true, "{call}");
+    let text = call["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("patch"), "{call}");
+}
