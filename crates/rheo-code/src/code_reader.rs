@@ -575,6 +575,94 @@ fn composed_calls(spec: &rheo_reason::spec::Spec) -> Vec<String> {
 ///
 /// One law for both surfaces: the CLI's `explain` line prints this summary, so
 /// `rheo-cli` must call this function rather than keep a copy of the table.
+fn state_verb(relation: &str) -> &'static str {
+    match relation {
+        "append" => "appends to",
+        "append_text" => "writes to",
+        "set" => "sets",
+        "add" => "accumulates",
+        "subtract" => "subtracts from",
+        "multiply" => "multiplies",
+        "divide" => "divides",
+        _ => "updates",
+    }
+}
+
+/// The effect signature of a state run: the guards, the loops, and the fields
+/// it sets, in a stable order. A single effect is not a run.
+fn state_run(spec: &rheo_reason::spec::Spec) -> Option<String> {
+    let mut guards: Vec<String> = Vec::new();
+    let mut loops: Vec<String> = Vec::new();
+    let mut sets: Vec<String> = Vec::new();
+    let mut binds = 0usize;
+    for effect in &spec.effects {
+        match effect.kind {
+            "guard" | "when" => {
+                let guard = short(&effect.subject, 44);
+                if !guard.is_empty() && !guards.contains(&guard) {
+                    guards.push(guard);
+                }
+            }
+            "loop" => {
+                let loop_ = short(&effect.relation, 36);
+                if !loop_.is_empty() && !loops.contains(&loop_) {
+                    loops.push(loop_);
+                }
+            }
+            "state" => {
+                let set = short(&effect.subject, 36);
+                if !set.is_empty() && !sets.contains(&set) {
+                    sets.push(set);
+                }
+            }
+            "bind" => binds += 1,
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    if binds > 0 {
+        parts.push(format!("binds {binds} values"));
+    }
+    if !guards.is_empty() {
+        parts.push(format!("guards {}", list(&guards, 4)));
+    }
+    if !loops.is_empty() {
+        parts.push(format!("loops over {}", list(&loops, 3)));
+    }
+    if !sets.is_empty() {
+        parts.push(format!("sets {}", list(&sets, 4)));
+    }
+    if parts.len() < 2 {
+        return None;
+    }
+    Some(parts.join("; "))
+}
+
+fn list(items: &[String], cap: usize) -> String {
+    let mut out = items
+        .iter()
+        .take(cap)
+        .map(|item| format!("`{item}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if items.len() > cap {
+        out.push_str(", …");
+    }
+    out
+}
+
+fn short(text: &str, width: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() > width {
+        format!(
+            "{}…",
+            text.chars().take(width.saturating_sub(1)).collect::<String>()
+        )
+    } else {
+        text
+    }
+}
+
 pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
     let find = |kinds: &[&str]| {
         spec.effects
@@ -674,17 +762,13 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             .join(", ");
         return Ok(format!("composes {list}"));
     }
+    // A run of guards, loops, and state writes is a state run, not its first
+    // assignment. The full sentence is the trace; this is its effect signature.
+    if let Some(run) = state_run(spec) {
+        return Ok(run);
+    }
     if let Some(state) = find(&["state"]) {
-        let verb = match state.relation.as_str() {
-            "append" => "appends to",
-            "append_text" => "writes to",
-            "set" => "sets",
-            "add" => "accumulates",
-            "subtract" => "subtracts from",
-            "multiply" => "multiplies",
-            "divide" => "divides",
-            _ => "updates",
-        };
+        let verb = state_verb(&state.relation);
         return Ok(match find(&["loop"]) {
             Some(loop_) => format!("{verb} `{}` over `{}`", state.subject, loop_.relation),
             None => format!("{verb} `{}`", state.subject),
@@ -715,6 +799,18 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
         if let Some(summary) = statement_summary(quoted) {
             return Ok(summary);
         }
+    }
+    // A quoted expression is still a value: name a boolean expression as
+    // one, and an opaque expression as quoted, never "a value".
+    if let Some(quote) = find(&["quote"]) {
+        let expression = quote.object.trim().trim_matches('`');
+        if ["==", "!=", "<=", ">=", "<", ">", "||", "&&", "!"]
+            .iter()
+            .any(|op| expression.contains(op))
+        {
+            return Ok("a boolean expression".to_string());
+        }
+        return Ok("a quoted expression".to_string());
     }
     if find(&["compute"]).is_some() {
         return Ok("an arithmetic value".to_string());
@@ -1152,7 +1248,7 @@ mod tests {
         let source = "export function f(x) {\n  return x;\n}\n";
         assert_eq!(
             audit(Language::TypeScript, source)[0].outcome.as_deref(),
-            Ok("takes 1 argument; no declared return; mechanism: a value")
+            Ok("takes 1 argument; no declared return; mechanism: a quoted expression")
         );
         // A projector-declared mechanism is not called undeclared.
         let source = "pub fn empty() {}\n";

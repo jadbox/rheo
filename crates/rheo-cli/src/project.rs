@@ -946,6 +946,18 @@ fn report(dir: &Path) -> Result<(), String> {
         summary.distinct_keys(),
         summary.fusion_count(),
     );
+    if !summary.non_operations.is_empty() {
+        // A state run is not an operation; the shape breakdown says what the
+        // bodies are instead of leaving a bare 0%.
+        let shapes = summary
+            .non_operations
+            .iter()
+            .take(8)
+            .map(|(shape, count)| format!("{shape} {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("shapes: {shapes}");
+    }
     // P6.3 denominators: one line per surface, up top, so calibration is
     // seen before detail. Computed once here; the sections below reuse.
     let pack = domain_pack()?;
@@ -1027,7 +1039,7 @@ fn report(dir: &Path) -> Result<(), String> {
         }
         if !graph.operations.is_empty() {
             println!(
-                "  operation graph {} operations ({} fn, {} module) \u{b7} complete context {} ({:.2}% of fn) \u{b7} attested {} rows on {} operations",
+                "  operation graph {} functions ({} fn, {} module) \u{b7} complete context {} ({:.2}% of fn) \u{b7} attested {} rows on {} functions",
                 graph.operations.len(),
                 graph.fn_operations(),
                 graph.module_operations(),
