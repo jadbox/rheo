@@ -3,6 +3,21 @@
 **Attested reason over prose and code. No language model in the answer path;
 a model may propose, Rheo heals and admits.**
 
+**Rheo is a CLI and MCP server that keeps a write honest.** Give it a change
+and the goal it claims: Rheo checks both against the project, refuses a
+contradiction with the two sentences that decide it, and repairs the mismatch
+when it can prove the repair. Code and prose go through the same law; nothing
+gets a pass just because a model said so.
+
+- **Code.** It reads a function against its stated goal and its own doc, heals a
+  return/guard/doc mismatch, runs the crate suite, and restores on red.
+- **Prose.** It reads a sentence against the document's claim pack, adds or
+  replaces it only when it introduces no new contradiction, and cites both
+  sides when it refuses.
+- **Answers.** Every admitted claim carries a source span; a missing premise is
+  `Unknown` or a named refusal, never a guess.
+- **No LLM in the answer path.** A model may propose; Rheo heals and admits.
+
 > One complex, two projections, one order, one ledger.
 > A fact is a distinction; a rule is its flux; a query is an observer
 > idempotent; a proof is the shadow it casts.

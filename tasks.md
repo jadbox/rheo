@@ -367,10 +367,9 @@ fixture refuses `doc:1:0` / `doc:2:1` and writes the consistent claim.
    **Falsifier:** an identity pair is counted as an entailment, or a natural
    text with a stated chain derives 0.
 
-12. **The remote rename** (owner: user; on hold while the user is away).
-   GitHub `jadbox/rheo-llm` → `rheo-lde`, then
-   `git remote set-url origin https://github.com/jadbox/rheo-lde.git`.
-   **Gate:** `git remote -v` and a pushed `HEAD`.
+12. **The remote rename** — **done (2026-12-11).** GitHub `jadbox/rheo-llm` →
+   `jadbox/rheo`; `origin` is `https://github.com/jadbox/rheo.git`.
+   **Gate:** `git remote -v` shows the new URL and `main` is pushed.
 
 ## Standing rules
 
