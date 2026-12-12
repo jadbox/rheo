@@ -389,6 +389,9 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs"
 ./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
 
+# A whole-file change (the common case): the goal, the suite, and a red-before.
+./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
+
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
 

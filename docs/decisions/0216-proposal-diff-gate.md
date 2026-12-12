@@ -1,9 +1,10 @@
 # 0216 — Win 1: a patch is one proposal; a single-file write is the common case
 
-Status: Slice 0 landed (the read-only diff receipt and the MCP preview).
-Slice 1 (the write and the revert oracle) is open. Cross-document precision is
-`hypothesis`; the seven Slice 0 tests prove the plumbing, not the natural-prose
-rate.
+Status: Slice 0 landed (the read-only diff receipt and the MCP preview), and
+the **whole-file content gate** landed (the common case: the model writes one
+file, not a diff). The diff **write** and the real-commit corpus are open.
+Cross-document precision is `hypothesis`; the tests prove the plumbing, not
+the natural-prose rate.
 
 ## What Neon proposed
 
@@ -142,7 +143,42 @@ rheo receipt --diff PATCH [--root DIR] [--base REV] [--scope PATH]... [--strict]
   `--strict`, prose contradiction with two cites, stale patch, dirty tree.
   The weak-oracle and the real-commit cases are Slice 1 / next.
 
-## Slice 1 — the write (3–4 days, only after Slice 0 is measured)
+## Slice 1a — the whole-file content gate (landed)
+
+```text
+rheo heal FILE --content NEW [--goal CLAIM] [--write] [--json]
+```
+
+This is the mode a model naturally produces: the new file, not a diff. The
+extension selects the law:
+
+- `.rs` — the changed production functions are the goal targets; a goal that
+  contradicts the doc refuses with two citations; a goal the reader cannot
+  match to the body is `unknown`, and the suite is the witness. The suite runs
+  in a **sibling worktree** (so `../dzog3d` still resolves), and the
+  **red-before** keeps the test module, reverts the production, and requires
+  the suite to fail. A test that passes on the reverted production is
+  `UnknownWeakOracle`; a test-only content is **coverage** (the suite green,
+  no red-before, and the receipt says so).
+- `.md`/`.txt` — the claim pack; a new contradiction refuses with two cites.
+- `.json`/`.yaml` — the existing structured gate.
+
+The user's tree is copied only after green (and red-before for a production
+change), with a `.rheo/proposal/<digest>/` backup and a `content/v1` receipt.
+`rheo_write` and `rheo_heal` take `content` + `goal`; `rheo_write` remains the
+one mutation. The worktree symlinks the gitignored inputs the suite reads
+(`training/lexicons`, `corpora/text`, ...); a refusal is the change, not a
+missing lexicon.
+
+**Dogfood.** The gate admitted a test-only coverage change to
+`crates/rheo-read/src/query/reply.rs`: the suite was green in the sibling
+worktree, the production was unchanged (no red-before), and the new test names
+`contradicted`/`contradictions` — the two functions the `8220fee6` diff
+receipt found without a covering test. The real tree was written only after
+the green suite, with a backup and a receipt. Tests: `content_gate` 5 +
+`content_gate` unit 3; the MCP preview 10; `cli` 79.
+
+## Slice 1b — the diff write (open)
 
 ```text
 rheo heal --diff PATCH --goal CLAIM [--write] [--json]

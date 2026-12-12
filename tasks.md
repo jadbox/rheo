@@ -289,18 +289,31 @@ declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
 `rheo_heal` exposes the same preview as a `diff` argument; `rheo_write` stays
 single-file and refuses an ambiguous mode with `-32602`. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
-strict, prose contradiction, stale patch, dirty tree), `mcp` 9. Real commits:
+strict, prose contradiction, stale patch, dirty tree), `mcp` 10. Real commits:
 `9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
 `spec.rs`; a finding is now the patch's only when it lands on an added line or
 in a function that contains one), `8220fee6` **finding** (2 missing tests for
-the new `contradicted`/`contradictions`; cross-document prose `unknown`). The single-file
-modes remain first-class; a patch is an additional input for agents that
-already produce one. **Next:** the real-commit corpus (`8220fee6`,
-`9f6ae6fd`, a seeded doc threshold) and Slice 1: apply the `Change` in the
-worktree, run the changed crate's covering scopes, and use the revert oracle
-(patched green + reverted green = `UnknownWeakOracle`), not mutation testing.
-Cross-document precision is the measured risk; a natural-prose `Unknown` is a
-correct receipt.
+the new `contradicted`/`contradictions`; cross-document prose `unknown`).
+
+**Whole-file content gate [x].** The mode a model naturally produces:
+`heal FILE --content NEW [--goal CLAIM] [--write]`. `.rs`: the changed
+production functions are the goal targets; a goal that contradicts the doc
+refuses (2), a body the reader cannot match is `unknown`, the crate suite runs
+in a sibling worktree, and the **red-before** keeps the test module, reverts
+the production, and requires the suite to fail. A test that passes on the
+reverted production is `UnknownWeakOracle`; a test-only content is
+**coverage**, not a production repair. `.md`: the claim pack refuses a new
+contradiction. `.json/.yaml`: the structured gate. The user's tree is copied
+only on green with a `.rheo/proposal/<digest>/` backup and a `content/v1`
+receipt; the worktree symlinks `training/lexicons` and `corpora/text` so a
+refusal is the change, not a missing lexicon. `rheo_write`/`rheo_heal` take
+`content` + `goal`. **Dogfood:** the gate admitted the `reply.rs` test-only
+coverage change (`a_contradiction_note_is_contradicted`) that names
+`contradicted`/`contradictions`, the two functions the `8220fee6` receipt
+found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 10,
+`cli` 79. **Next:** the diff write (`heal --diff`) and the real-commit corpus
+(a seeded doc threshold, a natural-prose `Unknown`); cross-document precision
+is the measured risk.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
