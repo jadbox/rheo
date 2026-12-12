@@ -316,10 +316,39 @@ O1's apposition/glossary and Rust verb surface, S1's general `Spec` pairing
 beyond the mapped sum, H1's platform-specific dead body, and G1's synthesis
 beyond the count/sum/route fragment. Those are named, not hidden.
 
+## What it refuses
+
+The fragment is exact and the boundaries are measured. A claim that crosses
+one is refused by name, never smoothed over.
+
+- **Natural prose does not state its closure.** The derived core over *The
+  Undivided Universe* is **0%** (the recorded 18 were identity pairs); an
+  authored closed taxonomy is the positive control (`claim-combined.md`,
+  **41.9%**). A text that asserts premises without a conclusion derives
+  nothing. That is the result, not a bug.
+- **A code core is a contract/mechanism summary, not a 25–50% rewrite.** The
+  code core is **93.7%** (a contract plus its essential mechanism per
+  function). A feature-level cut on canonical public crates is a named
+  refusal, and a peephole line count is not a code core.
+- **A duplicate is not a contradiction.** A repeated claim is a labelled cut;
+  a contradiction needs one subject, one predicate, and opposite polarity,
+  with two citations. A pair with a different object is not a denial.
+- **A quote is attributed, not asserted.** Quoted speech, a thought frame, and
+  an example paragraph are not premises; a cross-page action is a revision,
+  not a contradiction.
+- **No LLM in the answer path.** A model may propose; Rheo heals and admits.
+  A write that cannot be checked is refused, not guessed.
+- **A missing input is named.** A missing lexicon is a skip (a failure under
+  `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
+  corpus is named, never silently green.
+
+The full ledger is `tasks.md`; the settled choices are `docs/decisions/`.
+
 ## Quick start
 
 ```bash
 cargo build --release
+# or: cargo install --path crates/rheo-cli   (installs `rheo` on PATH)
 
 # First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
 ./target/release/rheo doctor --fix
@@ -358,6 +387,9 @@ cargo build --release
 Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
 error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty unless
 the status is an answer.
+
+The launch gate is `scripts/release-gate.sh`: build, clippy with `-D warnings`,
+the strict workspace suite, the bundled demo, and `doctor`.
 
 ## For agents
 
