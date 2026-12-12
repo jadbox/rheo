@@ -137,6 +137,23 @@ impl Reply {
         self.verdict.outcome()
     }
 
+    /// The asked claim is both asserted and denied by the document. That is a
+    /// contradiction (exit 2), not a note on a successful answer.
+    pub fn contradicted(&self) -> bool {
+        self.notes
+            .iter()
+            .any(|note| note.starts_with("contradicted:"))
+    }
+
+    /// The contradiction notes, without their prefix, for a machine field.
+    pub fn contradictions(&self) -> Vec<String> {
+        self.notes
+            .iter()
+            .filter_map(|note| note.strip_prefix("contradicted: "))
+            .map(str::to_string)
+            .collect()
+    }
+
     pub fn reason_code(&self) -> &'static str {
         self.outcome().reason_code()
     }

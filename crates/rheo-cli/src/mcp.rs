@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 /// The default wall-clock budget for one child CLI call. A code heal runs
-/// `cargo test`; a hung suite must not hang the server.
-const DEFAULT_BUDGET: Duration = Duration::from_secs(300);
+/// `cargo test`, and a project report crawls and compacts the tree; a hung
+/// suite must not hang the server. `RHEO_MCP_TIMEOUT_SECS` overrides it.
+/// Measured on this repo: `report ./` is ~4m20s, so 300s killed the
+/// read-only inventory the tool advertises.
+const DEFAULT_BUDGET: Duration = Duration::from_secs(600);
 
 pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     match args {
@@ -83,8 +86,8 @@ fn serve_stdio() -> Result<ExitCode, String> {
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
-            "tools/call" => call(&request["params"]),
-            other => Err(format!("unknown method `{other}`")),
+            "tools/call" => call(&request["params"]).map_err(RpcError::Params),
+            other => Err(RpcError::Method(format!("unknown method `{other}`"))),
         };
         if let Some(id) = id {
             let message = match response {
@@ -92,7 +95,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
                 Err(error) => json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "error": {"code": -32601, "message": error}
+                    "error": {"code": error.code(), "message": error.message()}
                 }),
             };
             let _ = writeln!(stdout, "{message}");
@@ -100,6 +103,28 @@ fn serve_stdio() -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A JSON-RPC error carries its class: an unknown method is `-32601`, a
+/// missing or malformed tool argument is `-32602`.
+enum RpcError {
+    Method(String),
+    Params(String),
+}
+
+impl RpcError {
+    fn code(&self) -> i64 {
+        match self {
+            Self::Method(_) => -32601,
+            Self::Params(_) => -32602,
+        }
+    }
+
+    fn message(&self) -> &str {
+        match self {
+            Self::Method(message) | Self::Params(message) => message,
+        }
+    }
 }
 
 fn root_property() -> Value {

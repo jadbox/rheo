@@ -22,8 +22,10 @@
 
 ## The contract
 
-- **Answer:** `A(prompt) = (answer, support, status)`, with `status ∈
-  {proved, hypothetical, refused}`.
+- **Answer:** `A(prompt) = (answer, support, status)`, with the claim status
+  `status ∈ {proved, supported, hypothetical, refused}`. The wire envelope has
+  its own status (`ok`, `unknown`, `refused`), and a contradiction is a
+  `reason_code` with exit `2`; see decision 0215.
 - **Support:** spans, premises, a proof, an oracle verdict, or a ledger diff.
   An answer without support is a hypothesis.
 - **Refusal:** `Unknown` names the missing link and one typed next step. A
@@ -218,12 +220,14 @@ green.
 5. **A one-command six-act demo.**
    **Landed (2026-12-11).** `rheo demo <DIR>` reads `demo.json` (file,
    function, goal, generate), runs the shipped binary for each act, and prints
-   one ledger with a citation per act. The fixture's ledger:
-   `observe: ok`, `summarize: ok`, `verify: finding`, `compact: canonical`,
+   one ledger with a citation per act. The current fixture's ledger:
+   `observe: ok` (2 bodies, 0 operations: the pinned `total` body is `0`),
+   `summarize: ok`, `verify: finding`, `compact: canonical`,
    `heal: admitted`, `generate: ok`, `unsupported: 0`, `acts: 6/6`. The verify
-   is the dedup goal/body mismatch; the heal fixes it with the crate suite;
-   the generate adds `group_by_mod3`; the fixture suite is green. Test:
-   `demo_runs_the_six_acts_on_a_pinned_repo`; `rheo-cli` 75, bin 115.
+   is the `total` goal (`sum`) vs body (`0`) mismatch; the heal fixes it with
+   the crate suite; the generate adds `has_positive`; the fixture suite is
+   green. The fixture is written only in the scratch copy (the first run
+   copies `examples/demo`). Tests: `demo_runs_the_six_acts_on_a_pinned_repo`.
    **Next.** P1 and P2.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
@@ -238,10 +242,14 @@ contradiction), and `rheo_demo`. Tests:
 `the_mcp_server_lists_and_calls_rheo_tools`,
 `rheo_write_refuses_a_contradicting_prose_claim`,
 `rheo_write_heals_a_code_goal_on_the_bundled_fixture`,
-`the_transport_refuses_bad_input_and_a_notification_has_no_response`;
-`rheo-cli` mcp 5, bin 117, cli 75. The server bounds a request at 8 MiB
-and a child at 300s (`RHEO_MCP_TIMEOUT_SECS` overrides); a hung child is a
-tool result with `isError` and a named reason, never a hung server. The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
+`the_transport_refuses_bad_input_and_a_notification_has_no_response`,
+`a_missing_argument_is_invalid_params_not_an_unknown_method`; `rheo-cli` mcp
+7, cli 79. The server bounds a request at 8 MiB and a child at 600s
+(`RHEO_MCP_TIMEOUT_SECS` overrides); a missing tool argument is `-32602`, an
+unknown method is `-32601`, and a hung child is a tool result with `isError`
+and a named reason, never a hung server. The 300s default was shorter than
+the project report it advertises (`report ./` cold 261s), so it was raised.
+The OpenCode config adds `mcp.rheo` as `rheo mcp serve`; no second
 binary.
 
 **Pre-launch [x].** `scripts/smoke.sh` proves a clean sibling worktree:
@@ -250,6 +258,26 @@ initialize/tools-list. `scripts/release-gate.sh` is build, clippy
 `-D warnings`, the strict workspace suite, the demo, and `doctor`. Decision
 0214 records the launch state and the two probes (natural-prose 542 arguments /
 18 stated / 0 cuttable, code-cut named refusal).
+
+**Pre-launch ergonomics [x].** The stranger audit's blockers and the high
+confusions are fixed. A missing bare path refuses (exit 3) instead of answering
+from the global library; the write gate is honest (a foreign goal variable
+refuses, a duplicate `--replace` refuses, a write prints its re-read); the
+status contract is one closed enum with exit codes `0 ok / 1 unknown-refused /
+2 contradiction / 3 input` (decision 0215), and a self-contradicting answer is
+exit 2 with a machine `contradictions` row. Code routes reject an unknown flag
+(exit 3), and `help receipt|heal|demo|doctor|mcp|undo` works. Tests:
+`a_missing_bare_path_refuses_before_the_library`,
+`heal_refuses_a_goal_that_binds_another_variable`,
+`a_self_contradicting_answer_is_exit_2`,
+`a_code_route_rejects_an_unknown_flag`, `help_knows_every_listed_command`,
+`a_duplicate_replace_is_refused_not_guessed`;
+`receipt_assesses_a_function_read_only` (refused goal, exit 1),
+`receipt_goal_compares_the_goal_and_the_body` (finding, exit 2),
+`receipt_goal_is_a_prose_contract`. `report ./` is **393.6s -> 261.4s** cold
+(drift 143s -> 32s, prose 203s -> 181s; drift is scanned per file and the
+top-level prose documents in parallel) and **63.2s** warm; the ledger is
+unchanged. clippy 0.
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`

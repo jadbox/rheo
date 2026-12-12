@@ -20,8 +20,10 @@ A(prompt) = (answer, support, status)
 
 The prompt compiles to a goal; the engine observes, verifies, compacts,
 summarizes, heals, or generates over the complex; `answer` is a projection of
-that work, `support` is the spans and premises, and `status` is `proved`,
-`supported`, `hypothetical`, or `refused`. It predicts the derivation, not the token. No
+that work, `support` is the spans and premises, and `status` is the claim's
+provenance: `proved`, `supported`, `hypothetical`, or `refused`. The wire
+envelope has its own status (`ok`, `unknown`, `refused`); a contradiction is a
+`reason_code` with exit `2` (decision 0215). It predicts the derivation, not the token. No
 language model is in the answer path.
 
 An LLM is a large language model: a statistical function from a prompt to a

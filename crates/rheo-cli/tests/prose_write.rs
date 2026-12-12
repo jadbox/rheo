@@ -145,3 +145,29 @@ fn a_consistent_replace_is_written() {
     assert!(text.contains("The door is shut."), "{text}");
     assert!(!text.contains("The door is open."), "{text}");
 }
+
+#[test]
+fn a_duplicate_replace_is_refused_not_guessed() {
+    // `--replace` has no line anchor: the first of two identical sentences is
+    // a guess, and a silent write could edit the wrong one.
+    let file = fixture(
+        "duplicate-replace",
+        "The cat is black.\n\nThe cat is black.\n",
+    );
+    let (ok, stdout, stderr) = run(&[
+        "heal",
+        file.to_str().unwrap(),
+        "--claim",
+        "The cat is white.",
+        "--replace",
+        "The cat is black.",
+        "--json",
+    ]);
+    if missing_wordnet(&stderr) {
+        return;
+    }
+    assert!(!ok, "{stdout}{stderr}");
+    assert!(stdout.contains("occurs 2 times"), "{stdout}");
+    let text = fs::read_to_string(&file).expect("read");
+    assert_eq!(text, "The cat is black.\n\nThe cat is black.\n");
+}

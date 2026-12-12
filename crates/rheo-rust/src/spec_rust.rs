@@ -2279,6 +2279,59 @@ pub(crate) fn signature_parts(signature: &str) -> Option<(String, String, String
     Some((name, param, ret))
 }
 
+/// Every named parameter of a declared signature. A method receiver (`self`,
+/// `&self`) is not a parameter name; a type's own `,` stays inside its
+/// `<>`/`()`/`[]`.
+fn signature_params(signature: &str) -> Vec<String> {
+    let Some((_, params)) = signature.split_once('(') else {
+        return Vec::new();
+    };
+    let mut depth = 1i32;
+    let mut end = params.len();
+    let mut parts: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    for (offset, ch) in params.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = offset;
+                    break;
+                }
+            }
+            ',' if depth == 1 => {
+                parts.push(&params[start..offset]);
+                start = offset + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&params[start..end]);
+    parts
+        .into_iter()
+        .filter_map(|part| part.split_once(':').map(|(name, _)| name))
+        .map(|name| name.trim().trim_start_matches("mut ").trim())
+        .filter(|name| !name.is_empty() && !name.contains("self"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A lowercase bare identifier in a pattern position is an irrefutable
+/// binding, not a value: `match x { empty => ... }` binds everything. Rust
+/// warns; it does not reject, so the emitter must refuse it by name.
+fn irrefutable_binding(pattern: &str) -> bool {
+    pattern
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_lowercase() || first == '_')
+        && pattern != "_"
+        && !matches!(pattern, "true" | "false")
+        && pattern
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 /// A test module for a derived body, with expected values computed by the
 /// evaluator on integer-list samples. `None` when the body cannot be run.
 fn derived_test(name: &str, iter: &str, body: &str, samples: &[&[i64]]) -> Option<String> {
@@ -2924,6 +2977,26 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             slots.push(&effect.relation);
         }
         let slot = *slots.first().ok_or("a pattern arm needs a scrutinee")?;
+        // The scrutinee must be the function's own state: a declared
+        // parameter or a `self` path. A goal that names another variable
+        // (`match x` against `fn total(values: ...)`) is a different
+        // function, not a healing of this one; the emitter used to write it
+        // and call the preview "healed".
+        let head = slot
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .next()
+            .unwrap_or("");
+        let params = signature_params(signature);
+        if head != "self" && !params.iter().any(|param| param == head) {
+            return Err(format!(
+                "the pattern arm matches `{slot}`, which is not a parameter of this function ({})",
+                if params.is_empty() {
+                    "it takes none".to_string()
+                } else {
+                    format!("parameters: {}", params.join(", "))
+                }
+            ));
+        }
         let default = spec
             .effects
             .iter()
@@ -2934,6 +3007,16 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             .iter()
             .filter(|effect| effect.kind == "match_value")
         {
+            // A bare lowercase word is an irrefutable binding, not a value:
+            // `match x { empty => ... }` binds everything and swallows the
+            // next arm. The compiler warns, it does not reject, so the
+            // emitter must refuse.
+            if irrefutable_binding(&effect.subject) {
+                return Err(format!(
+                    "the pattern `{}` is a binding, not a value; quote a literal or write a path",
+                    effect.subject
+                ));
+            }
             body.push_str(&format!("    {} => {},\n", effect.subject, effect.object));
         }
         if let Some(default) = default {

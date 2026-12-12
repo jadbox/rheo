@@ -196,11 +196,22 @@ fn cross_derivations(
 /// from the root `README.md` and the whitepaper in the root or `docs/`.
 /// A bare `report` is `.`.
 pub(crate) fn maybe_report(args: &[String]) -> Result<Option<ExitCode>, String> {
-    let Some(prompt) = crate::agent::prompt(args) else {
+    // Read the prompt through the common parser, not `agent::prompt`: that
+    // wrapper defers an unknown flag to the normal ask surface, which hid a
+    // report behind a code-workspace refusal.
+    let Some(common) = crate::route::parse_common(args)? else {
         return Ok(None);
+    };
+    let prompt = if common.prompts.is_empty() {
+        common.prompt.clone()
+    } else {
+        common.prompts.join(" ")
     };
     if first_verb(&prompt) != Some("report") {
         return Ok(None);
+    }
+    if let Some(flag) = common.rest.first() {
+        return Err(format!("unknown option `{flag}`"));
     }
     let dir = directory_in(&prompt).or_else(|| {
         prompt
@@ -525,64 +536,85 @@ fn prose_cut_rows(dir: &Path) -> Vec<ProseCutRow> {
     ) else {
         return Vec::new();
     };
-    let mut rows = Vec::new();
-    for path in docs {
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(report) = rheo_read::ops::compact_prose(
-            &text,
-            &wordnet,
-            None,
-            rheo_read::ops::CompactOptions::default(),
-        ) else {
-            continue;
-        };
-        if report.cuts.is_empty() {
-            continue;
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .min(docs.len().max(1));
+    let chunk = docs.len().div_ceil(workers).max(1);
+    let parts: Vec<Vec<ProseCutRow>> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for group in docs.chunks(chunk) {
+            let wordnet = &wordnet;
+            handles.push(scope.spawn(move || {
+                group
+                    .iter()
+                    .filter_map(|path| prose_cut_row(path, wordnet))
+                    .collect()
+            }));
         }
-        let cut = report
-            .cuts
-            .iter()
-            .find(|cut| cut.first_page.is_some())
-            .unwrap_or(&report.cuts[0]);
-        let chars: usize = report
-            .cuts
-            .iter()
-            .map(|cut| cut.sentence.chars().count())
-            .sum();
-        let retained = cut
-            .first_page
-            .map(|page| format!("p{page}"))
-            .unwrap_or_else(|| "layout".to_string());
-        let oracle = if report.invariance.sound {
-            "zero-diff render (sound)".to_string()
-        } else {
-            format!(
-                "zero-diff render (unsound: {})",
-                report.refusal.as_deref().unwrap_or("ledger diff")
-            )
-        };
-        rows.push(ProseCutRow {
-            document: path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("document")
-                .to_string(),
-            removed: format!(
-                "p{} [{}] \"{}\"",
-                cut.page,
-                cut.class.label(),
-                prose_short(&cut.sentence)
-            ),
-            retained,
-            oracle,
-            chars,
-            cuts: report.cuts.len(),
-        });
-    }
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("prose cut worker"))
+            .collect()
+    });
+    let mut rows: Vec<ProseCutRow> = parts.into_iter().flatten().collect();
     rows.sort_by(|a, b| b.chars.cmp(&a.chars).then(a.document.cmp(&b.document)));
     rows
+}
+
+/// One top-level document's first cut row. The documents are independent;
+/// the caller runs them in parallel and sorts the concatenation.
+fn prose_cut_row(path: &Path, wordnet: &rheo_read::wordnet::WordNet) -> Option<ProseCutRow> {
+    let text = fs::read_to_string(path).ok()?;
+    let report = rheo_read::ops::compact_prose(
+        &text,
+        wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .ok()?;
+    if report.cuts.is_empty() {
+        return None;
+    }
+    let cut = report
+        .cuts
+        .iter()
+        .find(|cut| cut.first_page.is_some())
+        .unwrap_or(&report.cuts[0]);
+    let chars: usize = report
+        .cuts
+        .iter()
+        .map(|cut| cut.sentence.chars().count())
+        .sum();
+    let retained = cut
+        .first_page
+        .map(|page| format!("p{page}"))
+        .unwrap_or_else(|| "layout".to_string());
+    let oracle = if report.invariance.sound {
+        "zero-diff render (sound)".to_string()
+    } else {
+        format!(
+            "zero-diff render (unsound: {})",
+            report.refusal.as_deref().unwrap_or("ledger diff")
+        )
+    };
+    Some(ProseCutRow {
+        document: path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("document")
+            .to_string(),
+        removed: format!(
+            "p{} [{}] \"{}\"",
+            cut.page,
+            cut.class.label(),
+            prose_short(&cut.sentence)
+        ),
+        retained,
+        oracle,
+        chars,
+        cuts: report.cuts.len(),
+    })
 }
 
 /// The surface classes over the project: guide promises (`rheo <verb>` usage
@@ -870,9 +902,16 @@ fn attach_surface(
 /// The smallest project report: the guide, the operation basis, and the
 /// duplicate groups. It is a projection, not a rewrite.
 fn report(dir: &Path) -> Result<(), String> {
+    let __timing = std::time::Instant::now();
+    let tick = |label: &str| {
+        if std::env::var_os("RHEO_TIMING").is_some() {
+            eprintln!("timing: {label} {:.1}s", __timing.elapsed().as_secs_f64());
+        }
+    };
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     println!("project: {}", root.display());
     let guides = guide(dir);
+    tick("guide");
     if guides.is_empty() {
         println!("guide: none (no README.md or whitepaper.md)");
     } else {
@@ -897,6 +936,7 @@ fn report(dir: &Path) -> Result<(), String> {
         plan.len()
     );
     let facts = census(dir);
+    tick("census");
     let summary = rheo_rust::census::summarize(&facts);
     println!(
         "bodies: {} accepted, {} operations ({:.2}%), {} distinct, {} fusion sites",
@@ -935,7 +975,9 @@ fn report(dir: &Path) -> Result<(), String> {
         );
     }
     let pairs = contract_program.contract_pairs();
+    tick("contracts");
     let drift = rheo_host::docdrift::report(dir);
+    tick("drift");
     let any_denominators = !(contract_report.proofs.is_empty()
         && contract_report.findings.is_empty()
         && contract_report.refusals.is_empty()
@@ -947,6 +989,7 @@ fn report(dir: &Path) -> Result<(), String> {
     let route_surface = rheo_host::surface::routes(dir);
     let scoped_surface = rheo_host::surface::scoped_surface(dir);
     let capability_claims = rheo_host::surface::capability_claims(dir);
+    tick("surface");
     let any_denominators = any_denominators
         || surface.total_documented() > 0
         || !route_surface.routes.is_empty();
@@ -2152,6 +2195,7 @@ fn report(dir: &Path) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    tick("end");
     Ok(())
 }
 

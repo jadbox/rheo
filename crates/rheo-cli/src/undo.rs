@@ -223,6 +223,10 @@ pub(crate) fn undo_command(args: &[String]) -> Result<ExitCode, String> {
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
+            "--help" | "-h" => {
+                println!("usage: rheo undo [--root DIR] [--session ID] [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
             "--root" => {
                 root = PathBuf::from(
                     args.get(index + 1)

@@ -1172,6 +1172,10 @@ fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
         }
         Err(_) => return Ok(None),
     };
+    // This route rewrites a cited word; a flag it does not read is a typo.
+    if let Some(flag) = common.rest.first() {
+        return Err(format!("unknown option `{flag}`"));
+    }
     let root = common.root.clone().unwrap_or_else(|| PathBuf::from("."));
     let root = root
         .canonicalize()
@@ -1401,6 +1405,8 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         questions = vec![String::new()];
     }
     let mut failed = false;
+    // A contradiction is 2, not a generic failure: keep the worst code.
+    let mut severity = 0u8;
     for question in questions {
         if question.trim().is_empty() && !options.suggest {
             continue;
@@ -1458,9 +1464,11 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 continue;
             }
         }
-        failed |= ask_one(&mut options)? != 0;
+        let code = ask_one(&mut options)?;
+        failed |= code != 0;
+        severity = severity.max(code);
     }
-    Ok(ExitCode::from(u8::from(failed)))
+    Ok(ExitCode::from(u8::from(failed).max(severity)))
 }
 
 pub(crate) fn prompt_has_compaction_target(prompt: &str) -> bool {
@@ -2834,7 +2842,13 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         // yields on Unknown so the profile plan can own it.
         if answered || shape == rheo_read::query::ReaderShape::Consistency {
             println!("{reply}");
-            return Ok(if answered { 0 } else { 1 });
+            return Ok(if reply.contradicted() {
+                2
+            } else if answered {
+                0
+            } else {
+                1
+            });
         }
     }
     // Structure scopes are a discovery feature; a profile that matched still
@@ -3346,14 +3360,14 @@ fn answer_conjoined(options: &mut Options) -> Result<Option<u8>, String> {
     if parts.len() <= 1 {
         return Ok(None);
     }
-    let mut failed = 0u8;
+    let mut severity = 0u8;
     for part in parts {
         let mut sub = options.clone();
         sub.questions = vec![part];
-        failed |= ask_one(&mut sub)?;
+        severity = severity.max(ask_one(&mut sub)?);
         options.ledger = sub.ledger.clone();
     }
-    Ok(Some(failed))
+    Ok(Some(severity))
 }
 
 fn asks_manner(question: &str) -> bool {

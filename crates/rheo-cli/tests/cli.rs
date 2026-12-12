@@ -1770,7 +1770,7 @@ fn receipt_assesses_a_function_read_only() {
         .expect("assess");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("assess:"), "{stdout}");
     assert!(stdout.contains("area"), "{stdout}");
     assert!(
@@ -1810,7 +1810,7 @@ fn receipt_goal_compares_the_goal_and_the_body() {
     .expect("flawed");
     let output = run();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
     assert!(stdout.contains("goal: finding:"), "{stdout}");
     assert!(stdout.contains("vs body"), "{stdout}");
     assert!(stdout.contains("dedup.rs:2"), "{stdout}");
@@ -1854,7 +1854,7 @@ fn receipt_goal_heals_a_mismatch_read_only() {
         .output()
         .expect("heal");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
     assert!(stdout.contains("goal: finding:"), "{stdout}");
     assert!(stdout.contains("heal: ok"), "{stdout}");
     assert!(stdout.contains("pub fn dedup"), "{stdout}");
@@ -2106,7 +2106,7 @@ fn receipt_prose_goal_compares_a_claim_and_heals_it() {
     };
     let finding = run("the cat is white.", true);
     let stdout = String::from_utf8_lossy(&finding.stdout);
-    assert_eq!(finding.status.code(), Some(0), "{stdout}");
+    assert_eq!(finding.status.code(), Some(2), "{stdout}");
     assert!(stdout.contains("status: finding"), "{stdout}");
     assert!(stdout.contains("claim: The cat is black."), "{stdout}");
     assert!(stdout.contains("heal: the cat is white."), "{stdout}");
@@ -2118,7 +2118,7 @@ fn receipt_prose_goal_compares_a_claim_and_heals_it() {
     assert!(stdout.contains("claim: The dog is brown."), "{stdout}");
     let refused = run("is the cat black?", false);
     let stdout = String::from_utf8_lossy(&refused.stdout);
-    assert_eq!(refused.status.code(), Some(0), "{stdout}");
+    assert_eq!(refused.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("status: refused"), "{stdout}");
     assert!(stdout.contains("does not project"), "{stdout}");
     // The prose receipt is read-only.
@@ -3792,4 +3792,99 @@ fn the_workspace_policy_enforces_frozen_write_and_test() {
         "a failed test command did not revert the write"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_bare_path_refuses_before_the_library() {
+    // A path the user named must never fall through to the global library:
+    // an answer from an unrelated book at exit 0 is a provenance failure.
+    let missing = temp("missing-bare.md");
+    let _ = fs::remove_file(&missing);
+    let output = Command::new(binary())
+        .args(["ask", missing.to_str().expect("path"), "what is x?"])
+        .output()
+        .expect("missing path");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("does not name a file or directory"),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("library:"), "{stdout}");
+}
+
+#[test]
+fn heal_refuses_a_goal_that_binds_another_variable() {
+    // The goal names `x`; the function's parameter is `values`. The emitter
+    // must refuse rather than preview `match x { ... }` as healed.
+    let dir = temp("heal-foreign-var");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"heal-foreign\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let file = dir.join("src/lib.rs");
+    let source = "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n";
+    fs::write(&file, source).expect("source");
+    let target = format!("{}:total", file.display());
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            &target,
+            "--goal",
+            "returns None when x is empty; otherwise x[0]",
+        ])
+        .output()
+        .expect("heal");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("heal: refused"), "{stdout}");
+    assert!(
+        stdout.contains("not a parameter of this function"),
+        "{stdout}"
+    );
+    assert_eq!(fs::read_to_string(&file).expect("source"), source);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_code_route_rejects_an_unknown_flag() {
+    // A flag the route does not read is a typo; silently ignoring it looked
+    // like success (and `report ./ --frobnicate` misrouted to a refusal).
+    let spec = root().join("crates/rheo-reason/src/spec.rs");
+    let spec = spec.to_str().expect("spec path");
+    for prompt in [
+        format!("simplify {spec}"),
+        format!("explain separator_key in {spec}"),
+        "report .".to_string(),
+    ] {
+        let output = Command::new(binary())
+            .args(["ask", &prompt, "--frobnicate"])
+            .output()
+            .expect("unknown flag");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(3), "{prompt}: {stderr}");
+        assert!(
+            stderr.contains("unknown option `--frobnicate`"),
+            "{prompt}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn help_knows_every_listed_command() {
+    for command in ["receipt", "heal", "demo", "doctor", "mcp", "undo"] {
+        let output = Command::new(binary())
+            .args(["help", command])
+            .output()
+            .expect("help command");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{command}: {stdout}{stderr}");
+        assert!(!stdout.trim().is_empty(), "{command}: {stdout}{stderr}");
+    }
 }

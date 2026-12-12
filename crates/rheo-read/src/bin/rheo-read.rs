@@ -1827,6 +1827,15 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 serde_json::json!(suggestions_json(&suggestions)),
             );
         }
+        if !reply.contradictions().is_empty() {
+            // The document asserts and denies the asked claim. The answer is
+            // still the document's answer, but a machine client must see the
+            // contradiction without parsing the note text.
+            fields.insert(
+                "contradictions".to_string(),
+                serde_json::json!(reply.contradictions()),
+            );
+        }
         let mut answer_row = vec![
             ("label".to_string(), plugin_api::Json::string("answer")),
             ("detail".to_string(), plugin_api::Json::string(&answer)),
@@ -1857,7 +1866,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         }
         let mut envelope = rheo_effect::Envelope::rows(Some(target), source, rows);
         envelope = envelope.with_status(status);
-        envelope.reason_code = reply.reason_code().to_string();
+        envelope.reason_code = if reply.contradicted() {
+            "contradiction".to_string()
+        } else {
+            reply.reason_code().to_string()
+        };
         envelope.reason = reply.reason().unwrap_or_default().to_string();
         if status != rheo_effect::Status::Ok {
             envelope.next = vec!["rephrase the question or add a source".to_string()];
@@ -1880,7 +1893,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             }
         }
     }
-    Ok(ExitCode::from(reply.outcome().exit_code()))
+    Ok(ExitCode::from(if reply.contradicted() {
+        2
+    } else {
+        reply.outcome().exit_code()
+    }))
 }
 
 fn run_reader(

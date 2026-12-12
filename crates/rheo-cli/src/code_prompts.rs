@@ -3006,6 +3006,12 @@ fn local_project() -> Option<String> {
 
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     let json = args.iter().any(|arg| arg == "--json");
+    // Flags the common parser did not consume. A code route reads only its
+    // own (`--explain`, `--dead-code`, `--docstring`, `--code`, `--prose`);
+    // any other leftover is a typo, not a pass-through.
+    let rest = crate::route::parse_common(args)?
+        .map(|common| common.rest)
+        .unwrap_or_default();
     // `--write` / `--yes` before the prompt means apply, not preview.
     let write = args
         .iter()
@@ -3264,6 +3270,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     mode = SimplifyMode::Overwrite;
                 }
                 if !target.is_empty() {
+                    reject_unknown_flags(&rest)?;
                     return Ok(Some(simplify_target(&target, mode)?));
                 }
             }
@@ -3272,16 +3279,17 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         // name the effect, never the synonym (decision 0162). `simplify
         // "<plan>"` stays the prose rewrite: the target decides, not the verb.
         for verb in ["simplify ", "clean up ", "reduce ", "tidy "] {
-            if let Some(rest) = lower.strip_prefix(verb) {
+            if let Some(after_verb) = lower.strip_prefix(verb) {
                 let raw = trimmed[verb.len()..].trim().trim_matches('"').trim();
                 let (target, mut mode) = split_simplify_mode(raw);
                 if write && mode == SimplifyMode::Preview {
                     mode = SimplifyMode::Overwrite;
                 }
                 if !target.is_empty() && resolve_target(&target).is_ok() {
+                    reject_unknown_flags(&rest)?;
                     return Ok(Some(simplify_target(&target, mode)?));
                 }
-                if verb == "simplify " && !rest.trim().is_empty() && !target.is_empty() {
+                if verb == "simplify " && !after_verb.trim().is_empty() && !target.is_empty() {
                     return Ok(Some(simplify_plan(&target)?));
                 }
             }
@@ -3326,11 +3334,13 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             }
             match resolve_target(target) {
                 Ok(Target::File(file)) if rheo_code::code_reader::is_code_path(&file) => {
+                    reject_unknown_flags(&rest)?;
                     return Ok(Some(audit_path(&file.to_string_lossy(), true)?));
                 }
                 Ok(Target::Function { file, name })
                     if rheo_code::code_reader::is_code_path(&file) =>
                 {
+                    reject_unknown_flags(&rest)?;
                     let source = fs::read_to_string(&file)
                         .map_err(|error| format!("{}: {error}", file.display()))?;
                     let language = rheo_code::code_reader::language_of(&file);
@@ -3478,6 +3488,21 @@ enum SimplifyMode {
     Preview,
     Save,
     Overwrite,
+}
+
+/// Flags a file/function route reads from the common parser's leftovers.
+/// Everything the common parser consumes (`-p`, `--json`, `--root`,
+/// `--timeout`, ...) never reaches this list.
+const FILE_PROMPT_FLAGS: &[&str] = &["--explain", "--dead-code", "--docstring", "--code", "--prose"];
+
+fn reject_unknown_flags(rest: &[String]) -> Result<(), String> {
+    if let Some(flag) = rest
+        .iter()
+        .find(|arg| arg.starts_with('-') && !FILE_PROMPT_FLAGS.contains(&arg.as_str()))
+    {
+        return Err(format!("unknown option `{flag}`"));
+    }
+    Ok(())
 }
 
 /// Split the effect off the target. The suffix is the same words the condenser

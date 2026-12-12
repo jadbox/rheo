@@ -29,6 +29,10 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
     let mut as_json = false;
     for arg in args {
         match arg.as_str() {
+            "--help" | "-h" => {
+                println!("usage: rheo demo <DIR> [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
             "--json" => as_json = true,
             other if other.starts_with('-') => {
                 return Err(format!("demo: unknown argument `{other}`"))

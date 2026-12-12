@@ -342,3 +342,38 @@ fn rheo_write_accepts_valid_json_and_refuses_a_malformed_document() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"a\":2}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_missing_argument_is_invalid_params_not_an_unknown_method() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{"name":"rheo_ask","arguments":{}}
+        }),
+        json!({"jsonrpc":"2.0","id":2,"method":"nope","params":{}}),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let params = responses.iter().find(|r| r["id"] == 1).expect("params");
+    assert_eq!(params["error"]["code"], -32602, "{params}");
+    let method = responses.iter().find(|r| r["id"] == 2).expect("method");
+    assert_eq!(method["error"]["code"], -32601, "{method}");
+}

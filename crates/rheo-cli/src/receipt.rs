@@ -32,6 +32,13 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
+            "--help" | "-h" => {
+                println!("usage: rheo receipt --ledger <path> [--json]");
+                println!(
+                    "       rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]"
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
             "--ledger" => {
                 ledger_path = Some(value(args, &mut index, "receipt: --ledger needs a path")?)
             }
@@ -435,6 +442,16 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
+            "--help" | "-h" => {
+                println!("usage: rheo heal <FILE:FN> --goal CLAIM [--write] [--json]");
+                println!(
+                    "       rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]"
+                );
+                println!(
+                    "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH [--write] [--json]"
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
             "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
             "--claim" => claim = Some(value(args, &mut index, "heal: --claim needs a sentence")?),
             "--content" => {
@@ -518,7 +535,29 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let prefix = &source[line_start..at];
     let open = slice.find('{').unwrap_or(0);
     let signature = format!("{prefix}{}", &slice[..open]).trim().to_string();
-    let (healed_source, sentence) = heal_goal(&goal, &signature)?;
+    let (healed_source, sentence) = match heal_goal(&goal, &signature) {
+        Ok(healed) => healed,
+        Err(reason) => {
+            // A goal the emitter cannot turn into a compiling body is a
+            // refusal, not an input error: the exit contract is 1.
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "refused",
+                        "file": file,
+                        "function": name,
+                        "goal": goal,
+                        "reason": reason,
+                    }))
+                    .map_err(|error| format!("heal: {error}"))?
+                );
+            } else {
+                println!("heal: refused: {reason}");
+            }
+            return Ok(ExitCode::from(1));
+        }
+    };
     let healed_function = healed_source
         .split("#[cfg(test)]")
         .next()
@@ -549,7 +588,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             .map_err(|error| format!("heal: {error}"))?
         );
     } else {
-        println!("heal: preview at {file}:{line}");
+        println!(
+            "heal: {} at {file}:{line}",
+            if write { "writing" } else { "preview" }
+        );
         println!("goal: {}", check.summary());
         println!("healed: {sentence}");
         println!("--- {file}:{line}");
@@ -662,6 +704,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             .map_err(|error| format!("heal: {error}"))?
         );
     } else {
+        println!("re-read: exact ({sentence})");
         println!("heal: admitted (cargo test passed)");
         println!("receipt: {receipt}");
     }
@@ -901,7 +944,13 @@ fn prose_assess(
             }
         }
     }
-    Ok(ExitCode::SUCCESS)
+    // The same exit contract as the code receipt: a finding contradicts the
+    // goal; a refusal is unknown.
+    Ok(match status {
+        "finding" => ExitCode::from(2),
+        "refused" => ExitCode::from(1),
+        _ => ExitCode::SUCCESS,
+    })
 }
 
 /// `heal FILE --claim SENTENCE [--replace OLD] [--write]`: the prose half of
@@ -944,6 +993,26 @@ fn prose_heal(
                     replace,
                     "refused",
                     "the sentence to replace is not in the file",
+                    0,
+                    &[],
+                    false,
+                    as_json,
+                );
+            }
+            let occurrences = text.matches(old).count();
+            if occurrences > 1 {
+                // `--replace` has no line anchor, so a duplicate is ambiguous:
+                // the first match is a guess, and a silent write could edit
+                // the wrong sentence.
+                return prose_receipt(
+                    file,
+                    claim,
+                    replace,
+                    "refused",
+                    &format!(
+                        "the sentence to replace occurs {occurrences} times; \
+                         include a unique surrounding phrase"
+                    ),
                     0,
                     &[],
                     false,
@@ -1371,7 +1440,7 @@ fn prose_refused(
         println!("status: refused");
         println!("reason: {reason}");
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(1))
 }
 
 /// Read-only assess receipt: the code reader's operation/contract line and the
@@ -1523,7 +1592,16 @@ fn assess_receipt(
             None => println!("policy: none"),
         }
     }
-    Ok(ExitCode::SUCCESS)
+    // The README's exit contract: 1 unknown/refused, 2 contradiction. A
+    // finding is a goal/body or goal/doc contradiction; a refused goal or an
+    // audit refusal is unknown. A script must see a failed admission.
+    let status = goal_check.as_ref().map(|check| check.status);
+    Ok(match status {
+        Some("refused") => ExitCode::from(1),
+        Some("finding" | "contradicted") => ExitCode::from(2),
+        _ if refusal != "none" => ExitCode::from(1),
+        _ => ExitCode::SUCCESS,
+    })
 }
 
 /// The nearest directory with a manifest or `.git`: the policy root.

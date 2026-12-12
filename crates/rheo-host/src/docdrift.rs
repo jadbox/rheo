@@ -69,6 +69,22 @@ pub struct DriftReport {
     pub skipped_docs: Vec<SkippedDoc>,
 }
 
+impl DriftReport {
+    /// One file's report is independent of every other file's; the whole is
+    /// their concatenation. Order is the caller's (path order), so a
+    /// parallel scan prints exactly the serial one.
+    pub fn merge(&mut self, mut other: DriftReport) {
+        self.proofs.append(&mut other.proofs);
+        self.findings.append(&mut other.findings);
+        self.refusals.append(&mut other.refusals);
+        self.skipped += other.skipped;
+        for (cause, count) in other.skipped_causes {
+            *self.skipped_causes.entry(cause).or_default() += count;
+        }
+        self.skipped_docs.append(&mut other.skipped_docs);
+    }
+}
+
 /// The one next step a skipped cause names. A cause with no lawful
 /// conversion says so; it never invents work.
 fn next_step(cause: &str) -> &'static str {
@@ -2009,7 +2025,6 @@ fn file_doc(text: &str) -> Option<String> {
 
 /// Factor every fn descriptor comment and file-top comment under dir.
 pub fn report(dir: &Path) -> DriftReport {
-    let mut report = DriftReport::default();
     let located = rheo_read::contracts::locate(dir);
     let mut by_file: BTreeMap<PathBuf, Vec<rheo_read::contracts::LocatedFunction>> =
         BTreeMap::new();
@@ -2022,113 +2037,150 @@ pub fn report(dir: &Path) -> DriftReport {
             texts.insert(path, text);
         }
     }
-    for (path, text) in &texts {
-        let fns = by_file.get(path).cloned().unwrap_or_default();
-        // Body laws are explained once per function per file; a doc that
-        // states no law skips the explain entirely (counted as skipped).
-        let mut cache: BTreeMap<String, Option<Vec<CoreIR>>> = BTreeMap::new();
-        let laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<CoreIR>>>| {
-            cache
-                .entry(name.to_string())
-                .or_insert_with(|| body_laws(text, name))
-                .clone()
-        };
-        let mut file_body: Vec<CoreIR> = Vec::new();
-        for located in &fns {
-            let flat = located.doc.replace('\n', " ");
-            // One law: a pair the contract checker proves is not drift. The
-            // drift comparator once flagged `count` vs `count(x)` on a doc the
-            // checker proved; the checker is the authority.
-            if matches!(
-                rheo_reason::contract::check_in_file(
-                    &located.doc,
-                    text,
-                    &located.name,
-                    &located.doc_cite
-                ),
-                rheo_reason::contract::Verdict::Satisfied
-            ) {
-                skip(
-                    &mut report,
-                    "contract_proved",
-                    "proof",
-                    flow_of(path, &located.name),
-                    &located.doc_cite,
-                );
-                continue;
-            }
-            let claims = doc_claims(&flat, &located.doc_cite, Some(&located.name));
-            if claims.is_empty() {
-                let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
-                let role = fragment_role(&flat);
-                let flow = flow_of(path, &located.name);
-                judge_claims(
-                    &located.name,
-                    &located.doc_cite,
-                    &located.fn_cite,
-                    &claims,
-                    &[],
-                    None,
-                    cause,
-                    role,
-                    flow,
-                    &mut report,
-                );
-                continue;
-            }
-            let body = laws_of(&located.name, &mut cache).unwrap_or_default();
-            file_body.extend(body.iter().cloned());
-            let body_pred = rheo_reason::contract::returned_predicate(text, &located.name)
-                .map(|(text, _)| text);
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .min(texts.len().max(1));
+    let entries: Vec<(&PathBuf, &String)> = texts.iter().collect();
+    let chunk = entries.len().div_ceil(workers).max(1);
+    let parts = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for group in entries.chunks(chunk) {
+            let by_file = &by_file;
+            handles.push(scope.spawn(move || {
+                let mut report = DriftReport::default();
+                for (path, text) in group {
+                    let fns = by_file.get(*path).cloned().unwrap_or_default();
+                    report.merge(drift_for_file(path, text, &fns));
+                }
+                report
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("drift worker"))
+            .collect::<Vec<_>>()
+    });
+    let mut report = DriftReport::default();
+    for part in parts {
+        report.merge(part);
+    }
+    report
+}
+
+/// One file's drift rows. The scan is per file and independent; `report`
+/// concatenates the results in path order, so a parallel run prints exactly
+/// the serial one.
+fn drift_for_file(
+    path: &Path,
+    text: &str,
+    fns: &[rheo_read::contracts::LocatedFunction],
+) -> DriftReport {
+    let mut report = DriftReport::default();
+    // Body laws are explained once per function per file; a doc that
+    // states no law skips the explain entirely (counted as skipped).
+    let mut cache: BTreeMap<String, Option<Vec<CoreIR>>> = BTreeMap::new();
+    let laws_of = |name: &str, cache: &mut BTreeMap<String, Option<Vec<CoreIR>>>| {
+        cache
+            .entry(name.to_string())
+            .or_insert_with(|| body_laws(text, name))
+            .clone()
+    };
+    let mut file_body: Vec<CoreIR> = Vec::new();
+    for located in fns {
+        let flat = located.doc.replace('\n', " ");
+        // One law: a pair the contract checker proves is not drift. The
+        // drift comparator once flagged `count` vs `count(x)` on a doc the
+        // checker proved; the checker is the authority.
+        if matches!(
+            rheo_reason::contract::check_in_file(
+                &located.doc,
+                text,
+                &located.name,
+                &located.doc_cite
+            ),
+            rheo_reason::contract::Verdict::Satisfied
+        ) {
+            skip(
+                &mut report,
+                "contract_proved",
+                "proof",
+                flow_of(path, &located.name),
+                &located.doc_cite,
+            );
+            continue;
+        }
+        let claims = doc_claims(&flat, &located.doc_cite, Some(&located.name));
+        if claims.is_empty() {
+            let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
+            let role = fragment_role(&flat);
             let flow = flow_of(path, &located.name);
             judge_claims(
                 &located.name,
                 &located.doc_cite,
                 &located.fn_cite,
                 &claims,
-                &body,
-                body_pred.as_deref(),
-                "no_claims",
-                "claim_bearing",
-                flow,
-                &mut report,
-            );
-        }
-        if let Some(doc) = file_doc(text) {
-            // The file's body laws are every pub fn's laws, documented or not:
-            // the locator only returns documented functions.
-            let mut union = file_body;
-            for name in pub_fn_names(text) {
-                if let Some(rows) = laws_of(&name, &mut cache) {
-                    union.extend(rows);
-                }
-            }
-            let cite = format!("{}:1", path.display());
-            let flat = doc.replace('\n', " ");
-            let stem = path.file_stem().and_then(|stem| stem.to_str());
-            let claims = doc_claims(&flat, &cite, stem);
-            let (empty_cause, empty_role, flow) = if claims.is_empty() {
-                (
-                    doc_no_claims_subcause(&flat, &cite, stem),
-                    fragment_role(&flat),
-                    "file_flow".to_string(),
-                )
-            } else {
-                ("no_claims", "claim_bearing", "file_flow".to_string())
-            };
-            judge_claims(
-                "(file)",
-                &cite,
-                &cite,
-                &claims,
-                &union,
+                &[],
                 None,
-                empty_cause,
-                empty_role,
+                cause,
+                role,
                 flow,
                 &mut report,
             );
+            continue;
         }
+        let body = laws_of(&located.name, &mut cache).unwrap_or_default();
+        file_body.extend(body.iter().cloned());
+        let body_pred = rheo_reason::contract::returned_predicate(text, &located.name)
+            .map(|(text, _)| text);
+        let flow = flow_of(path, &located.name);
+        judge_claims(
+            &located.name,
+            &located.doc_cite,
+            &located.fn_cite,
+            &claims,
+            &body,
+            body_pred.as_deref(),
+            "no_claims",
+            "claim_bearing",
+            flow,
+            &mut report,
+        );
+    }
+    if let Some(doc) = file_doc(text) {
+        // The file's body laws are every pub fn's laws, documented or not:
+        // the locator only returns documented functions.
+        let mut union = file_body;
+        for name in pub_fn_names(text) {
+            if let Some(rows) = laws_of(&name, &mut cache) {
+                union.extend(rows);
+            }
+        }
+        let cite = format!("{}:1", path.display());
+        let flat = doc.replace('\n', " ");
+        let stem = path.file_stem().and_then(|stem| stem.to_str());
+        let claims = doc_claims(&flat, &cite, stem);
+        let (empty_cause, empty_role, flow) = if claims.is_empty() {
+            (
+                doc_no_claims_subcause(&flat, &cite, stem),
+                fragment_role(&flat),
+                "file_flow".to_string(),
+            )
+        } else {
+            ("no_claims", "claim_bearing", "file_flow".to_string())
+        };
+        judge_claims(
+            "(file)",
+            &cite,
+            &cite,
+            &claims,
+            &union,
+            None,
+            empty_cause,
+            empty_role,
+            flow,
+            &mut report,
+        );
     }
     report
 }

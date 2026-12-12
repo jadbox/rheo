@@ -57,8 +57,10 @@ A(prompt) = (answer, support, status)
 
 The prompt compiles to a goal; the engine observes, verifies, compacts,
 summarizes, heals, or generates over the complex; `answer` is a projection of
-that work, `support` is the spans and premises, and `status` is `proved`,
-`supported`, `hypothetical`, or `refused`.
+that work, `support` is the spans and premises, and `status` is the claim's
+provenance: `proved`, `supported`, `hypothetical`, or `refused`. The wire
+envelope has its own status (`ok`, `unknown`, `refused`); a contradiction is a
+`reason_code` with exit `2` (decision 0215).
 
 | Dimension | LLM | LDE (Rheo) |
 |---|---|---|

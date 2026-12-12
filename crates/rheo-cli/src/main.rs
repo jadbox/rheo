@@ -77,7 +77,8 @@ fn run() -> Result<ExitCode, String> {
     // path-like target that does not exist refuses by name before any route
     // can silently treat it as prose.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(missing) = route::missing_at_path(&args) {
+    if let Some(missing) = route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
+    {
         return Err(format!("`{missing}` does not name a file or directory"));
     }
     let raw: Vec<String> = route::strip_at_paths(&args);
@@ -989,6 +990,14 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "ledger" => library::ledger_command(&help),
         "serve" => rheo_serve::cli_command(&help),
         "undo" => undo::undo_command(&help),
+        "receipt" => receipt::receipt_command(&help),
+        "heal" => receipt::heal_command(&help),
+        "demo" => demo::demo_command(&help),
+        "doctor" => {
+            println!("usage: rheo doctor [--fix]");
+            Ok(ExitCode::SUCCESS)
+        }
+        "mcp" => mcp::command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
 }

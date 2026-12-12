@@ -14,6 +14,63 @@ pub(crate) use rheo_effect::request::{
     missing_target as missing_at_path, strip_targets as strip_at_paths,
 };
 
+/// A bare path-like target (absolute, `./`/`../`, `~`, or a known document/code
+/// extension) that does not exist. `@path` is handled by `missing_at_path`; a
+/// question with spaces or a trailing `?` is not a path. Without this, a
+/// missing source can fall through to the library and answer from an unrelated
+/// document at exit 0.
+pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
+    args.iter().enumerate().find_map(|(index, arg)| {
+        if index > 0 && args[index - 1].starts_with('-') {
+            // A flag's value is an input or an output the route owns; the
+            // top-level guard cannot tell which, and an output file does not
+            // exist yet.
+            return None;
+        }
+        if arg.starts_with('-')
+            || arg.starts_with('@')
+            || arg.contains('=')
+            || arg.chars().any(char::is_whitespace)
+            || arg.ends_with('?')
+            || arg.ends_with('!')
+        {
+            return None;
+        }
+        // `FILE:FN` is a target; test the file, not the whole `path:name`.
+        let bare = match arg.rsplit_once(':') {
+            Some((head, tail))
+                if !head.is_empty()
+                    && !tail.is_empty()
+                    && tail
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '#' | '$' | '.')) =>
+            {
+                head
+            }
+            _ => arg.as_str(),
+        };
+        let path = Path::new(bare);
+        if path.exists() {
+            return None;
+        }
+        let absolute = bare.starts_with('/')
+            || bare.starts_with("./")
+            || bare.starts_with("../")
+            || bare.starts_with('~');
+        let known = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(
+                    extension,
+                    "md" | "txt" | "pdf" | "json" | "yaml" | "yml" | "toml" | "rs"
+                        | "ts" | "tsx" | "py" | "go" | "html" | "rhl" | "rheom"
+                )
+            });
+        (absolute || known).then(|| bare.to_string())
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Request {
     Question { prompt: String },

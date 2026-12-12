@@ -1410,3 +1410,35 @@ fn asks_reuse_one_ask_ledger_across_questions() {
     assert!(stderr.contains("ledger: cached"), "{stderr}");
     assert_eq!(ledger_dirs(&cache).len(), 1, "{stderr}");
 }
+
+#[test]
+fn a_self_contradicting_answer_is_exit_2() {
+    // The README's contract: 2 is a contradiction. A script must not see
+    // success on a document that asserts and denies the asked claim.
+    let dir = temp("contradiction-exit");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("contradiction dir");
+    let file = dir.join("door.md");
+    fs::write(&file, "The door is open.\n\nThe door is not open.\n").expect("door");
+    let text = Command::new(binary())
+        .args([file.to_str().expect("path"), "is the door open?"])
+        .output()
+        .expect("text ask");
+    assert_eq!(
+        text.status.code(),
+        Some(2),
+        "{}{}",
+        String::from_utf8_lossy(&text.stdout),
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let json = Command::new(binary())
+        .args([file.to_str().expect("path"), "is the door open?", "--json"])
+        .output()
+        .expect("json ask");
+    let stdout = String::from_utf8_lossy(&json.stdout);
+    assert_eq!(json.status.code(), Some(2), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(value["reason_code"], "contradiction", "{stdout}");
+    assert!(!value["rows"][0]["contradictions"].is_null(), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
