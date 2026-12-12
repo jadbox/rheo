@@ -377,3 +377,58 @@ fn a_missing_argument_is_invalid_params_not_an_unknown_method() {
     let method = responses.iter().find(|r| r["id"] == 2).expect("method");
     assert_eq!(method["error"]["code"], -32601, "{method}");
 }
+
+#[test]
+fn rheo_write_refuses_an_ambiguous_or_empty_mode() {
+    // One file, one mode. `content` + `claim` used to let content win
+    // silently; an empty call used to fail with a code-shaped message.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{"file":"/tmp/x.json","content":"{}","claim":"the cat is black."}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"rheo_write","arguments":{"file":"/tmp/x.json"}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    for id in [1, 2] {
+        let response = responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .expect("mode response");
+        assert_eq!(response["error"]["code"], -32602, "{response}");
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("exactly one"),
+            "{response}"
+        );
+    }
+}

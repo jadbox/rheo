@@ -157,7 +157,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or preview a code goal, a prose claim, or a JSON/YAML write, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). Without `goal`/`claim`/`content`, assess the contract.",
+            "Assess or preview one file: a code goal, a prose claim, or a JSON/YAML write; or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). Without `goal`/`claim`/`content`, assess the contract.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
@@ -172,7 +172,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_write",
-            "Apply a code heal, a prose claim, or a JSON/YAML document. Code: `file`, `function`, `goal` applies the healed body, runs the suite, restores on red. Prose: `file`, `claim` appends (or replaces) the sentence, refuses a new contradiction with its two citations, and re-reads the ledger. Structured: `file`, `content` parses JSON/YAML, reports the shape change, and refuses a malformed document with the parser's line and column. The one mutation.",
+            "Apply one file (the common case), one mode: code `file` + `function` + `goal` (heals, runs the suite, restores on red); prose `file` + `claim` (appends, or `replace` a sentence; refuses a new contradiction with two citations); structured `file` + `content` (parses JSON/YAML, reports the shape, refuses a malformed document). Exactly one mode; the one mutation.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
@@ -223,6 +223,21 @@ fn call(params: &Value) -> Result<Value, String> {
         }
         "rheo_write" => {
             let file = file.ok_or("file is required")?;
+            // One file, one mode: a silent precedence (content over claim over
+            // code) hides a confused call. The patch mode is decision 0216.
+            let modes = [content.is_some(), claim.is_some(), function.is_some()];
+            if modes.iter().filter(|chosen| **chosen).count() != 1 {
+                return Err(
+                    "pass exactly one of `content` (JSON/YAML), `claim` (prose), or `function` + `goal` (code)"
+                        .to_string(),
+                );
+            }
+            if function.is_some() && goal.is_none() {
+                return Err("`function` needs `goal`".to_string());
+            }
+            if replace.is_some() && claim.is_none() {
+                return Err("`replace` needs `claim`".to_string());
+            }
             if let Some(content) = content {
                 let path = content_file(content)?;
                 cleanup = Some(path.clone());

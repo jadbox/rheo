@@ -281,7 +281,11 @@ unchanged. clippy 0.
 
 **Next: the read-only diff receipt [ ].** Decision 0216. Win 1 is a diff as
 one `Change` over a workspace, not a second transaction: `ChangeSet::apply`
-already writes many files, runs one oracle, and restores on red. Slice 0 is
+already writes many files, runs one oracle, and restores on red. The single-file
+modes (`file` + `content`/`claim`/`goal`) stay first-class; a patch is an
+additional `diff` input for agents that already produce one, and five of the
+seven fixtures are one-file patches. `rheo_write` accepts exactly one mode; an
+ambiguous call refuses with `-32602` (mcp 8). Slice 0 is
 `receipt --diff PATCH [--goal CLAIM] [--scope PATH]` in a detached worktree,
 checking only the changed crates: contracts, arch, frozen paths, proved prose
 contradictions, and a `narrow` row for an out-of-scope hunk. The gate is seven

@@ -1,4 +1,4 @@
-# 0216 — Win 1: a diff is one proposal, and its first receipt is read-only
+# 0216 — Win 1: a patch is one proposal; a single-file write is the common case
 
 Status: plan. The transaction is built; the diff adapter and the
 counterfactual workspace receipt are the new law. Cross-document precision is
@@ -12,6 +12,11 @@ refuses cross-document/doc↔code/arch/frozen-path violations with two
 citations, narrows out-of-scope hunks, abduces missing premises, and commits
 atomically only on a live mutant-kill suite with an offline receipt. Start
 here because the primitives exist.
+
+**The framing is too narrow.** Most model writes are **one file**; a model that
+writes one file should not have to synthesize a unified diff to be admitted.
+The patch is an **additional** input for agents that already produce diffs, not
+the price of admission.
 
 ## What already exists (do not rebuild it)
 
@@ -61,6 +66,35 @@ runs one oracle, and restores on failure. The gap is:
    user's tree is untouched; the write applies in the worktree, runs the
    suite there, and copies back only on green with a backup.
 
+## Single file first, and the MCP surface
+
+The existing write modes are the common case and stay first-class:
+
+| Mode | Input | The gate |
+|---|---|---|
+| structured | `file` + `content` | parse, shape, re-read |
+| prose | `file` + `claim` [+ `replace`] | claim pack, two-citation contradiction |
+| code | `file` + `function` + `goal` | goal/body, suite, restore on red |
+| patch | `diff` [+ `goal`, `scope`] | the same receipt over one or more files |
+
+One mutation, `rheo_write`, four modes. `diff` is **optional**; `file` is
+required only when there is no `diff`. Exactly one mode is accepted; a
+combination is refused by name (the schema stays flat; the handler is the
+validator, because schema validation was rejected).
+
+The description must say the quiet part:
+
+> Apply one change. For a single file (the common case), pass `file` with
+> `content` (JSON/YAML), `claim` (prose), or `function` + `goal` (code).
+> A unified patch is the optional `diff` field and may touch one or more
+> files; a single-file diff is the same gate. Exactly one mode.
+
+A model that writes one file should use `file` + body, not a diff. The diff is
+for agents whose native output is a patch; it must not become the only way in.
+`rheo_heal` mirrors the four modes read-only (preview, no write). The existing
+single-file modes already enforce exactly one; an ambiguous call is `-32602`
+(`mcp` 8). The patch mode adds `diff` to the same check.
+
 ## The law
 
 A diff is **one** `Change`:
@@ -79,6 +113,9 @@ A path outside the declared scope is `narrow`. A frozen path is `frozen`.
 rheo receipt --diff PATCH [--goal CLAIM] [--root DIR] [--scope PATH]... [--json]
 ```
 
+- Accept **one file or many**: a one-file patch is the common case and takes
+  the same path, not a separate command. A patch read from stdin (`--diff -`)
+  is the same input.
 - Parse `--- a/path`, `+++ b/path`, `@@ -l,c +l,c @@`; apply each hunk to the
   base in memory; a context mismatch refuses (`stale`).
 - Require a clean git tree (or an explicit `--base REV`); create a detached
@@ -94,7 +131,9 @@ rheo receipt --diff PATCH [--goal CLAIM] [--root DIR] [--scope PATH]... [--json]
 - Rows: `finding` (two citations), `narrow`, `unknown` (an unchecked
   contract), `refused` (named). Exit `0` clean, `2` finding, `1`
   unknown/refused, `3` input.
-- Tests: the fixture corpus below; no write, no suite.
+- Tests: the fixture corpus below; no write, no suite. **Five of the seven
+  fixtures are one-file patches**, so the common case is the one exercised
+  most; the two multi-file patches prove the same law at N > 1.
 
 ## Slice 1 — the write (3–4 days, only after Slice 0 is measured)
 
@@ -114,22 +153,24 @@ rheo heal --diff PATCH --goal CLAIM [--write] [--json]
 
 ## The corpus and the gate
 
-Seven authored fixtures + three real cases:
+Seven authored fixtures + three real cases. Five fixtures are one file; two
+are multi-file, so the common case is the one exercised most:
 
-| Case | Expected |
-|---|---|
-| code + doc + covering test together | `clean` |
-| doc threshold changed, body not | `finding` (doc vs body) |
-| `Cargo.toml` dep vs guide no-link | `finding` (manifest vs guide) |
-| frozen test edited | `refused` |
-| unrelated file hunk | `narrow` |
-| no-op change, suite green on revert | `UnknownWeakOracle` (Slice 1) |
-| whitepaper sentence changed | `Unknown` / no finding |
+| Case | Files | Expected |
+|---|---|---|
+| code + doc + covering test together | 3 | `clean` |
+| doc threshold changed, body not | 1 | `finding` (doc vs body) |
+| `Cargo.toml` dep vs guide no-link | 2 | `finding` (manifest vs guide) |
+| frozen test edited | 1 | `refused` |
+| unrelated file hunk | 1 (out of scope) | `narrow` |
+| no-op change, suite green on revert | 1 | `UnknownWeakOracle` (Slice 1) |
+| whitepaper sentence changed | 1 | `Unknown` / no finding |
 
-Real: `8220fee6` (a lawful subset), `9f6ae6fd` (a one-line fix with a test),
-and a seeded doc-only threshold on the fracture fixture (a two-citation
-finding). Metrics: **0 false admissions**, **100% two-citation findings**,
-**100% receipt verification**, and the measured p95 on changed crates.
+Real: `8220fee6` (a lawful multi-file subset), `9f6ae6fd` (a one-file fix
+with a test), and a seeded doc-only threshold on the fracture fixture (a
+one-file, two-citation finding). Metrics: **0 false admissions**, **100%
+two-citation findings**, **100% receipt verification**, and the measured p95
+on changed crates.
 
 Falsifiers: a doc-only threshold is admitted; a finding cites one side; a
 frozen path is written; an out-of-scope hunk is applied; a weak oracle is
