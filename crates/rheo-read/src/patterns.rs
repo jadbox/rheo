@@ -1361,13 +1361,52 @@ fn kind_cue_at(tokens: &[String]) -> Option<(usize, usize)> {
         return None;
     }
     let cue = tokens.get(index + 2)?;
-    if !KIND_CUES.contains(&cue.as_str()) {
+    // A case cue is two words (`a particular/special/limiting case of`); the
+    // one-word cues keep the original shape.
+    let of_at = if matches!(cue.as_str(), "particular" | "special" | "limiting") {
+        if tokens.get(index + 3).map(String::as_str) != Some("case") {
+            return None;
+        }
+        index + 4
+    } else if KIND_CUES.contains(&cue.as_str()) {
+        index + 3
+    } else {
+        return None;
+    };
+    if tokens.get(of_at).map(String::as_str) != Some("of") {
         return None;
     }
-    if tokens.get(index + 3).map(String::as_str) != Some("of") {
-        return None;
+    Some((index, of_at + 1))
+}
+
+/// `X <modal> <comment> as a <particular|special|limiting> case of Y` states
+/// the class relation `X is Y`; the comment is not the relation. Returns
+/// `(subject_end, object_start)` where `subject_end` is the first modal/copula.
+fn case_reduction_at(tokens: &[String]) -> Option<(usize, usize)> {
+    for as_at in 0..tokens.len() {
+        if tokens[as_at] != "as"
+            || tokens.get(as_at + 1).map(String::as_str) != Some("a")
+            || !matches!(
+                tokens.get(as_at + 2).map(String::as_str),
+                Some("particular" | "special" | "limiting")
+            )
+            || tokens.get(as_at + 3).map(String::as_str) != Some("case")
+            || tokens.get(as_at + 4).map(String::as_str) != Some("of")
+        {
+            continue;
+        }
+        let subject_end = tokens[..as_at].iter().position(|token| {
+            matches!(
+                token.as_str(),
+                "is" | "are" | "am" | "was" | "were" | "will" | "can" | "may" | "must" | "be"
+            )
+        })?;
+        if subject_end == 0 {
+            return None;
+        }
+        return Some((subject_end, as_at + 5));
     }
-    Some((index, index + 4))
+    None
 }
 
 fn definitions(
@@ -1400,6 +1439,38 @@ fn definitions(
                 tokens[index].clone(),
                 object,
             );
+        }
+        return out;
+    }
+    // `X is <comment> as a particular case of Y` is the class relation `X is
+    // Y`. The comment ("important") is not the relation.
+    if let Some((subject_end, object_start)) = case_reduction_at(tokens) {
+        let subject = subject_phrase(&tokens[..subject_end]);
+        let object = phrase(&tokens[object_start..], false);
+        let words: Vec<&str> = subject.split_whitespace().collect();
+        let before = out.len();
+        if !particular
+            && !subject.is_empty()
+            && !object.is_empty()
+            && !(words.len() == 1 && is_pronoun(words[0]))
+        {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                "definition",
+                subject,
+                "is".to_string(),
+                object,
+            );
+        }
+        if out.len() > before
+            && let Some(last) = out.last_mut()
+        {
+            // The class relation is asserted even when the comment is modal
+            // (`will be important as a particular case of Y`).
+            last.roles
+                .insert("reduction".to_string(), "1".to_string());
         }
         return out;
     }

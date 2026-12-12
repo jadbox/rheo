@@ -275,6 +275,18 @@ types, array lengths); a write is re-read and restored on a failed re-parse.
 trailing comma refuses at `line 1 column 28`, a bad YAML at `line 3 column 1`;
 a shape change reports `$.version: removed`. Clippy 0.
 
+**Class/property closure [x].** `class_closure` gains `properties` and
+`property_derived`: a class edge `A is B` and a class-level property `B is P`
+derive `A is P` (`explicate order is universal via implicate order`). The
+property gate is a closed `CLASS_PROPERTIES` table; a subjective adjective is
+not inherited. The case cue adds `particular/special/limiting case of`; a
+reduction (`X is important as a particular case of Y`) is the class relation
+`X is Y`, admitted even when the comment is modal. Measured: `compact_render`
+3 new tests (clean, subjective, modal); the Undivided book direct **67 -> 68**
+(the `explicate -> general` reduction is admitted), properties 0 because "the
+general order" is a description, not the named implicate order. The description
+resolution is the next general law, not a domain pack. Clippy 0.
+
 ### P1 — Close the measured gaps
 
 6. **The `last_segment` escaped-separator lexer.**

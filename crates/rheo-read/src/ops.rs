@@ -2014,6 +2014,11 @@ pub struct ClosureReport {
     pub redundant: usize,
     /// Each redundant direct edge with its path's last middle.
     pub redundant_pairs: Vec<String>,
+    /// Derived class properties: `a is p via b` (a class edge and b's
+    /// class-level property). Read-only; the text does not state them.
+    pub properties: Vec<String>,
+    /// The number of derived class properties.
+    pub property_derived: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2281,6 +2286,8 @@ impl CompactReport {
                     "reduction": self.closure.reduction,
                     "redundant": self.closure.redundant,
                     "redundant_pairs": self.closure.redundant_pairs,
+                    "properties": self.closure.properties,
+                    "property_derived": self.closure.property_derived,
                 },
                 "unparsed_frontier": self.unparsed_count,
                 "term_basis": self
@@ -4596,6 +4603,23 @@ pub fn reduction_entailments(
     out
 }
 
+/// Class-level properties a definition inherits. A subjective or evaluative
+/// adjective ("interesting", "important") is not a class property; this is a
+/// closed cue class, not a domain lexicon.
+const CLASS_PROPERTIES: &[&str] = &[
+    "universal",
+    "general",
+    "necessary",
+    "local",
+    "nonlocal",
+    "causal",
+    "deterministic",
+    "continuous",
+    "objective",
+    "physical",
+    "mathematical",
+];
+
 /// The transitive closure of the admitted universal class definitions. The
 /// direct edges are the distinctions the text states; the derived edges are the
 /// rest those distinctions entail, whether or not the text states them.
@@ -4655,6 +4679,47 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         closure.insert(start.clone(), seen);
     }
     pairs.sort();
+    // A class edge `a -> b` and a class-level property `b is p` give `a is p`.
+    // A property the text states directly is not reported as derived.
+    let mut direct_properties: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for claim in claims {
+        if claim.status != "admitted" || claim.pattern != "property" {
+            continue;
+        }
+        if !matches!(claim.verb.as_str(), "is" | "are") {
+            continue;
+        }
+        if claim.subject.split_whitespace().count() > 8
+            || claim.object.split_whitespace().count() > 8
+        {
+            continue;
+        }
+        let property = claim.object.trim().to_ascii_lowercase();
+        if !CLASS_PROPERTIES.contains(&property.as_str()) {
+            continue;
+        }
+        direct_properties
+            .entry(lemma(&claim.subject))
+            .or_default()
+            .insert(lemma(&claim.object));
+    }
+    let mut properties = Vec::new();
+    for (subject, reaches) in &closure {
+        for middle in reaches {
+            if let Some(inherited) = direct_properties.get(middle) {
+                for property in inherited {
+                    if direct_properties
+                        .get(subject)
+                        .is_none_or(|own| !own.contains(property))
+                    {
+                        properties.push(format!("{subject} is {property} via {middle}"));
+                    }
+                }
+            }
+        }
+    }
+    properties.sort();
+    let property_derived = properties.len();
     let direct_count: usize = direct.values().map(BTreeSet::len).sum();
     let covered: usize = closure.values().map(BTreeSet::len).sum();
     // A direct edge is redundant when the other direct edges already reach its
@@ -4706,6 +4771,8 @@ pub fn class_closure(claims: &[crate::graph::ClaimRow], wordnet: &WordNet) -> Cl
         reduction: direct_count.saturating_sub(redundant),
         redundant,
         redundant_pairs,
+        properties,
+        property_derived,
     }
 }
 
@@ -7072,6 +7139,8 @@ mod tests {
                 reduction: 7,
                 redundant: 0,
                 redundant_pairs: Vec::new(),
+                properties: Vec::new(),
+                property_derived: 0,
             },
             weed: vec![WeedFinding {
                 kind: "contradiction".to_string(),

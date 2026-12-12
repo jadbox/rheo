@@ -466,7 +466,8 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             page: parse.page,
             sentence: parse.sentence.clone(),
             clause: parse.clause.clone(),
-            status: if speculative(&parse.sentence, wordnet)
+            status: if (speculative(&parse.sentence, wordnet)
+                && !parse.roles.contains_key("reduction"))
                 || examples.contains(&(parse.page, parse.sentence.clone()))
             {
                 "candidate"

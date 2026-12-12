@@ -1630,6 +1630,72 @@ fn the_undivided_closure_derives_nothing() {
 }
 
 #[test]
+fn a_class_property_is_inherited_and_a_subjective_one_is_not() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "The implicate order is universal.\n\nThe explicate order is a particular case of the implicate order.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("class property corpus");
+    assert!(
+        report
+            .closure
+            .properties
+            .iter()
+            .any(|row| row == "explicate order is universal via implicate order"),
+        "{:?}",
+        report.closure.properties
+    );
+    // A subjective adjective is a comment, not a class property.
+    let subjective = "The implicate order is interesting.\n\nThe explicate order is a particular case of the implicate order.\n";
+    let report = compact_prose(subjective, wordnet, None, CompactOptions::default())
+        .expect("subjective corpus");
+    assert!(
+        !report
+            .closure
+            .properties
+            .iter()
+            .any(|row| row.contains("interesting")),
+        "{:?}",
+        report.closure.properties
+    );
+}
+
+#[test]
+fn a_case_reduction_is_a_class_relation_and_inherits_a_property() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "The implicate order is universal.\n\nThe explicate order is important as a particular case of the implicate order.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("case reduction corpus");
+    assert!(
+        report
+            .closure
+            .properties
+            .iter()
+            .any(|row| row == "explicate order is universal via implicate order"),
+        "{:?}",
+        report.closure.properties
+    );
+}
+
+#[test]
+fn a_modal_case_reduction_is_admitted_and_the_description_is_the_gap() {
+    let Some(wordnet) = wordnet() else {
+        return;
+    };
+    let text = "The implicate order is universal.\n\nThe explicate order will be important within this approach only as a particular case of the general order.\n";
+    let report = compact_prose(text, wordnet, None, CompactOptions::default())
+        .expect("modal reduction corpus");
+    // The class relation is asserted despite the modal comment.
+    assert_eq!(report.closure.direct, 1, "{:?}", report.closure);
+    // "the general order" is a description, not the named implicate order:
+    // the property chain waits on the description resolution.
+    assert!(report.closure.properties.is_empty(), "{:?}", report.closure);
+}
+
+#[test]
 fn the_reduction_measures_the_smallest_distinctions() {
     let Some(wordnet) = wordnet() else {
         return;

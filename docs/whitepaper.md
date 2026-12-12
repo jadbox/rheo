@@ -294,6 +294,15 @@ deciding citation — and all leave the file untouched on a refusal. The gate
 never admits an unreadable claim, a fragment, a malformed document, or a new
 contradiction; a duplicate is a labelled cut, not a refusal.
 
+**A class property is inherited; a comment is not a relation.** A definition
+`A is B` and a class-level property `B is P` give `A is P`, with both premises
+cited; a subjective adjective (`interesting`, `important`) is not a class
+property and does not inherit. A class-inclusion cue (`is a kind/special/
+particular/limiting case of`) is a definition `A is B`, and a reduction
+(`X is important as a particular case of Y`) states `X is Y`: the comment is
+not the relation. The derived property is read-only; a stated conclusion is
+cut, an unstated one is a labelled derivation.
+
 **The division of labor is hemispheric.** As an engineering metaphor, the LLM
 is the right brain: broad, fluent, associative, a proposer of explicate forms.
 Rheo is the left brain: exact, structural, accountable, the keeper of the
