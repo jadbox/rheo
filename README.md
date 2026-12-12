@@ -321,6 +321,10 @@ beyond the count/sum/route fragment. Those are named, not hidden.
 ```bash
 cargo build --release
 
+# First run: fetch the lexicons (WordNet, VerbNet), then check the setup.
+./scripts/fetch-training.sh
+./target/release/rheo doctor
+
 # A cited answer, or a refusal that names what the ledger holds.
 ./target/release/rheo ask book.pdf "who was possessed?"
 ./target/release/rheo ask book.pdf "how many summarize events"
