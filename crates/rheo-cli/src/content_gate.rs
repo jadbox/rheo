@@ -660,7 +660,7 @@ fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, 
 /// papers are gitignored inputs the suite reads; link them from the real root
 /// so a refusal is the change, not a missing lexicon.
 fn link_local_inputs(root: &Path, worktree: &Path) {
-    for name in ["training", "corpora", "docs/papers"] {
+    for name in ["training/lexicons", "corpora", "docs/papers"] {
         let source = root.join(name);
         let target = worktree.join(name);
         if !source.exists() || target.exists() {
