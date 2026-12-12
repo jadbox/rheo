@@ -4,7 +4,7 @@
 //! means one arm here and one adapter module, not another route.
 
 use rheo_reason::adapter::matching_brace;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The source languages the body explainer reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +265,7 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
     }
     if language == Language::Wgsl {
         out.push_str(&wgsl_review(&source));
+        out.push_str(&wgsl_binding_review(path, &source));
     }
     Ok(out)
 }
@@ -338,6 +339,249 @@ pub fn wgsl_review(source: &str) -> String {
         ));
     }
     out.push_str("  a review list, not a measured 10x; benchmark the pipeline\n");
+    out
+}
+
+#[derive(Debug)]
+struct WgslBinding {
+    group: Option<u32>,
+    binding: Option<u32>,
+    name: String,
+    element: String,
+    len: usize,
+    host: Option<String>,
+}
+
+fn attribute(prefix: &str, key: &str) -> Option<u32> {
+    let at = prefix.find(key)?;
+    let rest = prefix[at + key.len()..].trim_start();
+    let rest = rest.strip_prefix('(')?;
+    let end = rest.find(')')?;
+    rest[..end].trim().parse().ok()
+}
+
+/// The `MAX_*` name in the comment block above a binding. A shader that names
+/// its host cap states the relation; one that does not is left unknown.
+fn host_name(comment: &str) -> Option<String> {
+    let at = comment.find("MAX_")?;
+    let rest = &comment[at..];
+    let end = rest
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .unwrap_or(rest.len());
+    Some(rest[..end].to_string())
+}
+
+fn preceding_comment(source: &str, var: usize) -> String {
+    let mut lines: Vec<&str> = source[..var].lines().collect();
+    // The last line is the declaration's own prefix (`@group … ` before `var`).
+    lines.pop();
+    let mut at = lines.len();
+    // Attribute-only lines belong to this declaration. A previous declaration
+    // also starts with `@` but carries `var`; stop there, or its comment is
+    // stolen.
+    while at > 0 {
+        let line = lines[at - 1].trim_start();
+        if line.starts_with('@') && !line.contains("var") {
+            at -= 1;
+        } else {
+            break;
+        }
+    }
+    let mut comment = String::new();
+    while at > 0 && lines[at - 1].trim_start().starts_with("//") {
+        comment.push_str(lines[at - 1]);
+        comment.push('\n');
+        at -= 1;
+    }
+    comment
+}
+
+fn wgsl_bindings(source: &str) -> Vec<WgslBinding> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while let Some(found) = source[at..].find("var<") {
+        let var = at + found;
+        let Some(close) = source[var..].find('>').map(|offset| var + offset) else {
+            break;
+        };
+        let mut cursor = close + 1;
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        let name_start = cursor;
+        while bytes
+            .get(cursor)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            cursor += 1;
+        }
+        let name = source[name_start..cursor].to_string();
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b':') {
+            at = close + 1;
+            continue;
+        }
+        cursor += 1;
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        let Some(array) = source[cursor..].strip_prefix("array<") else {
+            at = close + 1;
+            continue;
+        };
+        let element_start = cursor + "array<".len();
+        let mut depth = 0usize;
+        let mut comma = None;
+        for (offset, byte) in array.bytes().enumerate() {
+            match byte {
+                b'<' => depth += 1,
+                b'>' => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                }
+                b',' if depth == 0 => {
+                    comma = Some(element_start + offset);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(comma) = comma else {
+            at = close + 1;
+            continue;
+        };
+        let element = source[element_start..comma].trim().to_string();
+        let mut end = comma + 1;
+        while end < bytes.len() && bytes[end] != b'>' {
+            end += 1;
+        }
+        let len = source[comma + 1..end].trim().replace('_', "");
+        let Ok(len) = len.parse::<usize>() else {
+            at = close + 1;
+            continue;
+        };
+        let prefix_start = source[..var]
+            .rfind([';', '}'])
+            .map(|offset| offset + 1)
+            .unwrap_or(0);
+        let prefix = &source[prefix_start..var];
+        out.push(WgslBinding {
+            group: attribute(prefix, "@group"),
+            binding: attribute(prefix, "@binding"),
+            name,
+            element,
+            len,
+            host: host_name(&preceding_comment(source, var)),
+        });
+        at = end + 1;
+    }
+    out
+}
+
+/// Resolve `MAX_*` in the shader's sibling Rust sources. The comment states the
+/// relation; the constant is the authority.
+fn host_constant(dir: &Path, name: &str) -> Option<(String, usize, usize)> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
+        .collect();
+    files.sort();
+    for path in files {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (line, source) in text.lines().enumerate() {
+            let source = source.trim_start();
+            let source = source.strip_prefix("pub ").unwrap_or(source);
+            let Some(rest) = source.strip_prefix("const ") else {
+                continue;
+            };
+            let Some(rest) = rest.strip_prefix(name) else {
+                continue;
+            };
+            if rest
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                continue;
+            }
+            let Some(eq) = rest.find('=') else {
+                continue;
+            };
+            let value = rest[eq + 1..]
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .replace('_', "");
+            let Ok(value) = value.parse::<usize>() else {
+                continue;
+            };
+            return Some((
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("?")
+                    .to_string(),
+                line + 1,
+                value,
+            ));
+        }
+    }
+    None
+}
+
+/// The shader's global array bindings against the host caps they name.
+pub fn wgsl_binding_review(path: &Path, source: &str) -> String {
+    let bindings = wgsl_bindings(source);
+    if bindings.is_empty() {
+        return String::new();
+    }
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut out = String::from("bindings:\n");
+    for binding in bindings {
+        let mut label = binding.name.clone();
+        if let (Some(group), Some(slot)) = (binding.group, binding.binding) {
+            label = format!("{} [group {group}, binding {slot}]", binding.name);
+        }
+        let host = binding
+            .host
+            .as_deref()
+            .and_then(|name| host_constant(dir, name).map(|found| (name, found)));
+        match host {
+            Some((name, (file, line, value))) if value == binding.len => {
+                out.push_str(&format!(
+                    "  {label}: array<{}, {}>; host {name} = {value} ({file}:{line}); match\n",
+                    binding.element, binding.len
+                ));
+            }
+            Some((name, (file, line, value))) => {
+                out.push_str(&format!(
+                    "  {label}: array<{}, {}>; host {name} = {value} ({file}:{line}); MISMATCH (shader {})\n",
+                    binding.element, binding.len, binding.len
+                ));
+            }
+            None => match binding.host.as_deref() {
+                Some(name) => out.push_str(&format!(
+                    "  {label}: array<{}, {}>; host {name}; unresolved (no const in {})\n",
+                    binding.element,
+                    binding.len,
+                    dir.display()
+                )),
+                None => out.push_str(&format!(
+                    "  {label}: array<{}, {}>; host unknown\n",
+                    binding.element, binding.len
+                )),
+            },
+        }
+    }
     out
 }
 

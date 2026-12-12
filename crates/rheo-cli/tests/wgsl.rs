@@ -70,6 +70,44 @@ fn heal_refuses_a_wgsl_write_by_name() {
 }
 
 #[test]
+fn audit_cross_checks_a_binding_against_the_host_const() {
+    let dir = std::env::temp_dir().join(format!("rheo-wgsl-bindings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let shader = dir.join("room.wgsl");
+    let host = dir.join("room.rs");
+    fs::write(&host, "pub const MAX_SPHERES: usize = 128;\n").expect("host");
+    let source = |bound: usize| {
+        format!(
+            "// The buffer is MAX_SPHERES = 128 records; the shader window must match it.\n@group(0) @binding(9) var<uniform> spheres: array<Sphere, {bound}>;\n\n@compute @workgroup_size(1)\nfn main() {{}}\n"
+        )
+    };
+    fs::write(&shader, source(32)).expect("shader");
+    let output = Command::new(binary())
+        .arg(format!("audit {}", shader.display()))
+        .output()
+        .expect("audit");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("bindings:"), "{text}");
+    assert!(text.contains("MISMATCH"), "{text}");
+    assert!(text.contains("MAX_SPHERES = 128"), "{text}");
+    assert!(text.contains("room.rs:1"), "{text}");
+    fs::write(&shader, source(128)).expect("shader");
+    let output = Command::new(binary())
+        .arg(format!("audit {}", shader.display()))
+        .output()
+        .expect("audit");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("host MAX_SPHERES = 128 (room.rs:1); match"), "{text}");
+    assert!(!text.contains("MISMATCH"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn audit_reviews_a_large_wgsl_file() {
     let dir = std::env::temp_dir().join(format!("rheo-wgsl-review-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

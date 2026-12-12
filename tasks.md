@@ -404,7 +404,7 @@ table (`@vertex`, `@fragment`, `@compute`). `Language::Wgsl` advertises
 dialect; the declaration contract prints the `fn` header's return verbatim.
 Measured on `dzog3d/crates/rheo-dzog-render/src`: **14 files / 261 functions /
 0 refused**; `room.wgsl` **214 / 214**, 1.05 s. Tests: `rheo-wgsl` 4,
-`rheo-code` 1, `rheo-cli` `wgsl` 2; clippy 0. The manual is the Tour of WGSL
+`rheo-code` 1, `rheo-cli` `wgsl` 7; clippy 0. The manual is the Tour of WGSL
 (BSD-3, commit `cffb757`) assembled to 48 KB and added once to the global
 library (`rheo add tour-of-wgsl.md --name tour-of-wgsl`); the library answers
 `rheo ask tour-of-wgsl "what is an entry point?"`. **Compile-time review:**
@@ -421,8 +421,11 @@ struct params, largest `Hit` 23 fields**; 221 dynamic reads in `room`, 90 in
 derivative/sampling uniformity, barriers, dynamic indexing, bounded loops. The
 100-line/7-depth/8-copy thresholds are review heuristics, not measured limits;
 Perplexity found no universal 10x construct (the defensible factors are source
-size, unused helpers, struct copies, array copies, dynamic indexing). Decision
-0218.
+size, unused helpers, struct copies, array copies, dynamic indexing). The audit
+also cross-checks a global `array<T, N>` binding whose comment names a `MAX_*`
+constant against that const in the sibling `.rs`: real `room.wgsl` `spheres` 512
+vs `MAX_SPHERES = 512` (`room.rs:129`) match; the other six array bindings are
+unknown. Decision 0218.
 
 **Content gate honesty [x].** The red-before is `assert` or `compile`: a
 changed function needs an assert-red (Pac-Man ghost chase), a new surface's

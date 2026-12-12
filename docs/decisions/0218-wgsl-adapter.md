@@ -42,8 +42,8 @@ PDF; the Tour is the practical markdown manual.
   refused**; `room.wgsl` **214 / 214**, 1.05 s.
 - `check …:pulse_response` → `check` has no WGSL pass yet; WGSL reads.
 - Tests: `rheo-wgsl` 4 (nested comments, slices, entry points, a brace in a
-  comment), `rheo-code` 1 (adapter + audit), `rheo-cli` `wgsl` 2 (audit,
-  check refusal); clippy 0.
+  comment), `rheo-code` 1 (adapter + audit), `rheo-cli` `wgsl` 7 (audit,
+  binding cross-check, check refusal, write refusal); clippy 0.
 
 ## The compile-time review
 
@@ -86,9 +86,20 @@ corpus are bounded by a stack depth; an `if`-free lexical "unbounded loop"
 warning would be noise. No `const` array tables and no barriers exist in the
 corpus.
 
+**Binding windows are cross-checked when declared.** `audit` reads each
+`var<uniform|storage> name: array<T, N>` binding. When the comment above it names
+a `MAX_*` constant (the shader's own statement of the host relation), the audit
+resolves that constant in the sibling `.rs` and prints `match` or `MISMATCH`
+with the file and line. A binding with no named constant is reported `host
+unknown`; the audit never invents the relation. Real `room.wgsl`: `spheres`
+`array<Sphere, 512>` against `MAX_SPHERES = 512` at `room.rs:129` is a match;
+the other six array bindings name no host cap. Fixture: 32 against 128 is a
+`MISMATCH`, 128 is a match.
+
 Falsifier: a `fn` inside a nested comment is read as a definition, a body is
 explained as a mechanism it does not contain, or `audit` reports a shader
 function as refused with no named cause. For the review: a function called only
 from a dead helper is reported used (the scan is not a reachability proof), or
 an unused helper is missed because a call sits in a comment (the mask prevents
-that).
+that). For a binding: a comment above a previous binding is stolen, or a
+mismatch is printed as a match.

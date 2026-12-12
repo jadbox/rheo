@@ -2262,6 +2262,10 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
         );
         if language == rheo_code::code_reader::Language::Wgsl {
             print!("{}", rheo_code::code_reader::wgsl_review(&source));
+            print!(
+                "{}",
+                rheo_code::code_reader::wgsl_binding_review(file, &source)
+            );
         }
         note_emit(file);
         if explain {

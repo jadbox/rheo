@@ -55,13 +55,7 @@ free-form prose question over a code file.
 - 220 dynamic index reads, 11 `array<>`, 14 `textureSample`
 - 37 structs by value, largest `Hit` 23 fields
 
-That is a good structural worklist. One limit:
-
-- It is lexical/structure, not a host/shader contract check. It did not catch
-  that the WGSL sphere uniform declared `array<Sphere, 32>` while the host
-  buffer and validator admit `MAX_SPHERES = 128`; we found that by hand.
-  A binding-size/array-size cross-check against the Rust upload would be a
-  high-value addition.
+That is a good structural worklist.
 
 ### Rust check is exact
 
