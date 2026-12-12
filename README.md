@@ -3,6 +3,16 @@
 **Attested reason over prose and code. No language model in the answer path;
 a model may propose, Rheo heals and admits.**
 
+**First run** (no corpus needed; the demo writes to a scratch copy):
+
+```bash
+cargo build --release
+scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
+./target/release/rheo demo "$scratch"
+```
+
+The full tour and setup checks are in [Quick start](#quick-start).
+
 **Rheo is a CLI and MCP server that keeps a write honest.** Give it a change
 and the goal it claims: Rheo checks both against the project, refuses a
 contradiction with the two sentences that decide it, and repairs the mismatch
@@ -19,7 +29,6 @@ gets a pass just because a model said so.
   the parser's line and column.
 - **Answers.** Every admitted claim carries a source span; a missing premise is
   `Unknown` or a named refusal, never a guess.
-- **No LLM in the answer path.** A model may propose; Rheo heals and admits.
 
 > One complex, two projections, one order, one ledger.
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -277,7 +286,6 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   red→green with the frozen `item_test.go`; the public `clifford` crate's seven
   safe `new_unchecked` docs claimed a `# Safety` contract, red→green with the
   frozen `api_safety.rs`, and the `repair/v1` receipt names `wrappers.rs:139`.
-
 - **Service:** the discourse book gold through `/v1/chat/completions` (text and
   the `{status, kind, answer, cites}` JSON envelope); an attached code
   document's `explain`/`audit` and its contract `check` with `name:line` cites;
@@ -358,8 +366,10 @@ cargo build --release
 # First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
 ./target/release/rheo doctor --fix
 
-# One command, six acts, on a bundled crate (no corpus needed).
-./target/release/rheo demo examples/demo
+# One command, six acts, on a scratch copy of a bundled crate
+# (no corpus needed; the demo writes to the copy).
+scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
+./target/release/rheo demo "$scratch"
 
 # A cited answer, or a refusal that names what the ledger holds.
 ./target/release/rheo ask book.pdf "who was possessed?"
