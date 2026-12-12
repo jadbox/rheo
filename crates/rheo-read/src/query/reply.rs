@@ -1771,4 +1771,16 @@ mod generated_witness_headed {
             assert_eq!(value.headed(), want, "case {index}");
         }
     }
+    #[test]
+    fn a_contradiction_note_is_contradicted() {
+        let mut reply = Reply::new("q", Verdict::Remark("x".to_string()));
+        reply
+            .notes
+            .push("contradicted: p1 asserts and p1 denies `the door is open`".to_string());
+        assert!(reply.contradicted());
+        assert_eq!(
+            reply.contradictions(),
+            vec!["p1 asserts and p1 denies `the door is open`".to_string()]
+        );
+    }
 }
