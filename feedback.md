@@ -47,3 +47,39 @@ Rust audits were also clean: `pavilion.rs` 5/5, `play.rs` 153/153, 0 refused.
 
 Keep the WGSL adapter. Make the MCP binary path self-diagnosing, and expose
 the same WGSL audit through `rheo_ask` once the server starts.
+
+
+## Root cause of the MCP `rheo_ask` failure (2026-12-12)
+
+The server spawns the CLI as:
+
+```text
+rheo ask <source> <question>
+```
+
+The current `ask` positional parser takes the **first** positional as the
+document/source and treats the second as another source, so it errors:
+
+```text
+rheo: this WGSL file. Focus on pulse_air ... is not a file or a directory
+```
+
+Repro without MCP:
+
+```text
+rheo ask crates/rheo-dzog-render/src/room.wgsl "Audit this WGSL file."
+# -> the question is reported as a missing file
+```
+
+The one-string audit form works:
+
+```text
+rheo ask "audit crates/rheo-dzog-render/src/room.wgsl" --root .
+# -> 214 functions, 214 explained, 0 refused
+```
+
+Suggested MCP fix in `crates/rheo-cli/src/mcp.rs`: for `rheo_ask` with a
+source, build the CLI form the parser actually accepts, e.g. one prompt
+`"audit <source>"` for audit/review/explain questions, or a `-p` question with
+the source as the sole positional. The WGSL adapter itself is fine; the
+failure is the MCP argument shape, before the adapter is reached.
