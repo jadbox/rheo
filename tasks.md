@@ -311,7 +311,22 @@ refusal is the change, not a missing lexicon. `rheo_write`/`rheo_heal` take
 coverage change (`a_contradiction_note_is_contradicted`) that names
 `contradicted`/`contradictions`, the two functions the `8220fee6` receipt
 found without a covering test. Tests `content_gate` 5 + unit 3, `mcp` 10,
-`cli` 79. **Next:** the diff write (`heal --diff`) and the real-commit corpus
+`cli` 79. **Pac-Man dogfood [x].** Built `tmpagent/pacman` (seven core functions + a
+terminal bin, 5 lib tests + 1 bin test) with three content-gate writes; the
+suite/red admitted the core (`step` goal) and the bin (`parse_move` goal).
+Reads: `explain` says `new` "sets `maze[ghost.y][ghost.x]`", `step` "sets
+`self.player`", `main` "a quoted loop"; `check` is **exact** for both; the
+census is **9 bodies / 0 operations** while the report's operation graph says
+"8 operations (8 fn)". The goal check refuses the state/loop goals; the suite
+is the only witness. The whole-file goal names one function and leaves the
+other six unchecked. The gate's first run refused because the goal's object
+(`wall`) also named a changed function; the first-word/backtick subject rule
+fixed it (`content_gate` 5 + unit 4). **Next:** a state/effect summary and goal
+law for guard/assignment/loop bodies; a compile-red vs assert-red red-before; a
+file-level goal that lists every changed function; a state-run/dispatch/loop
+census class; the diff write for lib+bin.
+
+**Next:** the diff write (`heal --diff`) and the real-commit corpus
 (a seeded doc threshold, a natural-prose `Unknown`); cross-document precision
 is the measured risk.
 
