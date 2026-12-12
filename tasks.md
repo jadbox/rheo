@@ -261,9 +261,19 @@ The code path and the prose path share one receipt (`status`, `reason`,
 `citations`) and one refusal rule: a mismatch is a two-citation finding, and a
 file is untouched on a refusal. Measured: `prose_write` 5 tests (contradiction,
 consistent, fragment, refused replace, written replace) plus `prose_write_gate`
-9 (guard scope, quote, duplicate, pre-existing pair, replace-removes); `mcp` 4;
+9 (guard scope, quote, duplicate, pre-existing pair, replace-removes); `mcp` 6;
 `demo` 1; the door
 fixture refuses `doc:1:0` / `doc:2:1` and writes the consistent claim.
+
+**Structured write gate [x].** `heal FILE.json|FILE.yaml --content DOC|--from
+PATH [--write]` is the JSON/YAML half (`structured_heal`). The proposed text
+must parse for the extension; a syntax error refuses with the parser's line and
+column. The shape is compared to the existing document (keys added/removed,
+types, array lengths); a write is re-read and restored on a failed re-parse.
+`serde_yml` is the YAML parser; JSON is `serde_json`. MCP `rheo_write` carries
+`content` through a temp `--from`. Measured: `structured_write` 6, `mcp` 6; a
+trailing comma refuses at `line 1 column 28`, a bad YAML at `line 3 column 1`;
+a shape change reports `$.version: removed`. Clippy 0.
 
 ### P1 — Close the measured gaps
 

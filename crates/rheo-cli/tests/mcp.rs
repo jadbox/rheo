@@ -284,3 +284,61 @@ fn a_hung_child_is_a_named_timeout() {
     assert!(text.contains("timeout"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rheo_write_accepts_valid_json_and_refuses_a_malformed_document() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("config.json");
+    std::fs::write(&file, "{\"a\":1}\n").expect("config");
+
+    let call = |content: &str| -> (bool, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        let request = json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{
+                    "file":"config.json",
+                    "content":content,
+                    "root":dir.to_string_lossy()
+                }
+            }
+        });
+        writeln!(stdin, "{request}").expect("write request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("rheo-mcp output");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let response: Value = stdout
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).expect("json response"))
+            .next()
+            .expect("response");
+        let is_error = response["result"]["isError"].as_bool().unwrap_or(false);
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        (is_error, text)
+    };
+
+    let (error, text) = call("{\"a\":2}");
+    assert!(!error, "{text}");
+    assert!(text.contains("written"), "{text}");
+    let (error, text) = call("{\"a\":2,}");
+    assert!(error, "{text}");
+    assert!(text.contains("invalid JSON"), "{text}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"a\":2}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

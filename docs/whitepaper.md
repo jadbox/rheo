@@ -282,14 +282,17 @@ not a paraphrase. The healed paragraph is the goal's own sentence, re-projected
 to the goal key; a claim that contradicts the paragraph is refused, never
 silently rewritten.
 
-**The write gate is one law, two projections.** A write is a proposal: the
-claim (prose) or the goal (code) is the authority, and the artifact is the
-change. Code writes the healed body, runs the crate suite, and restores on
-red; prose writes the claim, re-reads the document's claim pack, and restores
-on a contradiction the document did not already prove. Both refuse with the
-same receipt — status, reason, and the two citations — and both leave the file
-untouched on a refusal. The gate never admits an unreadable claim, a fragment,
-or a new contradiction; a duplicate is a labelled cut, not a refusal.
+**The write gate is one law, three projections.** A write is a proposal: the
+claim (prose), the goal (code), or the proposed document (structured data) is
+the authority, and the artifact is the change. Code writes the healed body,
+runs the crate suite, and restores on red; prose writes the claim, re-reads the
+document's claim pack, and restores on a contradiction the document did not
+already prove; a JSON or YAML write parses the proposed text, reports the shape
+change against the existing file, and restores a document that does not
+re-parse. All three refuse with the same receipt — status, reason, and the
+deciding citation — and all leave the file untouched on a refusal. The gate
+never admits an unreadable claim, a fragment, a malformed document, or a new
+contradiction; a duplicate is a labelled cut, not a refusal.
 
 **The division of labor is hemispheric.** As an engineering metaphor, the LLM
 is the right brain: broad, fluent, associative, a proposer of explicate forms.

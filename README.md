@@ -14,6 +14,9 @@ gets a pass just because a model said so.
 - **Prose.** It reads a sentence against the document's claim pack, adds or
   replaces it only when it introduces no new contradiction, and cites both
   sides when it refuses.
+- **Structured data.** It parses a proposed JSON or YAML document, reports the
+  shape change against the existing file, and refuses a malformed write with
+  the parser's line and column.
 - **Answers.** Every admitted claim carries a source span; a missing premise is
   `Unknown` or a named refusal, never a guess.
 - **No LLM in the answer path.** A model may propose; Rheo heals and admits.

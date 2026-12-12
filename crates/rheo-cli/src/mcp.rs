@@ -132,12 +132,13 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_heal",
-            "Assess or preview a code goal or a prose claim, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. Without `goal`/`claim`, assess the contract.",
+            "Assess or preview a code goal, a prose claim, or a JSON/YAML write, or verify a persisted receipt. With `ledger`, verify it. With `function` and `goal`, preview the healed body. With `claim`, preview a prose edit against the document's contradictions. With `content`, preview a structured write (parse and shape). Without `goal`/`claim`/`content`, assess the contract.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
                 "goal": {"type": "string", "description": "The stated goal; omit for a contract assess."},
                 "claim": {"type": "string", "description": "Prose sentence to preview; omit for code."},
+                "content": {"type": "string", "description": "Proposed JSON/YAML document; parses and reports the shape."},
                 "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
                 "ledger": {"type": "string", "description": "Verify a persisted receipt instead of a file."},
                 "root": root_property()
@@ -146,12 +147,13 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_write",
-            "Apply a code heal or a prose claim. Code: `file`, `function`, `goal` applies the healed body, runs the suite, restores on red. Prose: `file`, `claim` appends (or replaces) the sentence, refuses a new contradiction with its two citations, and re-reads the ledger. The one mutation.",
+            "Apply a code heal, a prose claim, or a JSON/YAML document. Code: `file`, `function`, `goal` applies the healed body, runs the suite, restores on red. Prose: `file`, `claim` appends (or replaces) the sentence, refuses a new contradiction with its two citations, and re-reads the ledger. Structured: `file`, `content` parses JSON/YAML, reports the shape change, and refuses a malformed document with the parser's line and column. The one mutation.",
             json!({
                 "file": {"type": "string"},
                 "function": {"type": "string", "description": "Code function; omit for prose."},
                 "goal": {"type": "string", "description": "Code goal; required with function."},
                 "claim": {"type": "string", "description": "Prose sentence to add or replace; omit for code."},
+                "content": {"type": "string", "description": "Proposed JSON/YAML document; must parse."},
                 "replace": {"type": "string", "description": "Prose sentence to replace; omit to append."},
                 "root": root_property()
             }),
@@ -178,8 +180,10 @@ fn call(params: &Value) -> Result<Value, String> {
     let function = text("function");
     let goal = text("goal");
     let claim = text("claim");
+    let content = text("content");
     let replace = text("replace");
     let ledger = text("ledger");
+    let mut cleanup: Option<PathBuf> = None;
     let cli = match name {
         "rheo_ask" => {
             let question = text("question").ok_or("question is required")?;
@@ -194,7 +198,17 @@ fn call(params: &Value) -> Result<Value, String> {
         }
         "rheo_write" => {
             let file = file.ok_or("file is required")?;
-            if let Some(claim) = claim {
+            if let Some(content) = content {
+                let path = content_file(content)?;
+                cleanup = Some(path.clone());
+                vec![
+                    "heal".to_string(),
+                    file.to_string(),
+                    "--from".to_string(),
+                    path.display().to_string(),
+                    "--write".to_string(),
+                ]
+            } else if let Some(claim) = claim {
                 let mut args = vec![
                     "heal".to_string(),
                     file.to_string(),
@@ -231,7 +245,16 @@ fn call(params: &Value) -> Result<Value, String> {
                 ]
             } else {
                 let file = file.ok_or("file or ledger is required")?;
-                if let Some(claim) = claim {
+                if let Some(content) = content {
+                    let path = content_file(content)?;
+                    cleanup = Some(path.clone());
+                    vec![
+                        "heal".to_string(),
+                        file.to_string(),
+                        "--from".to_string(),
+                        path.display().to_string(),
+                    ]
+                } else if let Some(claim) = claim {
                     let mut args = vec![
                         "heal".to_string(),
                         file.to_string(),
@@ -287,7 +310,11 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    let output = match run_bounded(command, budget(), "rheo") {
+    let result = run_bounded(command, budget(), "rheo");
+    if let Some(path) = &cleanup {
+        let _ = std::fs::remove_file(path);
+    }
+    let output = match result {
         Ok(output) => output,
         Err(reason) => {
             return Ok(json!({
@@ -366,6 +393,23 @@ fn run_bounded(
         stdout,
         stderr,
     })
+}
+
+/// A proposed structured document is passed to `heal --from` through a temp
+/// file: it avoids ARG_MAX and shell quoting, and the file is removed after
+/// the call.
+fn content_file(content: &str) -> Result<PathBuf, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "rheo-content-{}-{stamp}.tmp",
+        std::process::id()
+    ));
+    std::fs::write(&path, content)
+        .map_err(|error| format!("content: {}: {error}", path.display()))?;
+    Ok(path)
 }
 
 fn rheo_bin() -> PathBuf {

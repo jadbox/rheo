@@ -427,6 +427,8 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut goal: Option<String> = None;
     let mut claim: Option<String> = None;
+    let mut content: Option<String> = None;
+    let mut from: Option<String> = None;
     let mut replace: Option<String> = None;
     let mut write = false;
     let mut as_json = false;
@@ -435,6 +437,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
             "--claim" => claim = Some(value(args, &mut index, "heal: --claim needs a sentence")?),
+            "--content" => {
+                content = Some(value(args, &mut index, "heal: --content needs a document")?)
+            }
+            "--from" => from = Some(value(args, &mut index, "heal: --from needs a path")?),
             "--replace" => {
                 replace = Some(value(args, &mut index, "heal: --replace needs a sentence")?)
             }
@@ -456,6 +462,14 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let target = target.ok_or("heal: <FILE> or <FILE:FN> is required")?;
+    if let Some(from) = from {
+        let proposed =
+            fs::read_to_string(&from).map_err(|error| format!("heal: {from}: {error}"))?;
+        return structured_heal(&target, &proposed, write, as_json);
+    }
+    if let Some(content) = content {
+        return structured_heal(&target, &content, write, as_json);
+    }
     if let Some(claim) = claim {
         return prose_heal(&target, &claim, replace.as_deref(), write, as_json);
     }
@@ -1015,6 +1029,232 @@ fn prose_heal(
         false,
         as_json,
     )
+}
+
+/// `heal FILE --content <TEXT>|--from <PATH> [--write]`: the structured-data
+/// gate. JSON and YAML must parse; the shape is compared to the existing
+/// document, and a write is re-read before it is kept. A malformed document is
+/// the LLM's most common write defect, so the parser is the oracle.
+fn structured_heal(
+    file: &str,
+    content: &str,
+    write: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let path = Path::new(file);
+    let format = match path.extension().and_then(|ext| ext.to_str()) {
+        Some("json") => "json",
+        Some("yaml") | Some("yml") => "yaml",
+        _ => {
+            return Err(format!(
+                "structured: {file} is not .json or .yaml; use --claim for prose or FILE:FN for code"
+            ))
+        }
+    };
+    let new_node = match format {
+        "json" => match serde_json::from_str::<serde_json::Value>(content) {
+            Ok(value) => node_of_json(&value),
+            Err(error) => {
+                return structured_receipt(
+                    file,
+                    format,
+                    "refused",
+                    &format!("invalid JSON: {error}"),
+                    &[],
+                    false,
+                    as_json,
+                )
+            }
+        },
+        _ => match serde_yml::from_str::<serde_yml::Value>(content) {
+            Ok(value) => node_of_yaml(&value),
+            Err(error) => {
+                return structured_receipt(
+                    file,
+                    format,
+                    "refused",
+                    &format!("invalid YAML: {error}"),
+                    &[],
+                    false,
+                    as_json,
+                )
+            }
+        },
+    };
+    let original = fs::read_to_string(file).ok();
+    let old_node = original.as_deref().and_then(|text| match format {
+        "json" => serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .map(|value| node_of_json(&value)),
+        _ => serde_yml::from_str::<serde_yml::Value>(text)
+            .ok()
+            .map(|value| node_of_yaml(&value)),
+    });
+    let mut shape = Vec::new();
+    if let Some(old) = &old_node {
+        diff_shape("$", old, &new_node, &mut shape);
+    }
+    if !write {
+        return structured_receipt(
+            file,
+            format,
+            "preview",
+            "the document parses; no write",
+            &shape,
+            false,
+            as_json,
+        );
+    }
+    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let reread = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let reparsed = match format {
+        "json" => serde_json::from_str::<serde_json::Value>(&reread).is_ok(),
+        _ => serde_yml::from_str::<serde_yml::Value>(&reread).is_ok(),
+    };
+    if !reparsed {
+        if let Some(original) = &original {
+            fs::write(file, original).map_err(|error| format!("heal: restore {file}: {error}"))?;
+        }
+        return structured_receipt(
+            file,
+            format,
+            "restored",
+            "the written file did not re-parse; restored",
+            &shape,
+            true,
+            as_json,
+        );
+    }
+    structured_receipt(
+        file,
+        format,
+        "written",
+        "the document parses and was written",
+        &shape,
+        false,
+        as_json,
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Node {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array(Vec<Node>),
+    Object(std::collections::BTreeMap<String, Node>),
+}
+
+fn node_of_json(value: &serde_json::Value) -> Node {
+    match value {
+        serde_json::Value::Null => Node::Null,
+        serde_json::Value::Bool(_) => Node::Bool,
+        serde_json::Value::Number(_) => Node::Number,
+        serde_json::Value::String(_) => Node::String,
+        serde_json::Value::Array(items) => Node::Array(items.iter().map(node_of_json).collect()),
+        serde_json::Value::Object(map) => Node::Object(
+            map.iter()
+                .map(|(key, value)| (key.clone(), node_of_json(value)))
+                .collect(),
+        ),
+    }
+}
+
+fn node_of_yaml(value: &serde_yml::Value) -> Node {
+    use serde_yml::Value;
+    match value {
+        Value::Null => Node::Null,
+        Value::Bool(_) => Node::Bool,
+        Value::Number(_) => Node::Number,
+        Value::String(_) => Node::String,
+        Value::Sequence(items) => Node::Array(items.iter().map(node_of_yaml).collect()),
+        Value::Mapping(map) => Node::Object(
+            map.iter()
+                .map(|(key, value)| (key.clone(), node_of_yaml(value)))
+                .collect(),
+        ),
+        Value::Tagged(tagged) => node_of_yaml(tagged.value()),
+    }
+}
+
+fn kind(node: &Node) -> &'static str {
+    match node {
+        Node::Null => "null",
+        Node::Bool => "bool",
+        Node::Number => "number",
+        Node::String => "string",
+        Node::Array(_) => "array",
+        Node::Object(_) => "object",
+    }
+}
+
+fn diff_shape(path: &str, old: &Node, new: &Node, out: &mut Vec<String>) {
+    match (old, new) {
+        (Node::Object(a), Node::Object(b)) => {
+            for key in a.keys() {
+                if !b.contains_key(key) {
+                    out.push(format!("{path}.{key}: removed"));
+                }
+            }
+            for key in b.keys() {
+                if !a.contains_key(key) {
+                    out.push(format!("{path}.{key}: added"));
+                }
+            }
+            for key in a.keys().filter(|key| b.contains_key(*key)) {
+                diff_shape(&format!("{path}.{key}"), &a[key], &b[key], out);
+            }
+        }
+        (Node::Array(a), Node::Array(b)) => {
+            if a.len() != b.len() {
+                out.push(format!("{path}: length {} -> {}", a.len(), b.len()));
+            }
+        }
+        (a, b) => {
+            if std::mem::discriminant(a) != std::mem::discriminant(b) {
+                out.push(format!("{path}: type {} -> {}", kind(a), kind(b)));
+            }
+        }
+    }
+}
+
+fn structured_receipt(
+    file: &str,
+    format: &str,
+    status: &str,
+    reason: &str,
+    shape: &[String],
+    restored: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": status,
+                "file": file,
+                "format": format,
+                "reason": reason,
+                "shape": shape,
+                "restored": restored,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("heal: {status}");
+        println!("file: {file}");
+        println!("format: {format}");
+        println!("reason: {reason}");
+        for row in shape {
+            println!("  shape: {row}");
+        }
+    }
+    Ok(if status == "refused" || status == "restored" {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
