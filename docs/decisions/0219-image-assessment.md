@@ -4,7 +4,7 @@ Status: landed 2026-12-12.
 
 `rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
 `ask image.png "assess this"`, and MCP `rheo_inspect_img`) runs a local
-Qwen3VL-8B through a shared `llama-server` (or the one-shot `llama-mtmd-cli`
+Gemma-4-12B through a shared `llama-server` (or the one-shot `llama-mtmd-cli`
 when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
 
 ## The boundary
@@ -17,11 +17,11 @@ when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
 - **JPG and PNG only.** `.jpeg` is accepted as JPG. An existing non-image after
   `assess` is a named refusal, not a prose fallback.
 - **A missing dependency names itself.** The shared path needs `llama-server`,
-  the Qwen3VL model, and its projector; the one-shot fallback needs
+  the Gemma-4-12B model, and its projector; the one-shot fallback needs
   `llama-mtmd-cli`. Overrides: `RHEO_VISION_SERVER_BIN`, `RHEO_VISION_BIN`,
   `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, `RHEO_VISION_URL`,
   `RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT` (default
-  180 s), `RHEO_VISION_DIR`. Defaults: `Qwen3VL-8B-Instruct-Q4_K_M` and its Q8
+  180 s), `RHEO_VISION_DIR`. Defaults: `Gemma-4-12B-Instruct-Q4_K_M` and its Q8
   projector.
 - **Boxes are estimates.** The model can report a box outside the frame. The
   header says so; the numbers are not measurements.
@@ -52,7 +52,7 @@ uncertain).
 
 `--panels N` (2–16) crops the image into N equal panels with ffmpeg, assesses
 each with a panel-local coordinate instruction, and validates boxes per panel.
-A 4-panel 2064x292 contact sheet takes **34.9 s**; panel 3 then reported the
+A 4-panel 2064x292 contact sheet takes **44.1 s**; panel 3 then reported the
 floating wood shards the full sheet missed. The model still often emits
 sheet-sized boxes per panel, so the box check stays essential.
 
@@ -77,10 +77,32 @@ reuse it. A detached `rheo vision-reaper` owns shutdown:
 `RHEO_VISION_SERVER=0` keeps the old one-shot `llama-mtmd-cli` path (no reuse;
 the tests use it with a fake binary).
 
-Measured on the 640×360 screenshot and the 2064×292 contact sheet: first
-request **8.9 s** cold, second **4.1 s** on the same server; a 5 s idle test
-stopped the server; SIGKILL of the MCP process stopped it through the dead
-session lease within one reaper cycle.
+Measured with Gemma-4-12B on the 640×360 screenshot and the 2064×292 contact
+sheet: first request **16.5 s** cold, second **7.9 s** on the same server; a
+5 s idle test stopped the server; SIGKILL of the MCP process stopped it
+through the dead session lease within one reaper cycle. The 4-panel contact
+sheet takes **44.1 s**.
+
+## Why Gemma replaced Qwen3VL
+
+Four dzog3d screenshots were compared side by side at the same prompt and
+temperature 0.1 (plus the contact sheet at temperature 1.0). Gemma-4-12B won
+overall:
+
+- **Contact sheet:** Qwen said `clean`; Gemma found the floating water orb,
+  overexposure, clipping, and the floating overhead beams, and produced the
+  FOCUS CHECK.
+- **Single One Wave frame:** Qwen said `clean`; Gemma found the overexposure,
+  floating beams, a disconnected edge, aliasing, and the material seam.
+- **HUD screenshot:** Qwen read the text more accurately; Gemma's boxes were
+  worse and it invented a small horizon artifact. This is the one clear loss.
+- **Cannon scene:** Qwen fell into a repeated `target posters` loop until the
+  token cap; Gemma stayed coherent.
+
+Gemma's bounding boxes are worse than Qwen's: most use a 0–1000 scale and are
+flagged by `box check`. Its object coverage and oddity detection are better;
+the box check is what keeps the output honest. Gemma is ~2× slower and the
+model is 6.3 GB versus 4.7 GB. Qwen3VL files were deleted after the switch.
 
 ## Tests
 

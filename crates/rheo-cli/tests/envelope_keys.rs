@@ -402,7 +402,7 @@ fn the_cli_and_the_service_resolve_the_same_spec() {
         "Does the code match whitepaper?",
         "What can I delete in the code that doesn't follow the whitepaper?",
         "Generate code for whitepaper",
-        "Make a python script that calls llama.cpp Qwen3VL model to analyze an image contents.",
+        "Make a python script that calls llama.cpp Gemma-4-12B model to analyze an image contents.",
     ] {
         assert_eq!(
             rheo_effect::request::resolve_spec(prompt, &dir),

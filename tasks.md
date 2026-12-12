@@ -238,7 +238,7 @@ simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
 or a unified patch, detected by shape; prose/code/JSON/YAML by extension; the
 gate reads each changed function's doc, runs the changed crates' suites, and
 keeps a backup), `rheo_inspect_img` (local .jpg/.png assessment through
-Qwen3VL; advisory), and `rheo_demo`. `rheo_heal` is gone: one write tool, no
+Gemma-4-12B; advisory), and `rheo_demo`. `rheo_heal` is gone: one write tool, no
 mode matrix. Tests:
 `the_mcp_server_lists_and_calls_rheo_tools`,
 `rheo_write_refuses_a_contradicting_prose_claim`,
@@ -255,7 +255,7 @@ binary.
 
 **Image assessment [x].** `rheo ask "assess <image.jpg|png>"` (also
 `inspect`, and the source-first `ask image.png "assess this"`) runs a local
-Qwen3VL-8B: overall impression, every object/region with approximate boxes, and
+Gemma-4-12B: overall impression, every object/region with approximate boxes, and
 oddities. The prompt is general-purpose; output is labelled **advisory, not
 attested**, and boxes are estimates. The default backend is a shared
 `llama-server` on 8936: first request 8.9s cold, second 4.1s on the same
@@ -273,7 +273,7 @@ prepended and mapped into the three sections; `assess <path> for clipping`
 works too. Every box is checked against the frame (`box check: …`), and a
 question asks for a per-item `FOCUS CHECK`. `--panels N` splits a contact sheet
 into N equal crops; the 4-panel One Wave sheet exposed the floating wood shards
-(34.9s, boxes still estimates).
+(44.1s, boxes still estimates).
 Tests `image` 4 (fake binary, missing binary, non-image refusal, panel split),
 `mcp` 14. Falsifier: a missing model falls back to prose, a second request
 reloads the model, a killed MCP leaves the server alive, or the output is

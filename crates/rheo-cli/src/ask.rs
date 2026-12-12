@@ -5712,7 +5712,7 @@ A code inventory is a question: `rheo ask "audit <path>"` (also
 TypeScript, Python, or WGSL file or directory with the explainer's verdict.
 
 An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
-a local Qwen3VL via llama.cpp describes the scene; advisory, not attested.
+a local Gemma-4-12B via llama.cpp describes the scene; advisory, not attested.
 An image source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
 `--panels N` splits a contact sheet into N equal panels and assesses each.

@@ -147,7 +147,7 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Qwen3VL assessment with the question as its focus; `panels` splits a contact sheet.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document, code, or image source."},
@@ -169,7 +169,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_img",
-            "Assess a local .jpg or .png with Qwen3VL via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal panels (2–16). Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Qwen3VL model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into N equal panels (2–16). Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
                 "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to root."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},

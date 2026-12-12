@@ -14,8 +14,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 const PORT: u16 = 8936;
 const IDLE: u64 = 120;
-const MODEL: &str = "/mnt/storage/models/llama.cpp/Qwen3VL-8B-Instruct-Q4_K_M.gguf";
-const MMPROJ: &str = "/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf";
+const MODEL: &str = "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
+const MMPROJ: &str = "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
 const SERVER_BIN: &str = "llama-server";
 
 pub(crate) struct Lease {
@@ -189,7 +189,7 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     }
     if !missing.is_empty() {
         return Err(format!(
-            "the shared vision server needs Qwen3VL:\n  missing {}",
+            "the shared vision server needs Gemma-4-12B:\n  missing {}",
             missing.join("\n  missing ")
         ));
     }
@@ -209,11 +209,17 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
         "--port",
         &port().to_string(),
         "-ngl",
-        "999",
+        "99",
         "-fa",
         "on",
         "-c",
-        "32768",
+        "16384",
+        "-ub",
+        "2048",
+        "-b",
+        "2048",
+        "--chat-template-kwargs",
+        "{\"enable_thinking\":false}",
         "--image-min-tokens",
         "1024",
         "--parallel",

@@ -148,7 +148,7 @@ finding, the heal is suite-gated, and the generate adds a tested function.
 simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
 or a unified patch, detected by shape; the gate reads each changed function's
 doc, runs the changed crates' suites, and keeps a backup), `rheo_inspect_img`
-(a local .jpg/.png assessment through Qwen3VL and llama.cpp; advisory), and
+(a local .jpg/.png assessment through Gemma-4-12B and llama.cpp; advisory), and
 `rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so a tool call
 is visibly Rheo's.
 
@@ -459,7 +459,7 @@ rheo ask "explain src/lib.rs"           # one line per function, state summary
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
 rheo ask src/room.wgsl "Audit this shader."   # the same audit, source first
-rheo ask "assess shot.png"              # local Qwen3VL; advisory, not attested
+rheo ask "assess shot.png"              # local Gemma-4-12B; advisory, not attested
 ```
 
 WGSL is **read-only**: `audit` and `explain` work; `check` and the rewrite
@@ -486,7 +486,7 @@ shortcut — no question is the default overall/objects/oddities review, a
 question focuses it, and `panels` splits a contact sheet.
 
 **Method.** A shared `llama-server` on `127.0.0.1:8936` (override with
-`RHEO_VISION_PORT`) with Qwen3VL-8B and its projector. The first image request
+`RHEO_VISION_PORT`) with Gemma-4-12B and its projector. The first image request
 starts it; later requests reuse the same process. A detached reaper tracks
 `active/<pid>` request leases and `sessions/<mcp-pid>` session leases, prunes
 dead PIDs, and stops the server after `RHEO_VISION_IDLE_SECS` (default 120) with
@@ -514,12 +514,12 @@ equal panels and assesses each. It is about N× slower, and it is how the
 4-panel One Wave sheet exposed the floating wood shards that the full sheet
 missed. No file is written and the engine's answer path is untouched.
 
-**Requires.** `llama-server` (llama.cpp) and the Qwen3VL model + projector. The
+**Requires.** `llama-server` (llama.cpp) and the Gemma-4-12B model + projector. The
 one-shot fallback needs `llama-mtmd-cli`. Defaults:
 
 ```text
-/mnt/storage/models/llama.cpp/Qwen3VL-8B-Instruct-Q4_K_M.gguf
-/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf
+/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf
 ```
 
 If a piece is missing, the command names it and the override; it never falls
@@ -537,7 +537,7 @@ rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
 | `RHEO_VISION_PORT` | Shared port (default 8936) |
 | `RHEO_VISION_IDLE_SECS` | Idle shutdown (default 120) |
 | `RHEO_VISION_SERVER_BIN` | `llama-server` path |
-| `RHEO_VISION_MODEL` | Qwen3VL GGUF |
+| `RHEO_VISION_MODEL` | Gemma-4-12B GGUF |
 | `RHEO_VISION_MMPROJ` | Multimodal projector GGUF |
 | `RHEO_VISION_BIN` | `llama-mtmd-cli` fallback path |
 | `RHEO_VISION_SERVER=0` | Use the one-shot `llama-mtmd-cli` |
@@ -546,7 +546,7 @@ rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
 
 `--root` resolves a relative image path. MCP exposes the same tool as
 `rheo_inspect_img { path, question?, panels?, root }`. Measured: first request
-**8.9 s** cold, second **4.1 s** on the same server; `RHEO_VISION_IDLE_SECS=5`
+**16.5 s** cold, second **7.9 s** on the same server; `RHEO_VISION_IDLE_SECS=5`
 stopped it after the window; killing the MCP session stopped it through the
 session lease.
 

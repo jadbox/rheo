@@ -1,6 +1,6 @@
 //! Local image assessment: an advisory tool, not an engine act.
 //!
-//! The engine does not read pixels. A local Qwen3VL model (through
+//! The engine does not read pixels. A local Gemma-4-12B model (through
 //! `llama-mtmd-cli`) describes the image; the text is a hypothesis, never an
 //! attested claim. JPG and PNG only.
 
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const DEFAULT_MODEL: &str =
-    "/mnt/storage/models/llama.cpp/Qwen3VL-8B-Instruct-Q4_K_M.gguf";
+    "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
 const DEFAULT_MMPROJ: &str =
-    "/mnt/storage/models/llama.cpp/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf";
+    "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
 const DEFAULT_TIMEOUT: u64 = 180;
 
 const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
@@ -255,19 +255,19 @@ fn vision() -> Result<Vision, String> {
     }
     if !model.is_file() {
         missing.push(format!(
-            "model `{}` (set RHEO_VISION_MODEL; Qwen3VL-8B-Instruct Q4_K_M)",
+            "model `{}` (set RHEO_VISION_MODEL; Gemma-4-12B QAT UD-Q4_K_XL)",
             model.display()
         ));
     }
     if !mmproj.is_file() {
         missing.push(format!(
-            "mmproj `{}` (set RHEO_VISION_MMPROJ; the matching Qwen3VL projector)",
+            "mmproj `{}` (set RHEO_VISION_MMPROJ; the matching Gemma-4 projector)",
             mmproj.display()
         ));
     }
     if !missing.is_empty() {
         return Err(format!(
-            "image assessment needs llama.cpp and Qwen3VL:\n  missing {}",
+            "image assessment needs llama.cpp and Gemma-4-12B:\n  missing {}",
             missing.join("\n  missing ")
         ));
     }
@@ -339,7 +339,7 @@ fn run(
                 "image": shown,
                 "width": dimensions.map(|(width, _)| width),
                 "height": dimensions.map(|(_, height)| height),
-                "model": "Qwen3VL-8B",
+                "model": "Gemma-4-12B",
                 "runtime": "llama.cpp",
                 "advisory": true,
                 "question": question,
@@ -357,7 +357,7 @@ fn run(
             println!("question: {}", question.trim());
         }
         println!(
-            "model: Qwen3VL-8B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
         );
         println!();
         println!("{assessment}");
@@ -509,6 +509,7 @@ fn request_server(
         }],
         "max_tokens": 1024,
         "temperature": 0.1,
+        "chat_template_kwargs": {"enable_thinking": false},
     });
     let body = serde_json::to_vec(&payload).map_err(|error| format!("image: {error}"))?;
     use std::io::Write;
@@ -652,7 +653,7 @@ fn run_panels(
                 "width": width,
                 "height": height,
                 "panel_width": panel_width,
-                "model": "Qwen3VL-8B",
+                "model": "Gemma-4-12B",
                 "runtime": "llama.cpp",
                 "advisory": true,
                 "question": question,
@@ -675,7 +676,7 @@ fn run_panels(
             println!("question: {}", question.trim());
         }
         println!(
-            "model: Qwen3VL-8B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
         );
         for (index, panel_w, panel_h, assessment, _) in &results {
             println!();

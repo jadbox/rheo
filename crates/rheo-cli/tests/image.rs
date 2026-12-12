@@ -1,4 +1,4 @@
-//! `assess`/`inspect` route a local image to the advisory Qwen3VL tool.
+//! `assess`/`inspect` route a local image to the advisory Gemma-4-12B tool.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -119,7 +119,7 @@ fn a_missing_vision_tool_names_the_install() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("image assessment needs llama.cpp and Qwen3VL"), "{text}");
+    assert!(text.contains("image assessment needs llama.cpp and Gemma-4-12B"), "{text}");
     assert!(text.contains("missing binary"), "{text}");
     assert!(text.contains("RHEO_VISION_BIN"), "{text}");
     let _ = fs::remove_dir_all(&dir);
