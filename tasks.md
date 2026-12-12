@@ -286,8 +286,7 @@ removes the worktree on every exit. The user's tree is never written. It
 checks only the changed files: contracts (two-citation doc/body), arch
 (no-link, missing test), frozen paths, proved prose contradictions, and the
 declared scope (`narrow`, or `refused` with `--strict`). Exit `0/2/1/3`.
-`rheo_heal` exposes the same preview as a `diff` argument; `rheo_write` stays
-single-file and refuses an ambiguous mode with `-32602`. Tests
+`rheo_heal` exposes the same preview as a `diff` argument. Tests
 `diff_receipt` 7 (one-file clean, doc/body finding, frozen, out-of-scope +
 strict, prose contradiction, stale patch, dirty tree), `mcp` 10. Real commits:
 `9f6ae6fd` **clean** (the first run found five pre-existing missing tests in
@@ -334,6 +333,16 @@ functions. Pac-Man `step` is the witness: the old "sets `self.player`" became
 the guard/set signature. A goal the reader cannot project is `unread`, not
 `refused`; the suite is the witness.
 
+**Diff write [x].** `heal --diff PATCH --goal CLAIM --write` is the
+multi-file write: the read-only receipt is the gate; the apply is in a sibling
+worktree; the changed crate suite runs; the red keeps the tests and reverts the
+production (assert for an existing function, compile on a new surface; an
+existing function on a compile-red refuses; a test-only diff is coverage); the
+copy is hash-pinned with a `.rheo/proposal/<digest>/` backup and a `diff/v1`
+receipt. One crate; `.rs` and `.md`/`.txt`; JSON/YAML/TOML refuse by name.
+`rheo_write` takes `diff`; the MCP patch write is tested. Tests `diff_write` 7,
+`mcp` 11; the Pac-Man `tests/smoke.rs` was added by the diff write (coverage).
+
 **Content gate honesty [x].** The red-before is `assert` or `compile`: a
 changed function needs an assert-red (Pac-Man ghost chase), a new surface's
 compile-red is labelled and not claimed as a behavioral witness (Breakout
@@ -346,9 +355,9 @@ built by the gate; the state summary reads the paddle/ball/bricks, the report
 `shapes: control 1, loop 2, sequence 2`. The second shape found no new gate
 defect.
 
-**Next:** the diff write (`heal --diff`), a prose goal outside the function's
-doc (still `unread`), and the real-commit corpus (a seeded doc threshold, a
-natural-prose `Unknown`); cross-document precision is the measured risk.
+**Next:** the real-commit corpus (a seeded doc threshold, a natural-prose
+`Unknown`), a prose goal outside the function's doc (still `unread`), and
+cross-document precision (the measured risk).
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`

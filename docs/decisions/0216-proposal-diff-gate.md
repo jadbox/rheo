@@ -1,8 +1,9 @@
 # 0216 — Win 1: a patch is one proposal; a single-file write is the common case
 
-Status: Slice 0 landed (the read-only diff receipt and the MCP preview), and
-the **whole-file content gate** landed (the common case: the model writes one
-file, not a diff). The diff **write** and the real-commit corpus are open.
+Status: Slice 0 landed (the read-only diff receipt and the MCP preview), the
+**whole-file content gate** landed (the common case), and the **diff write**
+landed (`heal --diff … --write`, one or more files, with the receipt, the
+suite, the red-before, and the copy). The real-commit corpus is open.
 Cross-document precision is `hypothesis`; the tests prove the plumbing, not
 the natural-prose rate.
 
@@ -178,21 +179,33 @@ receipt found without a covering test. The real tree was written only after
 the green suite, with a backup and a receipt. Tests: `content_gate` 5 +
 `content_gate` unit 3; the MCP preview 10; `cli` 79.
 
-## Slice 1b — the diff write (open)
+## Slice 1b — the diff write (landed)
 
 ```text
-rheo heal --diff PATCH --goal CLAIM [--write] [--json]
+rheo heal --diff PATCH|– [--goal CLAIM] [--root DIR] [--base REV]
+          [--scope PATH]... [--strict] [--write] [--json]
 ```
 
-- Reuse the Slice 0 receipt; on clean, apply the same `Change` in the
-  worktree and run the declared suite for the **changed crate's covering
-  scopes** (rule 347).
-- **Revert oracle:** restore the base in the worktree and run the same suite.
-  Still green -> `UnknownWeakOracle`; no write.
-- Only on green: copy the patched files back to the real tree with a
-  `.rheo/proposal/<id>/` backup and a digest receipt. A frozen path refuses;
-  one mutation (`rheo_write`).
-- The claim is "the suite witnesses the diff", never "mutants die".
+- The read-only receipt is the gate: a contract, arch, prose, frozen, or scope
+  finding stops the write with its citations.
+- On clean, the apply is in a sibling worktree; the changed crate’s suite
+  runs (one crate per write, named refusal otherwise).
+- **Red-before:** the test files keep the after; a same-file test is split at
+  the first `#[cfg(test)]` (the before production + the after test); a
+  production file with no test reverts to the before. The suite must fail.
+  A test module that is not at the end is a named refusal.
+  - `assert` for an existing function; a `compile` red is a **new surface**;
+  - an existing function on a compile-red refuses;
+  - a test-only diff is **coverage** (the suite green, no red), not a
+  production repair.
+- `.rs` and `.md`/`.txt`; JSON/YAML/TOML refuse by name (`heal --content` owns
+  the structured gate). The copy is hash-pinned, with a
+  `.rheo/proposal/<digest>/` backup and a `diff/v1` receipt. `rheo_write`
+  takes `diff`; the MCP patch write is tested.
+- Tests: `diff_write` 7 (one-file, multi-file + a new `tests/` file, weak,
+  goal/doc contradicted, prose, frozen, compile-red existing), `mcp` 11.
+  Dogfood: a Pac-Man `tests/smoke.rs` added by the diff write (coverage).
+- The claim is “the suite witnesses the diff”, never “mutants die”.
 
 ## The corpus and the gate
 
@@ -236,7 +249,8 @@ admitted; a natural-prose sentence is called a contradiction.
 
 ## Recommendation
 
-Slice 0 is landed. Next is the **real-commit corpus** (the three cases above)
-and then **Slice 1** (the write and the revert oracle). The transaction is the
-easy part and is already built; the read-only receipt is the capability, and
-its real corpus is what makes the write safe. Win 2 and Win 3 wait.
+Slice 0, the content gate, and the diff write are landed. Next is the
+**real-commit corpus** (the three cases above), a prose goal outside the
+function’s doc (still `unread`), and cross-document prose (`unknown`). The
+write is the product; the real corpus is what makes it trustworthy. Win 2 and
+Win 3 wait.
