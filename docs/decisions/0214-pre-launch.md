@@ -27,10 +27,13 @@ proof is `scripts/smoke.sh`.
 
 - **Natural-prose reader.** The measured floor is **0 / 2,579** derived claims
   over *The Undivided Universe*; the D1 audit is **0/100**, with modus tollens
-  the strongest near-miss at **1%**. A 200-sentence audit with the existing
-  rule set is the next measurement; **<5%** is the pre-declared refusal. The
-  positive control remains the authored closed corpora at **41.9%**. This is a
-  post-launch probe, not a launch claim.
+  the strongest near-miss at **1%**. The book **does** state **542 argument
+  forms**, and the reader now marks the **18 demonstrative conclusions**
+  (`This implies that S`) as stated; the class closure is **0** (the book is
+  not a taxonomy) and the cuttable core is **0** (cutting an argument would
+  remove the argument, not a redundant restatement). The core JSON carries
+  `arguments {count, stated, rules}`. The positive control remains the authored
+  closed corpora at **41.9%**. This is a post-launch probe, not a launch claim.
 - **Feature-level code cut.** No verified small-to-medium public target: the
   two-call Perplexity search (2026-12-11) found `rust-lang/rust` (too large)
   and `mhambre/deprecate` (unverified suite), not a product with a redundant

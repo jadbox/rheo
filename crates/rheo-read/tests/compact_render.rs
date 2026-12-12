@@ -1616,7 +1616,17 @@ fn the_undivided_closure_derives_nothing() {
     };
     assert_eq!(report.closure.derived, 0, "{:?}", report.closure);
     assert!(closure_answer(report, wordnet, "implicate order", "phenomenon").is_none());
-    println!("undivided closure: 0 derived, question refused");
+    // The book is not a taxonomy: no class chain. It does state arguments;
+    // the 18 demonstrative conclusions are stated, the rest are forms.
+    assert_eq!(report.entailed_count, 0, "no cuttable chain");
+    assert_eq!(
+        report.derivations.len(),
+        542,
+        "the book's argument forms"
+    );
+    let stated = report.derivations.iter().filter(|d| d.stated).count();
+    assert_eq!(stated, 18, "the demonstrative conclusions are stated");
+    println!("undivided closure: 0 derived, 542 arguments, 18 stated");
 }
 
 #[test]

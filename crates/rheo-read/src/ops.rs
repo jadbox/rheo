@@ -2251,6 +2251,11 @@ impl CompactReport {
                 },
                 "admitted": self.claims.iter().filter(|claim| claim.status == "admitted").count(),
                 "entailed": self.entailed_count,
+                "arguments": {
+                    "count": self.derivations.len(),
+                    "stated": self.derivations.iter().filter(|d| d.stated).count(),
+                    "rules": self.derivations.iter().map(|d| d.rule).collect::<Vec<_>>(),
+                },
                 "roots": self
                     .claims
                     .iter()
@@ -2299,6 +2304,8 @@ impl CompactReport {
                 })),
                 "note": if self.entailed_count > 0 && self.invariance.sound {
                     "only entailed claims are dropped; the closure is the admitted ledger"
+                } else if !self.derivations.is_empty() {
+                    "no chain conclusion is cuttable; the arguments are reported beside the core"
                 } else {
                     "no checked derivation relation covers the dropped claims; the core is the admitted ledger"
                 },
@@ -6624,12 +6631,13 @@ fn compact_prose_inner(
     })
 }
 
-/// A stated conclusion may use a pronoun whose antecedent is the condition's
-/// subject (`Jane is smart -> she is fast`; the conclusion is `Jane is fast`).
-/// The reader's pronoun row is the witness: a single candidate and a sentence
-/// that contains the clause. The law only marks the derivation's `stated`
-/// flag; it never rewrites a claim or a cut. A row with zero or several
-/// candidates refuses.
+/// A derivation is `stated` when its consequent is an **unguarded** admitted
+/// claim (a conditional states its antecedent, not its consequent) or a
+/// pronoun whose antecedent is the condition's subject (`Jane is smart -> she
+/// is fast`; the conclusion is `Jane is fast`). The reader's pronoun row is
+/// the witness: a single candidate and a sentence that contains the clause.
+/// The law only marks the derivation's `stated` flag; it never rewrites a
+/// claim or a cut. A row with zero or several candidates refuses.
 fn mark_pronoun_stated(
     derivations: &mut [rheo_reason::spec::Derivation],
     specs: &[rheo_reason::spec::Spec],
@@ -6638,10 +6646,12 @@ fn mark_pronoun_stated(
     let conclusions: Vec<(String, String)> = specs
         .iter()
         .filter_map(|spec| {
-            let claim = rheo_reason::spec::claim_effect(spec)?;
-            if claim.kind != "predicate" || claim.form != "conclusion" {
+            // A guarded spec states a conditional, not its consequent; only an
+            // unguarded claim can be the derivation's stated conclusion.
+            if spec.effects.iter().any(|effect| effect.kind == "guard") {
                 return None;
             }
+            let claim = rheo_reason::spec::claim_effect(spec)?;
             let raw = format!("{} {} {}", claim.subject, claim.relation, claim.object);
             Some((raw.clone(), rheo_reason::spec::condition_key(&raw)))
         })
@@ -6664,6 +6674,13 @@ fn mark_pronoun_stated(
         Some(format!("{entity} {rest}"))
     };
     for derivation in derivations.iter_mut().filter(|d| !d.stated) {
+        // A demonstrative implication's consequent is the sentence's own
+        // complement ("This implies that S"); the text states S even with no
+        // `therefore` marker, so the label is true by construction.
+        if derivation.rule == "demonstrative implication" {
+            derivation.stated = true;
+            continue;
+        }
         let base = rheo_reason::spec::condition_key(&derivation.consequent);
         let resolved =
             resolve(&derivation.consequent).map(|text| rheo_reason::spec::condition_key(&text));

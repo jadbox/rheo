@@ -248,8 +248,8 @@ binary.
 build the CLI, `rheo demo examples/demo` (`acts: 6/6`), and `rheo mcp serve`
 initialize/tools-list. `scripts/release-gate.sh` is build, clippy
 `-D warnings`, the strict workspace suite, the demo, and `doctor`. Decision
-0214 records the launch state and the two probes (natural-prose floor 0%,
-code-cut named refusal).
+0214 records the launch state and the two probes (natural-prose 542 arguments /
+18 stated / 0 cuttable, code-cut named refusal).
 
 **Prose write gate [x].** `heal FILE --claim SENTENCE [--replace OLD]
 [--write]` is the prose half of the write gate (`crates/rheo-cli/src/receipt.rs`
