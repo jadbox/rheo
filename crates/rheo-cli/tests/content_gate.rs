@@ -201,3 +201,18 @@ fn a_test_only_content_is_coverage_not_a_production_repair() {
     assert!(test.status.success(), "{output}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_existing_function_with_a_compile_red_refuses() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn f_is_one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "pub fn f() -> i64 {\n    2\n}\n\npub fn g() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn g_is_two() {\n        assert_eq!(super::g(), 2);\n    }\n\n    #[test]\n    fn f_is_two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("compile-red", before);
+    let (code, output) = heal(&dir, after, "f returns 2", true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("assert-red"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

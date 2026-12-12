@@ -248,6 +248,30 @@ fn rust_content(
         }
         return Ok(ExitCode::from(2));
     }
+    let ledger = |name: &str| {
+        changed
+            .iter()
+            .map(|function| {
+                if function == name {
+                    format!("{function} (goal)")
+                } else {
+                    format!("{function} (unchecked)")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let ledger_json = |name: &str| {
+        changed
+            .iter()
+            .map(|function| {
+                json!({
+                    "name": function,
+                    "role": if function == name { "goal" } else { "unchecked" },
+                })
+            })
+            .collect::<Vec<_>>()
+    };
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = Path::new(file)
         .canonicalize()
@@ -255,7 +279,22 @@ fn rust_content(
         .and_then(|path| path.strip_prefix(&root).ok().map(Path::to_path_buf))
         .ok_or_else(|| format!("heal: {file} is not under {}", root.display()))?;
     let test = test_command(&root, Path::new(file))?;
-    let diff = rheo_host::docdrift::unified_diff(&relative, &before, content);
+    let before_function = rheo_reason::adapter::function_slice(&before, &name).unwrap_or("");
+    let after_function = rheo_reason::adapter::function_slice(content, &name).unwrap_or("");
+    let diff = rheo_host::docdrift::unified_diff(
+        Path::new(&format!("{}:{name}", relative.display())),
+        before_function,
+        after_function,
+    );
+    let before_tests = test_module(&before);
+    let after_tests = test_module(content);
+    let test_diff = (before_tests != after_tests).then(|| {
+        rheo_host::docdrift::unified_diff(
+            Path::new(&format!("{}:tests", relative.display())),
+            before_tests,
+            after_tests,
+        )
+    });
     if !write {
         if as_json {
             println!(
@@ -267,35 +306,42 @@ fn rust_content(
                     "goal": goal,
                     "goal_status": goal_status,
                     "goal_check": check.to_json(),
+                    "functions": ledger_json(&name),
                     "test": test,
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
+                    "test_diff": test_diff,
                 }))
                 .map_err(|error| format!("heal: {error}"))?
             );
         } else {
             println!("content: {file}");
             println!("function: {name}");
+            println!("functions: {}", ledger(&name));
             println!(
                 "goal: {}",
                 if goal_status == "proved" {
                     "proved".to_string()
                 } else {
-                    format!("{goal_status} (the suite is the witness)")
+                    "unread (the suite is the witness)".to_string()
                 }
             );
             println!("test: {test}");
             println!(
                 "red-before: {}",
                 if red_content(&before, content).is_some() {
-                    "planned (the test module is kept, the production is reverted)"
+                    if rheo_reason::adapter::function_slice(&before, &name).is_some() {
+                        "planned (assert required: the function exists; the test module is kept, the production is reverted)"
+                    } else {
+                        "planned (compile-red is a new surface; the test module is kept, the production is reverted)"
+                    }
                 } else {
                     "none (no test module at the end; a write would refuse)"
                 }
             );
-            println!("--- {file}");
-            for line in diff.lines() {
-                println!("{line}");
+            print!("{diff}");
+            if let Some(tests) = &test_diff {
+                print!("{tests}");
             }
             println!("status: preview (run with --write to execute the oracle)");
         }
@@ -348,6 +394,20 @@ fn rust_content(
             as_json,
         );
     }
+    let red = if red_output.contains("could not compile") || red_output.contains("error[E") {
+        "compile"
+    } else {
+        "assert"
+    };
+    let existed = rheo_reason::adapter::function_slice(&before, &name).is_some();
+    if existed && red == "compile" {
+        return refused(
+            file,
+            Some(goal),
+            "the test did not compile against the reverted production; an existing function needs an assert-red (a compile-red is a new surface)",
+            as_json,
+        );
+    }
     let backup = backup(&root, file, &before, content)?;
     fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
@@ -366,7 +426,9 @@ fn rust_content(
             "before": digest(&before),
             "after": digest(&written),
             "test": test,
-            "red": "failed (test or compile)",
+            "functions": ledger_json(&name),
+            "red": red,
+            "red_new_surface": !existed && red == "compile",
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
             "backup": backup.display().to_string(),
         }),
@@ -389,7 +451,8 @@ fn rust_content(
     } else {
         println!("content: {file}");
         println!("function: {name}");
-        println!("status: written (suite green; red-before failed)");
+        println!("functions: {}", ledger(&name));
+        println!("status: written (suite green; red-before: {red})");
         println!("backup: {}", backup.display());
         println!("receipt: {receipt}");
     }
