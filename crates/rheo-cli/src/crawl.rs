@@ -93,7 +93,7 @@ fn entry_rank(path: &Path) -> u8 {
     }
 }
 
-fn is_entry_point(path: &Path) -> bool {
+pub(crate) fn is_entry_point(path: &Path) -> bool {
     path.file_stem()
         .and_then(|stem| stem.to_str())
         .is_some_and(|stem| {

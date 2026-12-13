@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::crawl::{census, crawl, guide, members};
+use crate::crawl::{census, crawl, guide, is_entry_point, members};
 
 pub(crate) struct ProjectProfile {
     pub name: &'static str,
@@ -993,19 +993,29 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     let plan = crawl(dir);
     let members = members(dir);
-    let entries = plan
-        .iter()
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| matches!(name, "main.rs" | "lib.rs"))
-        })
-        .count();
+    let entries = plan.iter().filter(|path| is_entry_point(path)).count();
     println!(
         "crawl: {} members, {entries} entry points, {} files",
         members.len(),
         plan.len()
     );
+    let mut adapters: std::collections::BTreeMap<&str, rheo_code::code_reader::Adapter> =
+        std::collections::BTreeMap::new();
+    for path in &plan {
+        if let Some(adapter) = rheo_code::code_reader::adapter_for(path) {
+            adapters.insert(adapter.name, adapter);
+        }
+    }
+    if !adapters.is_empty() {
+        println!(
+            "adapters: {}",
+            adapters
+                .values()
+                .map(|adapter| adapter.capabilities())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        );
+    }
     let facts = census(dir);
     tick("census");
     let summary = rheo_rust::census::summarize(&facts);

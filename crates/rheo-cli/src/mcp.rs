@@ -517,5 +517,19 @@ fn content_file(content: &str) -> Result<PathBuf, String> {
 }
 
 fn rheo_bin() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rheo"))
+    live_exe(std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rheo")))
+}
+
+/// A rebuilt binary leaves `current_exe` as `... (deleted)`; the path now
+/// points at the new binary. Prefer that live path so a long-lived MCP server
+/// can still spawn the CLI after a rebuild.
+fn live_exe(exe: PathBuf) -> PathBuf {
+    let text = exe.to_string_lossy();
+    if let Some(path) = text.strip_suffix(" (deleted)") {
+        let candidate = PathBuf::from(path);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    exe
 }

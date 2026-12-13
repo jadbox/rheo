@@ -431,21 +431,31 @@ fn package_name(manifest: &str) -> Option<String> {
 }
 
 fn workspace_root(dir: &Path) -> PathBuf {
-    let mut current = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let start = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let mut current = start.clone();
     loop {
-        // A manifest with a `[workspace]` table is the nearest workspace root.
-        // This keeps a standalone app under an ignored `tmpagent/` from being
-        // reported as the enclosing repository.
+        // A Cargo manifest with a `[workspace]` table is a workspace root.
         if let Ok(manifest) = std::fs::read_to_string(current.join("Cargo.toml"))
             && manifest.contains("[workspace]")
         {
             return current;
         }
-        if current.join("docs/whitepaper.md").is_file() || current.join(".git").exists() {
+        // A non-Cargo project is its own root; it must not inherit the
+        // enclosing Rust repository's guide or architecture.
+        if ["package.json", "pyproject.toml", "go.mod", "setup.py"]
+            .iter()
+            .any(|name| current.join(name).is_file())
+        {
+            return current;
+        }
+        // A directory with no manifest is its own report root, not the git
+        // root above it. A member crate has a Cargo.toml and climbs to its
+        // workspace root.
+        if current == start && !start.join("Cargo.toml").is_file() {
             return current;
         }
         if !current.pop() {
-            return current;
+            return start;
         }
     }
 }
@@ -466,6 +476,29 @@ mod tests {
         .expect("manifest");
         std::fs::write(dir.join("src/lib.rs"), "").expect("source");
         assert_eq!(workspace_root(&dir), std::fs::canonicalize(&dir).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_non_cargo_project_is_its_own_root() {
+        let dir = std::env::temp_dir().join(format!("rheo-ts-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("app");
+        std::fs::write(dir.join("package.json"), "{\"name\":\"app\"}").expect("manifest");
+        std::fs::write(dir.join("src/index.ts"), "").expect("source");
+        assert_eq!(workspace_root(&dir), std::fs::canonicalize(&dir).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_manifestless_subdirectory_does_not_inherit_the_repo() {
+        let dir = std::env::temp_dir().join(format!("rheo-manifestless-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("notes")).expect("notes");
+        assert_eq!(
+            workspace_root(dir.join("notes").as_path()),
+            std::fs::canonicalize(dir.join("notes")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
