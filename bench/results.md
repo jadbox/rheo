@@ -81,6 +81,36 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Real-code pass — 2026-12-13
+
+The same checker on this repository's own workspace, not the authored control:
+
+```text
+$ RHEO_CONTRACT_DIR=. cargo test -p rheo-read --test contract_corpus -- --ignored --nocapture
+CONTRACT dir=. engaged=23 proofs=22 findings=0 refusals=1 disengaged=163
+```
+
+A chosen proof, with both spans:
+
+```text
+$ rheo ask "check crates/rheo-read/src/ops.rs:contains_word_ci"
+  contract: holds
+`contains_word_ci` in crates/rheo-read/src/ops.rs: exact
+```
+
+Its doc is at line 32 and its body at line 34. Real code, a real receipt, no
+model in the path.
+
+**Boundary.** 163 of 186 documented functions state no checkable condition
+(plain description, non-boolean return, or a prose condition), and 1 refuses.
+That is the honest denominator: the checker engages a small, exact fragment of
+a real crate.
+
+**Named gap.** `report <subdir>` disagrees with the census: it printed
+`crawl: 84 files` but `bodies: 2036`, and `47 proven / 4 refused` where the
+workspace census prints `22 / 1`. The contracts denominator is not the named
+directory's. Fix that before quoting 47 or 115.
+
 ### Red found by the pilot, fixed
 
 - **The write gate compiled the real tree.** `run_suite` ran the worktree's
