@@ -5,7 +5,7 @@
 //! Run with `RHEO_CONTRACT_DIR=<crate src> cargo test -p rheo-read --test
 //! contract_corpus -- --ignored --nocapture`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[test]
 #[ignore]
@@ -14,7 +14,20 @@ fn the_contract_corpus_census() {
         eprintln!("CONTRACT no RHEO_CONTRACT_DIR");
         return;
     };
-    let report = rheo_read::contracts::report(Path::new(&dir));
+    // `cargo test` runs in the package directory. A relative corpus resolves
+    // against the workspace root; resolving it against the crate silently
+    // measured the wrong tree (or nothing).
+    let dir = if Path::new(&dir).is_absolute() {
+        PathBuf::from(&dir)
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .expect("workspace root")
+            .join(&dir)
+    };
+    let report = rheo_read::contracts::report(&dir);
+    let dir = dir.display();
     let engaged = report.proofs.len() + report.findings.len() + report.refusals.len();
     eprintln!(
         "CONTRACT dir={dir} engaged={engaged} proofs={} findings={} refusals={} disengaged={}",

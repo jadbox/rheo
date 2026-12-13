@@ -83,11 +83,13 @@ none, and one task ends without a verdict at all.
 
 ## Real-code pass — 2026-12-13
 
-The same checker on this repository's own workspace, not the authored control:
+The same checker on this repository's own workspace, not the authored control.
+The census reports the denominator for each tree:
 
 ```text
-$ RHEO_CONTRACT_DIR=. cargo test -p rheo-read --test contract_corpus -- --ignored --nocapture
-CONTRACT dir=. engaged=23 proofs=22 findings=0 refusals=1 disengaged=163
+$ RHEO_CONTRACT_DIR=crates/rheo-read cargo test -p rheo-read --test contract_corpus -- --ignored --nocapture
+CONTRACT dir=…/crates/rheo-read engaged=23 proofs=22 findings=0 refusals=1 disengaged=163
+$ RHEO_CONTRACT_DIR=. …  engaged=123 proofs=114 findings=0 refusals=9 disengaged=1313
 ```
 
 A chosen proof, with both spans:
@@ -101,15 +103,16 @@ $ rheo ask "check crates/rheo-read/src/ops.rs:contains_word_ci"
 Its doc is at line 32 and its body at line 34. Real code, a real receipt, no
 model in the path.
 
-**Boundary.** 163 of 186 documented functions state no checkable condition
-(plain description, non-boolean return, or a prose condition), and 1 refuses.
-That is the honest denominator: the checker engages a small, exact fragment of
-a real crate.
+**Boundary.** 163 of 186 documented functions in `rheo-read` state no
+checkable condition (plain description, non-boolean return, or a prose
+condition); 1 refuses. Workspace-wide the ratio is 114 engaged of 1427
+documented. The checker engages a small, exact fragment of real code.
 
-**Named gap.** `report <subdir>` disagrees with the census: it printed
-`crawl: 84 files` but `bodies: 2036`, and `47 proven / 4 refused` where the
-workspace census prints `22 / 1`. The contracts denominator is not the named
-directory's. Fix that before quoting 47 or 115.
+**Fixed.** The census resolved a relative `RHEO_CONTRACT_DIR` against the
+crate's directory, so `crates/rheo-reason/src` silently measured nothing; it
+now resolves against the workspace root. The guided CLI report (115 proven /
+11 refused) differs from the unguided census (114 / 9) by the guide text, not
+by a denominator: both now agree on the tree.
 
 ### Red found by the pilot, fixed
 
