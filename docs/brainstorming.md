@@ -233,10 +233,15 @@ Measurements, files, and external sources.
 ## Worked example
 
 [`brainstorming/2026-11-21-engine-review.md`](./brainstorming/2026-11-21-engine-review.md)
-is the current example: Carmack argues for one join and explicit state; Hiley
-argues for one complex and roles prior to tiers. The outcome is a ranked list
-(P0 shared matcher, P1 candidate/admitted type, P2 typed errors, P3 shared test
-harness, P4 100k benchmark) with falsifiers.
+is the architecture example: Carmack argues for one join and explicit state;
+Hiley argues for one complex and roles prior to tiers. The outcome is a ranked
+list (P0 shared matcher, P1 candidate/admitted type, P2 typed errors, P3 shared
+test harness, P4 100k benchmark) with falsifiers.
+
+[`brainstorming/2026-12-13-gate-before-benchmark.md`](./brainstorming/2026-12-13-gate-before-benchmark.md)
+is the sequencing example: a red gate against a 6/7 pilot. The outcome is a
+narrow order — triage the reds, one real vertical slice, then widen — and a
+demoted pilot label.
 
 ## Sources
 
