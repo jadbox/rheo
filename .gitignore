@@ -100,3 +100,6 @@ colmap/
 
 # Dune narrative profile is local corpus data, not public source.
 /corpora/profiles/dune/
+
+# Build output inside test fixtures is never committed.
+**/target/

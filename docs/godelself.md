@@ -26,8 +26,7 @@ A rewrite is accepted only when all five hold:
    above the previous count.
 5. **`wrong == 0`.** A changed meaning is never acceptable, even if tests pass.
 
-If any proof fails, revert and record the loser in `tasks.md`, not `log.md`
-alone.
+If any proof fails, revert and record the loser in `tasks.md`.
 
 ## Proposal: the optimizer
 

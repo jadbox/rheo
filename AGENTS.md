@@ -4349,7 +4349,7 @@ Review the work and connect it to the active task.
 - **Parallel by isolation.** Independent read-only research goes to background
   subagents; edits stay on disjoint files. Give each a scope and a boundary.
 - **Docs by altitude.** Laws and design go to `docs/whitepaper.md`; measurements,
-  losers and status to `tasks.md` and `log.md`. Never progress numbers in the
+  losers and status to `tasks.md`. Never progress numbers in the
   whitepaper.
 - **Stuck ≠ guess.** Consult `docs/brainstorming.md`, then Neon (`skills.md`).
   Prefer a named refusal or `Unknown` over a plausible answer.

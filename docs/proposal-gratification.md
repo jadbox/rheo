@@ -253,7 +253,7 @@ go/no-go.
   class. Start with the 24 Python refusals, the 2 not-exacts (TS fold binders,
   Rust `else if`), the range-fold refusal, and the tmpagent shapes.
 - Gate **G0:** the probe runs on Rust, Python, and TS corpora; the bucket is
-  recorded in `log.md`; `frozen_on_answer = 0`. The probe is a harness, so this
+  recorded in `tasks.md`; `frozen_on_answer = 0`. The probe is a harness, so this
   gate is expected to pass.
 - **Stop rule.** If `moved_with_frozen - moved_without_frozen = 0` for every
   body in every corpus, and the bucket shows the refusals are naming and
@@ -370,7 +370,7 @@ start a later phase to dodge a failing earlier one.
 
 ## 6. Metrics
 
-All figures are per corpus and per tree, recorded in `log.md`. The hard guards
+All figures are per corpus and per tree, recorded in `tasks.md`. The hard guards
 are zeros; the yield is measured, never targeted before G0.
 
 | metric | definition | target |

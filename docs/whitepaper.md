@@ -2443,7 +2443,7 @@ sequence: the certificate states the move, the read-back proves the written
 body is the same sentence, and the covering test plus `check` prove the
 behavior. A law that removes the only mutation must also drop the now-unused
 `mut`; the read-back is a reader, not a compiler, so the crate's warning gate
-is a separate obligation. (Figures in `log.md`.)
+is a separate obligation. (Figures in `tasks.md`.)
 
 **A condition binding is the condition.** `let x = e; if x { … }` is
 `if e { … }` when `x` is read once and nowhere else; the value is evaluated
