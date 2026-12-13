@@ -616,6 +616,20 @@ rheo heal --diff change.patch --write
   scope); `2` is a contradiction (the goal denies the doc). Read the reason
   before retrying; each names a next step.
 
+**Why this is not a linter or a compiler.** Both judge the new code. Rheo also
+judges the test: it reverts the production change, keeps the test, and runs the
+suite again. The test must fail. If it still passes, the change is unwitnessed
+and the write refuses:
+
+```text
+status: refused
+reason: the test passes on the reverted production (UnknownWeakOracle)
+```
+
+A green suite says “this code passes these tests.” The red-before says “these
+tests would notice if this code were wrong.” That counterfactual is the part a
+linter cannot check.
+
 The same gate is the preview: drop `--write` for the diff and the plan. For a
 patch you did not author, `rheo receipt --diff change.patch` is the read-only
 receipt (`0` clean, `2` finding, `1` refused, `3` stale).
