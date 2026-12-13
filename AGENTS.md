@@ -49,6 +49,9 @@ RHEO_REQUIRE_INPUTS=1 cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
+The tracked Cargo config uses the default linker. For the author's lld and
+test-thread settings, run `scripts/local-cargo.sh cargo test …`.
+
 Format this workspace by name; **do not run `cargo fmt --all`**:
 
 ```bash
