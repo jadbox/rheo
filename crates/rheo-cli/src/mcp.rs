@@ -147,13 +147,13 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet into two equal columns, and `roles` labels the two panels left to right.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet into a two-panel strip only, and `roles` labels the two panels left to right; for a sheet with more frames, review each frame as a single image.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document, code, or image source. A relative path resolves under `root` or the server's working directory."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image source, split a contact sheet into two equal columns (1 or 2)."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image source, split a contact sheet into a two-panel strip (1 or 2). For more frames, use single images."},
                 "region": {"type": "string", "description": "For an image source, an optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
-                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right (e.g. observed, dissolve)."},
+                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right (e.g. observed, dissolve); strongly recommended, because the model can conflate a photo and a render."},
                 "root": root_property()
             }),
             &["question"]
@@ -172,13 +172,13 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_img",
-            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into two equal columns, and `roles` labels the two panels left to right. Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into a two-panel strip only, and `roles` labels the two panels left to right; for a sheet with more frames, review each frame as a single image. Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
             json!({
                 "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to `root` or the server's working directory."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "Split a contact sheet into two equal columns (1 or 2) and assess each."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "Split a contact sheet into a two-panel strip (1 or 2) and assess each. For more frames, use single images."},
                 "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
-                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right."},
+                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right; strongly recommended, because the model can conflate a photo and a render."},
                 "root": root_property()
             }),
             &["path"]

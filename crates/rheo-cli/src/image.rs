@@ -182,14 +182,26 @@ fn build_prompt(
         ));
     }
     if let Some((index, count)) = panel {
+        let side = match (index, count) {
+            (1, 2) => "left",
+            (2, 2) => "right",
+            _ => "selected",
+        };
         prompt.push_str(&format!(
-            "This is panel {index} of {count}; coordinates are relative to this panel.\n\n"
+            "This is panel {index} of {count} (the {side} panel); coordinates are relative to this panel. Assess only this crop; the other panel is not visible.\n\n"
         ));
+        prompt.push_str(
+            "The panels may show different kinds of image; do not assume they match.\n\n",
+        );
     }
     if let Some(role) = role {
         prompt.push_str(&format!(
-            "This panel's role: {role}. Treat it as that kind of image; do not infer another kind.\n\n"
+            "This panel's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
         ));
+    } else if panel.is_some() {
+        prompt.push_str(
+            "No panel role was supplied; infer the kind only from this crop.\n\n",
+        );
     }
     if let Some(region) = region {
         prompt.push_str(&format!(

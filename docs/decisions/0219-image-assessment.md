@@ -62,7 +62,8 @@ full-image pixels: the model marks a defect outside it as `outside the region`.
 A region with panels is refused, as is a box outside the frame; neither is
 silently clipped. `--roles a,b` (MCP `roles`) gives the two panels their kinds
 left to right, so a photo and a render tile are not read as one kind; the count
-must match the two panels.
+must match the two panels. A 4x2 contact sheet is not a two-panel strip: review
+single frames, because a mixed strip can still conflate the kinds.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 16384

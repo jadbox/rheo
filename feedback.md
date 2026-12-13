@@ -35,6 +35,9 @@ layout/stride is the host's `naga` test, not a Rheo audit.
   for a small test file.
 
 `rheo_inspect_img` with `panels: 2` and `roles: [..]` forwards the roles, but
-the model still conflates the split (it described the contact sheet as one
-building). It did flag the real colour/shadow mismatch between the transferred
-and source bays. Single-frame review remains the reliable image use.
+the model still conflated the split (it described the contact sheet as one
+building). The MCP docs and panel prompt now say a two-panel crop is left/right,
+not the whole sheet, and that a 4x2 sheet should be reviewed as single frames;
+the model remains advisory. It did flag the real colour/shadow mismatch between
+the transferred and source bays. Single-frame review remains the reliable image
+use.

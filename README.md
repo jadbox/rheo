@@ -529,7 +529,9 @@ names defects, the model is asked to finish with a `FOCUS CHECK` line per item
 For a contact sheet, `--panels 2` (or MCP `panels: 2`) splits the image into
 two equal columns; that is the supported experimental form, and higher counts
 refuse by name. `--roles a,b` (MCP `roles`) names the two panels left to right,
-so a photo and a render tile are not read as one kind. `--region x1,y1,x2,y2`
+so a photo and a render tile are not read as one kind. For a 4x2 contact sheet,
+review single frames: a two-panel strip of a mixed sheet can still conflate the
+kinds. `--region x1,y1,x2,y2`
 (MCP `region`) scopes the focus to one pixel box; defects outside it are marked
 `outside the region`. Panels and a region refuse together. No file is written
 and the engine's answer path is untouched.

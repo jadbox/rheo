@@ -646,7 +646,9 @@ the Undivided book **direct 69**, a **hypothetical** property
   focus; panels and out-of-frame regions refuse by name. Tests `image` 8.
 - [x] **Panel roles and the two-panel limit.** `--panels 2` is the supported
   form; more than two refuses by name. `--roles a,b` (MCP `roles`) labels the
-  two panels left to right. Tests `image` 8.
+  two panels left to right. The panel prompt names left/right, says to assess
+  only the crop, and treats a `photo` role as not a render; MCP docs say a 4x2
+  sheet is reviewed as single frames. Tests `image` 8.
 - [x] **Write base and integration tests.** MCP `rheo_write` takes `base`
   (dirty tree allowed against a named base). A `tests/*.rs` change is a
   coverage write gated by the suite; a new test file under a missing `tests/`
