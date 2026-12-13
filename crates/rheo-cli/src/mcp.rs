@@ -160,7 +160,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_write",
-            "Apply one write. `content` is the whole file (prose, Rust, Python, JSON/YAML by `path`) or a unified patch (Rust/Markdown/text). A whole-file `.py` is syntax-gated; a patch is gated by the changed crates' suites. The gate keeps a backup and refuses on a contradiction, a failed suite, a weak red, or a frozen path. `goal` narrows to the function it names; when omitted, each changed function's own doc is the subject. One mutation.",
+            "Apply one write. `content` is the whole file (prose, Rust, Python, JSON/YAML by `path`) or a unified patch (Rust/Markdown/text). A whole-file `.py` is syntax-gated; a patch is gated by the changed test target (an integration file runs `--test stem`). The gate keeps a backup and refuses on a contradiction, a failed suite, a weak red, or a frozen path. `goal` narrows to the function it names; when omitted, each changed function's own doc is the subject. One mutation.",
             json!({
                 "path": {"type": "string", "description": "The file to write; omit for a patch."},
                 "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
