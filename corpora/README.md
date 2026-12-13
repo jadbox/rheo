@@ -20,9 +20,9 @@ The links created by the script are git-ignored.
 Source PDFs live outside the repo:
 
 ```text
-~/Downloads/books/the-practice-of-dzogchen.pdf                     (245 pages, image scan)
-~/Downloads/books/The_Undivided_universe.pdf                       (407 pages, image scan)
-~/Downloads/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf (184 pages, text)
+<corpus-root>/books/the-practice-of-dzogchen.pdf                     (245 pages, image scan)
+<corpus-root>/books/The_Undivided_universe.pdf                       (407 pages, image scan)
+<corpus-root>/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf (184 pages, text)
 ```
 
 Prepare text:
@@ -45,7 +45,7 @@ scripts/fetch-zim.sh --yes       # download
 ```
 
 The latest checked `wikipedia_en_top_nopic` file is about **2.75 GB**. Store it
-under `/mnt/storage/opencode/rheo-llm/zim` (or another local data directory),
+under `<corpus-root>/zim` (or another local data directory),
 never in the repository. `zimdump` / `zimsearch` come from `zim-tools`; they are
 not required for the scaffold.
 

@@ -4,7 +4,7 @@
 [[corpus]]
 name = "html5-pocket-reference"
 kind = "book"
-source = "/home/jdunlap/Downloads/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf"
+source = "<corpus-root>/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf"
 text = "corpora/text/html5-pocket-reference.txt"
 pages = 184
 sha256 = "fill-me"
@@ -14,7 +14,7 @@ notes = "Text extractable with pdftotext -layout."
 [[corpus]]
 name = "practice-of-dzogchen"
 kind = "book"
-source = "/home/jdunlap/Downloads/books/the-practice-of-dzogchen.pdf"
+source = "<corpus-root>/books/the-practice-of-dzogchen.pdf"
 text = "corpora/text/practice-of-dzogchen.txt"
 pages = 245
 sha256 = "fill-me"
@@ -24,7 +24,7 @@ notes = "Image scan; needs OCR."
 [[corpus]]
 name = "undivided-universe"
 kind = "book"
-source = "/home/jdunlap/Downloads/books/The_Undivided_universe.pdf"
+source = "<corpus-root>/books/The_Undivided_universe.pdf"
 text = "corpora/text/undivided-universe.txt"
 pages = 407
 sha256 = "fill-me"
@@ -34,7 +34,7 @@ notes = "Image scan; needs OCR."
 [[corpus]]
 name = "wikipedia-en-top-nopic"
 kind = "zim"
-source = "/mnt/storage/opencode/rheo-llm/zim/wikipedia_en_top_nopic_2026-09.zim"
+source = "<corpus-root>/zim/wikipedia_en_top_nopic_2026-09.zim"
 bytes = 2745850723
 sha256 = "fill-me"
 retrieved = "2026-11-20"

@@ -124,7 +124,7 @@ certificate needs the ledger to check.
 `rheo-read/src/bin/rheo-read.rs` (JSON rows),
 `src/bin/rheo-llm/ask.rs` (profile JSON `proof: null`),
 `docs/decisions/0006-rheom-format.md`, `0015-predicate-local-rederive.md`,
-`rheo.tools.md`, `docs/decisions/0078-qa-pass.md`,
+`docs/archive/rheo.tools.md`, `docs/decisions/0078-qa-pass.md`,
 `docs/decisions/0082-bohm-scientific-qa.md`. Baseline:
 `rheo rheom tests/gold/argument.rhl -o /tmp/argument.rheom` → 10,339 bytes,
 42 facts, 42 proof nodes. Personas are reconstructions, not quotations.
