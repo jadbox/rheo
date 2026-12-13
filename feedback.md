@@ -17,27 +17,3 @@ layout/stride is the host's `naga` test, not a Rheo audit.
   reach `hit.synth` is data-flow, not call-graph; the audit does not claim it.
   Large-function counts and by-value struct parameters are review
   observations, not measured 10x defects.
-
-## Scoped write gate: test-only coverage works (2026-12-13)
-
-`rheo_write` on an existing integration test as a whole file:
-
-- **Absolute path**, no `base`: `status: written (test-only coverage; suite
-  green)`, with backup and receipt. The scoped gate ran the test target and the
-  change landed; `cargo test --test pavilion_extension` is green. This is the
-  fixed case.
-- **Relative path** with `root` works; a regression test covers it. The reported
-  `No such file or directory` was not reproduced after the MCP restart; an
-  absolute path remains the safe fallback.
-- A test-only **patch** with `base: HEAD` and a `goal` now says “the diff
-  changes no production function; omit `--goal` for a coverage write.” The old
-  empty-list message was fixed; a whole-file write remains the reliable path
-  for a small test file.
-
-`rheo_inspect_img` with `panels: 2` and `roles: [..]` forwards the roles, but
-the model still conflated the split (it described the contact sheet as one
-building). The MCP docs and panel prompt now say a two-panel crop is left/right,
-not the whole sheet, and that a 4x2 sheet should be reviewed as single frames;
-the model remains advisory. It did flag the real colour/shadow mismatch between
-the transferred and source bays. Single-frame review remains the reliable image
-use.
