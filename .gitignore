@@ -97,3 +97,6 @@ colmap/
 # hand-authored argument seed is committed.
 /corpora/lexicon/*.lex
 !/corpora/lexicon/argument.lex
+
+# Dune narrative profile is local corpus data, not public source.
+/corpora/profiles/dune/

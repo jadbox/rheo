@@ -15,6 +15,9 @@ cargo test -p rheo-cli --features derived-lexicons --test ask
 
 The links created by the script are git-ignored.
 
+`corpora/profiles/sample/` is an authored narrative profile used by the public
+cue test. The Dune profile is local corpus data and is git-ignored.
+
 ## Books
 
 Source PDFs live outside the repo:

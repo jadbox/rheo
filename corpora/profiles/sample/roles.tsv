@@ -1,0 +1,4 @@
+# event	role	entity
+e_mara_arrives	agent	mara
+e_ivo_waits	agent	ivo
+e_sena_calls	agent	sena

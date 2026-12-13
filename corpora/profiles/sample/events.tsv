@@ -1,0 +1,5 @@
+# Authored sample event attestations.
+# event	event kind	page	short quote
+e_mara_arrives	arrival	1	Mara arrived at the gate.
+e_ivo_waits	waiting	1	Ivo waited by the wall.
+e_sena_calls	address	2	Sena called from the courtyard.

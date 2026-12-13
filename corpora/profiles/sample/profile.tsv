@@ -1,0 +1,19 @@
+# Authored sample narrative profile (not a published work).
+title	Sample narrative
+match	sample narrative
+entities	characters.tsv
+events	events.tsv
+roles	roles.tsv
+cue_lexicon	cues.tsv
+scopes	scenes.tsv
+narrative	narrative.rhl
+salience	mentions
+limit	8
+entity_label	main characters
+intersection_label	in both
+entity_query	main character|central character|protagonist
+negation	not|never|no|nor|without|n't|cannot
+reported	said|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly
+modal	if|unless|suppose|supposing|would|could|might|may|will|shall|should
+pronoun	he|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which
+clause	as|while|because|though|although|but|if|unless|when|after|before

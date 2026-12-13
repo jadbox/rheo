@@ -1,0 +1,32 @@
+% Authored sample narrative corpus.
+sort entity.
+sort scene.
+sort event.
+sort kind.
+sort count.
+sort role.
+sort value.
+pred entity(entity).
+pred display(entity, value).
+pred alias(entity, value).
+pred mention(entity, count).
+pred scene(scene).
+pred scene_order(scene, count).
+pred scene_pages(scene, count, count).
+pred event(event).
+pred event_kind(event, kind).
+pred event_page(event, count).
+pred role(event, role, entity).
+fact @src("sample:1") entity(mara).
+fact @src("sample:1") display(mara, "Mara").
+fact @src("sample:1") entity(ivo).
+fact @src("sample:1") display(ivo, "Ivo").
+fact @src("sample:2") entity(sena).
+fact @src("sample:2") display(sena, "Sena").
+fact @src("sample:1") scene(s01).
+fact @src("sample:1") scene_order(s01, 1).
+fact @src("sample:1") scene_pages(s01, 1, 1).
+fact @src("sample:1") event(e_mara_arrives).
+fact @src("sample:1") event_kind(e_mara_arrives, arrival).
+fact @src("sample:1") event_page(e_mara_arrives, 1).
+fact @src("sample:1") role(e_mara_arrives, agent, mara).

@@ -1,4 +1,4 @@
-//! Dune cue lexicon: every admitted cue is a K1 expansion of a declared seed.
+//! Sample cue lexicon: every admitted cue is a K1 expansion of a declared seed.
 
 use rheo_read::cues;
 use rheo_read::verbnet::VerbNet;
@@ -7,14 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[test]
-fn dune_admitted_cues_are_a_subset_of_k1_expansion() {
+fn sample_admitted_cues_are_a_subset_of_k1_expansion() {
     let Some((wordnet_dir, verbnet_dir)) = resources() else {
         eprintln!("skip: local WordNet/VerbNet not found");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let seeds =
-        cues::load_seeds(&root.join("corpora/profiles/dune/cues.seeds.tsv")).expect("seeds");
+        cues::load_seeds(&root.join("corpora/profiles/sample/cues.seeds.tsv")).expect("seeds");
     let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
         .expect("wordnet");
     let verbnet = VerbNet::load(&verbnet_dir).expect("verbnet");
@@ -23,7 +23,7 @@ fn dune_admitted_cues_are_a_subset_of_k1_expansion() {
         .map(|cue| (cue.relation, cue.cue))
         .collect();
     let input =
-        std::fs::read_to_string(root.join("corpora/profiles/dune/cues.tsv")).expect("cues.tsv");
+        std::fs::read_to_string(root.join("corpora/profiles/sample/cues.tsv")).expect("cues.tsv");
     let mut admitted = BTreeSet::new();
     let mut by_cue: BTreeMap<String, String> = BTreeMap::new();
     for (index, line) in input.lines().enumerate() {
@@ -46,7 +46,7 @@ fn dune_admitted_cues_are_a_subset_of_k1_expansion() {
     assert_eq!(seeds.len(), 13);
     assert_eq!(admitted.len(), 43);
     println!(
-        "dune cues: seeds={} admitted={}",
+        "sample cues: seeds={} admitted={}",
         seeds.len(),
         admitted.len()
     );

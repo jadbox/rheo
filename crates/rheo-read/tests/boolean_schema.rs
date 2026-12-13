@@ -91,7 +91,7 @@ fn type_pack() -> rheo_reason::domain_pack::DomainPack {
 #[test]
 fn the_boolean_equivalences_are_live() {
     let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/normative/boolean.md");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/normative/boolean.md");
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
@@ -109,7 +109,7 @@ fn the_boolean_equivalences_are_live() {
 
     // The conditionals live in the expressions section, not in boolean.md.
     let expressions =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/normative/expressions.md");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/normative/expressions.md");
     let Ok(text) = std::fs::read_to_string(expressions) else {
         return;
     };

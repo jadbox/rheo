@@ -1,0 +1,43 @@
+death	dead	seed
+death	death	seed
+death	deceased	wordnet:00359085
+death	deceases	wordnet:00359085
+death	decease	wordnet:00359085
+death	deceasing	wordnet:00359085
+death	died	seed
+death	die	morph
+death	dies	morph
+death	dying	morph
+death	fallen	verbnet:calibratable_cos-45.6.1
+death	falling	verbnet:calibratable_cos-45.6.1
+death	falls	verbnet:calibratable_cos-45.6.1
+death	fall	verbnet:calibratable_cos-45.6.1
+death	fell	verbnet:calibratable_cos-45.6.1
+death	killed	seed
+death	killing	morph
+death	kill	morph
+death	kills	morph
+death	murdered	verbnet:murder-42.1
+death	murdering	verbnet:murder-42.1
+death	murders	verbnet:murder-42.1
+death	murder	verbnet:murder-42.1
+death	pass away	wordnet:00359085
+death	passed away	wordnet:00359085
+death	passes away	wordnet:00359085
+death	passing away	wordnet:00359085
+death	perished	wordnet:00359085
+death	perishes	wordnet:00359085
+death	perishing	wordnet:00359085
+death	perish	wordnet:00359085
+death	sagged	seed
+death	sag	morph
+death	sags	morph
+death	slain	seed
+death	strikes	verbnet:amuse-31.1
+death	strike	verbnet:amuse-31.1
+death	striking	verbnet:amuse-31.1
+death	struck	verbnet:amuse-31.1
+possession	possessed	seed
+possession	possesses	morph
+possession	possessing	morph
+possession	possess	morph

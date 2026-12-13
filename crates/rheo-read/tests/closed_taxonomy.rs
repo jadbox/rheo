@@ -6,7 +6,7 @@ use std::path::Path;
 #[test]
 fn a_closed_taxonomy_factors_losslessly() {
     let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmpagent/closed-taxonomy/definitions.md");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/closed-taxonomy.md");
     // A gitignored corpus is a skip, not a panic; under the strict gate its
     // absence is a failure.
     let Ok(text) = std::fs::read_to_string(&path) else {
