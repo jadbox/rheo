@@ -529,7 +529,8 @@ makes a 2-D grid. Each cell is assessed separately. It costs one request per
 cell, and it is how the 4-panel One Wave sheet exposed the floating wood shards
 that the full sheet missed. `--region x1,y1,x2,y2` (MCP `region`) scopes the
 focus to one pixel box; defects outside it are marked `outside the region`.
-`--roles a,b,c...` (MCP `roles`) names each panel's kind in its prompt, so a
+`--roles a,b,c...` (MCP `roles`) names each panel's kind in its prompt in
+left-to-right, top-to-bottom reading order, so a
 contact sheet's photo and render tiles are not read as one kind. Panels and a
 region refuse together. No file is written and the engine's answer
 path is untouched.

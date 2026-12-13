@@ -62,8 +62,8 @@ box check stays essential.
 full-image pixels: the model marks a defect outside it as `outside the region`.
 A region with panels is refused, as is a box outside the frame; neither is
 silently clipped. `--roles a,b,c...` (MCP `roles`) gives each panel its kind in
-its prompt, so a contact sheet's photo and render tiles are not read as one
-kind; the count must match the grid.
+its prompt in left-to-right, top-to-bottom order, so a contact sheet's photo and
+render tiles are not read as one kind; the count must match the grid.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 16384
