@@ -786,7 +786,7 @@ fn rheo_inspect_img_names_the_root_for_a_relative_path() {
             "method":"tools/call",
             "params":{
                 "name":"rheo_inspect_img",
-                "arguments":{"path":"out/nope.png","panels":4,"rows":2}
+                "arguments":{"path":"out/nope.png","panels":2}
             }
         }),
     ] {
@@ -860,8 +860,7 @@ fn rheo_inspect_img_accepts_a_question() {
                     "path":"shot.png",
                     "question":"Check the door for clipping.",
                     "panels":2,
-                    "rows":2,
-                    "roles":["observed","dissolve","court","extension"],
+                    "roles":["observed","dissolve"],
                     "root":dir.to_string_lossy()
                 }
             }
@@ -881,15 +880,12 @@ fn rheo_inspect_img_accepts_a_question() {
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("A test scene with a door."), "{text}");
-    assert!(
-        text.contains("panels: 4 (2 cols x 2 rows, 32x16 each)"),
-        "{text}"
-    );
-    assert!(text.contains("## panel 1/4"), "{text}");
-    assert!(text.contains("## panel 4/4"), "{text}");
+    assert!(text.contains("panels: 2 (32x32)"), "{text}");
+    assert!(text.contains("## panel 1/2"), "{text}");
+    assert!(text.contains("## panel 2/2"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Check the door for clipping."), "{seen}");
-    assert!(seen.contains("This panel's role: extension"), "{seen}");
+    assert!(seen.contains("This panel's role: dissolve"), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let _ = std::fs::remove_dir_all(&dir);

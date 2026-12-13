@@ -116,9 +116,9 @@ fn panel_roles_are_passed_to_each_panel() {
             "ask",
             &format!("assess {}", image.display()),
             "--panels",
-            "2x2",
+            "2",
             "--roles",
-            "observed,dissolve,court,extension",
+            "observed,dissolve",
         ])
         .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
@@ -130,9 +130,9 @@ fn panel_roles_are_passed_to_each_panel() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("## panel 3/4"), "{text}");
+    assert!(text.contains("## panel 2/2"), "{text}");
     let seen = fs::read_to_string(&capture).expect("capture");
-    assert!(seen.contains("This panel's role: court"), "{seen}");
+    assert!(seen.contains("This panel's role: dissolve"), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -255,30 +255,30 @@ fn panels_split_a_contact_sheet() {
     assert!(seen.contains("panel-1.png"), "{seen}");
     assert!(seen.contains("panel-2.png"), "{seen}");
     assert!(seen.contains("coordinates are relative to this panel"), "{seen}");
-    let output = Command::new(binary())
-        .args([
-            "ask",
-            &format!("assess {}", image.display()),
-            "--panels",
-            "2x2",
-        ])
-        .env("RHEO_VISION_SERVER", "0")
-        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
-        .env("RHEO_VISION_MODEL", &model)
-        .env("RHEO_VISION_MMPROJ", &mmproj)
-        .env("RHEO_TEST_ARGS", &capture)
-        .output()
-        .expect("assess");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{text}");
-    assert!(
-        text.contains("panels: 4 (2 cols x 2 rows, 32x16 each)"),
-        "{text}"
-    );
-    assert!(text.contains("## panel 4/4 (32x16)"), "{text}");
-    assert!(text.matches("A test scene").count() >= 4, "{text}");
-    let seen = fs::read_to_string(&capture).expect("capture");
-    assert!(seen.contains("panel-4.png"), "{seen}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn more_than_two_panels_is_refused() {
+    let (dir, image, model, mmproj) = fixture("too-many-panels");
+    for panels in ["3", "2x2"] {
+        let output = Command::new(binary())
+            .args([
+                "ask",
+                &format!("assess {}", image.display()),
+                "--panels",
+                panels,
+            ])
+            .env("RHEO_VISION_SERVER", "0")
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_MODEL", &model)
+            .env("RHEO_VISION_MMPROJ", &mmproj)
+            .output()
+            .expect("assess");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
+        assert!(text.contains("limited to two panels"), "{panels}: {text}");
+    }
     let _ = fs::remove_dir_all(&dir);
 }

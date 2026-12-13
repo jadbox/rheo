@@ -256,9 +256,10 @@ body is capped), while `explain <fn>` remains the compact form.
 extension) was weaker than on a single frame: it treated panel 2 (still the
 photo) as a render and invented perspective errors, and its boxes again
 exceeded each panel. It did correctly flag the generated extension's flat
-treeline and inconsistent beam perspective. `roles` (`--roles observed,
-dissolve,court,extension`; MCP `roles`) now gives each panel its kind in the
-prompt; single-frame review remains the strongest use.
+treeline and inconsistent beam perspective. Panel review is now limited to
+**two panels, left to right**; more than two refuses by name. `roles`
+(`--roles a,b`; MCP `roles`) labels the two panels, and single-frame review
+remains the strongest use.
 
 ## appearance_albedo focus for M1 (2026-12-13)
 

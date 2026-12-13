@@ -325,12 +325,16 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
     };
     let parse = |part: &str| {
         part.parse::<usize>()
-            .map_err(|_| "`--panels` needs N or COLSxROWS (e.g. 4x2)".to_string())
+            .map_err(|_| "`--panels` needs 1, 2, or 2x1".to_string())
     };
     let cols = parse(cols)?;
     let rows = parse(rows)?;
-    if !(1..=16).contains(&cols) || !(1..=16).contains(&rows) || cols * rows > 16 {
-        return Err("`--panels` must have 1..16 rows and columns, and at most 16 panels".to_string());
+    // Panel review is experimental and limited to a two-panel strip. The
+    // ordering rule is therefore only left to right.
+    if cols < 1 || rows < 1 || cols > 2 || rows > 1 {
+        return Err(
+            "`--panels` is limited to two panels, left to right (use 2 or 2x1)".to_string(),
+        );
     }
     Ok(Grid { cols, rows })
 }

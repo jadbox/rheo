@@ -643,9 +643,10 @@ the Undivided book **direct 69**, a **hypothetical** property
   client displayed the bare status object and hid the packet text. Text content
   is the payload; a structured result needs a client-compatible shape.
 - [x] **Image region.** `--region x1,y1,x2,y2` (MCP `region`) scopes the
-  focus; panels and out-of-frame regions refuse by name. Tests `image` 7.
-- [x] **Panel roles.** `--roles a,b,c...` (MCP `roles`) gives each panel its
-  kind in the prompt. Test `image` 7.
+  focus; panels and out-of-frame regions refuse by name. Tests `image` 8.
+- [x] **Panel roles and the two-panel limit.** `--panels 2` is the supported
+  form; more than two refuses by name. `--roles a,b` (MCP `roles`) labels the
+  two panels left to right. Tests `image` 8.
 - [x] **Write base and integration tests.** MCP `rheo_write` takes `base`
   (dirty tree allowed against a named base). A `tests/*.rs` change is a
   coverage write gated by the suite; a new test file under a missing `tests/`

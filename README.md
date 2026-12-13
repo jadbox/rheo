@@ -487,11 +487,12 @@ JPG/JPEG and PNG only.
 A question with an image source is the **focus** of the assessment: it is
 prepended to the canned prompt ("The reviewer asks: …") and the model is told
 to address it inside the three sections, without repeating the summary.
-`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, rows?, region?, roles?, root }`
-is the focused form; `rheo_inspect_img { path, question?, panels?, rows?, region?, roles?, root }` is the
+`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, region?, roles?, root }`
+is the focused form; `rheo_inspect_img { path, question?, panels?, region?, roles?, root }` is the
 shortcut — no question is the default overall/objects/oddities review, a
-question focuses it, `panels` splits a contact sheet into columns, `rows` adds
-rows for a 2-D grid, and `region` (`x1,y1,x2,y2`) scopes the focus to one box.
+question focuses it, `panels: 2` splits a contact sheet into two columns,
+`roles` labels the two panels left to right, and `region` (`x1,y1,x2,y2`)
+scopes the focus to one box.
 
 **Method.** A shared `llama-server` on `127.0.0.1:8936` (override with
 `RHEO_VISION_PORT`) with Gemma-4-12B, its projector, and the matching MTP draft
@@ -523,17 +524,13 @@ Every box is checked against the frame: an impossible coordinate is reported as
 names defects, the model is asked to finish with a `FOCUS CHECK` line per item
 (present / not visible / uncertain).
 
-For a contact sheet, `--panels N` (or MCP `panels`) splits the image into N
-equal columns; `--panels COLSxROWS` (MCP `panels` + `rows`, e.g. `4` + `2`)
-makes a 2-D grid. Each cell is assessed separately. It costs one request per
-cell, and it is how the 4-panel One Wave sheet exposed the floating wood shards
-that the full sheet missed. `--region x1,y1,x2,y2` (MCP `region`) scopes the
-focus to one pixel box; defects outside it are marked `outside the region`.
-`--roles a,b,c...` (MCP `roles`) names each panel's kind in its prompt in
-left-to-right, top-to-bottom reading order, so a
-contact sheet's photo and render tiles are not read as one kind. Panels and a
-region refuse together. No file is written and the engine's answer
-path is untouched.
+For a contact sheet, `--panels 2` (or MCP `panels: 2`) splits the image into
+two equal columns; that is the supported experimental form, and higher counts
+refuse by name. `--roles a,b` (MCP `roles`) names the two panels left to right,
+so a photo and a render tile are not read as one kind. `--region x1,y1,x2,y2`
+(MCP `region`) scopes the focus to one pixel box; defects outside it are marked
+`outside the region`. Panels and a region refuse together. No file is written
+and the engine's answer path is untouched.
 
 **Requires.** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 (optionally) the MTP draft head. The one-shot fallback needs
@@ -644,7 +641,7 @@ The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`
   the clean revision for a patch on a dirty tree; `root` sets the working
   directory. It applies immediately: preview with the CLI first. A refusal
   returns `isError: true` and the receipt text.
-- `rheo_inspect_img { path, question?, panels?, rows?, region?, root? }` — the
+- `rheo_inspect_img { path, question?, panels?, region?, root? }` — the
   same local image assessment (`assess`/`inspect`), as a shortcut; `region` is
   one `x1,y1,x2,y2` focus box.
 - `rheo_demo { dir }` — the six acts over a pinned repo.

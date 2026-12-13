@@ -41,29 +41,28 @@ A source image plus any question is the focused form: the question is
 prepended as "The reviewer asks: …" and the model is told to address it inside
 the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
 frame for clipping."` and MCP `rheo_ask { source: "shot.png", question: "…" }`
-are the same path; `rheo_inspect_img { path, question?, panels?, rows?, region?, roles?, root }` is the
+are the same path; `rheo_inspect_img { path, question?, panels?, region?, roles?, root }` is the
 shortcut: no question is the canned overall/objects/oddities review, a question
-focuses it, `panels`/`rows` split a contact sheet, and `region` scopes the focus
-to one pixel box.
+focuses it, `panels: 2` splits a contact sheet into two columns, `roles` labels
+the two panels left to right, and `region` scopes the focus to one pixel box.
 
 Every box is validated against the frame; impossible coordinates are appended
 as `box check: N of M boxes out of frame`, never trusted. A focused question
 ends with a `FOCUS CHECK` line per named defect (present / not visible /
 uncertain).
 
-`--panels N` (or `COLSxROWS`, e.g. `4x2`) crops the image into equal cells with
-ffmpeg, assesses each with a cell-local coordinate instruction, and validates
-boxes per cell. A 4-panel 2064x292 contact sheet takes **22.1 s** with the draft
-head (44.1 s without); panel 3 then reported the floating wood pieces the full
-sheet missed. The model still often emits sheet-sized boxes per panel, so the
-box check stays essential.
+`--panels 2` crops the image into two equal columns with ffmpeg, assesses each
+with a panel-local coordinate instruction, and validates boxes per panel. That
+is the supported experimental form; more than two panels refuses by name. The
+model still often emits sheet-sized boxes per panel, so the box check stays
+essential.
 
 `--region x1,y1,x2,y2` (MCP `region`) states the reviewer's focus box in
 full-image pixels: the model marks a defect outside it as `outside the region`.
 A region with panels is refused, as is a box outside the frame; neither is
-silently clipped. `--roles a,b,c...` (MCP `roles`) gives each panel its kind in
-its prompt in left-to-right, top-to-bottom order, so a contact sheet's photo and
-render tiles are not read as one kind; the count must match the grid.
+silently clipped. `--roles a,b` (MCP `roles`) gives the two panels their kinds
+left to right, so a photo and a render tile are not read as one kind; the count
+must match the two panels.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 16384
