@@ -48,13 +48,13 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
     );
     // The authored corpus records the fragment's boundary, not a wish:
     //   proofs 4   worded threshold, worded conjunction, # Panics guard, echo
-    //   findings 2 the wrong threshold (same subject, same operator, a
-    //              different number) and the boolean sentence on a `Vec`
-    //              return (the false-proof class found)
-    //   refusals 1 the changed-atom conjunction: a paraphrase the reader
-    //              cannot compare exactly, so no finding is invented
+    //   findings 3 the wrong threshold (same subject, same operator, a
+    //              different number), the flipped conjunction atom
+    //              (`tail is empty` vs `!(tail.is_empty())`), and the boolean
+    //              sentence on a `Vec` return (the false-proof class found)
+    //   refusals 0
     assert_eq!(report.proofs.len(), 4, "{report:?}");
-    assert_eq!(report.findings.len(), 2, "{report:?}");
+    assert_eq!(report.findings.len(), 3, "{report:?}");
     assert!(
         report
             .findings
@@ -82,21 +82,27 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
         }),
         "{report:?}"
     );
-    assert_eq!(report.refusals.len(), 1, "{report:?}");
+    // The flipped atom is a two-citation finding: the doc says the tail is
+    // empty, the body requires it is not.
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.law == "condition"
+                && finding.doc.ends_with(":33")
+                && finding
+                    .receipt
+                    .right
+                    .as_ref()
+                    .is_some_and(|cite| cite.quote.contains("the doc says `tail.is_empty()`"))
+        }),
+        "{report:?}"
+    );
+    assert_eq!(report.refusals.len(), 0, "{report:?}");
     assert!(
         report
             .proofs
             .iter()
             .any(|proof| proof.name == "echoed" && proof.law == "echo"),
         "an echo is labelled, never judged: {report:?}"
-    );
-    // The changed-atom conjunction stays a named refusal, cited by its doc.
-    assert!(
-        report
-            .refusals
-            .iter()
-            .any(|refusal| refusal.doc.ends_with(":33")),
-        "{report:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

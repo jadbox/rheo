@@ -979,6 +979,38 @@ fn local_class_doc(rest: &str, body: &str, name: &str) -> bool {
     plural_noun(noun).eq_ignore_ascii_case(set.trim())
 }
 
+/// The same binding, named as a finding: the doc and the function's name say
+/// one noun, the body's membership tests a different set. Both sides are
+/// derived (`plural_noun` and the set identifier), so a set swap is exact.
+fn local_class_difference(rest: &str, body: &str, name: &str) -> Option<String> {
+    let noun = name.strip_prefix("is_")?;
+    if noun.is_empty()
+        || !noun
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+    {
+        return None;
+    }
+    let (set, _member) = body_condition_facts(body).membership?;
+    let rest = rest.trim().trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("the token is ").unwrap_or(rest);
+    let doc_noun = rest
+        .strip_prefix("an ")
+        .or_else(|| rest.strip_prefix("a "))
+        .unwrap_or(rest)
+        .trim();
+    if doc_noun != noun {
+        return None;
+    }
+    let expected = plural_noun(noun);
+    if expected.eq_ignore_ascii_case(set.trim()) {
+        return None;
+    }
+    Some(format!(
+        "the doc and name say `{expected}`, the body tests `{set}`"
+    ))
+}
+
 /// The doc gate with the source at hand: a local-class sentence is judgeable
 /// by its function's name and set, which the doc alone cannot show.
 pub fn has_judgeable_doc_in(doc: &str, source: &str, name: &str) -> bool {
@@ -3629,10 +3661,18 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     // A local class binding: `is_<noun>` over its plural set. The function's
     // name is the derived binding, so the doc's noun must be the function's.
     if let Some((rest, _)) = return_cue_rest(doc)
-        && let Some((body, _)) = body_return_predicate(source, name)
-        && local_class_doc(&rest, &body, name)
+        && let Some((body, line)) = body_return_predicate(source, name)
     {
-        return Some(Verdict::Satisfied);
+        if local_class_doc(&rest, &body, name) {
+            return Some(Verdict::Satisfied);
+        }
+        if let Some(difference) = local_class_difference(&rest, &body, name) {
+            return Some(Verdict::Violated {
+                law: "local-class",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}: {difference}"),
+            });
+        }
     }
     // A value-mechanism sentence ("Returns the sum of `X`") is the value term
     // algebra's first slice; it is judged before the boolean cue path. It is
@@ -3710,11 +3750,20 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         && let Some((rest, _)) = return_cue_rest(doc)
         && let Some(agrees) = conjunctive_agrees(&rest, &body_text)
     {
-        return if agrees {
-            Some(Verdict::Satisfied)
-        } else {
-            None
-        };
+        if agrees {
+            return Some(Verdict::Satisfied);
+        }
+        // A changed atom is usually a paraphrase, not a finding. The one
+        // exception is a polarity flip on the same atom (`==` vs `!=`,
+        // `is empty` vs `is not empty`): two citations, not a guess.
+        if let Some(difference) = conjunctive_polarity_difference(&rest, &body_text) {
+            return Some(Verdict::Violated {
+                law: "condition",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {body_line}: {difference}"),
+            });
+        }
+        return None;
     }
     // An option-membership doc ("`SET` contains the value of `CALL`") is
     // the `CALL.is_some_and(|v| SET.contains(v))` body: spans compared
@@ -6529,6 +6578,16 @@ fn normalize_atom(atom: &str) -> String {
 /// conjunct is not the same contract.
 /// Returns the value when !(clauses.len() is less than 2), or `None` otherwise.
 pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
+    let (mut doc_atoms, mut body_atoms) = conjunction_atoms(rest, condition)?;
+    doc_atoms.sort();
+    body_atoms.sort();
+    doc_atoms.dedup();
+    body_atoms.dedup();
+    Some(doc_atoms == body_atoms)
+}
+
+/// The doc clauses and the body conjuncts as canonical atoms, unsorted.
+fn conjunction_atoms(rest: &str, condition: &str) -> Option<(Vec<String>, Vec<String>)> {
     // The condition sentence ends at its first sentence period; `Otherwise …`
     // is the value's alternative, not an atom. A period inside an identifier
     // (`self.start`) is not a sentence end — cut at period+space, or trim
@@ -6578,7 +6637,7 @@ pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
     for clause in clauses {
         doc_atoms.push(normalize_atom(&atom_canonical(clause)?));
     }
-    let mut body_atoms: Vec<String> = split_conjuncts(condition)
+    let body_atoms: Vec<String> = split_conjuncts(condition)
         .into_iter()
         .map(|atom| {
             let atom = atom.trim();
@@ -6589,11 +6648,59 @@ pub fn conjunctive_agrees(rest: &str, condition: &str) -> Option<bool> {
             normalize_atom(&expanded)
         })
         .collect();
-    doc_atoms.sort();
-    body_atoms.sort();
-    doc_atoms.dedup();
-    body_atoms.dedup();
-    Some(doc_atoms == body_atoms)
+    Some((doc_atoms, body_atoms))
+}
+
+/// The same atom on both sides with the opposite polarity. Restricted to the
+/// exact pairs the canonicalizer already produces; everything else abstains.
+fn negation_pair(left: &str, right: &str) -> bool {
+    if left == format!("!({right})") || right == format!("!({left})") {
+        return true;
+    }
+    for (one, other) in [(left, right), (right, left)] {
+        if let Some((l, r)) = one.split_once(" == ")
+            && other == format!("{} != {}", l, r)
+        {
+            return true;
+        }
+        for (positive, negative) in [
+            (" is empty", " is not empty"),
+            (" is present", " is not present"),
+        ] {
+            if let Some(stem) = one.strip_suffix(positive)
+                && other == format!("{stem}{negative}")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The first atom pair that differs only by polarity. Equal sets are handled
+/// by `conjunctive_agrees`; a different count is a paraphrase or a missing
+/// conjunct, not a contradiction.
+fn conjunctive_polarity_difference(rest: &str, condition: &str) -> Option<String> {
+    let (doc, body) = conjunction_atoms(rest, condition)?;
+    let mut unused: Vec<usize> = (0..body.len()).collect();
+    let mut doc_left = Vec::new();
+    for atom in &doc {
+        if let Some(at) = unused.iter().position(|&index| &body[index] == atom) {
+            unused.remove(at);
+        } else {
+            doc_left.push(atom.clone());
+        }
+    }
+    let body_left: Vec<&String> = unused.iter().map(|&index| &body[index]).collect();
+    if doc_left.is_empty() || doc_left.len() != body_left.len() {
+        return None;
+    }
+    doc_left.iter().find_map(|left| {
+        let right = body_left
+            .iter()
+            .find(|right| negation_pair(left, right))?;
+        Some(format!("the doc says `{left}`, the body says `{right}`"))
+    })
 }
 
 /// The conjunction as a doc sentence, when every atom has a worded form.
@@ -9536,6 +9643,26 @@ mod tests {
         let agreed = "pub fn wrong(x: i32) -> bool {\n    count(x) >= 7\n}\n";
         assert!(matches!(
             check_in_file(doc, agreed, "wrong", "src.rs:1"),
+            Verdict::Satisfied
+        ));
+    }
+
+    #[test]
+    fn a_local_class_with_a_different_set_is_a_finding() {
+        let doc = "Returns `true` when the token is a determiner.";
+        let body = "pub fn is_determiner(token: &str) -> bool {\n    INTERROGATIVES.contains(&token)\n}\n";
+        match check_in_file(doc, body, "is_determiner", "src.rs:1") {
+            Verdict::Violated { law, source_span, .. } => {
+                assert_eq!(law, "local-class");
+                assert!(source_span.contains("`determiners`"), "{source_span}");
+                assert!(source_span.contains("INTERROGATIVES"), "{source_span}");
+            }
+            other => panic!("expected a finding, got {other:?}"),
+        }
+        // The matching set still proves.
+        let good = "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
+        assert!(matches!(
+            check_in_file(doc, good, "is_determiner", "src.rs:1"),
             Verdict::Satisfied
         ));
     }

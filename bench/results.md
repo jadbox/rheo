@@ -12,15 +12,15 @@ still missing.
 
 ```text
 $ scripts/bench-phase1.sh
-bench: 6/7 tasks
-  ok   echoed                 holds     0.01s
-  ok   at-least-five          holds     0.01s
-  ok   wrong-threshold        violated  0.01s
-  ok   conjunction            holds     0.01s
-FAIL   conjunction-wrong      none      0.01s
-  ok   panics-when-negative   holds     0.01s
-  ok   value-claim            violated  0.01s
-p50=0.008s p95=0.01s
+bench: 7/7 tasks
+  ok   echoed                 holds     0.006s
+  ok   at-least-five          holds     0.006s
+  ok   wrong-threshold        violated  0.006s
+  ok   conjunction            holds     0.006s
+  ok   conjunction-wrong      violated  0.006s
+  ok   panics-when-negative   holds     0.006s
+  ok   value-claim            violated  0.006s
+p50=0.006s p95=0.009s
 ```
 
 `wrong_threshold` was a miss in the first pilot run. The cause was a
@@ -38,10 +38,10 @@ contract: violated `return-predicate` at line 18:
 The constraint is exact: same subject, same operator, different number. A
 different subject is still a refusal, and the corpus test pins both sides.
 
-`conjunction_wrong` remains a named refusal (the changed-atom conjunction).
-The authored corpus already records it as "no finding invented": a worded
-conjunction whose atom differs is a paraphrase the reader cannot compare
-exactly. It is the next candidate law, not a silent pass.
+`conjunction_wrong` was a named refusal in the first pilot. The atom is a
+polarity flip (`tail is empty` vs `!(tail.is_empty())`), not a paraphrase, so
+it is now a two-citation finding (`condition`). A conjunction whose atom count
+differs still refuses.
 
 ### Candidate
 
@@ -88,10 +88,10 @@ doc untouched. The label is the mutation, not the engine.
 
 ```text
 $ scripts/bench-mutations.sh
-mutations: 3 rows | detected 1 | refused 2 | false-admit 0
-  ok   contains-word-threshold original=holds mutant=violated 5.12s
-  gap  exclusive-neq          original=holds mutant=none     0.05s
-  gap  determiner-set         original=holds mutant=none     0.02s
+mutations: 3 rows | detected 3 | refused 0 | false-admit 0
+  ok   contains-word-threshold original=holds mutant=violated 5.05s
+  ok   exclusive-neq          original=holds mutant=violated 0.05s
+  ok   determiner-set         original=holds mutant=violated 0.01s
 ```
 
 - `contains_word_ci`: doc `count > 0`, body seeded to `count > 1` → a finding.
@@ -100,12 +100,14 @@ mutations: 3 rows | detected 1 | refused 2 | false-admit 0
   strict comparator refused instead of naming the difference. The partial path
   now compares the worded threshold pair (unit test:
   `a_partial_doc_threshold_with_a_changed_bound_is_a_finding`).
-- `exclusive::contains`: a changed atom in a worded conjunction refuses. Same
-  class as `conjunction_wrong`; the next law.
+- `exclusive::contains`: a changed atom in a worded conjunction. The polarity
+  pair (`==` vs `!=`, `is empty` vs `is not empty`) is now a finding; a
+  paraphrase or a different atom count still refuses.
 - `is_determiner`: the body tests a different set (`DETERMINERS` →
-  `INTERROGATIVES`) and no contract line is produced. A set-identity gap.
+  `INTERROGATIVES`). The noun-to-set binding is now two-sided: the doc and the
+  function's name derive the plural noun, and a different set is a finding.
 
-**Zero false admits.** The two misses are named refusals, not guesses.
+**Zero false admits, zero gaps** on these rows.
 
 ## Real-code pass — 2026-12-13
 
