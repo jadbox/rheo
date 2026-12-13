@@ -5713,8 +5713,9 @@ TypeScript, Python, or WGSL file or directory with the explainer's verdict.
 
 An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
 a local Gemma-4-12B via llama.cpp describes the scene; advisory, not attested.
-A short video is `rheo ask "assess <clip.mp4|webm>"`: up to 4 seconds, sampled
-at up to four one-second frames; a longer clip refuses (trim it first).
+A short video is `rheo ask "assess <clip.mp4|webm>"`: up to 4 seconds, decoded
+by the server at 6 fps with 1024 image tokens and a 32k context (the one-shot
+fallback samples up to four frames); a longer clip refuses (trim it first).
 An image or video source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
 `--panels 2` splits an image contact sheet into two equal columns and assesses

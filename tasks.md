@@ -735,36 +735,28 @@ fluency or breadth. Those are hypotheses until the benchmark in P0 exists.
 
 ## Vision: short video (2026-12-13)
 
-`rheo ask "assess <clip.mp4|webm>"` samples up to four one-second frames and
-runs the image assessment on each. A clip longer than **4 s** refuses before
-the model starts. MCP exposes the same path as `rheo_inspect_video`.
+`rheo ask "assess <clip.mp4|webm>"` sends the clip to the shared server, which
+decodes it at **6 fps** with **1024 image tokens** and a **32k context**. The
+one-shot fallback samples up to four frames. A clip longer than **4 s** refuses
+before the model starts. MCP exposes the same path as `rheo_inspect_video`.
 
 - Clips: 3 s 640x360 MP4, 2 s 320x240 WebM, 4 s 640x360 MP4, 5 s MP4.
-- 3 s MP4: **13.646 s first / 10.905 s warm** (3 frames, ~3.6 s/frame).
-- 2 s WebM: **6.815 s** (2 frames, ~3.4 s/frame).
-- 4 s MP4: **14.307 s** (4 frames, ~3.6 s/frame).
+- Direct 6 fps, 1024 tokens: 3 s **9.752 s** (18 frames, 18,655 prompt tokens);
+  4 s **13.275 s** (24 frames, 24,859 tokens).
+- The current 1 fps/per-frame path before the switch: 3 s 12.259 s, 4 s 14.307 s.
 - 5 s MP4: **0.050 s**, refused with `video is 5.00s; the maximum is 4.00s; trim it to 4 seconds or less`.
 - 4.02 s MP4: refused; 4.00 s is accepted. The limit is strict, not a 0.05 s tolerance.
-- Shared `llama-server` + Gemma-4-12B; timings include ffmpeg extraction and
-  per-frame assessment. The test pattern is static; the output is advisory.
+- Shared `llama-server` + Gemma-4-12B; 6 fps and 32k are server settings shared
+  with images (1024 tokens). Direct video drops the per-frame box check. The
+  test pattern is static; the output is advisory.
 - Tests: `rheo-cli --test mcp
   rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one` (1 s sample,
-  5 s refusal) and `image::tests` (extensions, frame prompt).
+  5 s refusal) and `image::tests` (extensions, frame prompt, strict limit).
 
-### Direct video trial (not landed)
+### Direct video (landed)
 
-llama.cpp already accepts video: the server takes a `video_url` content part,
-and `llama-mtmd-cli` takes `--video`; both expose `--video-fps` (default 4).
-The same focus question on the same clips:
-
-| Path | 3 s | 4 s | Frames | Tokens (3 s / 4 s) |
-|---|---|---|---|---|
-| Current: 1 fps, one image request per frame | 12.259 s | 14.307 s | 3 / 4 | one image each |
-| Direct 6 fps, 512 image tokens | **6.385 s** | **6.915 s** | 18 / 24 | 9,565 / 12,739 |
-| Direct 6 fps, 1024 image tokens | 9.752 s | 13.275 s | 18 / 24 | 18,655 / 24,859 |
-
-The direct path describes motion and the changing timecode; the per-frame path
-describes each still independently. 6 fps at 1024 tokens needs a 32k context
-(the 3 s request is 18,655 tokens; 16k refuses). 512 tokens fits the current
-16k context and is the fast option, but it reduces image detail for every
-request; 1024 keeps detail. Direct video also loses the per-frame box check.
+llama.cpp accepts video: the server takes a `video_url` content part at
+`--video-fps 6`; `llama-mtmd-cli` takes `--video`. The server runs 1024 image
+tokens and `-c 32768` for both images and videos. Direct video describes motion
+and the changing timecode; the previous 1 fps per-frame path described each
+still independently. The one-shot fallback keeps the four-frame sampler.

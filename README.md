@@ -473,7 +473,9 @@ omitted); `rheo_inspect_img` and `rheo_inspect_video` shortcut the assessments;
 prints the overall scene, objects/regions with approximate boxes, and oddities.
 It is an **advisory observation, not attested reasoning**; boxes can exceed the
 frame and are checked. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to **4
-seconds**, sampled at up to four one-second frames, and a longer clip refuses.
+seconds**. The server decodes the clip at **6 fps** with 1024 image tokens and a
+32k context; the one-shot fallback samples up to four frames. A longer clip
+refuses.
 
 A question with an image is the focus (`assess <path> for clipping`). `--panels
 2` splits a contact sheet into two columns; `--roles a,b` labels them; `--region
@@ -489,9 +491,9 @@ server, `RHEO_VISION_PORT` sets the shared port (8936), and
 override; it never falls back to prose.
 
 Measured: first image request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet
-22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Video:
-a 3 s clip (3 frames) 13.6 s first / 10.9 s warm; a 2 s WebM 6.8 s; a 4 s clip
-14.3 s; a 5 s clip refuses in 0.05 s.
+22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Direct
+video at 6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip
+refuses in 0.05 s.
 
 ### The service (optional)
 

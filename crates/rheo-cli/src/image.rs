@@ -19,6 +19,17 @@ const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
 
 const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
+const VIDEO_ROLE: &str = "You are a careful video analyst. Assess this short clip for a general reader.";
+const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen recording, camera footage, render, animation)? Describe the setting, composition, and visual impression in 2-4 sentences.
+
+2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. Give a short description; omit pixel boxes, because the frames move.
+
+3. MOTION: Describe what changes over the clip: movement, cuts, scrolling, counters, lighting, or anything that appears, disappears, or transforms. Name the order when you can.
+
+4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
+
+Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
+
 const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
 
 2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. For each, give a short description and an approximate pixel bounding box [x1, y1, x2, y2] when you can.
@@ -265,6 +276,24 @@ fn build_prompt(
         prompt.push_str(
             "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
         );
+    }
+    prompt
+}
+
+fn build_video_prompt(question: &str, duration: f64) -> String {
+    let mut prompt = String::from(VIDEO_ROLE);
+    prompt.push_str(&format!(
+        "\n\nThe clip is {duration:.1} seconds; the sampler keeps 6 frames per second.\n\n"
+    ));
+    let question = question.trim();
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str("The reviewer asks:\n");
+        prompt.push_str(question);
+        prompt.push_str("\n\nAddress that question inside the four sections below; do not repeat the overall summary.\n\n");
+    }
+    prompt.push_str(VIDEO_SECTIONS);
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str("\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain.");
     }
     prompt
 }
@@ -636,6 +665,52 @@ fn run_video(
         ));
     }
 
+    let mut lease = None;
+    let backend = if server_enabled() {
+        let (url, guard) = crate::vision_server::lease()?;
+        lease = Some(guard);
+        Backend::Server(url)
+    } else {
+        Backend::Cli(vision()?)
+    };
+    let _lease = lease;
+    if let Backend::Server(url) = &backend {
+        let prompt = build_video_prompt(question, duration);
+        let assessment = request_server_video(url, &file, &prompt, timeout)?;
+        if assessment.trim().is_empty() {
+            return Err("the vision model returned no text".to_string());
+        }
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "status": "assessed",
+                    "video": shown,
+                    "duration_seconds": duration,
+                    "mode": "direct",
+                    "fps": 6,
+                    "assessment": assessment.trim(),
+                    "model": "Gemma-4-12B",
+                    "runtime": "llama.cpp",
+                    "advisory": true,
+                    "question": question,
+                }))
+                .map_err(|error| format!("video: {error}"))?
+            );
+        } else {
+            println!("video: {shown} ({duration:.2}s, 6 fps)");
+            if !question.trim().is_empty() {
+                println!("question: {}", question.trim());
+            }
+            println!(
+                "model: Gemma-4-12B via llama.cpp (local; advisory, not attested)"
+            );
+            println!();
+            println!("{}", assessment.trim());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -687,16 +762,6 @@ fn run_video(
     if frames.is_empty() {
         return Err(format!("ffmpeg produced no frames for `{shown}`"));
     }
-
-    let mut lease = None;
-    let backend = if server_enabled() {
-        let (url, guard) = crate::vision_server::lease()?;
-        lease = Some(guard);
-        Backend::Server(url)
-    } else {
-        Backend::Cli(vision()?)
-    };
-    let _lease = lease;
 
     let mut results = Vec::with_capacity(frames.len());
     for (index, frame) in frames.iter().enumerate() {
@@ -865,6 +930,7 @@ fn run_cli(
         vision.model.display().to_string(),
         "--mmproj".to_string(),
         vision.mmproj.display().to_string(),
+        "--jinja".to_string(),
         "--image".to_string(),
         image.display().to_string(),
         "-p".to_string(),
@@ -975,7 +1041,61 @@ fn request_server(
         "temperature": 0.1,
         "chat_template_kwargs": {"enable_thinking": false},
     });
-    let body = serde_json::to_vec(&payload).map_err(|error| format!("image: {error}"))?;
+    post_chat(url, &payload, timeout)
+}
+
+fn request_server_video(
+    url: &str,
+    video: &Path,
+    prompt: &str,
+    timeout: u64,
+) -> Result<String, String> {
+    if !command_exists("curl") {
+        return Err("the shared vision server needs `curl`".to_string());
+    }
+    if !command_exists("base64") {
+        return Err("the shared vision server needs `base64`".to_string());
+    }
+    let encoded = Command::new("base64")
+        .arg("-w0")
+        .arg(video)
+        .output()
+        .map_err(|error| format!("base64: {error}"))?;
+    if !encoded.status.success() {
+        return Err(format!(
+            "base64 failed for {}: {}",
+            video.display(),
+            String::from_utf8_lossy(&encoded.stderr).trim()
+        ));
+    }
+    let base64 = String::from_utf8_lossy(&encoded.stdout).trim().to_string();
+    let mime = match video
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("webm") => "video/webm",
+        _ => "video/mp4",
+    };
+    let payload = serde_json::json!({
+        "model": "default",
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "video_url", "video_url": {"url": format!("data:{mime};base64,{base64}")}},
+            ],
+        }],
+        "max_tokens": 1024,
+        "temperature": 0.1,
+        "chat_template_kwargs": {"enable_thinking": false},
+    });
+    post_chat(url, &payload, timeout)
+}
+
+fn post_chat(url: &str, payload: &serde_json::Value, timeout: u64) -> Result<String, String> {
+    let body = serde_json::to_vec(payload).map_err(|error| format!("vision: {error}"))?;
     use std::io::Write;
     let mut child = Command::new("curl")
         .args([
@@ -1356,6 +1476,16 @@ mod tests {
         assert!(!has_video_extension("clip"));
         assert!(has_vision_extension("shot.jpeg"));
         assert!(has_vision_extension("clip.mp4"));
+    }
+
+    #[test]
+    fn a_video_prompt_asks_for_motion_without_boxes() {
+        let prompt = build_video_prompt("", 3.0);
+        assert!(prompt.contains("6 frames per second"), "{prompt}");
+        assert!(prompt.contains("MOTION"), "{prompt}");
+        assert!(prompt.contains("omit pixel boxes"), "{prompt}");
+        let focused = build_video_prompt("Is the door closed?", 2.0);
+        assert!(focused.contains("Is the door closed?"), "{focused}");
     }
 
     #[test]

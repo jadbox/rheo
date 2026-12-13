@@ -147,7 +147,7 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, image, and short-video questions; pass `source` for a document, code file, image, or .mp4/.webm. An image source runs the local Gemma-4-12B assessment with the question as its focus; a video is sampled at up to four one-second frames and refuses beyond 4 seconds. `panels` splits an image contact sheet into a two-panel strip only, and `roles` labels the two panels left to right.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, image, and short-video questions; pass `source` for a document, code file, image, or .mp4/.webm. An image source runs the local Gemma-4-12B assessment with the question as its focus; a video is decoded by the server at 6 fps with a 32k context and refuses beyond 4 seconds. `panels` splits an image contact sheet into a two-panel strip only, and `roles` labels the two panels left to right.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document, code, or image source. A relative path resolves under `root` or the server's working directory."},
@@ -185,7 +185,7 @@ fn tools() -> Value {
         ),
         tool(
             "rheo_inspect_video",
-            "Assess up to 4 seconds of a local .mp4 or .webm with Gemma-4-12B via llama.cpp. Samples up to four one-second frames and runs the same image assessment on each; a longer clip refuses (trim it first). Advisory, not attested; boxes are estimates. Requires ffmpeg, llama.cpp, and the Gemma-4-12B model.",
+            "Assess up to 4 seconds of a local .mp4 or .webm with Gemma-4-12B via llama.cpp. The shared server decodes at 6 fps with 1024 image tokens and a 32k context; the one-shot fallback samples up to four frames. A longer clip refuses (trim it first). Advisory, not attested. Requires ffmpeg, llama.cpp, and the Gemma-4-12B model.",
             json!({
                 "path": {"type": "string", "description": "Video path (.mp4/.webm), relative to `root` or the server's working directory."},
                 "question": {"type": "string", "description": "Optional focus question applied to each sampled frame."},
