@@ -171,3 +171,28 @@ line, body, and mechanism, and says WGSL has no contract reader. The full
 
 The binding cross-check still works: `spheres [group 0, binding 9]:
 array<Sphere, 512>; host MAX_SPHERES = 512; match`.
+
+## WGSL focus now works (2026-12-12, later)
+
+The updated `is_code_file_path` admits WGSL. `rheo_ask` with
+`source: crates/rheo-dzog-render/src/room.wgsl` and
+`question: "Review shade_hit..."` returned a **code focus** packet:
+
+```text
+matched: shade_hit
+shade_hit:5458
+contract: none stated
+body: ... glass_valid ... kind == 7u ... metal_surface ...
+note: WGSL has no contract reader; the body and mechanism are the evidence.
+```
+
+That supersedes the previous “WGSL prose focus gap” entry. An explicit
+`audit` remains whole-file (`215 functions`), which is correct. The
+`reflection` spec guard no longer fires on `reflect`; the focus question was
+accepted.
+
+Binding cross-check still matches: `spheres [group 0, binding 9]:
+array<Sphere, 512>; host MAX_SPHERES = 512 (room.rs:129); match`.
+
+The image review remains useful for the coarse read; on the orb it correctly
+called out the flat matte sphere and horizon seam.
