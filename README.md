@@ -157,6 +157,46 @@ two-citation finding, and `--heal` prints the goal's sentence and re-projects
 it. The contract is measured on ten adversarial cases — code heals, prose
 heals, contradictions, and refusals; the table is in `tasks.md`.
 
+## What is unusually strong
+
+These are the capabilities worth leading with, each with a witness and a
+boundary:
+
+- **A cited answer or a named refusal.** Every claim carries a span, a tier,
+  and a proof or a receipt. There is no model in the answer path; a missing
+  premise is `Unknown`, not a fluent guess.
+- **One representation for prose and code.** A claim, an effect, a contract, a
+  span, and a fold are the same object. A prose claim and a code body are the
+  same operation when their `Spec`/`Body` key is equal; the judgment runs both
+  ways (`prose → spec → code`, `code → contract → prose`).
+- **Proof-carrying compaction.** A cut is legal only when the re-read
+  claim/event/number ledger is unchanged, or when a checked derivation retains
+  its premises. `.rheom` and cut certificates replay offline; a tampered step
+  fails even if the header is recomputed.
+- **Certified rewrites.** A code rewrite is an e-graph proof, a CEGIS
+  certificate, a compiled differential, a covering test, and a red-before
+  digest. A seeded mutant that survives is `Unknown`, never `Live`.
+- **Derivation, not retrieval.** Definitional chains, class/property
+  inheritance, Cesare/Darii/Ferio/Festino/Baroco/Dimatis, modus ponens and
+  modus tollens, and transitive reduction produce two-premise proofs with
+  spans; a stated conclusion is cut, an unstated one is a labelled derivation.
+- **A discourse graph that argues.** Definition, comparison, why, example, and
+  passage retrieval answer with exact cites or refuse. A contradiction is a
+  two-citation receipt; quoted speech is attributed, not asserted; a
+  cross-page action is a revision.
+- **A global library as one cited scope.** Add files or folders once; every
+  normal prose question scopes every readable text resource by default, and
+  `--reader NAME` narrows it. The library is the domain, not truth.
+- **One envelope across CLI, service, and MCP.** The same status, rows, cites,
+  reason code, and `next` step; an older sibling reader is a `stale_reader`
+  refusal, not a silent old-shape answer.
+- **Deterministic and local.** The engine is CPU-only, starts no process, and
+  is content-addressed. A change is an interval; a repeated claim is one atom
+  with many spans.
+
+The measured state, the open acts, and the losers are in
+[`tasks.md`](./tasks.md); the boundaries are in **What it refuses** below.
+
 ## Two hemispheres, one agent
 
 The division is not model vs. engine; it is pattern vs. derivation.

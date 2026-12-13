@@ -39,6 +39,9 @@
   the author-only sibling is absent.
 - [x] Sample cue tables carry an authored-sample header.
 - [x] `rheo-read` `missing_conclusion` and `rheo-cli` `check_json` are green.
+- [x] README leads with the strong capabilities; the whitepaper is compacted
+  to 832 lines of high-level architecture, philosophy, and the key designs
+  (triad, packs, CEGIS/join/math, oracles, signed claims, library default).
 - [ ] P1: `rheo-rust` `code_prose_transfer` still flags the WGSL `return;` as
   "return nothing". The explanation is not attested by the source.
 - [ ] P1: measure the all-library reader default's p95 and precision on a
