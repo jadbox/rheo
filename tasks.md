@@ -638,7 +638,7 @@ the Undivided book **direct 69**, a **hypothetical** property
   it no longer returns the whole audit. Test `wgsl` 8.
 - [x] **Patch `path` and `.rheo/`.** A redundant `path` on a patch is ignored;
   the first receipt/backup creates `.rheo/.gitignore` containing `*`, so the
-  tree stays out of `git status`. Tests `mcp` 15, `diff_write` 12.
+  tree stays out of `git status`. Tests `mcp` 16, `diff_write` 14.
 - [ ] **MCP structured payload.** `structuredContent` is deferred: the
   client displayed the bare status object and hid the packet text. Text content
   is the payload; a structured result needs a client-compatible shape.
@@ -650,7 +650,7 @@ the Undivided book **direct 69**, a **hypothetical** property
 - [x] **Write base and integration tests.** MCP `rheo_write` takes `base`
   (dirty tree allowed against a named base). A `tests/*.rs` change is a
   coverage write gated by the suite; a new test file under a missing `tests/`
-  is created. Tests `mcp` 15, `diff_write` 12.
+  is created. Tests `mcp` 16, `diff_write` 14.
 - [x] **Patch tolerance.** `git apply --recount` and a supplied final newline
   accept a stale hunk count; a genuine context mismatch still refuses. Test
   `diff_write` 13.

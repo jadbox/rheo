@@ -498,6 +498,49 @@ fn git_crate(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn rheo_write_accepts_a_relative_whole_file_with_root() {
+    let dir = git_crate("relative-write");
+    std::fs::create_dir_all(dir.join("scripts")).expect("scripts");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let request = json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{
+            "name":"rheo_write",
+            "arguments":{
+                "path":"scripts/audit.py",
+                "content":"def audit(path):\n    return path.strip()\n",
+                "root":dir.to_string_lossy()
+            }
+        }
+    });
+    writeln!(stdin, "{request}").expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("status: written"), "{text}");
+    assert!(dir.join("scripts/audit.py").is_file(), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rheo_write_accepts_a_patch() {
     let dir = git_crate("patch-write");
     let file = dir.join("src/lib.rs");

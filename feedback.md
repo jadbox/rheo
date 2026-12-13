@@ -26,11 +26,13 @@ layout/stride is the host's `naga` test, not a Rheo audit.
   green)`, with backup and receipt. The scoped gate ran the test target and the
   change landed; `cargo test --test pavilion_extension` is green. This is the
   fixed case.
-- **Relative path** with `root` returned `No such file or directory`. The
-  absolute path is the reliable form for whole-file writes.
-- A **patch** with `base: HEAD` and a `goal` was refused with “the goal names
-  no changed function” even with the test function in the goal and a corrected
-  hunk. A whole-file write is the reliable path for a small file.
+- **Relative path** with `root` works; a regression test covers it. The reported
+  `No such file or directory` was not reproduced after the MCP restart; an
+  absolute path remains the safe fallback.
+- A test-only **patch** with `base: HEAD` and a `goal` now says “the diff
+  changes no production function; omit `--goal` for a coverage write.” The old
+  empty-list message was fixed; a whole-file write remains the reliable path
+  for a small test file.
 
 `rheo_inspect_img` with `panels: 2` and `roles: [..]` forwards the roles, but
 the model still conflates the split (it described the contact sheet as one
