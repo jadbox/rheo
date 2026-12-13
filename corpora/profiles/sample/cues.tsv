@@ -1,3 +1,5 @@
+# Authored sample cue table: generic English cues; WordNet offsets are
+# lexical references, not book text.
 death	dead	seed
 death	death	seed
 death	deceased	wordnet:00359085

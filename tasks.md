@@ -30,10 +30,19 @@
   `log.md`, tracked `target/`, and the 46 derived gold files; force-pushed.
 - [x] `THIRD_PARTY.md` covers the Rust Reference, forallx, and Rust ownership
   claims.
-- [x] `AGENTS.md` is 279 lines and has no personal paths.
-- [ ] P1: `.cargo/config.toml` forces `lld` and 13 threads.
-- [ ] P1: `experiments/` and `docs/experiments/` excerpt review.
-- [ ] P1: `librechat.sh` targets a sibling author-only repo by design.
+- [x] `AGENTS.md` is 282 lines and has no personal paths.
+- [x] `.cargo/config.toml` uses the default linker; `scripts/local-cargo.sh`
+  keeps the author's lld and test-thread settings.
+- [x] `experiments/` and `docs/experiments/` review: no long verbatim passages;
+  the remaining book material is short cited quotes.
+- [x] `librechat.sh` is kept and guarded; it exits 2 with a clear message when
+  the author-only sibling is absent.
+- [x] Sample cue tables carry an authored-sample header.
+- [x] `rheo-read` `missing_conclusion` and `rheo-cli` `check_json` are green.
+- [ ] P1: `rheo-rust` `code_prose_transfer` still flags the WGSL `return;` as
+  "return nothing". The explanation is not attested by the source.
+- [ ] P1: measure the all-library reader default's p95 and precision on a
+  multi-book library; `--reader NAME` is the scoped opt-in.
 
 ## The contract
 

@@ -66,3 +66,8 @@ the reader path.
 text resource in the global library (`--scope-text` per text mirror, `--any`);
 `--reader NAME` narrows it to one entry or file. The `cargo serve` alias no
 longer pins `--reader books`: deployment policy stays out of the build config.
+
+**Measurement (2026-12-13).** The all-library default is a scope choice, not
+a ranking claim. Measure p95 and answer precision on a multi-book library; if
+the default regresses, pass `--reader NAME` for one entry. A scoped reader is
+the supported opt-in; the default stays the whole library.
