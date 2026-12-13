@@ -96,7 +96,30 @@ transfer test the pilot was missing.
 functions across semver and heck re-emit byte-identically. That is a mechanical
 claim, not a judgment, and it holds outside this tree.
 
-**What does not.** The contract checker proves nothing on these crates. Their
+**Section-style docs do transfer.** Three repos with rustdoc sections
+(permissive; found by GitHub code search, verified by clone):
+
+| repo | rust LOC | `# Panics`/`# Safety`/`# Errors` | contracts |
+|---|---:|---:|---|
+| `uuid-rs/uuid` | 10.4k | 21 | **5 proofs**, 0 refusals |
+| `matklad/once_cell` | 2.6k | 9 | **2 proofs**, 0 refusals |
+| `xacrimon/dashmap` | 4.9k | 8 | **1 proof**, 2 refusals |
+
+The `# Safety` law proves on real unsafe APIs (`get_unchecked` in once_cell x2,
+`new_unchecked` in uuid); the condition law proves `from_slice` x4 and
+dashmap's `unwrap`. A real receipt:
+
+```text
+$ rheo ask "check …/uuid/src/builder.rs:Uuid.from_slice"
+  contract: holds
+```
+
+That line exposed a CLI bug: the qualified name `explain` prints was accepted
+by the round-trip but the doc lookup dropped it, so no contract verdict
+appeared. `check` now strips the owner qualifier for the doc/body pair. A name
+the tool prints is a name it accepts.
+
+**What does not.** The contract checker proves nothing on descriptive-doc crates. Their
 docs are descriptive (`Converts a string to snake case.`), and the checker's
 fragment requires a stated condition (`Returns true when…`) or a canonical
 `# Panics`/`# Safety`/`# Errors` section, which is rare here (one file in

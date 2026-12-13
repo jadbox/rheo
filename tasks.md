@@ -784,7 +784,9 @@ or names the gap; its cut, repair, and generation receipts are reproducible on
 a clean checkout. The round-trip reader transfers to real code: semver 1.0.28
 is 88/88 exact, heck 0.5.0 23/23 (2026-12-13). The doc/body checker does not
 transfer to general crate docs: 0 proofs on semver, heck, and itertools; it
-engages conditional docs and rustdoc sections, which are rare there.
+engages conditional docs and rustdoc sections. Section-style docs do transfer:
+8 proofs across uuid (5), once_cell (2), and dashmap (1), 0 findings, on
+2026-12-13; the `# Safety` law proves real unsafe APIs.
 
 ## The claim we cannot defend
 

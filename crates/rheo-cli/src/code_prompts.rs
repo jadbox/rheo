@@ -2170,6 +2170,12 @@ enum ContractLine {
     Refused(String),
 }
 
+/// The bare function name a qualified display names: `Uuid.from_slice` is
+/// the body `fn from_slice`.
+fn bare_rust_name(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
 fn contract_line(
     language: rheo_code::code_reader::Language,
     source: &str,
@@ -2179,8 +2185,12 @@ fn contract_line(
     use rheo_reason::contract::Verdict;
     let verdict = match language {
         rheo_code::code_reader::Language::Rust => {
-            let doc = rheo_reason::code_source::documented_contract(source, name)?;
-            rheo_reason::contract::check_in_file(&doc, source, name, &path.display().to_string())
+            // `check` accepts the qualified name `explain` prints
+            // (`Uuid.from_slice`); the doc and body live under the bare
+            // `fn from_slice`.
+            let bare = bare_rust_name(name);
+            let doc = rheo_reason::code_source::documented_contract(source, bare)?;
+            rheo_reason::contract::check_in_file(&doc, source, bare, &path.display().to_string())
         }
         rheo_code::code_reader::Language::TypeScript => {
             let doc = rheo_ts::documented_contract(source, name)?;
@@ -3932,9 +3942,18 @@ fn flat(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContractLine, ReferenceVerdict, contract_line, lsp_reference_verdict_with};
+    use super::{
+        ContractLine, ReferenceVerdict, bare_rust_name, contract_line,
+        lsp_reference_verdict_with,
+    };
     use rheo_code::code_reader::Language;
     use std::path::Path;
+
+    #[test]
+    fn a_qualified_name_maps_to_its_bare_function() {
+        assert_eq!(bare_rust_name("Uuid.from_slice"), "from_slice");
+        assert_eq!(bare_rust_name("from_slice"), "from_slice");
+    }
 
     #[test]
     fn a_missing_lsp_is_an_unknown_reference_verdict() {
