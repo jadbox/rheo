@@ -20,9 +20,9 @@ derived-lexicons = []
 
 [dependencies]
 plugin-api = { path = "../plugin-api" }
-# One algebra, read-only. The graphics engine owns this crate; this project
-# consumes it by path and never modifies it.
-rheo-algebra = { path = "../../../rheo-algebra", default-features = false }
+# The algebra seam is its own public repository. A path would break a clean
+# public clone; the rev is the pushed `main` commit.
+rheo-algebra = { git = "https://github.com/jadbox/rheo-algebra-rs.git", rev = "e6ba530fc1466afd4b403db9ad2e46ca63074cf6", default-features = false }
 # Exact rational arithmetic only: the `lp` feature is off, so the engine never
 # links good_lp. The math theory's guard bounds are exact.
 rheo-math = { path = "../rheo-math", default-features = false }
