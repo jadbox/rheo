@@ -653,6 +653,10 @@ the Undivided book **direct 69**, a **hypothetical** property
   (dirty tree allowed against a named base). A `tests/*.rs` change is a
   coverage write gated by the suite; a new test file under a missing `tests/`
   is created. Tests `mcp` 16, `diff_write` 14.
+- [x] **Refusal next steps.** Write refusals end with `next: …` (JSON `next`):
+  `UnknownWeakOracle` names the test fix, a test-only patch names the coverage
+  route, and a corrupt/stale patch names the base. Tests `content_gate` 10,
+  `diff_write` 14.
 - [x] **Patch tolerance.** `git apply --recount` and a supplied final newline
   accept a stale hunk count; a genuine context mismatch still refuses. Test
   `diff_write` 13.

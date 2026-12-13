@@ -290,6 +290,10 @@ fn a_weak_test_refuses() {
     let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("UnknownWeakOracle"), "{output}");
+    assert!(
+        output.contains("next: add or strengthen a test that fails against the old production"),
+        "{output}"
+    );
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
     let _ = fs::remove_dir_all(&dir);
 }

@@ -760,12 +760,54 @@ fn test_module(source: &str) -> &str {
         .unwrap_or("")
 }
 
+/// One concrete next step for the common write refusals. The reason is the
+/// verdict; the next is what a caller should change, so an agent does not have
+/// to infer it from the prose.
+fn next_step(reason: &str) -> Option<&'static str> {
+    if reason.contains("UnknownWeakOracle") {
+        Some(
+            "add or strengthen a test that fails against the old production; a test-only change is a coverage write and needs no --goal",
+        )
+    } else if reason.contains("no test module at the end") {
+        Some(
+            "add an inline `#[cfg(test)] mod tests` at the end, or use a `tests/*.rs` integration test",
+        )
+    } else if reason.contains("python syntax") {
+        Some("fix the Python syntax named above; the file was not written")
+    } else if reason.contains("the content is unchanged") {
+        Some("edit the content before writing")
+    } else if reason.contains("regressed") {
+        Some("remove the introduced contradiction, or restore the prior text")
+    } else if reason.contains("no production function") {
+        Some("omit `--goal` for a test-only/doc-only patch; the suite is the coverage gate")
+    } else if reason.contains("goal names no changed function") {
+        Some("name one of the changed functions in the goal, or omit `--goal` for a coverage write")
+    } else if reason.contains("no function or test changed") {
+        Some("change a production function or a test; a doc-only edit has no witness")
+    } else if reason.contains("did not compile against the reverted production") {
+        Some("use an assert-red that fails at runtime on the old body; a compile-red only witnesses a new surface")
+    } else if reason.contains("suite failed") {
+        Some("fix the failing test named above, or run the changed test target locally")
+    } else if reason.contains("does not apply") || reason.contains("corrupt patch") {
+        Some("refresh the patch against the current base, or pass `--base REV`")
+    } else if reason.contains("the patch names no file") {
+        Some("include `---`/`+++` file headers in the patch")
+    } else if reason.contains("the diff write handles") {
+        Some("use `heal --content` for this file type")
+    } else if reason.contains("frozen path") {
+        Some("choose a non-frozen file, or update the frozen-path policy explicitly")
+    } else {
+        None
+    }
+}
+
 fn refused(
     file: &str,
     goal: Option<&str>,
     reason: &str,
     as_json: bool,
 ) -> Result<ExitCode, String> {
+    let next = next_step(reason);
     if as_json {
         println!(
             "{}",
@@ -774,6 +816,7 @@ fn refused(
                 "file": file,
                 "goal": goal,
                 "reason": reason,
+                "next": next,
             }))
             .map_err(|error| format!("heal: {error}"))?
         );
@@ -781,6 +824,9 @@ fn refused(
         println!("content: {file}");
         println!("status: refused");
         println!("reason: {reason}");
+        if let Some(next) = next {
+            println!("next: {next}");
+        }
     }
     Ok(ExitCode::from(1))
 }
@@ -1432,6 +1478,7 @@ fn diff_refused(
     code: u8,
     as_json: bool,
 ) -> Result<ExitCode, String> {
+    let next = next_step(reason);
     if as_json {
         println!(
             "{}",
@@ -1440,6 +1487,7 @@ fn diff_refused(
                 "patch": patch,
                 "reason": reason,
                 "detail": detail,
+                "next": next,
             }))
             .map_err(|error| format!("heal: {error}"))?
         );
@@ -1449,6 +1497,9 @@ fn diff_refused(
         println!("reason: {reason}");
         if let Some(detail) = detail {
             println!("{detail}");
+        }
+        if let Some(next) = next {
+            println!("next: {next}");
         }
     }
     Ok(ExitCode::from(code))

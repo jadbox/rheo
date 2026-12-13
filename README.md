@@ -617,7 +617,9 @@ rheo heal --diff change.patch --write
   compile witness, not behavior. A test-only diff is `coverage`, not a repair.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction (the goal denies the doc). Read the reason
-  before retrying; each names a next step.
+  before retrying; each names a next step. The text ends with `next: …` and the
+  JSON carries `next` (for example, an `UnknownWeakOracle` says to add a test
+  that fails against the old production, or to use a test-only coverage write).
 
 **Why this is not a linter or a compiler.** Both judge the new code. Rheo also
 judges the test: it reverts the production change, keeps the test, and runs the

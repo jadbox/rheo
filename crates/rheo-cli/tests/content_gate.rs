@@ -122,6 +122,10 @@ fn a_test_that_passes_on_the_reverted_production_refuses() {
     let (code, output) = heal(&dir, after, "returns 2", true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("UnknownWeakOracle"), "{output}");
+    assert!(
+        output.contains("next: add or strengthen a test that fails against the old production"),
+        "{output}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         before
