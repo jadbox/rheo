@@ -2982,12 +2982,32 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         // (`match x` against `fn total(values: ...)`) is a different
         // function, not a healing of this one; the emitter used to write it
         // and call the preview "healed".
+        let params = signature_params(signature);
+        // A tuple scrutinee is a tuple of the function's own parameters:
+        // `match (a, b)` is the same state as `match a`/`match b`, not a
+        // match on another function's variable.
+        let tuple_of_params = {
+            let trimmed = slot.trim();
+            trimmed.starts_with('(')
+                && trimmed.ends_with(')')
+                && trimmed[1..trimmed.len() - 1]
+                    .split(',')
+                    .map(str::trim)
+                    .all(|part| {
+                        let mut chars = part.chars();
+                        let Some(first) = chars.next() else {
+                            return false;
+                        };
+                        (first.is_ascii_alphabetic() || first == '_')
+                            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                            && (part == "self" || params.iter().any(|param| *param == part))
+                    })
+        };
         let head = slot
             .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
             .next()
             .unwrap_or("");
-        let params = signature_params(signature);
-        if head != "self" && !params.iter().any(|param| param == head) {
+        if !tuple_of_params && head != "self" && !params.iter().any(|param| param == head) {
             return Err(format!(
                 "the pattern arm matches `{slot}`, which is not a parameter of this function ({})",
                 if params.is_empty() {

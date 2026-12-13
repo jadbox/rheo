@@ -79,11 +79,18 @@ fn the_derived_conclusion_is_accepted_as_entailed() {
 fn a_wrong_insertion_is_refused() {
     let Some(wordnet) = wordnet() else { return };
     let wrong = format!("{PREMISES}A dog is a reptile.\n");
-    let report = compact(&wrong, &wordnet);
+    // The wrong link must not be derivable from the premises. Stating it is a
+    // direct definition, which `closure_answer` names as `(stated)`; that is
+    // not an entailment and must not be counted as one.
+    let premises = compact(PREMISES, &wordnet);
     assert!(
-        closure_answer(&report, &wordnet, "dog", "reptile").is_none(),
-        "a reptile link must not be derivable"
+        closure_answer(&premises, &wordnet, "dog", "reptile").is_none(),
+        "a reptile link must not be derivable from the premises"
     );
+    let report = compact(&wrong, &wordnet);
+    if let Some(answer) = closure_answer(&report, &wordnet, "dog", "reptile") {
+        assert!(answer.ends_with("(stated)"), "{answer}");
+    }
     assert_eq!(
         report.entailed_count, 0,
         "the wrong sentence must not be entailed"
