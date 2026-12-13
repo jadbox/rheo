@@ -2,7 +2,7 @@
 
 > **Keep this file under 1000 lines.** An index, not a ledger: the dream acceptance, one
 > checklist per program item, the live contracts, and the defects with no program owner.
-> A measurement narrative, an attempt or a loser goes to [`log.md`](./log.md); settled work
+> A measurement narrative, an attempt or a loser goes to [`tasks.md`](../../tasks.md); settled work
 > goes to `docs/archive/tasks-YYYY-MM-DD.md`. **This pass:** closed P1–P10, P11/P12
 > narratives, and the 2026-12-08 status paragraph are archived at
 > [`2026-12-10`](./docs/archive/tasks-2026-12-10.md); earlier at
@@ -917,12 +917,12 @@ file tracks:
 
 ## Pointers
 
-Super-intelligence architecture proposal (Carmack/Hiley/Data): [`log.md`](./log.md) (2026-12-04
+Super-intelligence architecture proposal (Carmack/Hiley/Data): [`tasks.md`](../../tasks.md) (2026-12-04
 pivot entries). Task-order decision:
 [`docs/brainstorming/2026-12-04-task-order.md`](./docs/brainstorming/2026-12-04-task-order.md).
 Design and laws: [`docs/whitepaper.md`](./docs/whitepaper.md). Decisions:
 [`docs/decisions/`](./docs/decisions/). Method: [`docs/brainstorming.md`](./docs/brainstorming.md).
-Measurements and losers: [`log.md`](./log.md). Test plan: [`docs/testing.md`](./docs/testing.md).
+Measurements and losers: [`tasks.md`](../../tasks.md). Test plan: [`docs/testing.md`](./docs/testing.md).
 Second opinions: [`skills.md`](./skills.md). `audit`/`explain`/`check`/`optimize` are the four
 verbs this file measures; a failure in any of them over this repository is an engine gap, not a
 special case. Inquiry review basis: Williams & Huckle, *Easy Problems That LLMs Get Wrong*,

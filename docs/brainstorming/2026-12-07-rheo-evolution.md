@@ -143,7 +143,7 @@ and the verifier surface only.
 - [`docs/philosophy.md`](../philosophy.md): process before objects, active
   information as form organizing activity, memory as active condition.
 - Measurements: this session's latency profiles; rules 20, 29, 228–229, 250,
-  312, 320–322 in [`log.md`](../../log.md); `tasks.md` Priority 4 (L4.1–L4.5).
+  312, 320–322 in the measurement record; `tasks.md` Priority 4 (L4.1–L4.5).
 
 ## Addendum (2026-12-07, same day)
 

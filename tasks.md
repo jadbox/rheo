@@ -27,7 +27,7 @@
 - [x] Book-derived gold is local under `tests/golds/untracked/` and gated by
   `derived-gold`; `scripts/install-golds.sh` links it back.
 - [x] History purged of the derived lexicons, Dune profile, `web/`, `tmpagent/`,
-  `log.md`, tracked `target/`, and the 46 derived gold files; force-pushed.
+  the old measurement log, tracked `target/`, and the 46 derived gold files; force-pushed.
 - [x] `THIRD_PARTY.md` covers the Rust Reference, forallx, and Rust ownership
   claims.
 - [x] `AGENTS.md` is 282 lines and has no personal paths.

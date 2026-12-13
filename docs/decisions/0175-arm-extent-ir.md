@@ -93,5 +93,5 @@ refused). Both are checkable and neither has been fully checked.
 
 `crates/rheo-rust/src/code_prose.rs` (`bracket_guard_body`, its two call sites);
 `crates/rheo-host/src/update.rs` (`check_rust`, `check_py`'s DIAG);
-`docs/decisions/0173-guard-run.md`, `0174-arm-extent.md`; `log.md` losers 13–15;
+`docs/decisions/0173-guard-run.md`, `0174-arm-extent.md`; losers 13–15;
 `regex-syntax-0.8.10/src/error.rs:182`.

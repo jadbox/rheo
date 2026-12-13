@@ -19,8 +19,8 @@ it names?
   and service.” That gate is **not** met: `Intent::Transform` has no classifier, the
   tool contract is absent, and the plan envelope is absent. The checkbox is a slice,
   not the task.
-- The 9.1 scope (`tasks.md:90`, `log.md` C7.466) puts the catalog, schema, and policy
-  in `rheo-serve/src/tooling/`; 9.2 (`log.md` C7.467) adds `rheo-serve/src/tooling/mcp/`.
+- The 9.1 scope (`tasks.md:90`, C7.466) puts the catalog, schema, and policy
+  in `rheo-serve/src/tooling/`; 9.2 (C7.467) adds `rheo-serve/src/tooling/mcp/`.
 - 9.5 (`tasks.md:94`) refactors the CLI to the **same** catalog, tools/list, tools/call,
   and transform. `rheo-cli` cannot depend on `rheo-serve` (a service binary), so a
   service-owned catalog cannot be the one catalog the CLI uses.
@@ -151,6 +151,6 @@ transform/tool-plan prompt that yields two different `Request`s.
 
 ## Sources
 
-`tasks.md:89–95`; `log.md` C7.466–C7.468; `docs/plantools.md` §4, §9, §11;
+`tasks.md:89–95`; C7.466–C7.468; `docs/plantools.md` §4, §9, §11;
 `crates/rheo-effect/src/request.rs`; `crates/rheo-serve/src/lib.rs:2564,2899,2916,2923`;
 `crates/rheo-cli/src/route.rs`; `docs/brainstorming.md`.

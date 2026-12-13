@@ -121,7 +121,7 @@ Under this single object, A4 (`ImperativeLoop -> IteratorQuantify` for `support_
 
 #### What to build first (strict order)
 1. **Land 4.17 (`support_of`: boolean accumulator → `Body::Quantify`) using the unified witness shape** — explicit `has_break ∨ pure_predicate` obligation, `ResourceProfile` (`FullScan -> ShortCircuit` when no-break + pure; `Exact(1) -> Exact(1)` when `break` present), and the no-break impure-predicate refusal test.
-2. **Run an A1-style read-only corpus scan before writing any A5 rewriter.** Scan `rheo-llm` + `dzog3d`/`dzoglang2d`/`implicatemodel` + `webui`/`favorfind` for actual instances of `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and `unfiltered_exact_size_push`. Record exact counts and reproduced body names in `log.md`; close any shape with 0 real sites as a recorded loser.
+2. **Run an A1-style read-only corpus scan before writing any A5 rewriter.** Scan `rheo-llm` + `dzog3d`/`dzoglang2d`/`implicatemodel` + `webui`/`favorfind` for actual instances of `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and `unfiltered_exact_size_push`. Record exact counts and reproduced body names in `tasks.md`; close any shape with 0 real sites as a recorded loser.
 3. **Build ONE strict-Pareto refinement first** — whichever of `two_pass -> one_pass` or `sort_then_first -> min_by` actually has `≥ N` real sites from step 2 (and add `ArgMin` to `Reduction` if `Camera.at`/`Follow.at` proves the shape). Both are zero-tradeoff Pareto wins, so they prove the offline-checkable `rheo receipt` certificate end-to-end without coupling soundness to benchmark noise.
 
 #### What to refuse (hard boundaries now)

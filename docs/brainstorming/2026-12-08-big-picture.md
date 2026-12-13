@@ -175,6 +175,6 @@ lever). Either observation reorders without new philosophy.
 
 ## Sources
 
-`tasks.md` (Priority 4, Stage 12 status); `log.md` C7.449/C7.454/C7.497;
+`tasks.md` (Priority 4, Stage 12 status); C7.449/C7.454/C7.497;
 `docs/whitepaper.md:1704-1764, 2315-2340`; AGENTS.md rules 12, 29, 34, 321,
 322; entity gold `crates/rheo-reason/tests/gold/entity-identity.tsv` (65 pairs).

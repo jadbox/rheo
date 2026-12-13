@@ -1,7 +1,7 @@
 //! The operation-coverage census, per tree.
 //!
 //! `cargo run -p rheo-rust --bin op_coverage` walks the default trees and
-//! prints the table recorded in `log.md`. `--root name=path` replaces the set;
+//! prints the table recorded in `tasks.md`. `--root name=path` replaces the set;
 //! `--detail` adds the top operations and refusal causes.
 
 use std::path::PathBuf;

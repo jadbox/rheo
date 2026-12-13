@@ -3,7 +3,7 @@
 > **Keep this file under 1000 lines.** An index, not a ledger. The integration
 > ledger (I0–I6, the six-step run, the discourse seed) is archived at
 > [`2026-12-11`](./docs/archive/tasks-2026-12-11.md); the measurement narrative
-> stays in [`log.md`](./log.md).
+> stays in [`tasks.md`](../../tasks.md).
 >
 > **The category.** Rheo is a **Language Derivation Engine (LDE)**: a partial
 > function from a prompt to `(answer, support, status)` over one attested

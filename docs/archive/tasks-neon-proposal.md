@@ -35,7 +35,7 @@ Measured directly against `HEAD` (`f838f17b`, gate 697: **696 tests, 283 binarie
 - Fragmented families: **4** join variants (`Join`, `ListJoin`, `Render`, `FilterJoin`), **4** accumulation variants (`Fold`, `FoldBy`, `Reduce`, `LoopThen`), **3** conditional variants (`Guards`, `ValueReturn`, `ValueDispatch`), **3** sequence variants (`Sequence`, `SequenceBody`, `Restate`).
 - Meanwhile, `optimize.rs` (5,187L) implements `sort_then_first`, `argmin_loop`, `rescan_to_histogram`, and `fused_sums` as **Rust-only source-text line splicers**, bypassing `Body`/`Spec` and adapters completely.
 
-### 3. Measured Intelligence Boundaries (`tasks.md`, `log.md`, `2026-12-04-*.md`)
+### 3. Measured Intelligence Boundaries (`tasks.md`, `tasks.md`, `2026-12-04-*.md`)
 
 | Metric | Current Measured Reality | Why It Plateaus |
 |---|---|---|

@@ -195,7 +195,7 @@ Prove the law is **not Rust-only** (Rule 13): a TypeScript paired spec test prov
 
 #### [MODIFY] [op_coverage.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-rust/tests/op_coverage.rs)
 
-- Re-measure `cargo run -p rheo-rust --bin op_coverage -- --detail` across `rheo`, `dzog3d`, `dzoglang2d`, and `tmpagent`, and record the exact before/after operation counts and loop counts in `log.md` and `tasks.md` (with tree hash, clean checkout).
+- Re-measure `cargo run -p rheo-rust --bin op_coverage -- --detail` across `rheo`, `dzog3d`, `dzoglang2d`, and `tmpagent`, and record the exact before/after operation counts and loop counts in `tasks.md` and `tasks.md` (with tree hash, clean checkout).
 - Verify `op_coverage` rises strictly from real lifted accumulator loops (zero field accessors moved out of `quote`).
 
 ---

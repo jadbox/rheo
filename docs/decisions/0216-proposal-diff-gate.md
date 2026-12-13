@@ -250,7 +250,7 @@ most.
   exit 2 — `contradicted` and `contradictions` are new public functions in
   `reply.rs` with no test that names them (the CLI test exercises the behavior
   end to end). Cross-document prose is `unknown`; no false prose
-  contradiction on `log.md`/`README.md`.
+  contradiction on `tasks.md`/`README.md`.
 
 **Next (the measured corpus):**
 

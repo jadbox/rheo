@@ -185,7 +185,7 @@ contracts at its call sites, not a cleverer matcher.
 
 - [`docs/whitepaper.md`](../whitepaper.md) — the laws; §12 operation-in-context.
 - [`tasks.md`](../../tasks.md) — Priority 10, the ordered next steps.
-- [`log.md`](../../log.md) — 2026-12-09 measurements: span-cut 3.95% / 0.02%;
+- [`tasks.md`](../../tasks.md) — 2026-12-09 measurements: span-cut 3.95% / 0.02%;
   139 proposals / 0 certified; 41/22 L2 candidates; the width-guard finding.
 - D. Bohm & B. J. Hiley, *The Undivided Universe* — enfoldment (p.382); levels
   beyond any specifiable level as the basis of intelligence (p.394).

@@ -14,7 +14,7 @@ the guard sentence the value law already owns?
   and projects to an empty spec → `no declared mechanism cue`.
 - Widening the gate to any `, then ` arm **measured**: dist 419 → 420 exact,
   5 → 4 refused; Rust corpus 3435 → 3434 fast, `refused_synth` 60 → 61. Net
-  zero, reverted (`log.md`, 2026-11-29).
+  zero, reverted (2026-11-29).
 - The Rust loss is not the same shape: with the widening on, three Rust specs
   reached the writer with kinds `["when","return","endwhen"]` and failed as
   *the body is a sentence, not code* (`return Ok(Value::Object(fields));`) or
@@ -90,5 +90,5 @@ Any Rust corpus delta, or a TS body where the guard reading drops a statement.
 
 ## Sources
 `crates/rheo-reason/src/sequence.rs:31-52`, `block.rs:47-54`,
-`spec_rust.rs:739`, `code_ts.rs:2859`, `log.md` 2026-11-29 (the loser),
+`spec_rust.rs:739`, `code_ts.rs:2859`, 2026-11-29 (the loser),
 `express-rate-limit/dist/index.mjs:547`.

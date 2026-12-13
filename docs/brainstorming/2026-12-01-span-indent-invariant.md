@@ -85,5 +85,5 @@ the falsifier are now recorded, which is the part that was missing.
 - `crates/rheo-rust/src/reader_seq.rs` (`dedented`, `statements`)
 - `crates/rheo-rust/src/code_prose.rs` (`explain_body_inner`, `bracket_guard_body`)
 - `crates/rheo-rust/src/spec_rust.rs` (`rust_sequence` value slots)
-- `log.md`: losers 1-4, 2026-12-01
+- `tasks.md`: losers 1-4, 2026-12-01
 - `crates/rheo-rust/tests/chain_tail.rs::the_two_else_spellings_keep_their_form`

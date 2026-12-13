@@ -110,10 +110,10 @@ assertion; the chain's tail composes through `explain_with_tail` (2658).
 - **An early return from the else-if branch**: fixed the fixture, cost
   `aho-corasick` 655 → 654 + 1 refused; it dropped the tail.
 - **`guard_chain`-first ordering patched by dropping `multi`**: `mask` read 0
-  bodies; two changes at once, reverted (`log.md`, 2026-12-01).
+  bodies; two changes at once, reverted (2026-12-01).
 
 ## Sources
 `rheo-rust/src/code_prose.rs:1223-1265, 1449, 2169-2271, 2371-2384, 2611-2650`;
 `rheo-rust/src/reader_seq.rs:415-490`; `rheo-rust/src/spec_rust.rs:1159-1175`;
 `rheo-reason/src/{sequence.rs:255-302,432-441,469-505; block.rs:65-75; spec.rs:31-34;
-synth_body.rs:1479}`; `log.md` 2026-12-01 (three entries); `tasks.md:56, 278`.
+synth_body.rs:1479}`; 2026-12-01 (three entries); `tasks.md:56, 278`.

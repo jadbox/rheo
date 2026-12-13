@@ -24,7 +24,7 @@ Should the flat clause sentence stay in the answer path (`source → sentence
   `Block { stmts, tail }`, `Stmt::Loop { completion }`, `Stmt::Try` arms. The
   writer's shape rules (`bracket_guard_body`'s call sites) exist to guess
   structure the IR has and the sentence lost.
-- **The inference probe** (`log.md`, 2026-12-02): two documents that contradict
+- **The inference probe** (2026-12-02): two documents that contradict
   give `unknown: no attested event kind for contradict (coverage 2/2)`; one
   document's claim is cited with its span. Attribution works; composition does
   not, and the missing link is a *vocabulary* row, not the string.
@@ -178,7 +178,7 @@ the sentence to begin with.
 
 ## Sources
 
-`log.md` (losers 11–15, the probe, the spelling laws);
+`tasks.md` (losers 11–15, the probe, the spelling laws);
 `docs/decisions/0172-canonical-spelling.md`, `0173-guard-run.md`,
 `0174-arm-extent.md`, `0175-arm-extent-ir.md`;
 `crates/rheo-reason/src/{spec,synth_body,block}.rs` (the IR);

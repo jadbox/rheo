@@ -125,5 +125,5 @@ the relation 0173's sources already named as the expensive path.
 
 `crates/rheo-rust/src/code_prose.rs` (`bracket_guard_body`, `composed_run`);
 `crates/rheo-reason/src/sequence.rs` (`run_guard`, reverted);
-`docs/decisions/0173-guard-run.md`; `log.md` losers 13 and 15;
+`docs/decisions/0173-guard-run.md`; losers 13 and 15;
 `rheo ask "explain crates/rheo-cli/src/ask.rs:print_json"` (this turn).

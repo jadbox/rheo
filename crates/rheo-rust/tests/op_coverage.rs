@@ -2,7 +2,7 @@
 //!
 //! Every body the Rust reader accepts is classified as a canonical `Body`
 //! operation or a named reason it is not one. The test asserts the partition
-//! and a floor; the exact table is printed and recorded in `log.md`.
+//! and a floor; the exact table is printed and recorded in `tasks.md`.
 
 use std::path::PathBuf;
 

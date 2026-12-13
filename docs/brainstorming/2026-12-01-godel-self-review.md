@@ -10,7 +10,7 @@ What is the smallest self-review loop `rheo` can run on this repository today, a
 
 - `simplify` totals, proposed/unchanged/no test/refused/failed: reason 8/1063/5/65/0, host 4/199/2/11/0, cli 7/438/6/20/0, effect 0/11/0/0/0; **total 19/1711/13/96/0**.
 - `check` over the same crates: **1826 functions, 1826 exact (1826 byte-exact), 0 refused**. The read is byte-stable and a rewrite must not spend it.
-- Corpus: **exact=4290, refused_synth=0, differs=0, wrong=0**. `tasks.md` † says 4288, `log.md` last says 4289: the digit moves with the shared tree (rule 14).
+- Corpus: **exact=4290, refused_synth=0, differs=0, wrong=0**. `tasks.md` † says 4288, the measurement record last says 4289: the digit moves with the shared tree (rule 14).
 - Admission (`update.rs:1684`): a law fired; `erased_binding` returns `None` (`optimize.rs:21`, `:1824`); no comment dropped; a covering test names the function (`:881`, `:1831`); writer path only, `explain(print)==explain(source)` (`:1796`). The write is a batch: one backup, one `cargo test`, revert on failure. "Not taller" exists only for TS (`:2694`); Rust has no height or byte gate.
 - **6 of 19 proposals have a covering test**; 13 cannot be written at all. `covering_test` scans `#[cfg(test)]` and `tests/` for `name(`: a mention, not a test of the changed path. The report names no law and no delta; only `RHEO_OPT_DEBUG` prints the law's count.
 
@@ -88,7 +88,7 @@ Acceptance: unchanged 1063, no test 5, failed 0; check 1136/1136; corpus exact 4
 
 - `crates/rheo-reason/src/optimize.rs:21`, `:173`; `crates/rheo-host/src/update.rs:881`, `:1684`, `:2694`.
 - `crates/rheo-reason/src/spec.rs:3600`, `:3635`.
-- Decisions [0162](../decisions/0162-compact-prose-simplify-code.md), [0167](../decisions/0167-artifact-foundation.md); `tasks.md` item 4; `log.md` 2026-12-01 optimizer census.
+- Decisions [0162](../decisions/0162-compact-prose-simplify-code.md), [0167](../decisions/0167-artifact-foundation.md); `tasks.md` item 4; 2026-12-01 optimizer census.
 - Figures and commands run in this session, on the shared tree, not a clean checkout.
 
 ## Outcome (same day)

@@ -103,7 +103,7 @@ honesty check: **name the gap**.
 ## 3. Phase 0 — counters (no build)
 
 Measure the class before the mechanism. Every counter is per corpus and per
-tree, recorded in `log.md`.
+tree, recorded in `tasks.md`.
 
 - [ ] **R0.1 `detour_needed`** — failures where no single action greens, but a
   two-step path does, and the first step raises the raw error count.
@@ -119,7 +119,7 @@ tree, recorded in `log.md`.
   the claim order is permuted.
 - [ ] **P0.2 `prose_alias_cycle`** — alias or merge chains that cycle.
 
-**Gate G0:** all counters on the clean corpus, per tree, in `log.md`; no
+**Gate G0:** all counters on the clean corpus, per tree, in `tasks.md`; no
 behaviour change.
 
 **Falsifier:** a counter with no reproduced body; a class that is only a name.
@@ -333,7 +333,7 @@ no source span.
 
 ## 10. Metrics
 
-All figures are per corpus and per tree, recorded in `log.md`. Hard guards are
+All figures are per corpus and per tree, recorded in `tasks.md`. Hard guards are
 zeros; yields are measured, never targeted before G0.
 
 | metric | definition | target |
@@ -643,13 +643,13 @@ gap. The cost is a corpus scan, not a mechanism.
 **What changes.** The next optimizer step is a measurement per tree:
 (a) statement-sequence shapes repeated ≥N times that no law owns;
 (b) pairs of functions whose sentences are equal while their canonical bodies
-differ. Both counts go in `log.md`; only a fired shape gets a law.
+differ. Both counts go in `tasks.md`; only a fired shape gets a law.
 
 **What does not change.** R1 is still the first *shipping* slice (the repair
 receipt); Phase 0 counters still gate any mechanism; no `MoveLedger` before
 R1; a zero is recorded and never promoted into a law.
 
-**Gate.** The two counts per tree in `log.md`, and, for each fired C4.8 pair,
+**Gate.** The two counts per tree in `tasks.md`, and, for each fired C4.8 pair,
 the two sentences and the two canonical forms. **Falsifier:** a promoted law
 with no ≥N bodies; a "missing law" claimed from a sentence difference that is
 spelling, not structure.
@@ -969,7 +969,7 @@ text); `refine.rs` carries
 empty collection now carry `identity: None` and `Type::OptionInt` (4.22,
 landed). `ArgMin` is a `Body` row, not a `Reduction` variant, because it carries
 the key and the tie/empty policy; it is landed inert with three emitters
-(4.23b). Gate 516 is green; the figures are in `tasks.md`/`log.md`.
+(4.23b). Gate 516 is green; the figures are in `tasks.md`/`tasks.md`.
 
 **Refuse.** `HashSet` as a default (space/alloc/API bounds); `with_capacity(
 xs.len())` on a filtered or non-`ExactSizeIterator` loop (OOM contract); float
@@ -1020,7 +1020,7 @@ document (`The_Undivided_universe.md`) loses three numbers and exits 1.
 2. **C7.2 operation coverage census.** Per tree, every accepted body is a
    canonical operation or a named refusal cause (`effectful`, `multi_write`,
    `external_call`, `unknown_type`, `no_operation_row`, …). `op_coverage` and
-   the top causes go in `log.md` with the tree. The first census sets the
+   the top causes go in `tasks.md` with the tree. The first census sets the
    floor; later runs may not lower it. A fold gate without the table fails.
 3. **C7.3 live-test witness.** R1's frozen repro must be red before the move
    (digest recorded) and, after it, the covering test either names the changed

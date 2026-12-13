@@ -1,7 +1,7 @@
 Reading the required repository documentation (`README.md`, `tasks.md`, `docs/whitepaper.md`, `docs/philosophy.md`, `docs/testing.md`, `docs/demo.md`, `training/README.md`, `skills.md`) and listing `docs/decisions/` and workspace structure.
 Reading `tasks.md` in full, checking recent commits/decisions, and continuing through `docs/whitepaper.md` and `docs/testing.md`.
 Inspecting the remainder of `tasks.md` and `docs/testing.md`, plus reading the paired spec table, `Body::key()`, `op_coverage`, `fracture.rs`, and searching for duplicate `overlay`/`proof` or parallel registries.
-Checking `docs/brainstorming/2026-12-04-task-order.md`, recent `log.md` entries, `synth_body.rs` (key & fold), `rheo-rust/src/census.rs`, and searching for `overlay`/`proof` duplication or `fracture.rs` references in the repo.
+Checking `docs/brainstorming/2026-12-04-task-order.md`, recent `tasks.md` entries, `synth_body.rs` (key & fold), `rheo-rust/src/census.rs`, and searching for `overlay`/`proof` duplication or `fracture.rs` references in the repo.
 Examining the four candidate areas in the codebase: `synth_body.rs` (`Body` and `operation()`), `rheo-rust/src/code_prose.rs` (loop accumulator reader), `overlay.rs`/`proof.rs` and `plugin_host.rs`/`rheo-read/src/plugin.rs` (duplicate operations), and `rheo-read/src/ops.rs` (definitional chains).
 Reading `overlay.rs`, `code_prose.rs` around the loop accumulator reader, and `optimize.rs` around the fold law to verify exact gaps and duplication.
 Reading the rest of the `for`-loop reader in `code_prose.rs`, the proof helpers in `overlay.rs`, `0163-one-adaptation-fold.md`, and the `Fold`/`Reduce` builder in `synth_body.rs`.

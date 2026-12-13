@@ -139,4 +139,4 @@ at 0.71%; the one-order table regresses below 11/0.
 `crates/rheo-rust/tests/paired_spec.rs`; `crates/rheo-reason/src/synth_body.rs`
 (`numeric_spelling`); `crates/plugin-api/src/json.rs`; the three plugin
 `render`/`escape`/`normalize` copies; `tasks.md` P0/P1; the 2026-12-04 duplicate
-scan (net ~-97); `log.md` C7.108–C7.114.
+scan (net ~-97); C7.108–C7.114.

@@ -96,4 +96,4 @@ exact to refused/lossy.
 
 `crates/rheo-py/src/lib.rs` (`body_clauses`, plain-return branch);
 `crates/rheo-reason/src/sequence.rs` (plain-tail rule, loser 14);
-`docs/decisions/0166-scope-laws.md`; `log.md` loser 14.
+`docs/decisions/0166-scope-laws.md`; loser 14.

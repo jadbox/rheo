@@ -62,6 +62,6 @@ treble stays 0 differs / 0 lossy / 0 inconclusive / 0 wrong, and the Python fixt
 
 ## Sources
 
-- `log.md`: loser 11, the 55-body classification
+- `tasks.md`: loser 11, the 55-body classification
 - `crates/rheo-reason/src/block.rs` (`Stmt`), `sequence.rs` (`clause_effects`),
   `synth_body.rs` (`build_sequence`), `crates/rheo-py/src/lib.rs`

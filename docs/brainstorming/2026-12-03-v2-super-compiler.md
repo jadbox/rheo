@@ -171,7 +171,7 @@ items, one deletion, and two corrections.
    tmpagent), every accepted body gets either a canonical operation or a named
    refusal cause (`effectful`, `multi_write`, `external_call`, `unknown_type`,
    `no_operation_row`, …). Publish `op_coverage` and the top causes in
-   `log.md`. The first census sets the floor; later runs may not lower it. A
+   `tasks.md`. The first census sets the floor; later runs may not lower it. A
    fold gate without the table is the falsifier.
 3. **C7.3 live-test witness.** R1's frozen repro must be **red on the
    pre-move tree** (digest recorded) and, after the move, the covering test
@@ -225,7 +225,7 @@ items, one deletion, and two corrections.
       `(sentence, body, language)`; assert equal `Body::key()` and both
       re-reads. First rows from 4.23/8-B7..B16. Gate R3.
 - [ ] **C7.2** A census binary in `rheo-read`/`rheo-cli`: per tree, canonical
-      op or refusal cause; print the table; record in `log.md` with the tree.
+      op or refusal cause; print the table; record in `tasks.md` with the tree.
 - [ ] **C7.3** `Witness::LiveTest` in `evidence.rs`; `fix` records the red
       digest and the mutant result; the receipt prints `live: red→green`.
 - [ ] **C7.4** `ops::entailments` coverage by connective; `render_compacted`

@@ -57,7 +57,7 @@ Negative controls are part of the evidence: the law fires 0 where the shape is
 absent.
 
 The controlled row was re-measured from the pre-fold backup in an isolated copy
-(`log.md` C7.403): the write applied all 12 folds, the frozen suite is unchanged,
+(C7.403): the write applied all 12 folds, the frozen suite is unchanged,
 and the seeded cursor mutant dies 24/24. It supersedes the earlier −44.9% figure,
 which did not fold every block.
 

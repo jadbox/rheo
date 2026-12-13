@@ -165,5 +165,5 @@ That is a new decision, not a re-run of this one.
 `crates/rheo-reason/src/sequence.rs` (`block_effects`'s `when` branch);
 `crates/rheo-rust/src/code_prose.rs` (`bracket_guard_body`, loser 13);
 `crates/rheo-reason/src/synth_body.rs` (`scoped`, `Frame::When`);
-`docs/decisions/0164-branch-form.md`; `log.md` losers 13–14;
+`docs/decisions/0164-branch-form.md`; losers 13–14;
 `tasks.md`'s Rust row.
