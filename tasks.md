@@ -627,8 +627,10 @@ the Undivided book **direct 69**, a **hypothetical** property
 - [x] **Code focus packet.** `ask <file.rs> "<question>"` no longer refuses a
   free-form question. It prints the named functions (or the file's functions)
   with line, stated contract, body, and mechanism, plus a `focus` line that
-  semantics are unattested. The spec resolver no longer steals a "for a …"
-  question from a code source. Tests `explain_code` 2.
+  semantics are unattested. A `review <fn>...` question on the AuditLogic route
+  focuses too, and a body over 1200 chars is truncated with a pointer to
+  `explain`. The spec resolver no longer steals a "for a …" question from a
+  code source. Tests `explain_code` 2.
 - [x] **Line spans.** `audit` rows and `explain <file>:<fn>` print the start
   line; the binding review cites the host `file:line`. Test `wgsl` 8.
 - [x] **WGSL prose focus.** A WGSL source plus a question returns the named
@@ -636,19 +638,32 @@ the Undivided book **direct 69**, a **hypothetical** property
   it no longer returns the whole audit. Test `wgsl` 8.
 - [x] **Patch `path` and `.rheo/`.** A redundant `path` on a patch is ignored;
   the first receipt/backup creates `.rheo/.gitignore` containing `*`, so the
-  tree stays out of `git status`. Tests `mcp` 15, `diff_write` 9.
+  tree stays out of `git status`. Tests `mcp` 15, `diff_write` 12.
 - [ ] **MCP structured payload.** `structuredContent` is deferred: the
   client displayed the bare status object and hid the packet text. Text content
   is the payload; a structured result needs a client-compatible shape.
 - [x] **Image region.** `--region x1,y1,x2,y2` (MCP `region`) scopes the
-  focus; panels and out-of-frame regions refuse by name. Tests `image` 6.
+  focus; panels and out-of-frame regions refuse by name. Tests `image` 7.
+- [x] **Panel roles.** `--roles a,b,c...` (MCP `roles`) gives each panel its
+  kind in the prompt. Test `image` 7.
+- [x] **Write base and integration tests.** MCP `rheo_write` takes `base`
+  (dirty tree allowed against a named base). A `tests/*.rs` change is a
+  coverage write gated by the suite; a new test file under a missing `tests/`
+  is created. Tests `mcp` 15, `diff_write` 12.
+- [x] **Patch tolerance.** `git apply --recount` and a supplied final newline
+  accept a stale hunk count; a genuine context mismatch still refuses. Test
+  `diff_write` 12.
+- [ ] **Python write gate.** `.py` still refuses by name; a syntax/suite gate
+  is not defined.
 - [ ] **Struct layout/stride.** Array length is checked; WGSL layout against
   Rust `size_of` is deferred until it can use the alignment/padding rules and a
   host oracle. Falsifier: a binding review that guesses a stride.
 
 **Falsifier:** a free-form code question still reaches `spec_not_found`, a
 semantic claim is reported as attested, a patch with `path` is refused, `.rheo`
-appears in `git status`, or an out-of-frame region is sent to the model.
+appears in `git status`, an out-of-frame region is sent to the model, a stale
+hunk count refuses a valid context, or an integration test needs an inline
+witness.
 
 
 ## Standing rules

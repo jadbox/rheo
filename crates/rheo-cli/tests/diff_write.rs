@@ -97,6 +97,84 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
 }
 
 #[test]
+fn a_stale_hunk_count_is_recounted() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "pub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("recount", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let stale: String = patch
+        .lines()
+        .map(|line| {
+            if line.starts_with("@@ ") {
+                "@@ -1,99 +1,99 @@".to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (code, output) = heal(&dir, &stale, Some("returns 2"), true);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_integration_test_file_is_created() {
+    let dir = repo(
+        "new-integration-test",
+        &[("src/lib.rs", "pub fn f() -> i64 {\n    1\n}\n")],
+    );
+    let target = dir.join("tests/smoke.rs");
+    let proposal = dir.join("smoke.rs");
+    fs::write(
+        &proposal,
+        "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f(), 1);\n}\n",
+    )
+    .expect("proposal");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("coverage"), "{text}");
+    assert!(target.is_file(), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_integration_test_is_a_coverage_write() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n";
+    let test_before = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f(), 1);\n}\n";
+    let test_after = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f() + 0, 1);\n}\n";
+    let dir = repo(
+        "integration-test",
+        &[("src/lib.rs", before), ("tests/smoke.rs", test_before)],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("tests/smoke.rs"), test_after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("coverage"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("tests/smoke.rs")).expect("read"),
+        test_after
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_goal_that_names_no_changed_function_lists_the_names() {
     let before = "pub fn alpha() -> i64 {\n    1\n}\n\npub fn beta() -> i64 {\n    1\n}\n";
     let after = "pub fn alpha() -> i64 {\n    2\n}\n\npub fn beta() -> i64 {\n    2\n}\n";

@@ -106,6 +106,37 @@ fn assess_reads_an_image_with_the_local_tool() {
 }
 
 #[test]
+fn panel_roles_are_passed_to_each_panel() {
+    let (dir, _image, model, mmproj) = fixture("roles");
+    let image = dir.join("sheet.png");
+    fs::write(&image, PANELS).expect("image");
+    let capture = dir.join("role-args.txt");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {}", image.display()),
+            "--panels",
+            "2x2",
+            "--roles",
+            "observed,dissolve,court,extension",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("## panel 3/4"), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("This panel's role: court"), "{seen}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_region_focuses_the_assessment() {
     let (dir, image, model, mmproj) = fixture("region");
     let capture = dir.join("region-args.txt");

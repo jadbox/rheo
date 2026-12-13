@@ -30,6 +30,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     let timeout = timeout_seconds(args);
     let panels = panels_arg(args)?;
     let region = region_arg(args)?;
+    let roles = roles_arg(args)?;
     let root = args
         .windows(2)
         .find(|pair| pair[0] == "--root")
@@ -48,8 +49,17 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                 continue;
             }
             if has_image_extension(path) {
-                return run(path, root.as_deref(), json, timeout, question, panels, region)
-                    .map(Some);
+                return run(
+                    path,
+                    root.as_deref(),
+                    json,
+                    timeout,
+                    question,
+                    panels,
+                    region,
+                    &roles,
+                )
+                .map(Some);
             }
             // An existing non-image after the verb is a named refusal, not a
             // prose fall-through: the user asked for an image assessment.
@@ -72,8 +82,17 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     if let Some(image) = image {
         let path = unquote_path(image);
         let question = question_from_args(args, path);
-        return run(path, root.as_deref(), json, timeout, &question, panels, region)
-            .map(Some);
+        return run(
+            path,
+            root.as_deref(),
+            json,
+            timeout,
+            &question,
+            panels,
+            region,
+            &roles,
+        )
+        .map(Some);
     }
     Ok(None)
 }
@@ -112,7 +131,7 @@ fn question_from_args(args: &[String], image: &str) -> String {
             continue;
         }
         match arg.as_str() {
-            "--root" | "--timeout" | "--panels" | "--region" => {
+            "--root" | "--timeout" | "--panels" | "--region" | "--roles" => {
                 skip = true;
                 continue;
             }
@@ -153,6 +172,7 @@ fn build_prompt(
     dimensions: Option<(u32, u32)>,
     panel: Option<(usize, usize)>,
     region: Option<Region>,
+    role: Option<&str>,
 ) -> String {
     let mut prompt = String::from(ROLE);
     prompt.push_str("\n\n");
@@ -164,6 +184,11 @@ fn build_prompt(
     if let Some((index, count)) = panel {
         prompt.push_str(&format!(
             "This is panel {index} of {count}; coordinates are relative to this panel.\n\n"
+        ));
+    }
+    if let Some(role) = role {
+        prompt.push_str(&format!(
+            "This panel's role: {role}. Treat it as that kind of image; do not infer another kind.\n\n"
         ));
     }
     if let Some(region) = region {
@@ -246,6 +271,28 @@ fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
         return Err("`--region` needs x1 < x2 and y1 < y2".to_string());
     }
     Ok(Some(Region { x1, y1, x2, y2 }))
+}
+
+fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
+    let value = args
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "--roles")
+        .map(|pair| pair[1].clone())
+        .or_else(|| std::env::var("RHEO_VISION_ROLES").ok());
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let roles: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|role| !role.is_empty())
+        .map(str::to_string)
+        .collect();
+    if roles.is_empty() {
+        return Err("`--roles` needs at least one name".to_string());
+    }
+    Ok(roles)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,6 +400,7 @@ fn server_enabled() -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     path: &str,
     root: Option<&Path>,
@@ -361,6 +409,7 @@ fn run(
     question: &str,
     grid: Grid,
     region: Option<Region>,
+    roles: &[String],
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
@@ -410,17 +459,28 @@ fn run(
         }
     }
     if grid.count() > 1 {
+        if !roles.is_empty() && roles.len() != grid.count() {
+            return Err(format!(
+                "`--roles` has {} names for {} panels",
+                roles.len(),
+                grid.count()
+            ));
+        }
         let Some((width, height)) = dimensions else {
             return Err(format!(
                 "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
             ));
         };
         return run_panels(
-            &file, &shown, width, height, grid, question, json, timeout, &backend,
+            &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
         );
     }
-    let (assessment, boxes) =
-        assess_image(&file, dimensions, question, None, &backend, timeout, region)?;
+    if !roles.is_empty() {
+        return Err("`--roles` needs panels (use --panels N or COLSxROWS)".to_string());
+    }
+    let (assessment, boxes) = assess_image(
+        &file, dimensions, question, None, &backend, timeout, region, None,
+    )?;
     if json {
         println!(
             "{}",
@@ -455,6 +515,7 @@ fn run(
     Ok(ExitCode::SUCCESS)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn assess_image(
     image: &Path,
     dimensions: Option<(u32, u32)>,
@@ -463,8 +524,9 @@ fn assess_image(
     backend: &Backend,
     timeout: u64,
     region: Option<Region>,
+    role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
-    let prompt = build_prompt(question, dimensions, panel, region);
+    let prompt = build_prompt(question, dimensions, panel, region, role);
     let assessment = match backend {
         Backend::Server(url) => request_server(url, image, &prompt, timeout)?,
         Backend::Cli(vision) => run_cli(vision, image, &prompt, timeout)?,
@@ -678,6 +740,7 @@ fn run_panels(
     height: u32,
     grid: Grid,
     question: &str,
+    roles: &[String],
     json: bool,
     timeout: u64,
     backend: &Backend,
@@ -743,6 +806,7 @@ fn run_panels(
                 backend,
                 timeout,
                 None,
+                roles.get(index - 1).map(String::as_str),
             )
             .map_err(|error| format!("panel {index}: {error}"))?;
             results.push((index, panel_w, panel_h, assessment, boxes));

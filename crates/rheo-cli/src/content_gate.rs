@@ -112,6 +112,7 @@ fn prose_content(
     }
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let backup = backup(&root, file, &before, content)?;
+    ensure_parent(file)?;
     fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let regressions: Vec<(String, String)> = crate::receipt::prose_contradictions(&written, &is_verb)
@@ -184,9 +185,19 @@ fn rust_content(
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
-    let before = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let before = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("heal: {file}: {error}")),
+    };
     if before == content {
         return refused(file, goal, "the content is unchanged", as_json);
+    }
+    // An integration test (`tests/*.rs`) is a test target, not a production
+    // function. Its suite is the gate; the inline `#[cfg(test)]` witness
+    // shape does not apply.
+    if is_test_path(file) {
+        return coverage_content(file, content, &before, goal, write, as_json);
     }
     let changed = changed_functions(&before, content);
     let tests_changed = test_module(&before) != test_module(content);
@@ -319,11 +330,7 @@ fn rust_content(
         })
         .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
-    let relative = Path::new(file)
-        .canonicalize()
-        .ok()
-        .and_then(|path| path.strip_prefix(&root).ok().map(Path::to_path_buf))
-        .ok_or_else(|| format!("heal: {file} is not under {}", root.display()))?;
+    let relative = relative_path(&root, file)?;
     let test = test_command(&root, Path::new(file))?;
     let before_function = rheo_reason::adapter::function_slice(&before, &name).unwrap_or("");
     let after_function = rheo_reason::adapter::function_slice(content, &name).unwrap_or("");
@@ -460,6 +467,7 @@ fn rust_content(
         );
     }
     let backup = backup(&root, file, &before, content)?;
+    ensure_parent(file)?;
     fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     if written != content {
@@ -523,7 +531,8 @@ fn coverage_content(
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
-    let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
+    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let root = git_toplevel(&existing_dir(parent))?;
     let test = test_command(&root, Path::new(file))?;
     if !write {
         if as_json {
@@ -551,11 +560,7 @@ fn coverage_content(
     if dirty(&root)? {
         return Err("heal: the tree has uncommitted changes; commit first".to_string());
     }
-    let relative = Path::new(file)
-        .canonicalize()
-        .ok()
-        .and_then(|path| path.strip_prefix(&root).ok().map(Path::to_path_buf))
-        .ok_or_else(|| format!("heal: {file} is not under {}", root.display()))?;
+    let relative = relative_path(&root, file)?;
     let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
     link_local_inputs(&root, worktree.dir());
     write_at(worktree.dir(), &relative, content)?;
@@ -582,6 +587,7 @@ fn coverage_content(
         return Ok(ExitCode::from(1));
     }
     let backup = backup(&root, file, before, content)?;
+    ensure_parent(file)?;
     fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     if written != content {
@@ -829,6 +835,16 @@ fn link_local_inputs(root: &Path, worktree: &Path) {
     }
 }
 
+fn ensure_parent(file: &str) -> Result<(), String> {
+    if let Some(parent) = Path::new(file).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("heal: {}: {error}", parent.display()))?;
+    }
+    Ok(())
+}
+
 fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
     let path = root.join(relative);
     if let Some(parent) = path.parent() {
@@ -837,12 +853,38 @@ fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
     fs::write(&path, content).map_err(|error| format!("heal: {}: {error}", path.display()))
 }
 
+fn existing_dir(path: &Path) -> PathBuf {
+    let mut dir = if path.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        path.to_path_buf()
+    };
+    while !dir.exists() {
+        match dir.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => dir = parent.to_path_buf(),
+            _ => return PathBuf::from("."),
+        }
+    }
+    dir
+}
+
+/// The path relative to the repository root, for an existing or a new file.
+fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
+    let absolute = if Path::new(file).is_absolute() {
+        PathBuf::from(file)
+    } else {
+        std::env::current_dir()
+            .map_err(|error| format!("heal: cwd: {error}"))?
+            .join(file)
+    };
+    absolute
+        .strip_prefix(root)
+        .map(Path::to_path_buf)
+        .map_err(|_| format!("heal: {file} is not under {}", root.display()))
+}
+
 fn backup(root: &Path, file: &str, before: &str, after: &str) -> Result<PathBuf, String> {
-    let relative = Path::new(file)
-        .canonicalize()
-        .ok()
-        .and_then(|path| path.strip_prefix(root).ok().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from(file));
+    let relative = relative_path(root, file).unwrap_or_else(|_| PathBuf::from(file));
     let dir = root
         .join(".rheo")
         .join("proposal")

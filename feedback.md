@@ -206,41 +206,32 @@ mirrored with its bench. The boxes still exceed the frame, but the qualitative
 read was correct and actionable.
 
 `rheo_ask` on `pavilion_family_seeded` with a numeric mirroring question
-returned the focus for `mirrored_params` plus the **entire** body of
-`pavilion_family_seeded`, ending "attested structure, not a prose answer." It
-located the code but did not answer whether `room_max[0]-0.06` is the correct
-mirror. Large functions need a prose or contract answer, not just the body.
+returned the focus for `mirrored_params` plus the entire body of
+`pavilion_family_seeded`. The body is now capped at 1200 chars with a pointer
+to `explain`, and `Review <fn>...` routes to focus too. It still does not answer
+whether `room_max[0]-0.06` is the correct mirror: the packet is evidence, and a
+semantic claim remains `unattested`.
 
-`rheo_write` is not usable in this workflow yet:
+`rheo_write` gaps addressed:
 
-- It refuses a dirty tree ("the tree has uncommitted changes; commit them or
-  pass `--base REV`"), and the MCP signature has no `base` argument.
-- It handles `.rs` and `.md/.txt`, not `.py`; `scripts/frame_audit.py` was
-  refused with "the diff write handles .rs and .md/.txt".
-- It cannot create a new file: a path under a new `tests/` directory returned
-  "does not name a file or directory".
-- Two unified patches for an existing `.rs` file were rejected as "corrupt
-  patch" even with 3-line context and recomputed hunk counts. A whole-file
-  write is the only reliable path, which is impractical for a 1500-line file.
+- MCP `rheo_write` now takes `base`; a dirty tree is allowed when `base` names
+  the clean revision.
+- A changed integration test (`tests/*.rs`) is a coverage write gated by the
+  suite, not a production function that needs an inline witness.
+- A new integration test file under a missing `tests/` is created; the path
+  pre-check no longer refuses the target.
+- `git apply` retries with `--recount` and supplies a missing final newline, so
+  a stale hunk count is not a corrupt patch. A genuine context mismatch still
+  refuses.
 
-The image tool and focused code question are useful; the write gate needs a
-clean baseline, existing files, and a reliable patch parser.
+Still open: `.py` writes refuse by name; there is no Python suite/syntax gate
+yet. The MCP description now names the base/witness shape.
 
 ### Addendum: write-gate witness shape
 
-Retried `rheo_write` on a clean tree with an existing integration test file
-(`crates/rheo-dzog-render/tests/pavilion_extension.rs`):
-
-- A doc-only edit was refused with "no function or test changed".
-- A real test-body addition was refused with "no test module at the end; the
-  suite is green but the change is not witnessed".
-
-The gate requires a changed function body **and** an embedded
-`#[cfg(test)] mod tests` witness at the end. A top-level integration test
-(`#[test] fn ...` in `tests/`) cannot satisfy that shape. The MCP description
-says "runs the changed crates' suites" but not that the witness must be an
-inline module; worth stating, since `tests/` is the normal Rust integration
-home.
+A changed top-level integration test (`#[test] fn ...` in `tests/`) is a
+coverage write: the suite is the gate. A changed production body still needs
+the inline `#[cfg(test)]` witness; the distinction is now in the gate.
 
 ## WGSL focus verb matters; contact-sheet review (2026-12-13)
 
@@ -257,16 +248,17 @@ return (band, strain, phase, pulse_color.a)
 That is enough to confirm the front is canonical: no amplitude and no
 per-object state, only the global active flag and the front. The same file
 with `question: "Review pulse_response. Does the pulse band depend on
-amplitude..."` returned the whole-file compaction (216 functions), not the
-focus. Earlier `Review shade_hit` did focus. The verb/shape of the question
-still decides the route; `explain <fn>` is the reliable WGSL form.
+amplitude..."` returned the whole-file compaction; `Review <fn>...` now routes
+to focus (WGSL is a code file; a review that names a function focuses, and the
+body is capped), while `explain <fn>` remains the compact form.
 
 `rheo_inspect_img` on a 2x2 contact sheet (observed page, dissolve, court,
 extension) was weaker than on a single frame: it treated panel 2 (still the
 photo) as a render and invented perspective errors, and its boxes again
 exceeded each panel. It did correctly flag the generated extension's flat
-treeline and inconsistent beam perspective. Single-frame review remains the
-reliable use; contact sheets need explicit panel roles in the question.
+treeline and inconsistent beam perspective. `roles` (`--roles observed,
+dissolve,court,extension`; MCP `roles`) now gives each panel its kind in the
+prompt; single-frame review remains the strongest use.
 
 ## appearance_albedo focus for M1 (2026-12-13)
 

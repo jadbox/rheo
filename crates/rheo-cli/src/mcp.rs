@@ -154,6 +154,7 @@ fn tools() -> Value {
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split a contact sheet into N equal columns."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "For an image source, split the contact sheet into R rows (default 1); panels is the column count."},
                 "region": {"type": "string", "description": "For an image source, an optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "For a panel grid, one role per panel in reading order (e.g. observed, dissolve, court, extension)."},
                 "root": root_property()
             }),
             &["question"]
@@ -165,6 +166,7 @@ fn tools() -> Value {
                 "path": {"type": "string", "description": "The file to write; omit for a patch."},
                 "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
                 "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
+                "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD); a dirty tree is allowed when `base` is set."},
                 "root": root_property()
             }),
             &["content"]
@@ -178,6 +180,7 @@ fn tools() -> Value {
                 "panels": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split a contact sheet into N equal columns and assess each."},
                 "rows": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Split the contact sheet into R rows (default 1); panels is the column count."},
                 "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "For a panel grid, one role per panel in reading order."},
                 "root": root_property()
             }),
             &["path"]
@@ -215,6 +218,18 @@ fn region_argument(arguments: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+fn roles_argument(arguments: &Value) -> Option<String> {
+    let roles: Vec<&str> = arguments
+        .get("roles")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|role| !role.is_empty())
+        .collect();
+    (!roles.is_empty()).then(|| roles.join(","))
+}
+
 fn call(params: &Value) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -225,6 +240,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let root = text("root");
     let path = text("path");
     let goal = text("goal");
+    let base = text("base");
     let content = text("content");
     let mut cleanup: Option<PathBuf> = None;
     if name == "rheo_inspect_img"
@@ -259,6 +275,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 args.push("--region".to_string());
                 args.push(region);
             }
+            if let Some(roles) = roles_argument(&arguments) {
+                args.push("--roles".to_string());
+                args.push(roles);
+            }
             args
         }
         "rheo_write" => {
@@ -285,8 +305,15 @@ fn call(params: &Value) -> Result<Value, String> {
                     args.push("--goal".to_string());
                     args.push(goal.to_string());
                 }
+                if let Some(base) = base {
+                    args.push("--base".to_string());
+                    args.push(base.to_string());
+                }
                 args
             } else {
+                if base.is_some() {
+                    return Err("`base` applies to a patch; omit it for a whole-file write".to_string());
+                }
                 let path = path.ok_or("`path` is required for a whole-file write")?;
                 let mut args = vec![
                     "heal".to_string(),
@@ -315,6 +342,10 @@ fn call(params: &Value) -> Result<Value, String> {
             if let Some(region) = region_argument(&arguments) {
                 args.push("--region".to_string());
                 args.push(region);
+            }
+            if let Some(roles) = roles_argument(&arguments) {
+                args.push("--roles".to_string());
+                args.push(roles);
             }
             args
         }

@@ -501,13 +501,23 @@ fn cites(citation: &str, files: &[String]) -> bool {
 /// `git apply --check` then `git apply`; the context is the oracle, not this
 /// crate's parser. A failure is the patch's own refusal.
 pub(crate) fn apply(worktree: &Path, patch: &str) -> Result<(), String> {
+    // A hand-edited or copied patch may lose its final newline; git treats
+    // that as a corrupt hunk rather than a context mismatch.
+    let patch = if patch.ends_with('\n') {
+        patch.to_string()
+    } else {
+        format!("{patch}\n")
+    };
     for check in [true, false] {
         let mut command = Command::new("git");
         command.arg("-C").arg(worktree).arg("apply");
         if check {
             command.arg("--check");
         }
+        // A hunk count is a convenience, not the context: recompute it so a
+        // hand-edited patch with correct lines and stale counts still applies.
         command
+            .arg("--recount")
             .arg("-")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

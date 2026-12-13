@@ -178,6 +178,35 @@ fn focused_names(prompt: &str, names: &[String]) -> Vec<String> {
     hits.into_iter().map(|(_, name)| name).collect()
 }
 
+const BODY_LIMIT: usize = 1200;
+
+/// A focus packet is evidence, not a transcript. A 300-line body would drown
+/// the line, contract and mechanism; `explain` still has the full sentence.
+fn bounded_body(body: &str) -> String {
+    if body.chars().count() <= BODY_LIMIT {
+        return body.to_string();
+    }
+    let cut = body
+        .char_indices()
+        .nth(BODY_LIMIT)
+        .map(|(at, _)| at)
+        .unwrap_or(body.len());
+    let end = body[..cut].rfind("; ").map(|at| at + 2).unwrap_or(cut);
+    format!(
+        "{} … (truncated; `explain` has the full body)",
+        &body[..end]
+    )
+}
+
+fn focus_names(file: &Path, prompt: &str) -> Vec<String> {
+    let Ok(source) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let language = rheo_code::code_reader::language_of(file);
+    let names = rheo_code::code_reader::function_names(language, &source);
+    focused_names(prompt, &names)
+}
+
 /// A free-form question over a code file. The answer is attested evidence —
 /// line, contract, body, mechanism — never prose invented for the question.
 fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, String> {
@@ -217,7 +246,7 @@ fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, St
                     "name": audit.name,
                     "line": audit.line,
                     "contract": contract,
-                    "body": audit.sentence.as_ref().ok(),
+                    "body": audit.sentence.as_ref().ok().map(|body| bounded_body(body)),
                     "explain": audit.outcome.as_ref().ok(),
                     "refusal": audit.sentence.as_ref().err(),
                 })
@@ -263,7 +292,7 @@ fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, St
                 None => println!("    contract: none stated"),
             }
             match &audit.sentence {
-                Ok(body) => println!("    body: {body}"),
+                Ok(body) => println!("    body: {}", bounded_body(body)),
                 Err(reason) => println!("    body: refused: {reason}"),
             }
             match &audit.outcome {
@@ -743,7 +772,11 @@ pub fn execute(
             if rheo_reason::adapter::is_construction(req.prompt) {
                 return Ok(None);
             }
-            if req.intent == AskIntent::Query {
+            if req.intent == AskIntent::Query
+                || (req.intent == AskIntent::AuditLogic
+                    && req.prompt.trim_start().to_lowercase().starts_with("review ")
+                    && !focus_names(file, req.prompt).is_empty())
+            {
                 return Ok(Some(focus_code_file(file, req.prompt, req.json)?));
             }
             let report = plugin_lsp::compact::compact_file(file)?;

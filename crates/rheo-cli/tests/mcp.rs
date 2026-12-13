@@ -533,6 +533,7 @@ fn rheo_write_accepts_a_patch() {
                     "content": patch,
                     "path": "/tmp/ignored.patch",
                     "goal": "returns the sum of values",
+                    "base": "HEAD",
                     "root": dir.to_string_lossy()
                 }
             }
@@ -860,6 +861,7 @@ fn rheo_inspect_img_accepts_a_question() {
                     "question":"Check the door for clipping.",
                     "panels":2,
                     "rows":2,
+                    "roles":["observed","dissolve","court","extension"],
                     "root":dir.to_string_lossy()
                 }
             }
@@ -887,6 +889,7 @@ fn rheo_inspect_img_accepts_a_question() {
     assert!(text.contains("## panel 4/4"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Check the door for clipping."), "{seen}");
+    assert!(seen.contains("This panel's role: extension"), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let _ = std::fs::remove_dir_all(&dir);

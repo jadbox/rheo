@@ -83,7 +83,16 @@ fn run() -> Result<ExitCode, String> {
     // path-like target that does not exist refuses by name before any route
     // can silently treat it as prose.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(missing) = route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
+    // A whole-file `heal` creates a file; the target does not exist yet. The
+    // content gate validates the proposal and the suite, so the pre-route
+    // missing-path check must not refuse the target it is about to create.
+    let creates = args.first().is_some_and(|arg| arg == "heal")
+        && args
+            .iter()
+            .any(|arg| arg == "--from" || arg == "--content");
+    if !creates
+        && let Some(missing) =
+            route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
     {
         return Err(format!("`{missing}` does not name a file or directory"));
     }

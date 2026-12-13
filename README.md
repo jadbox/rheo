@@ -487,8 +487,8 @@ JPG/JPEG and PNG only.
 A question with an image source is the **focus** of the assessment: it is
 prepended to the canned prompt ("The reviewer asks: …") and the model is told
 to address it inside the three sections, without repeating the summary.
-`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, rows?, region?, root }`
-is the focused form; `rheo_inspect_img { path, question?, panels?, rows?, region?, root }` is the
+`assess <path> for clipping` works too. MCP `rheo_ask { source, question, panels?, rows?, region?, roles?, root }`
+is the focused form; `rheo_inspect_img { path, question?, panels?, rows?, region?, roles?, root }` is the
 shortcut — no question is the default overall/objects/oddities review, a
 question focuses it, `panels` splits a contact sheet into columns, `rows` adds
 rows for a 2-D grid, and `region` (`x1,y1,x2,y2`) scopes the focus to one box.
@@ -529,7 +529,9 @@ makes a 2-D grid. Each cell is assessed separately. It costs one request per
 cell, and it is how the 4-panel One Wave sheet exposed the floating wood shards
 that the full sheet missed. `--region x1,y1,x2,y2` (MCP `region`) scopes the
 focus to one pixel box; defects outside it are marked `outside the region`.
-Panels and a region refuse together. No file is written and the engine's answer
+`--roles a,b,c...` (MCP `roles`) names each panel's kind in its prompt, so a
+contact sheet's photo and render tiles are not read as one kind. Panels and a
+region refuse together. No file is written and the engine's answer
 path is untouched.
 
 **Requires.** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
@@ -597,9 +599,11 @@ rheo heal --diff change.patch --write
   changed doc is the claim. A goal naming no changed function is a clarify.
 - **The gate** reads the doc, runs the suite, reverts the production for the
   red-before, and copies back only on green, with a
-  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. The
-  first receipt/backup writes `.rheo/.gitignore` with `*`, so the backup tree
-  never appears in `git status`.
+  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. A
+  `tests/*.rs` change is a coverage write gated by the suite; a production body
+  still needs the inline witness. A new test file under a missing `tests/` is
+  created. The first receipt/backup writes `.rheo/.gitignore` with `*`, so the
+  backup tree never appears in `git status`.
 - **Tiers.** `documented` means the doc predates the body; `self-attested`
   means the doc and body arrived together — agreement, not evidence. `proved`
   is the shared key; `finding` is a two-citation mismatch; `unread` means the
@@ -633,9 +637,10 @@ The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`
 
 - `rheo_ask { question, source?, root? }` — the same read prompts as the CLI;
   read-only.
-- `rheo_write { path?, content, goal?, root? }` — **the one mutation.**
+- `rheo_write { path?, content, goal?, base?, root? }` — **the one mutation.**
   `content` is a whole file or a unified patch (detected by shape);
-  `path` names the file, or is ignored when `content` is a patch; `root` sets the working
+  `path` names the file, or is ignored when `content` is a patch; `base` names
+  the clean revision for a patch on a dirty tree; `root` sets the working
   directory. It applies immediately: preview with the CLI first. A refusal
   returns `isError: true` and the receipt text.
 - `rheo_inspect_img { path, question?, panels?, rows?, region?, root? }` — the
