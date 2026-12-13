@@ -379,7 +379,7 @@ nothing is written without `--write` (CLI) or `rheo_write` (MCP).
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
 | Review a patch, read-only | `rheo receipt --diff change.patch` | 0/1/2/3 |
 | Apply a change | `rheo heal … --write` | 0/1/2 |
-| What is in this image? | `rheo ask "assess shot.png"` | 0/3 |
+| What is in this image or clip? | `rheo ask "assess shot.png"` / `"assess clip.mp4"` | 0/3 |
 
 `ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
 `simplify`, `compact`, image, and prose. `@path` names a document target:
@@ -393,6 +393,7 @@ rheo ask "explain src/lib.rs"           # one line per function
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
 rheo ask "assess shot.png"              # local vision model; advisory
+rheo ask "assess clip.mp4"              # 4s max; 4 sampled frames
 ```
 
 WGSL is read-only: `audit` and `explain` work; `check` and rewrites refuse with
@@ -456,26 +457,28 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Four tools: `rheo_ask`, `rheo_write`, `rheo_inspect_img`, `rheo_demo`.
-`rheo_ask` is the same read prompts; `rheo_write` is the one mutation (whole
-file, or a unified patch with `path` omitted); `rheo_inspect_img` shortcuts the
-image assessment; `rheo_demo` runs the six acts. A refusal returns
+Five tools: `rheo_ask`, `rheo_write`, `rheo_inspect_img`,
+`rheo_inspect_video`, `rheo_demo`. `rheo_ask` is the same read prompts;
+`rheo_write` is the one mutation (whole file, or a unified patch with `path`
+omitted); `rheo_inspect_img` and `rheo_inspect_video` shortcut the assessments;
+`rheo_demo` runs the six acts. A refusal returns
 `isError: true` and the receipt. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.
 
-### Image assessment (advisory)
+### Image and video assessment (advisory)
 
 `rheo ask "assess shot.png"` runs a local vision model once per image and
 prints the overall scene, objects/regions with approximate boxes, and oddities.
 It is an **advisory observation, not attested reasoning**; boxes can exceed the
-frame and are checked. JPG/JPEG/PNG only.
+frame and are checked. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to **4
+seconds**, sampled at up to four one-second frames, and a longer clip refuses.
 
 A question with an image is the focus (`assess <path> for clipping`). `--panels
 2` splits a contact sheet into two columns; `--roles a,b` labels them; `--region
 x1,y1,x2,y2` scopes one box. Higher panel counts and a region with panels
-refuse. MCP `rheo_inspect_img` is the shortcut.
+refuse. MCP `rheo_inspect_img` and `rheo_inspect_video` are the shortcuts.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
@@ -485,8 +488,10 @@ server, `RHEO_VISION_PORT` sets the shared port (8936), and
 `RHEO_VISION_SERVER=0` selects the one-shot CLI. A missing piece names the
 override; it never falls back to prose.
 
-Measured: first request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet 22.1 s;
-speculative decoding lifts generation from 62 to 121 tokens/s.
+Measured: first image request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet
+22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Video:
+a 3 s clip (3 frames) 13.6 s first / 10.9 s warm; a 2 s WebM 6.8 s; a 4 s clip
+14.3 s; a 5 s clip refuses in 0.05 s.
 
 ### The service (optional)
 

@@ -147,7 +147,7 @@ fn tools() -> Value {
     json!([
         tool(
             "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, and image questions; pass `source` for a document, code file, or image. An image source runs the local Gemma-4-12B assessment with the question as its focus; `panels` splits a contact sheet into a two-panel strip only, and `roles` labels the two panels left to right; for a sheet with more frames, review each frame as a single image.",
+            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, image, and short-video questions; pass `source` for a document, code file, image, or .mp4/.webm. An image source runs the local Gemma-4-12B assessment with the question as its focus; a video is sampled at up to four one-second frames and refuses beyond 4 seconds. `panels` splits an image contact sheet into a two-panel strip only, and `roles` labels the two panels left to right.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document, code, or image source. A relative path resolves under `root` or the server's working directory."},
@@ -179,6 +179,17 @@ fn tools() -> Value {
                 "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "Split a contact sheet into a two-panel strip (1 or 2) and assess each. For more frames, use single images."},
                 "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
                 "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right; strongly recommended, because the model can conflate a photo and a render."},
+                "root": root_property()
+            }),
+            &["path"]
+        ),
+        tool(
+            "rheo_inspect_video",
+            "Assess up to 4 seconds of a local .mp4 or .webm with Gemma-4-12B via llama.cpp. Samples up to four one-second frames and runs the same image assessment on each; a longer clip refuses (trim it first). Advisory, not attested; boxes are estimates. Requires ffmpeg, llama.cpp, and the Gemma-4-12B model.",
+            json!({
+                "path": {"type": "string", "description": "Video path (.mp4/.webm), relative to `root` or the server's working directory."},
+                "question": {"type": "string", "description": "Optional focus question applied to each sampled frame."},
+                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
                 "root": root_property()
             }),
             &["path"]
@@ -220,6 +231,21 @@ fn roles_argument(arguments: &Value) -> Option<String> {
     (!roles.is_empty()).then(|| roles.join(","))
 }
 
+fn is_video_source(path: &str) -> bool {
+    matches!(
+        std::path::Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("mp4" | "webm")
+    )
+}
+
+fn is_vision_source(path: &str) -> bool {
+    is_image_source(path) || is_video_source(path)
+}
+
 fn call(params: &Value) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -233,7 +259,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let base = text("base");
     let content = text("content");
     let mut cleanup: Option<PathBuf> = None;
-    if name == "rheo_inspect_img"
+    if (name == "rheo_inspect_img" || name == "rheo_inspect_video")
         && let Some(path) = path
         && Path::new(path).is_relative()
         && !Path::new(path).is_file()
@@ -243,7 +269,7 @@ fn call(params: &Value) -> Result<Value, String> {
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| ".".to_string());
         return Err(format!(
-            "image not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
+            "vision source not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
         ));
     }
     let cli = match name {
@@ -339,6 +365,18 @@ fn call(params: &Value) -> Result<Value, String> {
             }
             args
         }
+        "rheo_inspect_video" => {
+            let path = path.ok_or("`path` is required")?;
+            let mut args = vec!["ask".to_string(), path.to_string()];
+            if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
+                args.push(question.to_string());
+            }
+            if let Some(region) = region_argument(&arguments) {
+                args.push("--region".to_string());
+                args.push(region);
+            }
+            args
+        }
         "rheo_demo" => vec![
             "demo".to_string(),
             text("dir").ok_or("dir is required")?.to_string(),
@@ -354,11 +392,12 @@ fn call(params: &Value) -> Result<Value, String> {
         command.current_dir(root);
     }
     if name == "rheo_inspect_img"
+        || name == "rheo_inspect_video"
         || (name == "rheo_ask"
             && arguments
                 .get("source")
                 .and_then(Value::as_str)
-                .is_some_and(is_image_source))
+                .is_some_and(is_vision_source))
     {
         // The long-lived MCP owns the vision session lease; the reaper stops
         // the shared server when this process dies.

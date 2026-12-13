@@ -732,3 +732,20 @@ a clean checkout.
 General open-world prose reasoning; a natural-prose derived core; a 25–50%
 feature-level code core on a canonical product; "superior to an LLM" on
 fluency or breadth. Those are hypotheses until the benchmark in P0 exists.
+
+## Vision: short video (2026-12-13)
+
+`rheo ask "assess <clip.mp4|webm>"` samples up to four one-second frames and
+runs the image assessment on each. A clip longer than **4 s** refuses before
+the model starts. MCP exposes the same path as `rheo_inspect_video`.
+
+- Clips: 3 s 640x360 MP4, 2 s 320x240 WebM, 4 s 640x360 MP4, 5 s MP4.
+- 3 s MP4: **13.646 s first / 10.905 s warm** (3 frames, ~3.6 s/frame).
+- 2 s WebM: **6.815 s** (2 frames, ~3.4 s/frame).
+- 4 s MP4: **14.307 s** (4 frames, ~3.6 s/frame).
+- 5 s MP4: **0.050 s**, refused with `video is 5.00s; the limit is 4s`.
+- Shared `llama-server` + Gemma-4-12B; timings include ffmpeg extraction and
+  per-frame assessment. The test pattern is static; the output is advisory.
+- Tests: `rheo-cli --test mcp
+  rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one` (1 s sample,
+  5 s refusal) and `image::tests` (extensions, frame prompt).

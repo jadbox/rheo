@@ -52,7 +52,13 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["rheo_ask", "rheo_write", "rheo_inspect_img", "rheo_demo"] {
+    for name in [
+        "rheo_ask",
+        "rheo_write",
+        "rheo_inspect_img",
+        "rheo_inspect_video",
+        "rheo_demo",
+    ] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -804,6 +810,119 @@ fn rheo_ask_reads_an_image_with_a_question() {
     let seen = std::fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Analyze the door for clipping."), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
+    use std::os::unix::fs::PermissionsExt;
+    if !Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+    {
+        eprintln!("skip: ffmpeg not available");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-video-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let short = dir.join("clip-1s.mp4");
+    let long = dir.join("clip-5s.mp4");
+    for (path, seconds) in [(&short, "1"), (&long, "5")] {
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("testsrc=duration={seconds}:size=64x64:rate=10"),
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(path)
+            .status()
+            .expect("ffmpeg");
+        assert!(status.success(), "ffmpeg failed for {path:?}");
+    }
+    let model = dir.join("model.gguf");
+    std::fs::write(&model, b"model").expect("model");
+    let mmproj = dir.join("mmproj.gguf");
+    std::fs::write(&mmproj, b"mmproj").expect("mmproj");
+    let capture = dir.join("args.txt");
+    let script = dir.join("vision.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test video frame.'\n",
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_inspect_video",
+                "arguments":{"path":"clip-1s.mp4","root":dir.to_string_lossy()}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_inspect_video",
+                "arguments":{"path":"clip-5s.mp4","root":dir.to_string_lossy()}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let short = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .expect("short response");
+    assert_eq!(short["result"]["isError"], false, "{short}");
+    let text = short["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("frame 1"), "{text}");
+    assert!(text.contains("A test video frame."), "{text}");
+    let long = responses
+        .iter()
+        .find(|response| response["id"] == 3)
+        .expect("long response");
+    let long_text = long["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| long["error"]["message"].as_str().unwrap_or_default());
+    assert!(long_text.contains("limit is 4s"), "{long}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

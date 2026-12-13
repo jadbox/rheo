@@ -2,8 +2,9 @@
 //!
 //! The engine does not read pixels. A local Gemma-4-12B model (through
 //! `llama-mtmd-cli`) describes the image; the text is a hypothesis, never an
-//! attested claim. JPG and PNG only.
+//! attested claim. JPG, PNG, and short MP4/WebM (sampled).
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -12,6 +13,10 @@ const DEFAULT_MODEL: &str =
 const DEFAULT_MMPROJ: &str =
     "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
 const DEFAULT_TIMEOUT: u64 = 180;
+/// A video is sampled, not decoded as motion: at most four seconds and four
+/// one-second frames. A longer clip refuses; trim it first.
+const MAX_VIDEO_SECONDS: f64 = 4.0;
+const MAX_VIDEO_FRAMES: usize = 4;
 
 const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
 const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
@@ -61,11 +66,33 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                 )
                 .map(Some);
             }
-            // An existing non-image after the verb is a named refusal, not a
-            // prose fall-through: the user asked for an image assessment.
+            if has_video_extension(path) {
+                if panels.count() > 1 {
+                    return Err(
+                        "`--panels` is for images; a video is sampled frame by frame".to_string(),
+                    );
+                }
+                if !roles.is_empty() {
+                    return Err(
+                        "`--roles` is for image panels; a video is sampled frame by frame"
+                            .to_string(),
+                    );
+                }
+                return run_video(
+                    path,
+                    root.as_deref(),
+                    json,
+                    timeout,
+                    question,
+                    region,
+                )
+                .map(Some);
+            }
+            // An existing non-vision file after the verb is a named refusal,
+            // not a prose fall-through: the user asked for an assessment.
             if Path::new(path).is_file() {
                 return Err(format!(
-                    "`{}` supports .jpg and .png; `{path}` is not an image",
+                    "`{}` supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one",
                     verb.trim()
                 ));
             }
@@ -75,13 +102,26 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     // `-p` prompt) is the focus question. No verb is required.
     let image = args.iter().find(|arg| {
         let path = unquote_path(arg);
-        has_image_extension(path)
+        has_vision_extension(path)
             && (Path::new(path).is_file()
                 || root.as_ref().is_some_and(|root| root.join(path).is_file()))
     });
     if let Some(image) = image {
         let path = unquote_path(image);
         let question = question_from_args(args, path);
+        if has_video_extension(path) {
+            if panels.count() > 1 {
+                return Err(
+                    "`--panels` is for images; a video is sampled frame by frame".to_string(),
+                );
+            }
+            if !roles.is_empty() {
+                return Err(
+                    "`--roles` is for image panels; a video is sampled frame by frame".to_string(),
+                );
+            }
+            return run_video(path, root.as_deref(), json, timeout, &question, region).map(Some);
+        }
         return run(
             path,
             root.as_deref(),
@@ -113,7 +153,7 @@ fn split_path_question(rest: &str) -> (&str, &str) {
         None => (rest, ""),
     };
     let first = unquote_path(first);
-    if has_image_extension(first) {
+    if has_vision_extension(first) {
         (first, tail)
     } else {
         (unquote_path(rest), "")
@@ -154,6 +194,9 @@ fn generic_question(question: &str) -> bool {
         lower.as_str(),
         "assess this"
             | "assess this image"
+            | "assess this video"
+            | "describe this video"
+            | "what is in this video"
             | "inspect this"
             | "inspect this image"
             | "analyze this"
@@ -224,6 +267,21 @@ fn build_prompt(
         );
     }
     prompt
+}
+
+fn has_video_extension(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("mp4" | "webm")
+    )
+}
+
+fn has_vision_extension(path: &str) -> bool {
+    has_image_extension(path) || has_video_extension(path)
 }
 
 fn has_image_extension(path: &str) -> bool {
@@ -529,6 +587,239 @@ fn run(
         println!("{assessment}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A short video: probe the duration, sample at most four one-second frames,
+/// and send each frame through the same image assessment. Longer clips refuse
+/// rather than silently truncating.
+fn run_video(
+    path: &str,
+    root: Option<&Path>,
+    json: bool,
+    timeout: u64,
+    question: &str,
+    region: Option<Region>,
+) -> Result<ExitCode, String> {
+    if !command_exists("ffmpeg") {
+        return Err("video assessment needs `ffmpeg` (install ffmpeg)".to_string());
+    }
+    if !command_exists("ffprobe") {
+        return Err("video assessment needs `ffprobe` (install ffmpeg)".to_string());
+    }
+    let mut file = PathBuf::from(path);
+    if !file.is_file() {
+        let Some(root) = root else {
+            let cwd = std::env::current_dir()
+                .map(|dir| dir.display().to_string())
+                .unwrap_or_else(|_| ".".to_string());
+            return Err(format!(
+                "video not found: {path} (relative to {cwd}; pass --root or an absolute path)"
+            ));
+        };
+        let candidate = root.join(path);
+        if !candidate.is_file() {
+            return Err(format!(
+                "video not found: {path} (or under {})",
+                root.display()
+            ));
+        }
+        file = candidate;
+    }
+    let shown = file.display().to_string();
+    let duration = probe_video_duration(&file)?;
+    if !duration.is_finite() || duration <= 0.0 {
+        return Err(format!("`{shown}` has no readable duration"));
+    }
+    if duration > MAX_VIDEO_SECONDS + 0.05 {
+        return Err(format!(
+            "video is {duration:.2}s; the limit is {MAX_VIDEO_SECONDS:.0}s; trim it first"
+        ));
+    }
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("rheo-video-{}-{stamp}", std::process::id()));
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let _cleanup = TempDir(dir.clone());
+    let pattern = dir.join("frame-%02d.png");
+    let output = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-t",
+            &MAX_VIDEO_SECONDS.to_string(),
+            "-i",
+        ])
+        .arg(&file)
+        .args(["-an", "-vf", "fps=1", "-frames:v", &MAX_VIDEO_FRAMES.to_string()])
+        .arg(&pattern)
+        .output()
+        .map_err(|error| format!("ffmpeg: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail = stderr
+            .lines()
+            .rev()
+            .take(8)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(format!(
+            "ffmpeg failed for `{shown}`{}",
+            if tail.is_empty() {
+                String::new()
+            } else {
+                format!(":\n{tail}")
+            }
+        ));
+    }
+    let mut frames: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|error| format!("{}: {error}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "png"))
+        .collect();
+    frames.sort();
+    if frames.is_empty() {
+        return Err(format!("ffmpeg produced no frames for `{shown}`"));
+    }
+
+    let mut lease = None;
+    let backend = if server_enabled() {
+        let (url, guard) = crate::vision_server::lease()?;
+        lease = Some(guard);
+        Backend::Server(url)
+    } else {
+        Backend::Cli(vision()?)
+    };
+    let _lease = lease;
+
+    let mut results = Vec::with_capacity(frames.len());
+    for (index, frame) in frames.iter().enumerate() {
+        let number = index + 1;
+        let time = (index as f64 + 0.5).min(duration);
+        let bytes = fs::read(frame).map_err(|error| format!("{}: {error}", frame.display()))?;
+        let dimensions = dimensions(&bytes);
+        if let Some(region) = region {
+            let Some((width, height)) = dimensions else {
+                return Err(format!(
+                    "`--region` needs a readable frame size; frame {number} has no PNG header"
+                ));
+            };
+            if region.x2 > width || region.y2 > height {
+                return Err(format!(
+                    "`--region` [{}, {}, {}, {}] is outside the {width}x{height} frame {number}",
+                    region.x1, region.y1, region.x2, region.y2
+                ));
+            }
+        }
+        let focus = video_frame_question(question, number, frames.len(), duration);
+        let (assessment, boxes) = assess_image(
+            frame,
+            dimensions,
+            &focus,
+            None,
+            &backend,
+            timeout,
+            region,
+            None,
+        )?;
+        results.push((number, time, assessment, boxes));
+    }
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "assessed",
+                "video": shown,
+                "duration_seconds": duration,
+                "frames": results.iter().map(|(number, time, assessment, boxes)| {
+                    serde_json::json!({
+                        "index": number,
+                        "time_seconds": time,
+                        "boxes": boxes_json(boxes),
+                        "assessment": assessment,
+                    })
+                }).collect::<Vec<_>>(),
+                "model": "Gemma-4-12B",
+                "runtime": "llama.cpp",
+                "advisory": true,
+                "question": question,
+            }))
+            .map_err(|error| format!("video: {error}"))?
+        );
+    } else {
+        println!("video: {shown} ({duration:.2}s, {} frame(s))", results.len());
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
+        }
+        println!(
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+        );
+        for (number, time, assessment, _) in &results {
+            println!();
+            println!("## frame {number} (t≈{time:.1}s)");
+            println!("{assessment}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn probe_video_duration(file: &Path) -> Result<f64, String> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+        ])
+        .arg(file)
+        .output()
+        .map_err(|error| format!("ffprobe: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(format!(
+            "ffprobe failed for `{}`{}",
+            file.display(),
+            if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(": {stderr}")
+            }
+        ));
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| format!("ffprobe returned no duration for `{}`", file.display()))
+}
+
+fn video_frame_question(question: &str, number: usize, count: usize, duration: f64) -> String {
+    let question = question.trim();
+    if question.is_empty() {
+        format!(
+            "This is frame {number} of {count} sampled from a {duration:.1}s video. Describe the scene and objects, and note any motion or change from the previous frame."
+        )
+    } else {
+        format!(
+            "This is frame {number} of {count} sampled from a {duration:.1}s video. {question}"
+        )
+    }
+}
+
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1051,6 +1342,25 @@ mod tests {
         let (checked, stats) = box_check("a [1, 2, 30, 40] b [0,0,50,50]", (50, 50));
         assert_eq!(stats.invalid, 0);
         assert!(checked.contains("box check: 2 boxes, all within 50x50"), "{checked}");
+    }
+
+    #[test]
+    fn video_extensions_are_mp4_and_webm() {
+        assert!(has_video_extension("clip.mp4"));
+        assert!(has_video_extension("clip.WEBM"));
+        assert!(!has_video_extension("clip.png"));
+        assert!(!has_video_extension("clip"));
+        assert!(has_vision_extension("shot.jpeg"));
+        assert!(has_vision_extension("clip.mp4"));
+    }
+
+    #[test]
+    fn a_video_frame_question_names_the_frame_and_duration() {
+        let text = video_frame_question("", 2, 3, 2.5);
+        assert!(text.contains("frame 2 of 3"), "{text}");
+        assert!(text.contains("2.5s video"), "{text}");
+        let focused = video_frame_question("Is the door closed?", 1, 1, 1.0);
+        assert!(focused.contains("Is the door closed?"), "{focused}");
     }
 
     #[test]

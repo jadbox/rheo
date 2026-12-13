@@ -5713,10 +5713,12 @@ TypeScript, Python, or WGSL file or directory with the explainer's verdict.
 
 An image assessment is `rheo ask "assess <image.jpg|png>"` (also `inspect`):
 a local Gemma-4-12B via llama.cpp describes the scene; advisory, not attested.
-An image source with any question is the focused assessment:
+A short video is `rheo ask "assess <clip.mp4|webm>"`: up to 4 seconds, sampled
+at up to four one-second frames; a longer clip refuses (trim it first).
+An image or video source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
-`--panels 2` splits a contact sheet into two equal columns and assesses each
-(more than two refuses); `--roles a,b` labels the two panels left to right.
+`--panels 2` splits an image contact sheet into two equal columns and assesses
+each (more than two refuses); `--roles a,b` labels the two panels left to right.
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob
