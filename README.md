@@ -778,3 +778,8 @@ preview is free.
 - [`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md)
   and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-discourse.md)
   — the measured demos.
+
+## License
+
+MIT OR Apache-2.0. See [LICENSE-MIT](./LICENSE-MIT) and
+[LICENSE-APACHE](./LICENSE-APACHE).
