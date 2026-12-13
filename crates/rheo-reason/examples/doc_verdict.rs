@@ -1,5 +1,4 @@
 //! Print the contract verdict for `file:name` (debug surface).
-
 fn main() {
     let mut args = std::env::args().skip(1);
     let target = args.next().expect("file:name");

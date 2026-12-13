@@ -3559,18 +3559,52 @@ fn boolean_call_cue(doc: &str) -> bool {
 /// A paraphrase or a different subject stays a refusal.
 fn worded_threshold_difference(doc: &str, body: &str) -> Option<String> {
     let (doc_op, doc_value) = doc_condition_facts(doc).compare?;
-    let (lhs, body_op, body_value) = threshold(body)?;
-    if doc_op != body_op || doc_value == body_value {
-        return None;
-    }
-    let subject = collapse_whitespace(&lhs);
     let stated = collapse_whitespace(&doc.to_lowercase().replace('`', ""));
-    if !stated.contains(&subject) {
-        return None;
+    // The body may be a conjunction (`guard && count > 1`); the threshold is
+    // one conjunct on the doc's subject, not the left of the whole text.
+    let mut candidates = vec![body.to_string()];
+    candidates.extend(split_boolean(body));
+    for candidate in candidates {
+        let Some((lhs, body_op, body_value)) = threshold(&candidate) else {
+            continue;
+        };
+        let subject = collapse_whitespace(&lhs);
+        if !stated.contains(&subject) || doc_op != body_op || doc_value == body_value {
+            continue;
+        }
+        return Some(format!(
+            "`{subject}`: the doc says `{doc_op} {doc_value}`, the body says `{body_op} {body_value}`"
+        ));
     }
-    Some(format!(
-        "`{subject}`: the doc says `{doc_op} {doc_value}`, the body says `{body_op} {body_value}`"
-    ))
+    None
+}
+
+/// Split a condition on top-level `&&`/`||`, keeping parenthesized groups.
+fn split_boolean(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'&' | b'|'
+                if depth == 0
+                    && bytes.get(at + 1) == Some(&bytes[at]) =>
+            {
+                out.push(text[start..at].to_string());
+                at += 2;
+                start = at;
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    out.push(text[start..].to_string());
+    out
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
@@ -3893,7 +3927,15 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         // A shared threshold with a different value is the real finding
         // (`energy >= 1.8` vs `energy >= 1.75`); a prose-only difference is
         // not. An agreement proves.
-        if let Some(difference) = partial_difference(&doc_pred, &body_pred) {
+        // The worded condition lives in the prose part, not in the fenced
+        // `true`; a threshold pair on the same subject is still exact.
+        // Measured: `contains_word_ci` with the body changed from `> 0` to
+        // `> 1` refused instead of finding.
+        if let Some((rest, _)) = return_cue_rest(doc)
+            && let Some(difference) = worded_threshold_difference(&rest, &body_text)
+        {
+            (Some(difference), None)
+        } else if let Some(difference) = partial_difference(&doc_pred, &body_pred) {
             (Some(difference), None)
         } else {
             match compare_predicates(&found.expr, &body_text, &|_| false) {
@@ -9496,6 +9538,22 @@ mod tests {
             check_in_file(doc, agreed, "wrong", "src.rs:1"),
             Verdict::Satisfied
         ));
+    }
+
+    #[test]
+    fn a_partial_doc_threshold_with_a_changed_bound_is_a_finding() {
+        // A prose preamble makes the doc partial; the worded condition is in
+        // the prose part, not the fenced `true`. Real row:
+        // `contains_word_ci` with the body changed from `> 0` to `> 1`.
+        let doc = "Case-insensitive word-boundary search.\nReturns `true` when `count` is greater than 0.";
+        let body = "pub fn scan(haystack: &str, needle: &str) -> bool {\n    if needle.is_empty() {\n        return false;\n    }\n    let (_, count) = replace(haystack, needle);\n    count > 1\n}\n";
+        match check_in_file(doc, body, "scan", "src.rs:1") {
+            Verdict::Violated { source_span, .. } => {
+                assert!(source_span.contains("the doc says `> 0`"), "{source_span}");
+                assert!(source_span.contains("the body says `> 1`"), "{source_span}");
+            }
+            other => panic!("expected a finding, got {other:?}"),
+        }
     }
 
     #[test]

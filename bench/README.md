@@ -42,6 +42,11 @@ line. `candidate.py` asks a local `llama-server` the same question, then
 records the candidate answer, the engine answer, and the wall time. The
 candidate is a proposal: it has no receipt and may return no verdict.
 
+`mutate.py` is the independent label: it copies a real source file, applies one
+literal body change, leaves the doc untouched, and expects `violated`. A
+refusal is a named coverage gap; a `holds` on the mutant is a false admit and
+the only failure. Run `scripts/bench-mutations.sh`.
+
 ## Metrics
 
 - **Detected:** a `violated` task yields `contract: violated`.

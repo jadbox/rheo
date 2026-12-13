@@ -548,9 +548,15 @@ the Undivided book **direct 69**, a **hypothetical** property
    its own header. Tests:
    `a_worded_threshold_with_a_different_bound_is_a_two_citation_finding`,
    `the_authored_corpus_judges_each_side_as_labelled`.
-   **Boundary.** 7 authored functions, one model, one prompt: a pilot, not the
-   benchmark. Missing: 30–50 real tasks pinned by revision and seed, a digest,
-   and the candidate → `check` admission path.
+   **Real rows (2026-12-13).** `scripts/bench-mutations.sh` seeds one literal
+   body change in a real function and leaves the doc: 3 rows, **1 detected, 2
+   refused, 0 false admits**. The detector exposed a partial-doc threshold miss
+   (`contains_word_ci`, doc `> 0`, body seeded to `> 1`); the partial path now
+   compares the worded pair. The two gaps are a changed-atom conjunction
+   (`exclusive::contains`) and a set swap (`is_determiner`): the next laws.
+   **Boundary.** 7 authored functions + 3 real rows, one model, one prompt: a
+   pilot, not the benchmark. Missing: 30–50 real tasks pinned by revision and
+   seed, a digest, and the candidate → `check` admission path.
    **Falsifier.** A task whose doc and body agree is reported `violated`, or a
    correct sighting is admitted without two citations.
    **Adjacent reds (fixed 2026-12-13).** The write gate ran the worktree's

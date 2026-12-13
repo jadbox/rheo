@@ -81,6 +81,32 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Real-code detection rows — 2026-12-13
+
+Three real functions from `crates/rheo-read/src`, one literal body change each,
+doc untouched. The label is the mutation, not the engine.
+
+```text
+$ scripts/bench-mutations.sh
+mutations: 3 rows | detected 1 | refused 2 | false-admit 0
+  ok   contains-word-threshold original=holds mutant=violated 5.12s
+  gap  exclusive-neq          original=holds mutant=none     0.05s
+  gap  determiner-set         original=holds mutant=none     0.02s
+```
+
+- `contains_word_ci`: doc `count > 0`, body seeded to `count > 1` → a finding.
+  This exposed a second one-sided admission: a doc with a prose preamble is a
+  *partial* predicate, so the worded condition lives in the prose and the
+  strict comparator refused instead of naming the difference. The partial path
+  now compares the worded threshold pair (unit test:
+  `a_partial_doc_threshold_with_a_changed_bound_is_a_finding`).
+- `exclusive::contains`: a changed atom in a worded conjunction refuses. Same
+  class as `conjunction_wrong`; the next law.
+- `is_determiner`: the body tests a different set (`DETERMINERS` →
+  `INTERROGATIVES`) and no contract line is produced. A set-identity gap.
+
+**Zero false admits.** The two misses are named refusals, not guesses.
+
 ## Real-code pass — 2026-12-13
 
 The same checker on this repository's own workspace, not the authored control.

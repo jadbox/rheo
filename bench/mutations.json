@@ -1,0 +1,31 @@
+{
+  "rows": [
+    {
+      "id": "contains-word-threshold",
+      "file": "crates/rheo-read/src/ops.rs",
+      "function": "contains_word_ci",
+      "from": "count > 0",
+      "to": "count > 1",
+      "expect": "violated",
+      "note": "the doc states count > 0; the body now says > 1"
+    },
+    {
+      "id": "exclusive-neq",
+      "file": "crates/rheo-read/src/exclusive.rs",
+      "function": "contains",
+      "from": "left != right",
+      "to": "left == right",
+      "expect": "violated",
+      "note": "the doc requires distinct members; the body now requires equal"
+    },
+    {
+      "id": "determiner-set",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_determiner",
+      "from": "DETERMINERS.contains",
+      "to": "INTERROGATIVES.contains",
+      "expect": "violated",
+      "note": "the doc names a determiner; the body tests a different set"
+    }
+  ]
+}
