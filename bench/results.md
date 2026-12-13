@@ -96,14 +96,21 @@ transfer test the pilot was missing.
 functions across semver and heck re-emit byte-identically. That is a mechanical
 claim, not a judgment, and it holds outside this tree.
 
-**Section-style docs do transfer.** Three repos with rustdoc sections
-(permissive; found by GitHub code search, verified by clone):
+**Section-style docs are exact but infrequent.** Three repos with rustdoc
+sections (permissive; found by GitHub code search, verified by clone). The
+denominator is what matters:
 
-| repo | rust LOC | `# Panics`/`# Safety`/`# Errors` | contracts |
-|---|---:|---:|---|
-| `uuid-rs/uuid` | 10.4k | 21 | **5 proofs**, 0 refusals |
-| `matklad/once_cell` | 2.6k | 9 | **2 proofs**, 0 refusals |
-| `xacrimon/dashmap` | 4.9k | 8 | **1 proof**, 2 refusals |
+| repo | pub fns | section headings | documented fns scanned | proofs |
+|---|---:|---:|---:|---:|
+| `uuid-rs/uuid` | 169 | 21 (3 files) | 110 | 5 |
+| `matklad/once_cell` | 59 | 9 (5 files) | 44 | 2 |
+| `xacrimon/dashmap` | 158 | 8 (2 files) | 71 | 1 |
+
+**8 proofs of 225 documented functions (3.6%); 8 of 386 public functions
+(2.1%).** The 38 section headings do not map to 38 checkable functions: a
+heading is often `# Errors` on a function whose doc the reader still cannot
+state. Precision is high (0 findings, 2 named refusals); *coverage is low*.
+On a general crate this is a specialist, not a default pass.
 
 The `# Safety` law proves on real unsafe APIs (`get_unchecked` in once_cell x2,
 `new_unchecked` in uuid); the condition law proves `from_slice` x4 and
@@ -118,6 +125,11 @@ That line exposed a CLI bug: the qualified name `explain` prints was accepted
 by the round-trip but the doc lookup dropped it, so no contract verdict
 appeared. `check` now strips the owner qualifier for the doc/body pair. A name
 the tool prints is a name it accepts.
+
+The same correction applies to the earlier "0 on semver/heck/itertools": those
+have almost no section headings, so 0 is expected, not a failure. The honest
+statement is coverage-shaped: on the 225 documented functions above, 8 are
+checkable.
 
 **What does not.** The contract checker proves nothing on descriptive-doc crates. Their
 docs are descriptive (`Converts a string to snake case.`), and the checker's

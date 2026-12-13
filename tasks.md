@@ -783,10 +783,11 @@ repairs with a covering test. Its paired table covers every accepted operation
 or names the gap; its cut, repair, and generation receipts are reproducible on
 a clean checkout. The round-trip reader transfers to real code: semver 1.0.28
 is 88/88 exact, heck 0.5.0 23/23 (2026-12-13). The doc/body checker does not
-transfer to general crate docs: 0 proofs on semver, heck, and itertools; it
-engages conditional docs and rustdoc sections. Section-style docs do transfer:
-8 proofs across uuid (5), once_cell (2), and dashmap (1), 0 findings, on
-2026-12-13; the `# Safety` law proves real unsafe APIs.
+transfer broadly: 0 proofs on semver, heck, and itertools (almost no section
+headings), and 8 proofs of 225 documented functions (3.6%) across uuid,
+once_cell, and dashmap. Precision is high (0 findings, 2 named refusals);
+coverage is low. It is a specialist for code that states conditions, not a
+default pass over a crate.
 
 ## The claim we cannot defend
 
