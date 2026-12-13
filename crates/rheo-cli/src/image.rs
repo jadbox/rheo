@@ -351,7 +351,7 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
     Ok(Grid { cols, rows })
 }
 
-fn command_exists(program: &str) -> bool {
+pub(crate) fn command_exists(program: &str) -> bool {
     if program.contains('/') {
         return Path::new(program).is_file();
     }

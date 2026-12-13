@@ -11,6 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
+use crate::image::command_exists;
 
 const PORT: u16 = 8936;
 const IDLE: u64 = 120;
@@ -333,15 +334,6 @@ fn healthy(url: &str) -> bool {
                 && String::from_utf8_lossy(&output.stdout).contains("\"status\":\"ok\"")
         })
         .unwrap_or(false)
-}
-
-fn command_exists(program: &str) -> bool {
-    if program.contains('/') {
-        return Path::new(program).is_file();
-    }
-    std::env::var_os("PATH").is_some_and(|paths| {
-        std::env::split_paths(&paths).any(|dir| dir.join(program).is_file())
-    })
 }
 
 fn read_pid(path: &Path) -> Option<i32> {

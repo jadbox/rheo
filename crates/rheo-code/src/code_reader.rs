@@ -1145,6 +1145,25 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             .join(", ");
         return Ok(format!("composes {list}"));
     }
+    // A single accumulation inside one loop is that accumulation, not a state
+    // run: `counts[v] += 1` over `vs` accumulates, it does not merely set a
+    // field. A guard or a second field makes it a run.
+    let states = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "state")
+        .count();
+    if states == 1
+        && find(&["guard", "when"]).is_none()
+        && let (Some(state), Some(loop_)) = (find(&["state"]), find(&["loop"]))
+    {
+        return Ok(format!(
+            "{} `{}` over `{}`",
+            state_verb(&state.relation),
+            state.subject,
+            loop_.relation
+        ));
+    }
     // A run of guards, loops, and state writes is a state run, not its first
     // assignment. The full sentence is the trace; this is its effect signature.
     if let Some(run) = state_run(spec) {
@@ -1186,14 +1205,13 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
     // A quoted expression is still a value: name a boolean expression as
     // one, and an opaque expression as quoted, never "a value".
     if let Some(quote) = find(&["quote"]) {
-        let expression = quote.object.trim().trim_matches('`');
-        if ["==", "!=", "<=", ">=", "<", ">", "||", "&&", "!"]
-            .iter()
-            .any(|op| expression.contains(op))
-        {
-            return Ok("a boolean expression".to_string());
+        // One lexical table for a value, whatever surface carried it. An
+        // opaque expression stays a quote rather than a bare value.
+        return Ok(match value_summary(&quote.object) {
+            "a value" => "a quoted expression",
+            summary => summary,
         }
-        return Ok("a quoted expression".to_string());
+        .to_string());
     }
     if find(&["compute"]).is_some() {
         return Ok("an arithmetic value".to_string());
