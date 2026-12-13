@@ -225,3 +225,19 @@ mirror. Large functions need a prose or contract answer, not just the body.
 
 The image tool and focused code question are useful; the write gate needs a
 clean baseline, existing files, and a reliable patch parser.
+
+### Addendum: write-gate witness shape
+
+Retried `rheo_write` on a clean tree with an existing integration test file
+(`crates/rheo-dzog-render/tests/pavilion_extension.rs`):
+
+- A doc-only edit was refused with "no function or test changed".
+- A real test-body addition was refused with "no test module at the end; the
+  suite is green but the change is not witnessed".
+
+The gate requires a changed function body **and** an embedded
+`#[cfg(test)] mod tests` witness at the end. A top-level integration test
+(`#[test] fn ...` in `tests/`) cannot satisfy that shape. The MCP description
+says "runs the changed crates' suites" but not that the witness must be an
+inline module; worth stating, since `tests/` is the normal Rust integration
+home.
