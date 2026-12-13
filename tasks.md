@@ -781,8 +781,9 @@ On a closed domain — code, manifests, specs, and prose that states its
 definitions and conclusions — Rheo answers with spans, proves or refuses, and
 repairs with a covering test. Its paired table covers every accepted operation
 or names the gap; its cut, repair, and generation receipts are reproducible on
-a clean checkout. The round-trip reader transfers to real code: semver 1.0.28
-is 88/88 exact, heck 0.5.0 23/23 (2026-12-13). The doc/body checker does not
+a clean checkout. The round-trip reader transfers to real code: **756/759
+functions exact** across uuid, once_cell, dashmap, semver, and heck, with 0
+wrong re-emissions and 3 named refusals (2026-12-13). The doc/body checker does not
 transfer broadly: 0 proofs on semver, heck, and itertools (almost no section
 headings), and 8 proofs of 225 documented functions (3.6%) across uuid,
 once_cell, and dashmap. Precision is high (0 findings, 2 named refusals);

@@ -3003,7 +3003,11 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                             && (part == "self" || params.iter().any(|param| *param == part))
                     })
         };
-        let head = slot
+        // `*self`, `&self`, and `*self.field` are the function's own state;
+        // the deref/borrow is syntax, not a different variable.
+        let state = slot.trim_start_matches(['*', '&', ' ']);
+        let state = state.strip_prefix("mut ").unwrap_or(state);
+        let head = state
             .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
             .next()
             .unwrap_or("");

@@ -92,9 +92,26 @@ transfer test the pilot was missing.
 | `heck 0.5.0` | 23 | **23/23 exact** | 0 engaged |
 | `itertools 0.13.0` | 601 | — | 0 proven, 5 refusals, 57 skipped |
 
-**What transfers.** The Rust reader/writer is exact on real code: 111 of 111
-functions across semver and heck re-emit byte-identically. That is a mechanical
-claim, not a judgment, and it holds outside this tree.
+**What transfers.** The Rust reader/writer is exact on real code:
+
+| repo | functions | exact | not exact | refused |
+|---|---:|---:|---:|---:|
+| `uuid 1.0` | 251 | 249 | 0 | 2 |
+| `once_cell` | 99 | 98 | 0 | 1 |
+| `dashmap` | 298 | 298 | 0 | 0 |
+| `semver 1.0.28` | 88 | 88 | 0 | 0 |
+| `heck 0.5.0` | 23 | 23 | 0 | 0 |
+| **total** | **759** | **756** | **0** | **3** |
+
+**756 of 759 functions re-emit byte-identically (99.6%), 0 wrong re-emissions,
+3 named refusals.** That is a mechanical claim, not a judgment, and it holds
+outside this tree.
+
+The three refusals are computed scrutinees (`try_parse(input)`,
+`NonZeroU128::new(uuid.as_u128())`, a tuple of calls); the reader refuses to
+call them the function's own state. The earlier six included `match *self` in
+three method bodies; the state check now strips `*`/`&`/`mut` before the
+parameter test, so `Variant.fmt`, `Entry.key`, and `EntryRef.key` re-emit.
 
 **Section-style docs are exact but infrequent.** Three repos with rustdoc
 sections (permissive; found by GitHub code search, verified by clone). The
