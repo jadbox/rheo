@@ -267,3 +267,18 @@ photo) as a render and invented perspective errors, and its boxes again
 exceeded each panel. It did correctly flag the generated extension's flat
 treeline and inconsistent beam perspective. Single-frame review remains the
 reliable use; contact sheets need explicit panel roles in the question.
+
+## appearance_albedo focus for M1 (2026-12-13)
+
+`rheo_ask` with `source: room.wgsl` and
+`question: "explain appearance_albedo"` returned the focused line and
+mechanism at **appearance_albedo:3550**: the observed texture atlas, the
+16×16 tile inset, LOD from the UV footprint, page alpha as the
+radiance-vs-reflectance face, and the synthetic pattern deviation. That is
+exactly the hook the M1 p-set-radiance test needed; no whole-file audit.
+
+The same run also confirmed the constraint: the page only carries observed
+radiance when `Panel.sample` exists; the Rust panels had none, so the flat
+albedo was honest. The one-panel bake (15.6 m wall) produced a 60×256 page
+that was mostly unseen and read as a tan gradient — a region-granularity
+problem, not a shader problem.
