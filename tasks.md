@@ -750,3 +750,21 @@ the model starts. MCP exposes the same path as `rheo_inspect_video`.
 - Tests: `rheo-cli --test mcp
   rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one` (1 s sample,
   5 s refusal) and `image::tests` (extensions, frame prompt).
+
+### Direct video trial (not landed)
+
+llama.cpp already accepts video: the server takes a `video_url` content part,
+and `llama-mtmd-cli` takes `--video`; both expose `--video-fps` (default 4).
+The same focus question on the same clips:
+
+| Path | 3 s | 4 s | Frames | Tokens (3 s / 4 s) |
+|---|---|---|---|---|
+| Current: 1 fps, one image request per frame | 12.259 s | 14.307 s | 3 / 4 | one image each |
+| Direct 6 fps, 512 image tokens | **6.385 s** | **6.915 s** | 18 / 24 | 9,565 / 12,739 |
+| Direct 6 fps, 1024 image tokens | 9.752 s | 13.275 s | 18 / 24 | 18,655 / 24,859 |
+
+The direct path describes motion and the changing timecode; the per-frame path
+describes each still independently. 6 fps at 1024 tokens needs a 32k context
+(the 3 s request is 18,655 tokens; 16k refuses). 512 tokens fits the current
+16k context and is the fast option, but it reduces image detail for every
+request; 1024 keeps detail. Direct video also loses the per-frame box check.
