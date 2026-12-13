@@ -1157,15 +1157,6 @@ pub(crate) fn heal_diff(
     }
     // The subject is every changed function's own doc; `--goal` narrows to the
     // one it names. A doc that arrives with the body is self-attested.
-    let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
-    let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
-    if goal.is_some() && named.is_none() {
-        let detail = format!(
-            "the goal names no changed function ({}); name it in the goal, or omit --goal to check each function's doc",
-            names.join(", ")
-        );
-        return diff_refused(patch_arg, &detail, None, 1, as_json);
-    }
     if changed.is_empty() && goal.is_some() {
         return diff_refused(
             patch_arg,
@@ -1174,6 +1165,15 @@ pub(crate) fn heal_diff(
             1,
             as_json,
         );
+    }
+    let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
+    let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
+    if goal.is_some() && named.is_none() {
+        let detail = format!(
+            "the goal names no changed function ({}); name it in the goal, or omit --goal to check each function's doc",
+            names.join(", ")
+        );
+        return diff_refused(patch_arg, &detail, None, 1, as_json);
     }
     let mut checks: Vec<(String, String, crate::receipt::GoalCheck, bool)> = Vec::new();
     for (file, name) in &changed {

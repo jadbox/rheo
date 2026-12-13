@@ -97,6 +97,28 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
 }
 
 #[test]
+fn a_test_only_patch_with_a_goal_names_the_coverage_reason() {
+    let before = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f(), 1);\n}\n";
+    let after = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f() + 0, 1);\n}\n";
+    let dir = repo(
+        "test-only-goal",
+        &[
+            ("src/lib.rs", "pub fn f() -> i64 {\n    1\n}\n"),
+            ("tests/smoke.rs", before),
+        ],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("tests/smoke.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("make the test stronger"), true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("no production function"), "{output}");
+    assert!(output.contains("omit --goal"), "{output}");
+    assert!(!output.contains("names no changed function ()"), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_changed_integration_test_skips_an_unrelated_failing_lib_test() {
     let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
     let after = "pub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
