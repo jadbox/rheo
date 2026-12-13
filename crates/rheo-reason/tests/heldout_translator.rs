@@ -1,3 +1,4 @@
+#![cfg(feature = "derived-lexicons")]
 use rheo_reason::translator::{Clause, Lexicon, Schema, Translation, translate};
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::{BTreeMap, BTreeSet};

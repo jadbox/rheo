@@ -2,6 +2,7 @@
 //!
 //! One general rule was added (borrowed values cannot move); no per-snippet
 //! rule. The batch is matched against rustc's accept/reject results.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

@@ -22,6 +22,21 @@ large.
    an image-only scan with Tesseract and page markers. Every gold record still
    cites the page span and is checked against the image before it enters a gate.
 
+**Derived lexicons are local user data.** The only committed translator
+lexicon is the hand-authored `corpora/lexicon/argument.lex`. HTML5, Hiley,
+Dzogchen, and Rust-ownership lexicons live under
+`${RHEO_LEXICON_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rheo-llm/lexicons}`.
+Their tests are behind the `derived-lexicons` feature:
+
+```bash
+scripts/install-lexicons.sh
+cargo test -p rheo-reason --features derived-lexicons
+cargo test -p rheo-cli --features derived-lexicons --test ask
+```
+
+The links created by the script are git-ignored. A clean checkout runs the
+engine tests without them.
+
 ## Tier 0 — unit and integration (now)
 
 ```bash

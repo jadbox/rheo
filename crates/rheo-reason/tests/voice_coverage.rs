@@ -3,6 +3,7 @@
 //!
 //! This is not a translation score. It checks that the proof-to-text surface
 //! covers the accepted answer predicates, with a proof root and a page span.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

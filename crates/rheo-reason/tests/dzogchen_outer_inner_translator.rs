@@ -4,6 +4,7 @@
 //! one labeled surface per fact through the exact lexicon, admits the clauses,
 //! then rebuilds the engine program from the translated facts and checks the
 //! same answers.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

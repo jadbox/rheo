@@ -554,6 +554,7 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
+#[cfg(feature = "derived-lexicons")]
 #[test]
 fn claims_mode_renders_hiley_claims() {
     let output = Command::new(binary())
@@ -579,6 +580,7 @@ fn claims_mode_renders_hiley_claims() {
     assert!(stdout.contains("@src(\"hiley:p1\")"), "{stdout}");
 }
 
+#[cfg(feature = "derived-lexicons")]
 #[test]
 fn claims_mode_filters_by_term() {
     let output = Command::new(binary())
@@ -614,6 +616,7 @@ fn claims_mode_requires_a_lexicon() {
     );
 }
 
+#[cfg(feature = "derived-lexicons")]
 #[test]
 fn claims_json_has_spans() {
     let output = Command::new(binary())

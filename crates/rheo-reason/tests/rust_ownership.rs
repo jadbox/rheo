@@ -2,6 +2,7 @@
 //!
 //! Snippets are hand-lowered to facts. The engine must agree with the manifest's
 //! accept/reject results, and every rejection must become a cited sentence.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

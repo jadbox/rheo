@@ -4,6 +4,7 @@
 //! freezes one Qwen3VL-8B run (temperature 0, seed 42); `cargo test` does not
 //! load the model. The gate decides every candidate, and the deterministic
 //! proposer remains the control.
+#![cfg(feature = "derived-lexicons")]
 
 use rheo_reason::translator::{
     Clause, DefinitionalGate, Lexicon, Schema, normalize, translate_with_proposer,

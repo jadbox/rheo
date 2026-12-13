@@ -1,5 +1,6 @@
 //! Translator admission: candidates are Hypothesized, the definitional gate is
 //! their proof obligation, and only admitted clauses become Observed.
+#![cfg(feature = "derived-lexicons")]
 
 use rheo_reason::Tier;
 use rheo_reason::translator::{

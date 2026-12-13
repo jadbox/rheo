@@ -4,6 +4,7 @@
 //! set. The engine is measured separately on the same clauses as oracle facts.
 //! Every emitted clause must cite the record span; complex or undefined
 //! surfaces must refuse.
+#![cfg(feature = "derived-lexicons")]
 
 use rheo_reason::translator::{
     Clause, Lexicon, RefusalReason, Schema, Translation, normalize, translate,

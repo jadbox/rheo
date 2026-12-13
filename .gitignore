@@ -92,3 +92,8 @@ colmap/
 # Service uploads (user data)
 /uploads/
 /.rheo/
+
+# Derived translator lexicons are user data in the global config; only the
+# hand-authored argument seed is committed.
+/corpora/lexicon/*.lex
+!/corpora/lexicon/argument.lex

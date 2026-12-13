@@ -1,7 +1,19 @@
 # Corpora
 
 Local data is git-ignored. The committed exceptions are this README, the example
-manifest, and the hand-authored translator lexicon under `lexicon/`.
+manifest, and the hand-authored `lexicon/argument.lex`.
+
+Derived lexicons (HTML5, Hiley, Dzogchen, Rust ownership) are user data under
+`${RHEO_LEXICON_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rheo-llm/lexicons}`.
+They are not committed. For local tests that exercise them:
+
+```bash
+scripts/install-lexicons.sh
+cargo test -p rheo-reason --features derived-lexicons
+cargo test -p rheo-cli --features derived-lexicons --test ask
+```
+
+The links created by the script are git-ignored.
 
 ## Books
 

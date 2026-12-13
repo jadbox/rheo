@@ -1,5 +1,6 @@
 //! Proof-to-text projection: every sentence names a proven atom, a lexicon
 //! phrase, and a source span. A missing phrase refuses; `Unknown` is silent.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

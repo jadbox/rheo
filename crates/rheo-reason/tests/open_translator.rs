@@ -5,6 +5,7 @@
 //! the gate accepts it only when the source's definitional vocabulary attests
 //! the `(predicate, constant)` pair. The 5 undefined sentences must still
 //! refuse.
+#![cfg(feature = "derived-lexicons")]
 
 use rheo_reason::translator::{
     Clause, DefinitionalGate, Lexicon, Schema, propose_constant, translate_open,

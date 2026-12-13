@@ -3,6 +3,7 @@
 //! The exact lexicon removes five values. A deterministic role-prefix proposer
 //! supplies a candidate; the gate attests only the source-backed
 //! `(predicate, constant)` pairs. Recovery and refusal are measured separately.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

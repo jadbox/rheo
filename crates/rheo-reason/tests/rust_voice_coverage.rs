@@ -1,5 +1,6 @@
 //! Rust voice coverage: every public accepted/rejected answer has a cited
 //! sentence, in both the base and boundary probes.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

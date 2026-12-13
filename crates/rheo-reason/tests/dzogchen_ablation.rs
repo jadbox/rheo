@@ -4,6 +4,7 @@
 //!
 //! This is a safety gate, not a held-out-vocabulary recovery gate. A Dzogchen
 //! definitional gate that could re-attest the removed values remains open.
+#![cfg(feature = "derived-lexicons")]
 
 mod common;
 

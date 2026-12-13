@@ -1627,7 +1627,7 @@ pub fn render(clauses: &[Clause]) -> String {
         .join("\n")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "derived-lexicons"))]
 mod tests {
     use super::*;
 

@@ -10,6 +10,10 @@ description = "The rheo CLI composition root: ask, agent, plugins, verification.
 name = "rheo"
 path = "src/main.rs"
 
+[features]
+# Derived lexicons are local/user data, not public repo data.
+derived-lexicons = []
+
 [dependencies]
 libc = "0.2"
 rheo-census = { path = "../rheo-census" }
