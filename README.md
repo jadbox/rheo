@@ -3,16 +3,6 @@
 **Attested reason over prose and code. No language model in the answer path;
 a model may propose, Rheo heals and admits.**
 
-**First run** (no corpus needed; the demo writes to a scratch copy):
-
-```bash
-cargo build --release
-scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
-./target/release/rheo demo "$scratch"
-```
-
-The full tour and setup checks are in [Quick start](#quick-start).
-
 **Rheo is a CLI and MCP server that keeps a write honest.** Give it a change
 and the goal it claims: Rheo checks both against the project, refuses a
 contradiction with the two sentences that decide it, and repairs the mismatch
@@ -44,6 +34,77 @@ defend, or an explicit `Unknown`.
 
 This repository is `rheo-lde`; the project is **Rheo**; the category is
 **LDE**.
+
+**Start here:** [Quick start](#quick-start) · [For agents](#for-agents) ·
+[What is proved today](#what-is-proved-today)
+
+**Contents:** [What an LDE is](#what-an-lde-is) ·
+[Two hemispheres](#two-hemispheres-one-agent) ·
+[The six acts](#the-six-acts) · [The discourse graph](#the-discourse-graph) ·
+[The one complex](#the-one-complex) · [What it refuses](#what-it-refuses) ·
+[Philosophy](#philosophy-in-five-statements) · [Read next](#read-next)
+
+---
+
+## Quick start
+
+```bash
+cargo build --release
+# or: cargo install --path crates/rheo-cli   (installs `rheo` on PATH)
+
+# First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
+./target/release/rheo doctor --fix
+
+# One command, six acts, on a scratch copy of a bundled crate
+# (no corpus needed; the demo writes to the copy).
+scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
+./target/release/rheo demo "$scratch"
+
+# A cited answer, or a refusal that names what the ledger holds.
+./target/release/rheo ask book.pdf "who was possessed?"
+./target/release/rheo ask book.pdf "how many summarize events"
+./target/release/rheo ask book.pdf --overview
+
+# Exact arithmetic, LP, and seeded probability.
+./target/release/rheo ask "What is 12% of 80?"
+./target/release/rheo ask "2d6: sum 7"
+
+# Code: explain, audit, check, and gate a rewrite.
+./target/release/rheo ask "explain separator_key in crates/rheo-reason/src/synth_body.rs"
+./target/release/rheo ask "audit crates/rheo-read/src"
+./target/release/rheo ask "check crates/rheo-reason/src/synth_body.rs:separator_key"
+./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs"
+./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
+
+# A whole-file change (the common case): the goal, the suite, and a red-before.
+./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
+
+# A multi-file patch: the receipt, the suite, the red-before, then the copy.
+./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
+
+# Project-level, guide-first, read-only.
+./target/release/rheo ask "report ./"
+
+# A patch is audited read-only in a detached worktree: frozen paths,
+# doc/body contracts, architecture, and proved prose contradictions.
+./target/release/rheo receipt --diff change.patch --scope src
+
+# The discourse graph: a text's own definitions, arguments, contrasts, examples.
+./target/release/rheo-discourse docs/philosophy.md \
+  "How does the implicate order differ from the explicate order?"
+
+# Global library: add once, ask by name.
+./target/release/rheo add book.pdf
+./target/release/rheo ask books "does any of the books mention gold?"
+```
+
+Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
+error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty unless
+the status is an answer.
+
+The launch gate is `scripts/release-gate.sh`: build, clippy with `-D warnings`,
+the strict workspace suite, the bundled demo, and `doctor`.
+
 
 ## What an LDE is
 
@@ -118,7 +179,7 @@ the two strengths the system needs.
 The LDE is not better at everything. It is better where a wrong answer is
 expensive and a cited refusal is useful.
 
-It predicts the derivation, not the token. Its generality is the reach of its
+Rheo predicts the derivation, not the token. Its generality is the reach of its
 laws, not the breadth of a training corpus: the same engine runs over physics,
 code, contracts, and configuration; the domain supplies the facts.
 
@@ -142,15 +203,6 @@ refusal.
 verify, compact, summarize, heal, generate. Each line carries a citation;
 `unsupported: 0` and `acts: 6/6` are the gate. The fixture's verify is a real
 finding, the heal is suite-gated, and the generate adds a tested function.
-
-**MCP.** `rheo mcp serve` exposes four `rheo_*` tools over stdio:
-`rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
-or a unified patch, detected by shape; the gate reads each changed function's
-doc, runs the changed crates' suites, and keeps a backup), `rheo_inspect_img`
-(a local .jpg/.png assessment through Gemma-4-12B and llama.cpp; advisory), and
-`rheo_demo` (six acts). The OpenCode `mcp.rheo` entry runs `rheo mcp serve`, so a tool call
-is visibly Rheo's.
 
 The acts are not a pipeline. A query may observe and verify in one pass; a
 repair may compact and generate; a summary may observe and assemble. The engine
@@ -177,26 +229,32 @@ rheo-discourse docs/philosophy.md \
   "How does the implicate order differ from the explicate order?"
 ```
 
-The shapes are `define`, `compare`, `why`, `example`, and retrieval. A
-comparison is the minimal contrast that names both sides; a retrieval is one
-passage, preferring a definition or contrast over a bare claim; a why-question
-projects its candidate declaratives to the engine's `Spec` and matches the
-argument's conclusion by the span-free key; every quote is a span; a question
-the text does not answer is a refusal. The OpenAI service answers the same over
-an attached text, with an auto session namespace and a JSON envelope. An
-attached code document answers `explain`, `describe`, and `audit` with the
-attachment's name and declaration line (`inc: ... [lib.rs:1]`), and
-`check lib.rs:fn` runs the contract checker with the same cite. A codegen
-request (`add a function named total that returns the sum of xs to src/lib.rs`)
-previews the generated body and its test; `and overwrite` applies it, runs the
-crate suite, and the generated body re-reads exactly (`check`). The project
-inventory is delegated too: `report <dir>` returns the cut ledger and the prose
-cut rows in text or JSON. A term comparison over the library (e.g. liver vs
-kidney) returns `{status: supported, kind: comparison, answer, cites, source}`
-in JSON mode, and the cited passages in text mode. An applied body that fails its covering test is refused and
-the source is restored; an `update function ...` chat turn is the read-only
-proposal (the derived body and test), and `... and overwrite` applies it through
-the suite.
+**Shapes.** `define`, `compare`, `why`, `example`, and retrieval. A comparison
+is the minimal contrast that names both sides; a retrieval is one passage,
+preferring a definition or contrast over a bare claim; a why-question projects
+its candidate declaratives to the engine's `Spec` and matches the argument's
+conclusion by the span-free key; every quote is a span; a question the text does
+not answer is a refusal.
+
+**Service.** The OpenAI service answers the same over an attached text, with an
+auto session namespace and a JSON envelope.
+
+**Attached code.** `explain`, `describe`, and `audit` use the attachment's name
+and declaration line (`inc: ... [lib.rs:1]`); `check lib.rs:fn` runs the
+contract checker with the same cite.
+
+**Codegen.** `add a function named total that returns the sum of xs to
+src/lib.rs` previews the generated body and its test; `and overwrite` applies
+it, runs the crate suite, and the generated body re-reads exactly (`check`).
+
+**Report and library.** `report <dir>` returns the cut ledger and the prose cut
+rows in text or JSON. A term comparison over the library (e.g. liver vs kidney)
+returns `{status: supported, kind: comparison, answer, cites, source}` in JSON
+mode, or the cited passages in text mode.
+
+An applied body that fails its covering test is refused and the source is
+restored; an `update function ...` chat turn is the read-only proposal (the
+derived body and test), and `... and overwrite` applies it through the suite.
 
 ## The one complex
 
@@ -204,21 +262,25 @@ Prose and code share one contract IR. `CoreIR` lowers every body to eight
 primitives — `Atom`, `App`, `Let`, `Branch`, `Fold`, `Loop`, `Seq`, `Law` — so
 a prose mechanism and a code body can be the same operation. `Spec`, `Effect`,
 and `Span` carry the claim, its effects, and its source. `Spec::key()` is the
-ordered effects without the span; the claim sentence is provenance. A real
-production map+reduce (`attestation_rows`) and an authored claim share one key
-and one `Body` key; the real `exclusive::discover` filter_map and an authored
-claim share one `Body` key; a real guard (`avgdl_drift`) and a state claim share the
-guard; a conditional value and a guard-return are one `Body` operation (the key
-folds the guard-return, the emitted body keeps its form; a 20-case differential
-is the value witness);
-the lint's prose route spec and its SQL body share `sum|tiles|page_id|w`. A composed route spec (`kind: composed`, a count+sum
-operation list) synthesizes one SQL statement and one witness from the same
-spec. The paired table covers **21 accepted operations**, names **0 open
-gaps**, and pins **4 tested refusals** (`recover`, `path_tail`, `guarded_join`,
-`json_pairs`) with falsifiers; `filter_map` is paired by the AST lens,
-`fold_by` by the Rust fold reader, and `scan` by the Rust scan reader. A new
-unpaired operation fails the gate, and a named gap that closes fails until its
-pin is removed. The census fact is one type for every adapter.
+ordered effects without the span; the claim sentence is provenance.
+
+The same key crosses domains:
+
+- a real production map+reduce (`attestation_rows`) and an authored claim;
+- the real `exclusive::discover` filter_map and an authored claim;
+- a real guard (`avgdl_drift`) and a state claim;
+- a conditional value and a guard-return (the key folds the guard-return, the
+  emitted body keeps its form; a 20-case differential is the value witness);
+- the lint's prose route spec and its SQL body (`sum|tiles|page_id|w`).
+
+A composed route spec (`kind: composed`, a count+sum operation list)
+synthesizes one SQL statement and one witness from the same spec. The paired
+table covers **21 accepted operations**, names **0 open gaps**, and pins **4
+tested refusals** (`recover`, `path_tail`, `guarded_join`, `json_pairs`) with
+falsifiers; `filter_map` is paired by the AST lens, `fold_by` by the Rust fold
+reader, and `scan` by the Rust scan reader. A new unpaired operation fails the
+gate, and a named gap that closes fails until its pin is removed. The census
+fact is one type for every adapter.
 
 The guarantees:
 
@@ -242,6 +304,8 @@ The measured state is in [`tasks.md`](./tasks.md); the demos are
 [`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md)
 and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-discourse.md).
 
+### Code and contracts
+
 - **Surface:** glow `6 documented · 6 implemented · 0 missing · 5 hidden`;
   cockpit `6 · 5 · 0 missing · 1 foreign · 0 hidden`; an etymology backend
   `91 routes · 3 coherent · 88 hidden · 1 mount · 0 missing`.
@@ -261,10 +325,6 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   (`count_kinds`'s two filtered counts fused to one loop; suite green), and
   `tmpagent/toy-report` (`report` + `goal: proved` + a `a call` core; suite
   green).
-- **Lossless ceiling:** the span cut is 8.90% (whitepaper safe causes) /
-  8.18% mean (40 docs), aggressive bound 17.37%; the candidate class is kept,
-  so ≥40% lossless is refused (decision 0191); the 60.2% reading condensation
-  is labelled lossy.
 - **Cut:** cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler
   dead items, suite green before and after; `report` prints the cut ledger —
   removed and retained `file:line` spans, the covering-test oracle, the suite,
@@ -288,11 +348,6 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   red→green with the frozen `item_test.go`; the public `clifford` crate's seven
   safe `new_unchecked` docs claimed a `# Safety` contract, red→green with the
   frozen `api_safety.rs`, and the `repair/v1` receipt names `wrappers.rs:139`.
-- **Service:** the discourse book gold through `/v1/chat/completions` (text and
-  the `{status, kind, answer, cites}` JSON envelope); an attached code
-  document's `explain`/`audit` and its contract `check` with `name:line` cites;
-  a codegen add preview/apply with the crate suite, and the suite-gated update
-  (a failing test restores the source).
 - **Generate:** the quantifier requests (`has_positive` any, `all_positive`
   all), the `first` shape (`first_positive`), the `group_by` shape
   (`group_by_parity`), and the `dedup` shape (`dedup`) write the function and a
@@ -304,6 +359,17 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `group_by_parity`, and `dedup` rows. A composite filter+map+sum request writes
   two derived tests (the sum and the filter); the expected values are evaluated
   from the body, not hard-coded.
+- **Code focus:** a code file plus a free-form question prints the named
+  functions (or the file's functions) with line, stated contract, body, and
+  mechanism. A semantic claim is `unattested`; the packet is evidence, not an
+  LLM answer. `explain <file>:<fn>` and `audit` rows carry the start line.
+
+### Prose and discourse
+
+- **Lossless ceiling:** the span cut is 8.90% (whitepaper safe causes) /
+  8.18% mean (40 docs), aggressive bound 17.37%; the candidate class is kept,
+  so ≥40% lossless is refused (decision 0191); the 60.2% reading condensation
+  is labelled lossy.
 - **Subject appositive:** `The implicate order, a holistic order, is universal`
   reads the matrix claim `implicate order is universal`; a content verb does
   the same (`... unfolds the whole` -> `implicate order | whole`); the
@@ -316,10 +382,14 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   `docs/philosophy.md`; a book-scale gold over *The Undivided Universe* 4/4
   (definition, comparison, passage, refusal), including through
   `/v1/chat/completions`.
-- **Code focus:** a code file plus a free-form question prints the named
-  functions (or the file's functions) with line, stated contract, body, and
-  mechanism. A semantic claim is `unattested`; the packet is evidence, not an
-  LLM answer. `explain <file>:<fn>` and `audit` rows carry the start line.
+
+### Service and adapters
+
+- **Service:** the discourse book gold through `/v1/chat/completions` (text and
+  the `{status, kind, answer, cites}` JSON envelope); an attached code
+  document's `explain`/`audit` and its contract `check` with `name:line` cites;
+  a codegen add preview/apply with the crate suite, and the suite-gated update
+  (a failing test restores the source).
 - **WGSL (read-only):** the thin adapter reads `fn` names, the declaration
   contract, and the shared mechanism sentence. `dzog3d/rheo-dzog-render/src`
   is **14 files / 261 functions / 0 refused**; `room.wgsl` is **214 / 214** in
@@ -334,8 +404,13 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   host's `naga` layout test, not this audit. `check` and the rewrite passes
   refuse by name (`WGSL reads`). The
   Tour of WGSL (BSD-3) is the global-library manual (decision 0218).
+
+### Suite
+
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 265; `rheo-lint` green.
+
+### Current focus
 
 **The current focus is human language + Rust; TS/Go are on hold.** WGSL is a
 read-only adapter for a Rust-shaped shader dialect, not a focus shift. The
@@ -378,65 +453,6 @@ one is refused by name, never smoothed over.
 
 The full ledger is `tasks.md`; the settled choices are `docs/decisions/`.
 
-## Quick start
-
-```bash
-cargo build --release
-# or: cargo install --path crates/rheo-cli   (installs `rheo` on PATH)
-
-# First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
-./target/release/rheo doctor --fix
-
-# One command, six acts, on a scratch copy of a bundled crate
-# (no corpus needed; the demo writes to the copy).
-scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
-./target/release/rheo demo "$scratch"
-
-# A cited answer, or a refusal that names what the ledger holds.
-./target/release/rheo ask book.pdf "who was possessed?"
-./target/release/rheo ask book.pdf "how many summarize events"
-./target/release/rheo ask book.pdf --overview
-
-# Exact arithmetic, LP, and seeded probability.
-./target/release/rheo ask "What is 12% of 80?"
-./target/release/rheo ask "2d6: sum 7"
-
-# Code: explain, audit, check, and gate a rewrite.
-./target/release/rheo ask "explain separator_key in crates/rheo-reason/src/synth_body.rs"
-./target/release/rheo ask "audit crates/rheo-read/src"
-./target/release/rheo ask "check crates/rheo-reason/src/synth_body.rs:separator_key"
-./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs"
-./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
-
-# A whole-file change (the common case): the goal, the suite, and a red-before.
-./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
-
-# A multi-file patch: the receipt, the suite, the red-before, then the copy.
-./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
-
-# Project-level, guide-first, read-only.
-./target/release/rheo ask "report ./"
-
-# A patch is audited read-only in a detached worktree: frozen paths,
-# doc/body contracts, architecture, and proved prose contradictions.
-./target/release/rheo receipt --diff change.patch --scope src
-
-# The discourse graph: a text's own definitions, arguments, contrasts, examples.
-./target/release/rheo-discourse docs/philosophy.md \
-  "How does the implicate order differ from the explicate order?"
-
-# Global library: add once, ask by name.
-./target/release/rheo add book.pdf
-./target/release/rheo ask books "does any of the books mention gold?"
-```
-
-Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
-error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty unless
-the status is an answer.
-
-The launch gate is `scripts/release-gate.sh`: build, clippy with `-D warnings`,
-the strict workspace suite, the bundled demo, and `doctor`.
-
 ## For agents
 
 Rheo is a read-mostly tool with **one mutation**. The loop is **read → plan →
@@ -457,7 +473,7 @@ command, and nothing is written unless you ask for it with `--write` (CLI) or
 | What is in this image? | `rheo ask "assess shot.png"` | 0/3 |
 
 `ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
-`simplify`, `compact`, and prose questions. `@path` names a document target:
+`simplify`, `compact`, image questions, and prose questions. `@path` names a document target:
 `rheo ask '@docs/philosophy.md How does the implicate order differ from the
 explicate order?'`. The code verbs take the path directly. Read prompts never
 write.
@@ -477,10 +493,116 @@ passes refuse with the true capability (`WGSL reads`).
 `report` also prints `tests N public · M untested (lexical)`: the plan line for
 what to cover next. It is lexical, not the LSP law; treat it as a worklist.
 
+### The one write
+
+Two shapes, one gate.
+
+```bash
+# Whole file, proposal on stdin: nothing exists on disk before the gate.
+rheo heal src/lib.rs --from - < new.rs
+
+# Whole file, explicit goal.
+rheo heal src/lib.rs --from new.rs --goal "returns the sum of values" --write
+
+# A patch: one or more files, the changed test target.
+rheo heal --diff change.patch --write
+```
+
+- **Commit first.** The tree must be clean; `--base REV` writes against an
+  older revision. The apply happens in a sibling worktree; your tree is
+  untouched until the copy.
+- **The subject is the changed code.** Every changed function with a `///` doc
+  is checked. `--goal` only narrows to the function it names; omit it and each
+  changed doc is the claim. A goal naming no changed function is a clarify.
+- **The gate** reads the doc, runs the changed test target, reverts the
+  production for the red-before, and copies back only on green. It keeps a
+  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt.
+- **Scope.** An integration file runs `--test stem`; a `src` file runs
+  `--lib`/`--bins`. A `tests/*.rs` change is a coverage write gated by the
+  suite; a production body still needs the inline witness. A new test file
+  under a missing `tests/` is created.
+- **Other file types.** A whole-file `.py` write is syntax-gated by `ast.parse`
+  with backup/receipt; the diff write still handles only `.rs`/`.md`/`.txt`.
+- **Local state.** The first receipt/backup writes `.rheo/.gitignore` with `*`,
+  so the backup tree never appears in `git status`.
+- **Tiers.** `documented` means the doc predates the body; `self-attested`
+  means the doc and body arrived together — agreement, not evidence. `proved`
+  is the shared key; `finding` is a two-citation mismatch; `unread` means the
+  reader could not match and the suite is the only witness.
+- **Reds.** `red: assert` is behavioral. `red: compile` on a new surface is a
+  compile witness, not behavior. A test-only diff is `coverage`, not a repair.
+- **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
+  scope); `2` is a contradiction (the goal denies the doc). Read the reason
+  before retrying; each names a next step. The text ends with `next: …` and the
+  JSON carries `next` (for example, an `UnknownWeakOracle` says to add a test
+  that fails against the old production, or to use a test-only coverage write).
+
+**Why this is not a linter or a compiler.** Both judge the new code. Rheo also
+judges the test: it reverts the production change, keeps the test, and runs the
+suite again. The test must fail. If it still passes, the change is unwitnessed
+and the write refuses:
+
+```text
+status: refused
+reason: the test passes on the reverted production (UnknownWeakOracle)
+```
+
+A green suite says “this code passes these tests.” The red-before says “these
+tests would notice if this code were wrong.” That counterfactual is the part a
+linter cannot check. The gate runs the target that can witness the change, not
+every test in the crate: a timing test in another module is not a red-before
+oracle for a geometry split.
+
+The same gate is the preview: drop `--write` for the diff and the plan. For a
+patch you did not author, `rheo receipt --diff change.patch` is the read-only
+receipt (`0` clean, `2` finding, `1` refused, `3` stale).
+
+### MCP
+
+The MCP server is stdio, not the HTTP service. Point the client at it:
+
+```json
+{
+  "mcp": {
+    "rheo": {
+      "type": "local",
+      "command": ["rheo", "mcp", "serve"]
+    }
+  }
+}
+```
+
+The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`.
+
+- `rheo_ask { question, source?, panels?, region?, roles?, root? }` — the same
+  read prompts as the CLI; read-only. The image arguments apply only to an
+  image source.
+- `rheo_write { path?, content, goal?, base?, root? }` — **the one mutation.**
+  `content` is a whole file (prose, Rust, Python, JSON/YAML) or a unified patch
+  (detected by shape);
+  `path` names the file, or is ignored when `content` is a patch; `base` names
+  the clean revision for a patch on a dirty tree; `root` sets the working
+  directory. It applies immediately: preview with the CLI first. A refusal
+  returns `isError: true` and the receipt text.
+- `rheo_inspect_img { path, question?, panels?, region?, roles?, root? }` — the
+  same local image assessment (`assess`/`inspect`), as a shortcut; `region` is
+  one `x1,y1,x2,y2` focus box and `roles` labels the two panels left to right.
+- `rheo_demo { dir }` — the six acts over a pinned repo.
+
+The MCP is a thin transport over the same CLI. Do not invent a second
+workflow for it: one tool call is one `heal` with `--write`.
+
+After a rebuild, `scripts/restart-mcp.sh [--build]` stops the running
+`rheo mcp serve` children for the configured binary, reconnects the OpenCode
+`rheo` server through its API, and restarts the HTTP service if it was running.
+Set `RHEO_BIN` when the OpenCode config points at a different binary. A session
+that cached its tool list before the reconnect may need a fresh session to see
+a newly added tool.
+
 ### Image assessment (advisory)
 
 `rheo ask "assess shot.png"` (or `inspect`, or the source-first
-`rheo ask shot.png "Analyze this frame for clipping." --panels 4`) runs a local vision
+`rheo ask shot.png "Analyze this frame for clipping." --panels 2`) runs a local vision
 model once per image and prints an overall impression, the objects and regions
 it sees, and any oddities. It is an **advisory observation, not attested
 reasoning**; the pixel boxes are model estimates and can exceed the frame.
@@ -571,116 +693,12 @@ rheo: the shared vision server needs `llama-server` (install llama.cpp; or set
 | `RHEO_VISION_DIR` | Cache and lease directory |
 
 `--root` resolves a relative image path. MCP exposes the same tool as
-`rheo_inspect_img { path, question?, panels?, root }`. Measured: first request
+`rheo_inspect_img { path, question?, panels?, region?, roles?, root? }`. Measured: first request
 **5.9–7.9 s** cold, second **3.4–3.7 s** on the same server; the 4-panel One
 Wave sheet **22.1 s** (was 44.1 s without the draft). Speculative decoding
 lifts generation from **62 to 121 tokens/s**; `RHEO_VISION_IDLE_SECS=5` stopped
 the server after the window; killing the MCP session stopped it through the
 session lease.
-
-### The one write
-
-Two shapes, one gate.
-
-```bash
-# Whole file, proposal on stdin: nothing exists on disk before the gate.
-rheo heal src/lib.rs --from - < new.rs
-
-# Whole file, explicit goal.
-rheo heal src/lib.rs --from new.rs --goal "returns the sum of values" --write
-
-# A patch: one or more files, each changed crate's suite.
-rheo heal --diff change.patch --write
-```
-
-- **Commit first.** The tree must be clean; `--base REV` writes against an
-  older revision. The apply happens in a sibling worktree; your tree is
-  untouched until the copy.
-- **The subject is the changed code.** Every changed function with a `///` doc
-  is checked. `--goal` only narrows to the function it names; omit it and each
-  changed doc is the claim. A goal naming no changed function is a clarify.
-- **The gate** reads the doc, runs the changed test target (an integration
-  file runs `--test stem`; a `src` file runs `--lib`/`--bins`), reverts the
-  production for the red-before, and copies back only on green, with a
-  `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. A
-  `tests/*.rs` change is a coverage write gated by the suite; a production body
-  still needs the inline witness. A whole-file `.py` write is syntax-gated by
-  `ast.parse` with backup/receipt; the diff write still handles only
-  `.rs`/`.md`/`.txt`. A new test file under a missing `tests/` is
-  created. The first receipt/backup writes `.rheo/.gitignore` with `*`, so the
-  backup tree never appears in `git status`.
-- **Tiers.** `documented` means the doc predates the body; `self-attested`
-  means the doc and body arrived together — agreement, not evidence. `proved`
-  is the shared key; `finding` is a two-citation mismatch; `unread` means the
-  reader could not match and the suite is the only witness.
-- **Reds.** `red: assert` is behavioral. `red: compile` on a new surface is a
-  compile witness, not behavior. A test-only diff is `coverage`, not a repair.
-- **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
-  scope); `2` is a contradiction (the goal denies the doc). Read the reason
-  before retrying; each names a next step. The text ends with `next: …` and the
-  JSON carries `next` (for example, an `UnknownWeakOracle` says to add a test
-  that fails against the old production, or to use a test-only coverage write).
-
-**Why this is not a linter or a compiler.** Both judge the new code. Rheo also
-judges the test: it reverts the production change, keeps the test, and runs the
-suite again. The test must fail. If it still passes, the change is unwitnessed
-and the write refuses:
-
-```text
-status: refused
-reason: the test passes on the reverted production (UnknownWeakOracle)
-```
-
-A green suite says “this code passes these tests.” The red-before says “these
-tests would notice if this code were wrong.” That counterfactual is the part a
-linter cannot check. The gate runs the target that can witness the change, not
-every test in the crate: a timing test in another module is not a red-before
-oracle for a geometry split.
-
-The same gate is the preview: drop `--write` for the diff and the plan. For a
-patch you did not author, `rheo receipt --diff change.patch` is the read-only
-receipt (`0` clean, `2` finding, `1` refused, `3` stale).
-
-### MCP
-
-The MCP server is stdio, not the HTTP service. Point the client at it:
-
-```json
-{
-  "mcp": {
-    "rheo": {
-      "type": "local",
-      "command": ["rheo", "mcp", "serve"]
-    }
-  }
-}
-```
-
-The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`.
-
-- `rheo_ask { question, source?, root? }` — the same read prompts as the CLI;
-  read-only.
-- `rheo_write { path?, content, goal?, base?, root? }` — **the one mutation.**
-  `content` is a whole file (prose, Rust, Python, JSON/YAML) or a unified patch
-  (detected by shape);
-  `path` names the file, or is ignored when `content` is a patch; `base` names
-  the clean revision for a patch on a dirty tree; `root` sets the working
-  directory. It applies immediately: preview with the CLI first. A refusal
-  returns `isError: true` and the receipt text.
-- `rheo_inspect_img { path, question?, panels?, region?, root? }` — the
-  same local image assessment (`assess`/`inspect`), as a shortcut; `region` is
-  one `x1,y1,x2,y2` focus box.
-- `rheo_demo { dir }` — the six acts over a pinned repo.
-
-The MCP is a thin transport over the same CLI. Do not invent a second
-workflow for it: one tool call is one `heal` with `--write`.
-
-After a rebuild, `scripts/restart-mcp.sh [--build]` stops the running
-`rheo mcp serve` children for the configured binary, reconnects the OpenCode
-`rheo` server through its API, and restarts the HTTP service if it was running.
-Set `RHEO_BIN` when the OpenCode config points at a different binary. A session
-that cached its tool list before the reconnect may need a fresh session to see
-a newly added tool.
 
 ### The service (optional)
 
