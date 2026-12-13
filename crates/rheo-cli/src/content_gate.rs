@@ -925,10 +925,20 @@ fn test_command(root: &Path, file: &Path) -> Result<String, String> {
         fs::read_to_string(crate_dir.join("Cargo.toml")).map_err(|error| error.to_string())?;
     let name = package_name(&manifest)
         .ok_or_else(|| format!("{} has no package name", crate_dir.display()))?;
+    let standalone = fs::read_to_string(crate_dir.join("Cargo.toml"))
+        .map(|text| text.contains("[workspace]"))
+        .unwrap_or(false);
     let workspace = fs::read_to_string(root.join("Cargo.toml"))
         .map(|text| text.contains("[workspace]"))
         .unwrap_or(false);
-    if workspace {
+    if standalone {
+        // A nested standalone workspace is its own root; select it by
+        // manifest, not by a package name the enclosing workspace cannot see.
+        Ok(format!(
+            "cargo test --manifest-path {}",
+            crate_dir.join("Cargo.toml").display()
+        ))
+    } else if workspace {
         Ok(format!("cargo test -p {name}"))
     } else if crate_dir == root {
         Ok("cargo test".to_string())

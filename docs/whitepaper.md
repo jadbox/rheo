@@ -800,6 +800,13 @@ derivation, and soundness.
 
 ## 13. Falsifiers, non-goals, and dzog3d
 
+Every public function must have a test; a public function without a covering
+test is a two-span finding, not a silent omission.
+
+The project does not depend on `rheo-dzog`, `wgpu`, or `bevy`; the core is
+CPU-only, and a manifest that links one is a two-span contradiction.
+
+
 **Falsifiers.** The claim fails if any of these holds:
 
 - a claim is admitted without a span, or an inference without a label;

@@ -433,6 +433,14 @@ fn package_name(manifest: &str) -> Option<String> {
 fn workspace_root(dir: &Path) -> PathBuf {
     let mut current = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     loop {
+        // A manifest with a `[workspace]` table is the nearest workspace root.
+        // This keeps a standalone app under an ignored `tmpagent/` from being
+        // reported as the enclosing repository.
+        if let Ok(manifest) = std::fs::read_to_string(current.join("Cargo.toml"))
+            && manifest.contains("[workspace]")
+        {
+            return current;
+        }
         if current.join("docs/whitepaper.md").is_file() || current.join(".git").exists() {
             return current;
         }
@@ -445,6 +453,41 @@ fn workspace_root(dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nested_standalone_workspace_is_its_own_root() {
+        let dir = std::env::temp_dir().join(format!("rheo-standalone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("app");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        std::fs::write(dir.join("src/lib.rs"), "").expect("source");
+        assert_eq!(workspace_root(&dir), std::fs::canonicalize(&dir).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_member_crate_uses_the_enclosing_workspace_root() {
+        let dir = std::env::temp_dir().join(format!("rheo-member-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("member/src")).expect("member");
+        std::fs::write(dir.join("Cargo.toml"), "[workspace]\nmembers = [\"member\"]\n")
+            .expect("root manifest");
+        std::fs::write(
+            dir.join("member/Cargo.toml"),
+            "[package]\nname = \"member\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("member manifest");
+        std::fs::write(dir.join("member/src/lib.rs"), "").expect("source");
+        assert_eq!(
+            workspace_root(&dir.join("member")),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn every_declared_invariant_has_a_seeded_two_span_violation() {

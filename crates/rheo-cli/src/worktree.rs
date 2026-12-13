@@ -77,7 +77,7 @@ pub(crate) fn git_toplevel(root: &Path) -> Result<PathBuf, String> {
     let output = git(root, &["rev-parse", "--show-toplevel"])?;
     if !output.status.success() {
         return Err(format!(
-            "{} is not a git repository: {}",
+            "{} is not a git repository: {}; next: run `git init` and commit the tree, or pass a tracked checkout",
             root.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         ));
