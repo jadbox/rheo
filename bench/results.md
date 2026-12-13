@@ -81,6 +81,29 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## External crates — 2026-12-13
+
+The same commands on registry sources, not this repository. This is the
+transfer test the pilot was missing.
+
+| crate | bodies | round-trip `check` | contracts |
+|---|---:|---|---|
+| `semver 1.0.28` | 92 | **88/88 exact** | 0 proven, 2 refusals |
+| `heck 0.5.0` | 23 | **23/23 exact** | 0 engaged |
+| `itertools 0.13.0` | 601 | — | 0 proven, 5 refusals, 57 skipped |
+
+**What transfers.** The Rust reader/writer is exact on real code: 111 of 111
+functions across semver and heck re-emit byte-identically. That is a mechanical
+claim, not a judgment, and it holds outside this tree.
+
+**What does not.** The contract checker proves nothing on these crates. Their
+docs are descriptive (`Converts a string to snake case.`), and the checker's
+fragment requires a stated condition (`Returns true when…`) or a canonical
+`# Panics`/`# Safety`/`# Errors` section, which is rare here (one file in
+semver, one in itertools). Scoping: the doc/body checker is for conditional
+docs — specs, authored corpora, APIs with explicit contracts — not general
+crate documentation. The pilot's 7/7 is a control, not a transfer result.
+
 ## Real-code detection rows — 2026-12-13
 
 Three real functions from `crates/rheo-read/src`, one literal body change each,
