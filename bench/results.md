@@ -81,11 +81,24 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+### Red found by the pilot, fixed
+
+- **The write gate compiled the real tree.** `run_suite` ran the worktree's
+  suite with the real root's absolute `--manifest-path`, so the reverted
+  production was never compiled and every new-surface write was refused as
+  `UnknownWeakOracle`. The command now rewrites the root prefix into the
+  worktree. Witness: the two MCP write tests, red before, green after.
+- **`--root` was ignored by the front-door path guard.**
+  `rheo update --root DIR src/lib.rs` refused a file that exists; the guard
+  now resolves bare targets against `--root`.
+- **A stale gold row.** `code_file_query_refusal` contradicted the later law
+  that a free-form code question returns an attested survey (`matched: none`,
+  exit 0). Renamed `code_file_query_no_match`, checking `matched.empty`; the
+  focus JSON now names `target_kind` and `intent` like every other envelope.
+
 ### Phase 2 first targets
 
 1. A changed-atom conjunction: decide `conjunction_wrong` with a two-citation
    law, or keep the refusal and say why in the corpus.
 2. Replace the pilot with 30–50 real Rust doc/body tasks, pinned by revision
    and seed; add the candidate-proposal → `check` admission path.
-3. Fix the pre-existing `compaction_prompts` row `code_file_query_refusal`
-   (expected exit 1, got 0 with `matched: []`); it fails on a clean `main`.

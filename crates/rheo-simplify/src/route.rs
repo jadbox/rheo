@@ -209,7 +209,12 @@ fn focus_names(file: &Path, prompt: &str) -> Vec<String> {
 
 /// A free-form question over a code file. The answer is attested evidence —
 /// line, contract, body, mechanism — never prose invented for the question.
-fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, String> {
+fn focus_code_file(
+    file: &Path,
+    prompt: &str,
+    json: bool,
+    intent: AskIntent,
+) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let language = rheo_code::code_reader::language_of(file);
     let audits = rheo_code::code_reader::audit(language, &source);
@@ -256,6 +261,8 @@ fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, St
             "{}",
             serde_json::json!({
                 "status": "ok",
+                "target_kind": "code_file",
+                "intent": format!("{intent:?}"),
                 "target": file.display().to_string(),
                 "language": language.name(),
                 "question": prompt.trim(),
@@ -777,7 +784,12 @@ pub fn execute(
                     && req.prompt.trim_start().to_lowercase().starts_with("review ")
                     && !focus_names(file, req.prompt).is_empty())
             {
-                return Ok(Some(focus_code_file(file, req.prompt, req.json)?));
+                return Ok(Some(focus_code_file(
+                    file,
+                    req.prompt,
+                    req.json,
+                    req.intent,
+                )?));
             }
             let report = plugin_lsp::compact::compact_file(file)?;
             finish_code_report(&report, kind_label, req, "ok", edit_applier)?;

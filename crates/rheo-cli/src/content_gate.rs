@@ -1005,8 +1005,16 @@ fn package_name(manifest: &str) -> Option<String> {
 }
 
 fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, String), String> {
+    // The command was built against the real root. Inside the worktree the
+    // same relative layout exists, so an absolute `--manifest-path` must point
+    // at the worktree, or the oracle compiles the wrong tree (and calls every
+    // red-before green).
+    let command = command.replace(
+        &real_root.display().to_string(),
+        &worktree.display().to_string(),
+    );
     let mut process = Command::new("sh");
-    process.arg("-c").arg(command).current_dir(worktree);
+    process.arg("-c").arg(&command).current_dir(worktree);
     let target = real_root.join("target");
     if target.is_dir() {
         process.env("CARGO_TARGET_DIR", &target);

@@ -20,6 +20,14 @@ pub(crate) use rheo_effect::request::{
 /// missing source can fall through to the library and answer from an unrelated
 /// document at exit 0.
 pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
+    // `--root` is the tree a relative target is resolved against; the
+    // front-door guard must honor it or `--root DIR src/lib.rs` refuses a file
+    // that exists.
+    let root = args
+        .iter()
+        .position(|arg| arg == "--root")
+        .and_then(|at| args.get(at + 1))
+        .map(PathBuf::from);
     args.iter().enumerate().find_map(|(index, arg)| {
         if index > 0 && args[index - 1].starts_with('-') {
             // A flag's value is an input or an output the route owns; the
@@ -50,7 +58,7 @@ pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
             _ => arg.as_str(),
         };
         let path = Path::new(bare);
-        if path.exists() {
+        if path.exists() || root.as_ref().is_some_and(|root| root.join(bare).exists()) {
             return None;
         }
         let absolute = bare.starts_with('/')

@@ -553,8 +553,15 @@ the Undivided book **direct 69**, a **hypothetical** property
    and the candidate → `check` admission path.
    **Falsifier.** A task whose doc and body agree is reported `violated`, or a
    correct sighting is admitted without two citations.
-   **Adjacent red.** `compaction_prompts` row `code_file_query_refusal` expects
-   exit 1 and gets 0 (`matched: []`); it fails on a clean `main`.
+   **Adjacent reds (fixed 2026-12-13).** The write gate ran the worktree's
+   suite with the real root's absolute `--manifest-path`, so the reverted
+   production was never compiled and every new-surface write refused as
+   `UnknownWeakOracle`; the command now rewrites the root prefix into the
+   worktree. The front-door guard ignored `--root` for a bare target
+   (`update --root DIR src/lib.rs` refused a file that exists); it now resolves
+   against it. The gold row `code_file_query_refusal` contradicted the later
+   survey law and is now `code_file_query_no_match` (`matched.empty`); the
+   focus envelope names `target_kind` and `intent`.
 
 ### P1 — Close the measured gaps
 
