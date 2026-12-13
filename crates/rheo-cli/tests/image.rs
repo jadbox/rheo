@@ -220,7 +220,10 @@ fn an_existing_non_image_is_refused_by_name() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("supports .jpg and .png"), "{text}");
+    assert!(
+        text.contains("supports .jpg, .jpeg, .png, .mp4, and .webm"),
+        "{text}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

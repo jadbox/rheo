@@ -77,7 +77,7 @@ impl StepKind for WriteStep {
             .root()
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        let relative = safe_relative(&self.path)?;
+        let relative = relative_under(&root, &self.path)?;
         let target = root.join(&relative);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
@@ -175,6 +175,19 @@ fn hunk_side(start: usize, count: usize) -> String {
     }
 }
 
+/// A plan may carry the absolute spelling the router produced (`--root` plus
+/// the prompt's target). Inside the root it is the same write; outside it is
+/// still an escape.
+fn relative_under(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    if path.is_absolute() {
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| "write path must stay inside the workspace root".to_string())?;
+        return safe_relative(relative);
+    }
+    safe_relative(path)
+}
+
 fn safe_relative(path: &Path) -> Result<PathBuf, String> {
     if path.is_absolute() {
         return Err("write path must be relative".to_string());
@@ -202,6 +215,11 @@ mod tests {
         assert!(safe_relative(Path::new("src/lib.rs")).is_ok());
         assert!(safe_relative(Path::new("../x")).is_err());
         assert!(safe_relative(Path::new("/x")).is_err());
+        assert_eq!(
+            relative_under(Path::new("/root"), Path::new("/root/src/lib.rs")).unwrap(),
+            PathBuf::from("src/lib.rs")
+        );
+        assert!(relative_under(Path::new("/root"), Path::new("/etc/x")).is_err());
         assert!(safe_relative(Path::new("")).is_err());
     }
 

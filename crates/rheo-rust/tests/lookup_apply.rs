@@ -58,11 +58,15 @@ mod tests {
 "#;
 
 fn run_test(dir: &Path) -> bool {
+    // The fixture is its own crate: sharing the host's target dir let another
+    // test's build decide this probe's oracle.
+    // The mutant is meant to fail; its output would read as a gate failure.
     Command::new("cargo")
         .args(["test", "--quiet"])
         .current_dir(dir)
-        .status()
-        .map(|status| status.success())
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .output()
+        .map(|output| output.status.success())
         .unwrap_or(false)
 }
 

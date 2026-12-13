@@ -696,6 +696,12 @@ fn root_cue(
             if path.is_dir() {
                 return Ok(path);
             }
+            // A prompt rewritten against `--root` names the file it writes
+            // (`… to a.py` becomes `… to /root/a.py`); the file is a target,
+            // not the spec root.
+            if path.is_file() {
+                continue;
+            }
             return Err((
                 "spec_root",
                 format!("`{}` is not a directory", path.display()),
@@ -974,6 +980,17 @@ mod spec_tests {
                 assert!(candidates.contains(&document(&root)), "{candidates:?}");
             }
             other => panic!("{other:?}"),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_named_file_target_keeps_the_root() {
+        let root = root("file-target");
+        fs::write(root.join("a.py"), "def seed():\n    return 0\n").expect("source");
+        match resolve_spec("add a function named word_total to a.py", &root) {
+            SpecResolution::Resolved(request) => assert_eq!(request.root, root),
+            other => panic!("expected a resolved spec, got {other:?}"),
         }
         let _ = fs::remove_dir_all(&root);
     }

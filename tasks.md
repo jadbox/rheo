@@ -562,6 +562,18 @@ the Undivided book **direct 69**, a **hypothetical** property
    against it. The gold row `code_file_query_refusal` contradicted the later
    survey law and is now `code_file_query_no_match` (`matched.empty`); the
    focus envelope names `target_kind` and `intent`.
+   **Gate triage (2026-12-13).** Seven red suites resolved.
+   *Code gaps:* the construct writer refused an absolute target under `--root`
+   (`relative_under` now strips the root); a spec prompt that names a file
+   (`… to a.py`, rewritten absolute) was read as a root and refused
+   (`root_cue` keeps the root); the front-door guard read a URL or a glob as a
+   missing path; the WGSL bare `return;` was explained as "return nothing"
+   (now `return`, the attested keyword — the P1). *Stale rows:* the `image`
+   message, the `surface` `doctor` ratchet (documented, so no longer hidden),
+   and `structured_write` `.txt` (prose now has a gate; the row pins `.csv`).
+   Nested fixture crates now compile into their own `target/`: the shared host
+   dir let a concurrent build decide a probe's oracle (`lookup_apply`,
+   `verify_crate`).
 
 ### P1 — Close the measured gaps
 

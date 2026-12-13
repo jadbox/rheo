@@ -38,6 +38,8 @@ pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
         if arg.starts_with('-')
             || arg.starts_with('@')
             || arg.contains('=')
+            || arg.contains("://")
+            || arg.contains('*')
             || arg.chars().any(char::is_whitespace)
             || arg.ends_with('?')
             || arg.ends_with('!')
@@ -792,6 +794,37 @@ mod tests {
             assert_eq!(classify(prompt).intent(), expected, "{prompt}");
         }
     }
+
+    #[test]
+    fn a_url_glob_or_root_target_is_not_a_missing_path() {
+        let dir = std::env::temp_dir().join(format!("rheo-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("a.py"), "").expect("file");
+        let root = dir.to_str().unwrap().to_string();
+        let args = |parts: &[&str]| parts.iter().map(|part| part.to_string()).collect::<Vec<_>>();
+        // A URL and a glob are patterns, not paths.
+        assert_eq!(
+            super::missing_bare_path(&args(&["tool", "download", "https://example.com/a.html"])),
+            None
+        );
+        assert_eq!(
+            super::missing_bare_path(&args(&["tool", "glob", "**/*.md"])),
+            None
+        );
+        // A relative target under `--root` exists there.
+        assert_eq!(
+            super::missing_bare_path(&args(&["update", "--root", &root, "a.py", "prompt"])),
+            None
+        );
+        // A target that exists nowhere still refuses by name.
+        assert_eq!(
+            super::missing_bare_path(&args(&["ask", "missing.rs"])),
+            Some("missing.rs".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn at_paths_are_stripped_and_emails_are_prose() {
         let exists = |path: &Path| {

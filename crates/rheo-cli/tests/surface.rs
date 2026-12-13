@@ -24,9 +24,9 @@ fn the_cli_help_and_dispatch_are_one_surface() {
         "promised but not implemented: {promised_only:?}"
     );
 
-    // The measured imperfection: three implemented commands are absent from
+    // The measured imperfection: two implemented commands are absent from
     // the help. This is a ratchet, not a blessing: documenting or removing one
-    // updates this list.
+    // updates this list. (`doctor` left this list when its help row landed.)
     let hidden: Vec<&str> = bindings
         .iter()
         .filter_map(|binding| match binding {
@@ -34,7 +34,7 @@ fn the_cli_help_and_dispatch_are_one_surface() {
             _ => None,
         })
         .collect();
-    assert_eq!(hidden, vec!["clarify", "doctor", "update"], "{bindings:?}");
+    assert_eq!(hidden, vec!["clarify", "update"], "{bindings:?}");
 
     // A tombstone is maintained surface, not a hidden command.
     assert!(

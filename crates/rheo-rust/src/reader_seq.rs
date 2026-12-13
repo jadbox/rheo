@@ -431,7 +431,9 @@ fn guarded_clause(statement: &str) -> Option<String> {
     // A single statement keeps the flat clause; anything else is a block.
     if !inner.contains(['{', '}']) && !inner.contains(';') {
         if inner == "return" || inner == "return;" {
-            return Some(format!("when {}, then `return nothing`", fence(condition)));
+            // Quote the source: a bare `return;` attests the keyword, not the
+            // gloss "nothing".
+            return Some(format!("when {}, then `return`", fence(condition)));
         }
         if let Some(tail) = inner.strip_prefix("return ") {
             return Some(format!(
@@ -1615,7 +1617,7 @@ mod tests {
         let body = "loop { if done() { return; } step(); }";
         assert_eq!(
             explain_sequence("f", body).expect("unit return"),
-            "`f` loop [when `done()`, then `return nothing`; then `step()`]."
+            "`f` loop [when `done()`, then `return`; then `step()`]."
         );
     }
 

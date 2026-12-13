@@ -1521,6 +1521,9 @@ fn verify_crate(root: &std::path::Path) -> Result<(), String> {
     let output = std::process::Command::new("cargo")
         .args(["test", "--quiet"])
         .current_dir(root)
+        // The crate's own target: a shared dir let a concurrent fixture's
+        // build decide this oracle.
+        .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .map_err(|error| format!("cargo test: {error}"))?;
     if output.status.success() {

@@ -92,8 +92,10 @@ fn a_from_file_is_the_proposed_document() {
 
 #[test]
 fn a_non_structured_extension_refuses_by_name() {
-    let file = fixture("text", "notes.txt", "hello\n");
+    // `.md` and `.txt` are prose with the contradiction gate; an extension
+    // with no gate at all is the refusal this row pins.
+    let file = fixture("text", "notes.csv", "a,b\n");
     let (ok, stdout, stderr) = run(&file, &["--content", "{}"]);
     assert!(!ok, "{stdout}{stderr}");
-    assert!(stderr.contains("not .json or .yaml"), "{stderr}");
+    assert!(stderr.contains("has no gate"), "{stderr}");
 }

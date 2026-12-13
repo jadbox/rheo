@@ -980,7 +980,7 @@ fn clause_effects_inner(clause: &str, span: &Span, effects: &mut Vec<Effect>) ->
         let then = fenced(then)?;
         // A guarded return is an early return; a guarded append is a scoped
         // mutation; anything else is a restated statement.
-        if then.trim() == "return nothing" {
+        if then.trim() == "return nothing" || then.trim() == "return" {
             effects.push(effect("retif", &condition, "then", "", span));
         } else if let Some(value) = then.strip_prefix("return ") {
             effects.push(effect("retif", &condition, "then", value.trim(), span));
