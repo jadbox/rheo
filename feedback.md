@@ -17,3 +17,17 @@ layout/stride is the host's `naga` test, not a Rheo audit.
   reach `hit.synth` is data-flow, not call-graph; the audit does not claim it.
   Large-function counts and by-value struct parameters are review
   observations, not measured 10x defects.
+
+## surface_linear focus and corridor readability (2026-12-13)
+
+`rheo_ask` with `source: room.wgsl` and `question: "explain surface_linear"`
+returns the focused **surface_linear:5055** contract:
+`split.base + split.field`. That confirms the radiance/reflectance split is
+downstream of `surface_split`; a page is not the whole material.
+
+`rheo_inspect_img` on the form-only corridor said the siding “does not read
+as timber … flat, repetitive 2D texture with high-contrast banding.” That was
+actionable: deep lap protrusion plus a weak fill was the zebra. Reducing the
+lap protrusion to 0.012 m, closing the board gap to 0.92 pitch, warming the
+siding, and raising the pavilion fill to 2.0 made the corridor read as lit
+timber. Single-frame review is the useful mode; boxes still exceed the frame.
