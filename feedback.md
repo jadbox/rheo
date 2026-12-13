@@ -241,3 +241,29 @@ The gate requires a changed function body **and** an embedded
 says "runs the changed crates' suites" but not that the witness must be an
 inline module; worth stating, since `tests/` is the normal Rust integration
 home.
+
+## WGSL focus verb matters; contact-sheet review (2026-12-13)
+
+`rheo_ask` with `source: crates/rheo-dzog-render/src/room.wgsl` and
+`question: "explain pulse_response"` returns the useful focused form:
+
+```text
+pulse_response:110  when camera.pulse_params.z < 0.5 return 0;
+distance = length(p - camera.pulse.xyz); phase = (distance - radius)/width;
+band = exp(-phase^2); strain = sin(phase*2pi)*exp(-phase^2*0.5);
+return (band, strain, phase, pulse_color.a)
+```
+
+That is enough to confirm the front is canonical: no amplitude and no
+per-object state, only the global active flag and the front. The same file
+with `question: "Review pulse_response. Does the pulse band depend on
+amplitude..."` returned the whole-file compaction (216 functions), not the
+focus. Earlier `Review shade_hit` did focus. The verb/shape of the question
+still decides the route; `explain <fn>` is the reliable WGSL form.
+
+`rheo_inspect_img` on a 2x2 contact sheet (observed page, dissolve, court,
+extension) was weaker than on a single frame: it treated panel 2 (still the
+photo) as a render and invented perspective errors, and its boxes again
+exceeded each panel. It did correctly flag the generated extension's flat
+treeline and inconsistent beam perspective. Single-frame review remains the
+reliable use; contact sheets need explicit panel roles in the question.
