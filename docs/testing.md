@@ -30,9 +30,14 @@ Their tests are behind the `derived-lexicons` feature:
 
 ```bash
 scripts/install-lexicons.sh
+scripts/install-golds.sh
 cargo test -p rheo-reason --features derived-lexicons
 cargo test -p rheo-cli --features derived-lexicons --test ask
+cargo test -p rheo-read --features derived-gold
 ```
+
+Book-derived gold data lives under `tests/golds/untracked/` (git-ignored);
+`scripts/install-golds.sh` links it back into the test paths.
 
 The links created by the script are git-ignored. A clean checkout runs the
 engine tests without them.
@@ -217,7 +222,7 @@ The books are local references; never commit them.
 
 Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) are in
-`/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part
+`<corpus-root>/dzogchen/` (local, git-ignored). TOC places Part
 I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
 sutra/tantra argument on pages 14–17, the continuum/two-stages argument on
@@ -277,7 +282,7 @@ set.
 
 - Latest checked: `wikipedia_en_top_nopic_2026-09.zim`, **2,745,850,723 bytes**
   (about 2.75 GB).
-- Store it under `/mnt/storage/opencode/rheo-llm/zim` or another local data
+- Store it under `<corpus-root>/zim` or another local data
   directory. Never commit it.
 - Tools: `zimdump` / `zimsearch` from `zim-tools` (install with
   `paru -S zim-tools`). They are not assumed installed.

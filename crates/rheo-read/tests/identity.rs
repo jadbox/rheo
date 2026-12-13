@@ -1,4 +1,5 @@
 //! Identity gate: 200 Dune mentions, alias pairs, and negative merge pairs.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::index::{self, Roster};
 use rheo_read::wordnet::WordNet;

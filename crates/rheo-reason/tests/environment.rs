@@ -32,18 +32,5 @@ fn the_gate_has_its_inputs() {
         "VerbNet 3.3",
         &root.join("../../training/lexicons/verbnet-3.3"),
     );
-    require(
-        "Dune dynamic gold",
-        &root.join("tests/gold/dune-dynamic-questions.tsv"),
-    );
-    let dune = std::env::var_os("RHEO_DUNE_PDF")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| {
-                PathBuf::from(home).join("Downloads/books/Frank Herbert.-.Children of Dune.pdf")
-            })
-        })
-        .expect("HOME");
-    require("Dune PDF", &dune);
     eprintln!("gate inputs: present");
 }

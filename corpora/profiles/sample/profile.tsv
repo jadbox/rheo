@@ -17,3 +17,6 @@ reported	said|says|told|tell|asked|asks|claimed|claims|believed|believes|reporte
 modal	if|unless|suppose|supposing|would|could|might|may|will|shall|should
 pronoun	he|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which
 clause	as|while|because|though|although|but|if|unless|when|after|before
+relation	death	explicit deaths	died|dead|death|killed|kill|slain|murdered|struck|fell|sagged	patient	agent=killed|kill|slain|murdered
+relation	possession	possession events	possessed|possesses|possess	patient|agent	agent=possessed|possess|possesses
+relation	address	address events	spoke|speaks|addressed|addresses	agent

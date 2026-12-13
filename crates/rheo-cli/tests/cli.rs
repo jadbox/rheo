@@ -1175,6 +1175,7 @@ fn math_plugin_answers_before_agent_and_reader() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "derived-gold")]
 #[test]
 fn multiple_queries_are_answered() {
     let output = Command::new(binary())
@@ -1211,6 +1212,7 @@ fn lexicon_requires_say() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("requires `--say`"));
 }
 
+#[cfg(feature = "derived-gold")]
 #[test]
 fn double_dash_ends_options() {
     let output = Command::new(binary())

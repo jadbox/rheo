@@ -1,5 +1,6 @@
 //! Dzogchen Introduction, second argument: tantra as continuum and the two
 //! stages. Source: Introduction, PDF pages 17–19.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

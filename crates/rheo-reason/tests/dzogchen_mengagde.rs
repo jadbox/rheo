@@ -1,5 +1,6 @@
 //! Dzogchen Introduction, fifth argument: the two Mengagde trainings.
 //! Source: Introduction, PDF pages 45–46.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

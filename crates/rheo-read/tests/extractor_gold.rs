@@ -3,6 +3,7 @@
 //! Gates `graph::build` admitted claims (`claims.tsv`) on recall and precision
 //! against `experiments/extractor-gold/go-ch2.tsv` (authored before running the
 //! extractor). Skips when the local book text or WordNet is absent.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::graph;
 use rheo_read::index;

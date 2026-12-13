@@ -3,6 +3,7 @@
 //! The corpus restates the `<a>` entry's fields and rules with body-order
 //! variants, alpha-renaming, duplicate literals/facts, and specific rules that
 //! the general rule subsumes. Every clause cites pages 14–16.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
 

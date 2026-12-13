@@ -1,6 +1,7 @@
 //! P3: the death process as a state change over the discourse clock.
 //! Before the boundary the yogi is alive; at the boundary the body dissolves
 //! and liberation begins. The interval boundary is not a contradiction.
+#![cfg(feature = "derived-gold")]
 
 mod common;
 

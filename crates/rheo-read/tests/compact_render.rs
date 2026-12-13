@@ -762,6 +762,7 @@ fn the_undivided_book_natural_derivations_are_measured() {
     );
 }
 
+#[cfg(feature = "derived-gold")]
 fn compact_key(text: &str) -> String {
     text.chars()
         .filter(|ch| ch.is_alphanumeric())
@@ -769,6 +770,7 @@ fn compact_key(text: &str) -> String {
         .collect()
 }
 
+#[cfg(feature = "derived-gold")]
 fn equation_ref(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     for start in 0..chars.len() {
@@ -796,6 +798,7 @@ fn equation_ref(text: &str) -> Option<String> {
     None
 }
 
+#[cfg(feature = "derived-gold")]
 #[test]
 fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
     let Some(report) = undivided_core() else {

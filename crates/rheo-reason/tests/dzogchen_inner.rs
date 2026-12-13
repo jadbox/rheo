@@ -1,5 +1,6 @@
 //! Dzogchen Introduction, fourth argument: the three inner tantras.
 //! Source: Introduction, PDF pages 23–26.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

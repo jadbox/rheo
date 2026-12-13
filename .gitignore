@@ -103,3 +103,14 @@ colmap/
 
 # Build output inside test fixtures is never committed.
 **/target/
+
+# Derived book gold data is local. scripts/install-golds.sh links it back into
+# the test paths; the public tree ships only authored gold.
+/tests/golds/untracked/
+/crates/rheo-reason/tests/gold/dune-*
+/crates/rheo-reason/tests/gold/dzogchen-*
+/crates/rheo-reason/tests/gold/bohm-questions.tsv
+/crates/rheo-reason/tests/gold/hiley-*
+/crates/rheo-reason/tests/gold/html5-*
+/crates/rheo-read/tests/gold/undivided-core.tsv
+/experiments/extractor-gold/

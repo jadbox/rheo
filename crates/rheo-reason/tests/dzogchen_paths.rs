@@ -1,5 +1,6 @@
 //! Dzogchen Introduction, sixth argument: Dzogpa Chenpo and the five paths.
 //! Source: Three Divisions of Atiyoga, PDF pages 50–51.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

@@ -1,3 +1,4 @@
+#![cfg(feature = "derived-gold")]
 use rheo_reason::{
     RuleCounts, RuleState, evaluate, minimal_for_query, parse_program, simplify_program,
 };

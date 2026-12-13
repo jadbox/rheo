@@ -1,5 +1,6 @@
 //! Dzogchen Introduction, third argument: the three outer tantras and the
 //! outer/inner distinctions. Source: Introduction, PDF pages 19–23.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

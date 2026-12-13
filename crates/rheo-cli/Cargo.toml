@@ -12,7 +12,8 @@ path = "src/main.rs"
 
 [features]
 # Derived lexicons are local/user data, not public repo data.
-derived-lexicons = []
+derived-lexicons = ["derived-gold"]
+derived-gold = []
 
 [dependencies]
 libc = "0.2"

@@ -2,6 +2,7 @@
 //!
 //! This tests namespace isolation, not analogy. The Rust predicates stay Rust;
 //! the Dzogchen scopes stay Dzogchen; neither domain derives the other's claims.
+#![cfg(feature = "derived-gold")]
 
 mod common;
 

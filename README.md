@@ -668,6 +668,10 @@ and the engine's answer path is untouched.
 /mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf
 ```
 
+These are the author's machine defaults. Override them with
+`RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and `RHEO_VISION_BIN`; the
+defaults are not part of the engine contract.
+
 Without the draft file the server still works; it only loses the speculative
 speedup. If a required piece is missing, the command names it and the override;
 it never falls back to prose:
@@ -781,5 +785,5 @@ preview is free.
 
 ## License
 
-MIT OR Apache-2.0. See [LICENSE-MIT](./LICENSE-MIT) and
-[LICENSE-APACHE](./LICENSE-APACHE).
+MIT OR Apache-2.0. See [LICENSE-MIT](./LICENSE-MIT),
+[LICENSE-APACHE](./LICENSE-APACHE), and [THIRD_PARTY.md](./THIRD_PARTY.md).

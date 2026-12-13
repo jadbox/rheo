@@ -3,6 +3,7 @@
 //! The OCR text is local and git-ignored. This is the engine oracle: claims,
 //! reasons, scope, omission, and refutation over the chapter's explicit
 //! sutra/tantra argument.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

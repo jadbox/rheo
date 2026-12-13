@@ -4,6 +4,7 @@
 //! The gold is authored from the novel and the ledger. `answer` rows must cite
 //! exactly the expected facts; `unknown` and `refused` rows must cite nothing.
 //! A non-answer that still prints rows is a false answer, never a near miss.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::graph;
 use rheo_read::index;

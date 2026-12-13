@@ -26,7 +26,18 @@ fact @src("sample:2") display(sena, "Sena").
 fact @src("sample:1") scene(s01).
 fact @src("sample:1") scene_order(s01, 1).
 fact @src("sample:1") scene_pages(s01, 1, 1).
-fact @src("sample:1") event(e_mara_arrives).
-fact @src("sample:1") event_kind(e_mara_arrives, arrival).
-fact @src("sample:1") event_page(e_mara_arrives, 1).
-fact @src("sample:1") role(e_mara_arrives, agent, mara).
+fact @src("sample:1") event(e_mara_dies).
+fact @src("sample:1") event_kind(e_mara_dies, death).
+fact @src("sample:1") event_page(e_mara_dies, 1).
+fact @src("sample:1") role(e_mara_dies, agent, mara).
+fact @src("sample:2") event(e_ivo_possessed).
+fact @src("sample:2") event_kind(e_ivo_possessed, possession).
+fact @src("sample:2") event_page(e_ivo_possessed, 2).
+fact @src("sample:2") role(e_ivo_possessed, patient, ivo).
+fact @src("sample:2") scene(s02).
+fact @src("sample:2") scene_order(s02, 2).
+fact @src("sample:2") scene_pages(s02, 2, 2).
+fact @src("sample:2") event(e_sena_speaks).
+fact @src("sample:2") event_kind(e_sena_speaks, address).
+fact @src("sample:2") event_page(e_sena_speaks, 2).
+fact @src("sample:2") role(e_sena_speaks, agent, sena).

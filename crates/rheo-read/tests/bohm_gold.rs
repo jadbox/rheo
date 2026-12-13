@@ -2,6 +2,7 @@
 //!
 //! The test measures exact answers, `Unknown`, wrong answers, and false
 //! citations. It skips when the local text is absent.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::graph;
 use rheo_read::index::{self, Roster};

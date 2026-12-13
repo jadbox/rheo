@@ -7,6 +7,7 @@
 //! 1. the union closes without contradictions;
 //! 2. a claim is projected into a scope only when `holds(scope, claim)` is a
 //!    fact, never merely because the argument ranges over the scope.
+#![cfg(feature = "derived-gold")]
 
 mod common;
 

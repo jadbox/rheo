@@ -4,6 +4,7 @@
 //! surface verb. Most objects in the book are not entities (`sent a stare at
 //! Harah`, `contained every bit of knowledge`); a reader must not bind the
 //! later entity in a prepositional phrase.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::graph::{self, EventRow};
 use rheo_read::index;

@@ -3,6 +3,7 @@
 //! The test skips when the local PDF is absent. Set `RHEO_DUNE_PDF` to override
 //! the default path. The gold is authored from the novel/profile, not by the
 //! reader.
+#![cfg(feature = "derived-gold")]
 
 use std::collections::BTreeSet;
 use std::fs;

@@ -3,6 +3,7 @@
 //! The model proposes; this gate admits. A clause is accepted only when its
 //! predicate, constants, cited page, verbatim quote, scope term, and polarity
 //! all pass. The four adversarial probes must be refused.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::rheom::{parse_rheom, write_rheom};
 use rheo_reason::{evaluate, parse_program};

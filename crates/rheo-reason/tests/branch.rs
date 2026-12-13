@@ -20,8 +20,6 @@ const BRANCH_REBUILD: &str = r#"
     rule @src("r-q") h(?x) :- q(?x).
 "#;
 
-const HTML5_A: &str = include_str!("gold/html5-a.rhl");
-
 const RETRACT_REBUILD: &str = r#"
     sort agent.
     pred p(agent).
@@ -99,9 +97,11 @@ fn branch_assumption_cannot_downgrade_observed() {
     assert_eq!(branch.stats.hypothetical, 0);
 }
 
+#[cfg(feature = "derived-gold")]
 #[test]
 fn html5_anchor_cannot_contain_itself() {
-    let base = evaluate(&rheo_reason::parse_program(HTML5_A).unwrap()).unwrap();
+    let html5_a = include_str!("gold/html5-a.rhl");
+    let base = evaluate(&rheo_reason::parse_program(html5_a).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let contains = GroundAtom::new("contains", vec!["a".to_string(), "a".to_string()]);
     let violation = GroundAtom::new("violates", vec!["a".to_string(), "a".to_string()]);
@@ -111,7 +111,7 @@ fn html5_anchor_cannot_contain_itself() {
     let branch = base
         .branch(&BranchDelta::new().assume(contains, branch_span))
         .unwrap();
-    let rebuild_input = format!("{HTML5_A}\nassume @src(\"branch\") contains(a, a).\n");
+    let rebuild_input = format!("{html5_a}\nassume @src(\"branch\") contains(a, a).\n");
     let rebuilt = evaluate(&rheo_reason::parse_program(&rebuild_input).unwrap()).unwrap();
 
     assert_eq!(base.state_hash(), base_hash);

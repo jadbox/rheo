@@ -1,5 +1,6 @@
 //! Dzogchen Atiyoga, death and attainment: the independent P1 gold oracle.
 //! Source: The Practice of Dzogchen, PDF pages 53–54.
+#![cfg(feature = "derived-gold")]
 
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;

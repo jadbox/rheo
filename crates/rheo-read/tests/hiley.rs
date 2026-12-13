@@ -4,6 +4,7 @@
 //! page-marked text path). It skips with a message when they are absent, so a
 //! fresh checkout still passes; the measured run is reproduced where the
 //! resources exist.
+#![cfg(feature = "derived-gold")]
 
 use rheo_read::reader::{Reader, evaluate, load_gold};
 use rheo_read::verbnet::VerbNet;

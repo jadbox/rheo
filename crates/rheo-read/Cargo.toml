@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 description = "Offline candidate reader for rheo-llm: WordNet/VerbNet claims with an exact gate."
 
+[features]
+# Derived book gold is local user data, not public repo data.
+derived-gold = []
+
 [dependencies]
 plugin-formalities = { path = "../plugin-formalities" }
 rheo-reason = { path = "../rheo-reason" }
