@@ -196,3 +196,32 @@ array<Sphere, 512>; host MAX_SPHERES = 512 (room.rs:129); match`.
 
 The image review remains useful for the coarse read; on the orb it correctly
 called out the flat matte sphere and horizon seam.
+
+## Image review drives enclosure; code write gate limits (2026-12-12, final)
+
+`rheo_inspect_img` on the court frame named two real defects: "glowing white
+spheres" (the swarm) and "missing enclosure" on the left. Both were fixed: the
+swarm billboards were removed, and the pavilion's missing long wall was
+mirrored with its bench. The boxes still exceed the frame, but the qualitative
+read was correct and actionable.
+
+`rheo_ask` on `pavilion_family_seeded` with a numeric mirroring question
+returned the focus for `mirrored_params` plus the **entire** body of
+`pavilion_family_seeded`, ending "attested structure, not a prose answer." It
+located the code but did not answer whether `room_max[0]-0.06` is the correct
+mirror. Large functions need a prose or contract answer, not just the body.
+
+`rheo_write` is not usable in this workflow yet:
+
+- It refuses a dirty tree ("the tree has uncommitted changes; commit them or
+  pass `--base REV`"), and the MCP signature has no `base` argument.
+- It handles `.rs` and `.md/.txt`, not `.py`; `scripts/frame_audit.py` was
+  refused with "the diff write handles .rs and .md/.txt".
+- It cannot create a new file: a path under a new `tests/` directory returned
+  "does not name a file or directory".
+- Two unified patches for an existing `.rs` file were rejected as "corrupt
+  patch" even with 3-line context and recomputed hunk counts. A whole-file
+  write is the only reliable path, which is impractical for a 1500-line file.
+
+The image tool and focused code question are useful; the write gate needs a
+clean baseline, existing files, and a reliable patch parser.
