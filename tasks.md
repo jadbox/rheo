@@ -743,7 +743,8 @@ the model starts. MCP exposes the same path as `rheo_inspect_video`.
 - 3 s MP4: **13.646 s first / 10.905 s warm** (3 frames, ~3.6 s/frame).
 - 2 s WebM: **6.815 s** (2 frames, ~3.4 s/frame).
 - 4 s MP4: **14.307 s** (4 frames, ~3.6 s/frame).
-- 5 s MP4: **0.050 s**, refused with `video is 5.00s; the limit is 4s`.
+- 5 s MP4: **0.050 s**, refused with `video is 5.00s; the maximum is 4.00s; trim it to 4 seconds or less`.
+- 4.02 s MP4: refused; 4.00 s is accepted. The limit is strict, not a 0.05 s tolerance.
 - Shared `llama-server` + Gemma-4-12B; timings include ffmpeg extraction and
   per-frame assessment. The test pattern is static; the output is advisory.
 - Tests: `rheo-cli --test mcp

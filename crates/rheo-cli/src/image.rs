@@ -630,9 +630,9 @@ fn run_video(
     if !duration.is_finite() || duration <= 0.0 {
         return Err(format!("`{shown}` has no readable duration"));
     }
-    if duration > MAX_VIDEO_SECONDS + 0.05 {
+    if video_exceeds_limit(duration) {
         return Err(format!(
-            "video is {duration:.2}s; the limit is {MAX_VIDEO_SECONDS:.0}s; trim it first"
+            "video is {duration:.2}s; the maximum is {MAX_VIDEO_SECONDS:.2}s; trim it to 4 seconds or less"
         ));
     }
 
@@ -768,6 +768,10 @@ fn run_video(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn video_exceeds_limit(duration: f64) -> bool {
+    duration > MAX_VIDEO_SECONDS
 }
 
 fn probe_video_duration(file: &Path) -> Result<f64, String> {
@@ -1352,6 +1356,14 @@ mod tests {
         assert!(!has_video_extension("clip"));
         assert!(has_vision_extension("shot.jpeg"));
         assert!(has_vision_extension("clip.mp4"));
+    }
+
+    #[test]
+    fn a_video_over_four_seconds_is_refused() {
+        assert!(!video_exceeds_limit(4.0));
+        assert!(!video_exceeds_limit(3.99));
+        assert!(video_exceeds_limit(4.001));
+        assert!(video_exceeds_limit(5.0));
     }
 
     #[test]

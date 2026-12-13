@@ -922,7 +922,7 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
     let long_text = long["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| long["error"]["message"].as_str().unwrap_or_default());
-    assert!(long_text.contains("limit is 4s"), "{long}");
+    assert!(long_text.contains("maximum is 4.00s"), "{long}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
