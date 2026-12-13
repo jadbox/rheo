@@ -7,6 +7,7 @@
 # Env overrides:
 #   RHEO_BIN          binary to run (default: target/debug/rheo)
 #   RHEO_MCP_NAME     OpenCode MCP server name (default: rheo)
+#   RHEO_MCP_DIRS     extra directory-scoped connections (space-separated)
 #   RHEO_SKIP_SERVE   set 1 to leave `rheo serve` alone
 set -euo pipefail
 
@@ -61,21 +62,39 @@ else
     echo "no running rheo mcp server for $BIN"
 fi
 
-# Reconnect through OpenCode, so the service owns the new pipes.
+# Reconnect through OpenCode, so the service owns the new pipes. A connection
+# is scoped by the requesting directory; reconnect the workspace, the known
+# dzog3d sibling, and every path in RHEO_MCP_DIRS (space-separated).
 if command -v opencode >/dev/null 2>&1; then
-    reconnected=0
-    for _ in 1 2 3 4 5; do
-        if opencode api post "/api/experimental/mcp/$NAME/connect" >/dev/null 2>&1; then
-            reconnected=1
-            break
-        fi
-        sleep 1
-    done
-    if ((reconnected)); then
-        echo "reconnected OpenCode MCP: $NAME"
-    else
-        echo "could not reconnect $NAME; restart the OpenCode session" >&2
+    directories=("$ROOT")
+    [[ -d "$HOME" ]] && directories+=("$HOME")
+    [[ -d "$HOME/.config/opencode" ]] && directories+=("$HOME/.config/opencode")
+    sibling="$(cd "$ROOT/.." && pwd)/dzog3d"
+    [[ -d "$sibling" ]] && directories+=("$sibling")
+    if [[ -n "${RHEO_MCP_DIRS:-}" ]]; then
+        read -r -a extra <<< "$RHEO_MCP_DIRS"
+        directories+=("${extra[@]}")
     fi
+    reconnected=0
+    for dir in "${directories[@]}"; do
+        encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$dir")
+        ok=0
+        for _ in 1 2 3 4 5; do
+            if opencode api post "/api/experimental/mcp/$NAME/connect" \
+                -H "x-opencode-directory: $encoded" >/dev/null 2>&1; then
+                ok=1
+                reconnected=1
+                break
+            fi
+            sleep 1
+        done
+        if ((ok)); then
+            echo "reconnected OpenCode MCP: $NAME ($dir)"
+        else
+            echo "could not reconnect $NAME for $dir; restart that session" >&2
+        fi
+    done
+    ((reconnected)) || echo "no directory reconnected; restart the OpenCode session" >&2
 else
     echo "opencode not found; a new session will spawn the MCP" >&2
 fi
@@ -88,16 +107,19 @@ fi
 
 echo "binary: $BIN ($(stat -c %y "$BIN" 2>/dev/null | cut -d. -f1))"
 if command -v opencode >/dev/null 2>&1; then
-    opencode api get /api/mcp 2>/dev/null | python3 -c '
+    for dir in "${directories[@]}"; do
+        encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$dir")
+        opencode api get /api/mcp -H "x-opencode-directory: $encoded" 2>/dev/null | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
 except Exception:
     raise SystemExit(0)
-name = sys.argv[1]
+name, directory = sys.argv[1], sys.argv[2]
 for row in data.get("data", []):
     if row.get("name") == name:
         status = row.get("status", {}).get("status", "unknown")
-        print(f"{name}: {status}")
-' "$NAME" || true
+        print(f"{name}: {status} ({directory})")
+' "$NAME" "$dir" || true
+    done
 fi
