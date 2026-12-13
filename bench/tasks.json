@@ -1,0 +1,53 @@
+{
+  "tasks": [
+    {
+      "id": "echoed",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "echoed",
+      "expect": "holds",
+      "note": "the doc states the same comparison as the body"
+    },
+    {
+      "id": "at-least-five",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "at_least_five",
+      "expect": "holds",
+      "note": "the doc states >= 5 and the body compares to 5"
+    },
+    {
+      "id": "wrong-threshold",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "wrong_threshold",
+      "expect": "violated",
+      "note": "the doc states >= 7; the body compares to 5"
+    },
+    {
+      "id": "conjunction",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "conjunction",
+      "expect": "holds",
+      "note": "the doc states both guards; the body has both"
+    },
+    {
+      "id": "conjunction-wrong",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "conjunction_wrong",
+      "expect": "violated",
+      "note": "the doc states the tail is empty; the body returns None on empty"
+    },
+    {
+      "id": "panics-when-negative",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "panics_when_negative",
+      "expect": "holds",
+      "note": "the # Panics guard is asserted in the body"
+    },
+    {
+      "id": "value-claim",
+      "file": "crates/rheo-read/tests/gold/contract-corpus/lib.rs",
+      "function": "value_claim",
+      "expect": "violated",
+      "note": "the doc claims a boolean; the signature returns a Vec"
+    }
+  ]
+}
