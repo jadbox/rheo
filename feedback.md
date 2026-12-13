@@ -150,3 +150,25 @@ foliage,” and called the sphere reflection simplified. That matches the curren
 visual state; the field-grown replacement is in progress.
 
 No remaining MCP transport issue in this session.
+
+## Demo image + WGSL prose focus (2026-12-12, later)
+
+`rheo_inspect_img` on the current orb frame correctly named the defect:
+
+> The sphere is not reflective; it has a flat, matte appearance with a sharp,
+> horizontal line dividing two shades of blue, suggesting a texture mapping or
+> lighting error. The foliage and grass exhibit significant aliasing and jagged
+> edges due to the low-poly style.
+
+That matches the human review. The focus check is the useful part; boxes still
+exceed the frame.
+
+WGSL prose focus is still missing. `rheo_ask { source: "crates/rheo-dzog-render/src/room.wgsl",
+question: "Review the sphere metal path in shade_hit..." }` returned the full
+215-function audit and the binding list, not a code focus packet for
+`shade_hit`. The Rust source + prose question does return a focused packet.
+WGSL audit/explain work; a prose question should route to the named function's
+contract/body or say clearly that WGSL prose focus is unavailable.
+
+The binding cross-check still works: `spheres [group 0, binding 9]:
+array<Sphere, 512>; host MAX_SPHERES = 512; match`.
