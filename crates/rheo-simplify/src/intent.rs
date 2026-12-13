@@ -242,6 +242,7 @@ pub fn is_code_file_path(path: &Path) -> bool {
                         | "js"
                         | "jsx"
                         | "py"
+                        | "wgsl"
                         | "c"
                         | "cc"
                         | "cpp"

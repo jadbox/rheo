@@ -163,12 +163,11 @@ No remaining MCP transport issue in this session.
 That matches the human review. The focus check is the useful part; boxes still
 exceed the frame.
 
-WGSL prose focus is still missing. `rheo_ask { source: "crates/rheo-dzog-render/src/room.wgsl",
-question: "Review the sphere metal path in shade_hit..." }` returned the full
-215-function audit and the binding list, not a code focus packet for
-`shade_hit`. The Rust source + prose question does return a focused packet.
-WGSL audit/explain work; a prose question should route to the named function's
-contract/body or say clearly that WGSL prose focus is unavailable.
+WGSL prose focus now works: `rheo_ask { source:
+"crates/rheo-dzog-render/src/room.wgsl", question: "Review the sphere metal
+path in shade_hit..." }` returns a code focus packet for `shade_hit` with its
+line, body, and mechanism, and says WGSL has no contract reader. The full
+215-function audit is no longer substituted for a named function.
 
 The binding cross-check still works: `spheres [group 0, binding 9]:
 array<Sphere, 512>; host MAX_SPHERES = 512; match`.

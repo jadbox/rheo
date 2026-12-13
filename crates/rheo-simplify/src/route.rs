@@ -247,6 +247,11 @@ fn focus_code_file(file: &Path, prompt: &str, json: bool) -> Result<ExitCode, St
         } else {
             println!("matched: {}", matched.join(", "));
         }
+        if language == rheo_code::code_reader::Language::Wgsl {
+            println!(
+                "note: WGSL has no contract reader; the body and mechanism are the evidence."
+            );
+        }
         for audit in &selected {
             println!();
             println!("  {}:{}", audit.name, audit.line);

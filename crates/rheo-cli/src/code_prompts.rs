@@ -3046,6 +3046,13 @@ fn deictic_object(text: &str) -> bool {
     matches!(first, "this" | "the" | "it" | "its") || first.ends_with("'s")
 }
 
+/// A prose object that names a function is a focus request, not a whole-file
+/// audit: "Review the sphere metal path in shade_hit" is about `shade_hit`.
+fn mentions_function(text: &str, names: &[String]) -> bool {
+    text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .any(|token| names.iter().any(|name| name == token))
+}
+
 /// Resolve a target from the cwd first, then under `--root`. The error is the
 /// cwd error, so a genuinely missing path still names the path.
 fn resolve_target_in(
@@ -3115,6 +3122,20 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                             return Ok(Some(map_path(source)?));
                         }
                         continue;
+                    }
+                    if verb == "review "
+                        && rheo_code::code_reader::is_code_path(std::path::Path::new(source))
+                        && let Ok(text) = fs::read_to_string(source)
+                    {
+                        let language =
+                            rheo_code::code_reader::language_of(std::path::Path::new(source));
+                        let names = rheo_code::code_reader::function_names(language, &text);
+                        if mentions_function(object, &names) {
+                            // A prose review that names a function is the code
+                            // focus packet's; an explicit `audit` stays a
+                            // whole-file audit.
+                            continue;
+                        }
                     }
                     return Ok(Some(audit_path(source, explain)?));
                 }

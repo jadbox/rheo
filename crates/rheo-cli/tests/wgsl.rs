@@ -109,6 +109,28 @@ fn audit_cross_checks_a_binding_against_the_host_const() {
 }
 
 #[test]
+fn a_wgsl_prose_question_focuses_the_named_function() {
+    let (dir, file) = shader("focus");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &file,
+            "Review the sphere metal path in distance_to for a flat reflection.",
+        ])
+        .output()
+        .expect("ask");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("code focus:"), "{text}");
+    assert!(text.contains("matched: distance_to"), "{text}");
+    assert!(text.contains("note: WGSL has no contract reader"), "{text}");
+    assert!(text.contains("distance_to:"), "{text}");
+    assert!(!text.contains("spec_not_found"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn audit_reviews_a_large_wgsl_file() {
     let dir = std::env::temp_dir().join(format!("rheo-wgsl-review-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

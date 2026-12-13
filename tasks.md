@@ -630,10 +630,13 @@ the Undivided book **direct 69**, a **hypothetical** property
   semantics are unattested. The spec resolver no longer steals a "for a …"
   question from a code source. Tests `explain_code` 2.
 - [x] **Line spans.** `audit` rows and `explain <file>:<fn>` print the start
-  line; the binding review cites the host `file:line`. Test `wgsl` 7.
+  line; the binding review cites the host `file:line`. Test `wgsl` 8.
+- [x] **WGSL prose focus.** A WGSL source plus a question returns the named
+  function's line, body, and mechanism, and names the missing contract reader;
+  it no longer returns the whole audit. Test `wgsl` 8.
 - [x] **Patch `path` and `.rheo/`.** A redundant `path` on a patch is ignored;
   the first receipt/backup creates `.rheo/.gitignore` containing `*`, so the
-  tree stays out of `git status`. Tests `mcp` 14, `diff_write` 9.
+  tree stays out of `git status`. Tests `mcp` 15, `diff_write` 9.
 - [ ] **MCP structured payload.** `structuredContent` is deferred: the
   client displayed the bare status object and hid the packet text. Text content
   is the payload; a structured result needs a client-compatible shape.

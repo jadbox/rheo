@@ -93,8 +93,8 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     // spec cue (`using …`, `match …`, generate/update/delete) makes the same
     // prompt a spec request; a question like "does X have an edge case?" must
     // not be refused as a missing document named `a`.
-    let code_source = common.positionals.first().is_some_and(|source| {
-        let path = Path::new(source);
+    let code_source = filtered.iter().any(|arg| {
+        let path = Path::new(arg);
         path.is_file() && rheo_code::code_reader::is_code_path(path)
     });
     if code_source {
@@ -104,7 +104,6 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
             "spec",
             "whitepaper",
             "match",
-            "reflect",
             "generate",
             "make ",
             "write ",
