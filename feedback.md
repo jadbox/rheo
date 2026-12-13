@@ -2,32 +2,36 @@
 
 ## Open
 
-None. The former gaps are closed: a whole-file `.py` write is syntax-gated by
-`ast.parse`; a semantic code claim stays evidence or `Unknown`; WGSL struct
-layout/stride is the host's `naga` test, not a Rheo audit.
+- **Python is syntax-gated only.** A whole-file `.py` write is accepted by
+  `ast.parse`; a syntactically valid script with wrong logic writes. There is
+  no Python suite. `scripts/panel_pages.py` is in this class. Say
+  “syntax-gated; no Python suite”, not “closed”.
+- **Semantic code questions are a policy boundary, not a solved capability.**
+  “Is `room_max[0]-0.06` the correct mirror?” still returns the body/evidence
+  and `Unknown`. That is honest; it is not a usability solution.
 
 ## Boundaries, not bugs
 
+- **Scoped suite is only half-bounded.** A changed integration test runs
+  `cargo test … --test <stem>`; a production-only patch with an inline witness
+  still runs the whole `--lib` suite. The 1080p timing test can veto there under
+  load. This is a deliberate tradeoff, not a correctness closure. Reproduced:
+  the wall-split patch passed its new test but the gate refused on
+  `deferred_budget_holds_at_1080p` at p95 21.352 ms.
 - **Image inspection is advisory and coarse.** Boxes are estimates and can
   exceed the frame. A two-panel strip is the supported experimental form; more
-  than two panels refuses by name. Roles label the two panels left to right,
-  but the model can still misread a photo tile as a render. A single frame
-  cannot judge motion, collision over time, or the swarm ring.
+  than two refuses by name. Roles label the two panels left to right, but the
+  model can still misread a photo tile as a render. A single frame cannot judge
+  motion, collision over time, or the swarm ring.
 - **No semantic data-flow claim.** The fact that static level panels never
   reach `hit.synth` is data-flow, not call-graph; the audit does not claim it.
   Large-function counts and by-value struct parameters are review
   observations, not measured 10x defects.
 
-## surface_linear focus and corridor readability (2026-12-13)
+## Resolved
 
-`rheo_ask` with `source: room.wgsl` and `question: "explain surface_linear"`
-returns the focused **surface_linear:5055** contract:
-`split.base + split.field`. That confirms the radiance/reflectance split is
-downstream of `surface_split`; a page is not the whole material.
+See `feedback-resolved.md` for the Sphere layout/stride host tests, the scoped
+write-gate test-only retest, and the `surface_linear`/corridor note.
 
-`rheo_inspect_img` on the form-only corridor said the siding “does not read
-as timber … flat, repetitive 2D texture with high-contrast banding.” That was
-actionable: deep lap protrusion plus a weak fill was the zebra. Reducing the
-lap protrusion to 0.012 m, closing the board gap to 0.92 pitch, warming the
-siding, and raising the pavilion fill to 2.0 made the corridor read as lit
-timber. Single-frame review is the useful mode; boxes still exceed the frame.
+“Open: None” would be wrong: the two open limitations above are real, and the
+scoped-suite boundary can recur.
