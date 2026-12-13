@@ -2,20 +2,9 @@
 
 ## Open
 
-- **Python writes.** `heal`/`rheo_write` accepts `.rs`, `.md`/`.txt`, and
-  structured JSON/YAML; `.py` refuses with `the diff write handles .rs and
-  .md/.txt`. No Python syntax or suite gate is defined, so
-  `scripts/frame_audit.py` remains unwritable through Rheo.
-- **Semantic code questions.** A code focus packet gives an attested line,
-  contract, body, and mechanism, not a semantic answer. A question like
-  “is `room_max[0]-0.06` the correct mirror?” is `Unknown` unless the contract
-  states it; a prose answer needs an explicit contract/check, not an LLM
-  guess.
-- **WGSL struct layout/stride.** The audit checks an `array<T, N>` count
-  against a declared `MAX_*`; it does not check per-element size, alignment, or
-  the host upload stride. `room.wgsl` `Sphere` is six `vec4<f32>` (96 bytes)
-  and the host packs `MAX_SPHERES * 96` manually. The host `naga` layout test is
-  the right gate; FieldChart has one, Sphere does not.
+None. The former gaps are closed: a whole-file `.py` write is syntax-gated by
+`ast.parse`; a semantic code claim stays evidence or `Unknown`; WGSL struct
+layout/stride is the host's `naga` test, not a Rheo audit.
 
 ## Boundaries, not bugs
 

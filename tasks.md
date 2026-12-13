@@ -654,11 +654,15 @@ the Undivided book **direct 69**, a **hypothetical** property
 - [x] **Patch tolerance.** `git apply --recount` and a supplied final newline
   accept a stale hunk count; a genuine context mismatch still refuses. Test
   `diff_write` 12.
-- [ ] **Python write gate.** `.py` still refuses by name; a syntax/suite gate
-  is not defined.
-- [ ] **Struct layout/stride.** Array length is checked; WGSL layout against
-  Rust `size_of` is deferred until it can use the alignment/padding rules and a
-  host oracle. Falsifier: a binding review that guesses a stride.
+- [x] **Python write gate.** A whole-file `.py` write is syntax-gated by
+  `ast.parse` with a backup and receipt (`red: none (syntax)`); the diff write
+  still refuses `.py`. Tests `content_gate` 10.
+- [x] **Struct layout/stride — closed as host-owned.** The binding check is
+  count-only; the host `naga` layout test (FieldChart has one, Sphere does not)
+  is the right oracle. A Rheo static checker would need address-space layout
+  rules and manual-packing awareness, and could give false confidence.
+- [x] **Semantic code questions — closed by boundary.** A focus packet is
+  evidence; a claim without a stated contract is `Unknown`, not an LLM answer.
 
 **Falsifier:** a free-form code question still reaches `spec_not_found`, a
 semantic claim is reported as attested, a patch with `path` is refused, `.rheo`

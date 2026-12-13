@@ -330,7 +330,9 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   Global `array<T, N>` bindings whose comment names a `MAX_*` constant are
   checked against that constant in the sibling `.rs`: `spheres` 512 vs
   `MAX_SPHERES = 512` (`room.rs:129`) matches; a mismatch is a cited
-  `MISMATCH`. `check` and the rewrite passes refuse by name (`WGSL reads`). The
+  `MISMATCH`. This is count-only: per-element layout and upload stride are the
+  host's `naga` layout test, not this audit. `check` and the rewrite passes
+  refuse by name (`WGSL reads`). The
   Tour of WGSL (BSD-3) is the global-library manual (decision 0218).
 - **Tests:** `rheo-reason` lib 751; `rheo-rust` 60 suites; `rheo-host` surface
   6; `rheo-cli` green; `rheo-read` 265; `rheo-lint` green.
@@ -599,7 +601,9 @@ rheo heal --diff change.patch --write
   red-before, and copies back only on green, with a
   `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. A
   `tests/*.rs` change is a coverage write gated by the suite; a production body
-  still needs the inline witness. A new test file under a missing `tests/` is
+  still needs the inline witness. A whole-file `.py` write is syntax-gated by
+  `ast.parse` with backup/receipt; the diff write still handles only
+  `.rs`/`.md`/`.txt`. A new test file under a missing `tests/` is
   created. The first receipt/backup writes `.rheo/.gitignore` with `*`, so the
   backup tree never appears in `git status`.
 - **Tiers.** `documented` means the doc predates the body; `self-attested`
@@ -636,7 +640,8 @@ The four tools are `rheo_ask`, `rheo_write`, `rheo_inspect_img`, and `rheo_demo`
 - `rheo_ask { question, source?, root? }` — the same read prompts as the CLI;
   read-only.
 - `rheo_write { path?, content, goal?, base?, root? }` — **the one mutation.**
-  `content` is a whole file or a unified patch (detected by shape);
+  `content` is a whole file (prose, Rust, Python, JSON/YAML) or a unified patch
+  (detected by shape);
   `path` names the file, or is ignored when `content` is a patch; `base` names
   the clean revision for a patch on a dirty tree; `root` sets the working
   directory. It applies immediately: preview with the CLI first. A refusal

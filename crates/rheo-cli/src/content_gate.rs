@@ -35,6 +35,7 @@ pub(crate) fn content_heal(
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
         "md" | "txt" => prose_content(file, content, goal, write, as_json),
         "rs" => rust_content(file, content, goal, write, as_json),
+        "py" => python_content(file, content, goal, write, as_json),
         "wgsl" => Err(
             "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
              (read-only), or edit the file outside Rheo."
@@ -45,6 +46,125 @@ pub(crate) fn content_heal(
              --goal (code), or --content on .json/.yaml/.md/.rs"
         )),
     }
+}
+
+// ---------------------------------------------------------------- python
+
+fn python_syntax(content: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut child = Command::new("python3")
+        .args(["-c", "import ast,sys; ast.parse(sys.stdin.read())"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("heal: python3 is required for the syntax gate: {error}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or("heal: python3 has no stdin")?
+        .write_all(content.as_bytes())
+        .map_err(|error| format!("heal: python3 stdin: {error}"))?;
+    drop(child.stdin.take());
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("heal: python3: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
+}
+
+/// A `.py` whole-file write is gated by `ast.parse`: syntax, not behaviour.
+/// The receipt says `red: none (syntax)`; a Python suite is not defined.
+fn python_content(
+    file: &str,
+    content: &str,
+    goal: Option<&str>,
+    write: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let before = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("heal: {file}: {error}")),
+    };
+    if before == content {
+        return refused(file, goal, "the content is unchanged", as_json);
+    }
+    if let Err(reason) = python_syntax(content) {
+        return refused(file, goal, &format!("python syntax: {reason}"), as_json);
+    }
+    if !write {
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "status": "preview",
+                    "file": file,
+                    "goal": goal,
+                    "kind": "python",
+                    "syntax": "ok",
+                    "red": "none (syntax-only; no suite)",
+                }))
+                .map_err(|error| format!("heal: {error}"))?
+            );
+        } else {
+            println!("content: {file}");
+            println!("goal: {}", goal.unwrap_or("none"));
+            println!("syntax: ok");
+            println!("red: none (syntax-only; no suite)");
+            println!("status: preview (run with --write to execute the syntax gate)");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let root = git_toplevel(&existing_dir(parent))?;
+    let backup = backup(&root, file, &before, content)?;
+    ensure_parent(file)?;
+    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    if written != content {
+        fs::write(file, &before).map_err(|error| format!("heal: restore {file}: {error}"))?;
+        return Err("heal: the written content differs from the proposal; restored".to_string());
+    }
+    let receipt = crate::receipt::write_heal_receipt(
+        &root,
+        json!({
+            "semantics": "content/v1",
+            "file": file,
+            "goal": goal,
+            "kind": "python",
+            "syntax": "ok",
+            "red": "none (syntax)",
+            "before": digest(&before),
+            "after": digest(&written),
+            "backup": backup.display().to_string(),
+        }),
+    )?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "status": "written",
+                "file": file,
+                "goal": goal,
+                "kind": "python",
+                "syntax": "ok",
+                "red": "none (syntax)",
+                "backup": backup.display().to_string(),
+                "receipt": receipt,
+            }))
+            .map_err(|error| format!("heal: {error}"))?
+        );
+    } else {
+        println!("content: {file}");
+        println!("status: written (syntax ok; no suite)");
+        println!("backup: {}", backup.display());
+        println!("receipt: {receipt}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 // ---------------------------------------------------------------- prose
@@ -965,7 +1085,7 @@ pub(crate) fn heal_diff(
     if !other.is_empty() {
         return diff_refused(
             patch_arg,
-            "the diff write handles .rs and .md/.txt; use heal --content for JSON/YAML/TOML",
+            "the diff write handles .rs and .md/.txt; use heal --content for .py/JSON/YAML/TOML",
             None,
             1,
             as_json,

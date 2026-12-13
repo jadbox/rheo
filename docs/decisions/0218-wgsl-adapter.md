@@ -94,7 +94,9 @@ with the file and line. A binding with no named constant is reported `host
 unknown`; the audit never invents the relation. Real `room.wgsl`: `spheres`
 `array<Sphere, 512>` against `MAX_SPHERES = 512` at `room.rs:129` is a match;
 the other six array bindings name no host cap. Fixture: 32 against 128 is a
-`MISMATCH`, 128 is a match.
+`MISMATCH`, 128 is a match. The check is **count-only**; per-element size,
+alignment, and upload stride belong to the host's `naga` layout test (FieldChart
+has one, Sphere does not), not to this audit.
 
 Falsifier: a `fn` inside a nested comment is read as a definition, a body is
 explained as a mechanism it does not contain, or `audit` reports a shader

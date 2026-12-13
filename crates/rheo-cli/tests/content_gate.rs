@@ -255,3 +255,56 @@ fn a_doc_is_the_goal_when_none_is_given() {
     assert!(!text.contains("needs --goal"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_python_script_is_written_after_a_syntax_check() {
+    let dir = repo("python-write", "pub fn f() -> i64 { 1 }\n");
+    let target = dir.join("scripts/frame_audit.py");
+    let proposal = dir.join("frame_audit.py");
+    fs::write(
+        &proposal,
+        "def audit(path):\n    return path.strip()\n",
+    )
+    .expect("proposal");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("syntax ok"), "{text}");
+    assert!(text.contains("status: written"), "{text}");
+    assert!(target.is_file(), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_syntax_error_is_refused() {
+    let dir = repo("python-bad", "pub fn f() -> i64 { 1 }\n");
+    let target = dir.join("scripts/broken.py");
+    let proposal = dir.join("broken.py");
+    fs::write(&proposal, "def broken(:\n").expect("proposal");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("python syntax"), "{text}");
+    assert!(!target.exists(), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
