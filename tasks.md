@@ -725,6 +725,11 @@ the Undivided book **direct 69**, a **hypothetical** property
 - [ ] **MCP structured payload.** `structuredContent` is deferred: the
   client displayed the bare status object and hid the packet text. Text content
   is the payload; a structured result needs a client-compatible shape.
+- [x] **Port held by a text-only server.** A `llama-server` without
+  `--mmproj` on 8936 made every image call return a raw model 500. The shared
+  server now probes `/props` and refuses by name: "the server at … has no image
+  support … stop it or set RHEO_VISION_PORT". Reproduced with a text-only
+  server; the shared server answers once the port is free.
 - [x] **Image region.** `--region x1,y1,x2,y2` (MCP `region`) scopes the
   focus; panels and out-of-frame regions refuse by name. Tests `image` 8.
 - [x] **Panel roles and the two-panel limit.** `--panels 2` is the supported

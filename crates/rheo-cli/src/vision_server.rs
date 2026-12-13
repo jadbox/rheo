@@ -116,6 +116,7 @@ fn ensure() -> Result<String, String> {
     fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let url = url();
     if healthy(&url) {
+        require_vision(&url)?;
         touch(&dir);
         ensure_reaper(&dir)?;
         return Ok(url);
@@ -124,6 +125,7 @@ fn ensure() -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         if healthy(&url) {
+            require_vision(&url)?;
             touch(&dir);
             ensure_reaper(&dir)?;
             return Ok(url);
@@ -131,6 +133,7 @@ fn ensure() -> Result<String, String> {
         match fs::create_dir(&lock) {
             Ok(()) => {
                 if healthy(&url) {
+                    require_vision(&url)?;
                     let _ = fs::remove_dir_all(&lock);
                     touch(&dir);
                     ensure_reaper(&dir)?;
@@ -323,6 +326,24 @@ fn detach(command: &mut Command) -> Result<(), String> {
             }
             Ok(())
         });
+    }
+    Ok(())
+}
+
+/// A healthy port may be another `llama-server` without the projector; the
+/// model then answers image requests with a 500. Name the conflict instead.
+fn require_vision(url: &str) -> Result<(), String> {
+    let output = Command::new("curl")
+        .args(["-s", "--max-time", "1", &format!("{url}/props")])
+        .output();
+    let Ok(output) = output else {
+        return Ok(());
+    };
+    let props = String::from_utf8_lossy(&output.stdout);
+    if props.contains("\"vision\":false") {
+        return Err(format!(
+            "the server at {url} has no image support (another llama-server may hold the port without --mmproj); stop it or set RHEO_VISION_PORT"
+        ));
     }
     Ok(())
 }
