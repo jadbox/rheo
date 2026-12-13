@@ -276,7 +276,9 @@ admitted; a natural-prose sentence is called a contradiction.
 A whole-file `.py` is **syntax-gated** by `python3 -c 'ast.parse'` with a
 backup and receipt (`red: none (syntax)`); the diff write still refuses `.py`
 and no Python suite is defined. The gate is syntax, not behaviour, and the
-receipt says so. Next is
+receipt says so. The diff gate's suite is **scoped**: a changed integration
+test runs `--test stem`, a `src` file runs `--lib`/`--bins`; an unrelated
+timing test in the crate is not the red-before oracle. Next is
 the **real-commit corpus** (the three cases above), a prose goal outside the
 function's doc (still `unread`), multi-crate coverage, and cross-document prose
 (`unknown`). The write is the product; the real corpus is what makes it

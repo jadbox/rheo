@@ -451,7 +451,7 @@ fn rust_content(
         .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
-    let test = test_command(&root, Path::new(file))?;
+    let test = test_command_for(&root, Path::new(file))?;
     let before_function = rheo_reason::adapter::function_slice(&before, &name).unwrap_or("");
     let after_function = rheo_reason::adapter::function_slice(content, &name).unwrap_or("");
     let diff = rheo_host::docdrift::unified_diff(
@@ -653,7 +653,7 @@ fn coverage_content(
 ) -> Result<ExitCode, String> {
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
-    let test = test_command(&root, Path::new(file))?;
+    let test = test_command_for(&root, Path::new(file))?;
     if !write {
         if as_json {
             println!(
@@ -892,6 +892,38 @@ fn test_command(root: &Path, file: &Path) -> Result<String, String> {
             crate_dir.join("Cargo.toml").display()
         ))
     }
+}
+
+/// Narrow a crate-wide test command to the target that can witness the
+/// change: an integration file runs `--test stem`, a src file runs `--lib` or
+/// `--bins`. A timing test in another module is not a red-before oracle.
+fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
+    let base = test_command(root, file)?;
+    let parent = file
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str());
+    let scope = if parent == Some("tests") {
+        file.file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| format!("--test {stem}"))
+    } else if file.components().any(|part| part.as_os_str() == "src") {
+        if file
+            .components()
+            .any(|part| part.as_os_str() == "bin")
+            || file.file_name().is_some_and(|name| name == "main.rs")
+        {
+            Some("--bins".to_string())
+        } else {
+            Some("--lib".to_string())
+        }
+    } else {
+        None
+    };
+    Ok(match scope {
+        Some(scope) => format!("{base} {scope}"),
+        None => base,
+    })
 }
 
 fn nearest_manifest(file: &Path) -> Result<PathBuf, String> {
@@ -1200,9 +1232,21 @@ pub(crate) fn heal_diff(
         })
         .collect();
     // Every changed crate's suite runs; the copy is already multi-file.
+    // A changed integration test is the witness; run its test target, not
+    // every test in the crate. A timing test in another module is not the
+    // changed function's oracle.
+    let test_files: Vec<&String> = code_files
+        .iter()
+        .filter(|path| is_test_path(path))
+        .collect();
+    let scoped: Vec<&String> = if test_files.is_empty() {
+        code_files.iter().collect()
+    } else {
+        test_files
+    };
     let mut commands: Vec<String> = Vec::new();
-    for path in &code_files {
-        let command = test_command(&root, &root.join(path))?;
+    for path in scoped {
+        let command = test_command_for(&root, &root.join(path))?;
         if !commands.contains(&command) {
             commands.push(command);
         }

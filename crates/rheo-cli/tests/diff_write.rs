@@ -97,6 +97,27 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
 }
 
 #[test]
+fn a_changed_integration_test_skips_an_unrelated_failing_lib_test() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
+    let after = "pub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
+    let test_before = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f(), 1);\n}\n";
+    let test_after = "#[test]\nfn smoke() {\n    assert_eq!(diff_write_fixture::f(), 2);\n}\n";
+    let dir = repo(
+        "spot-scope",
+        &[("src/lib.rs", before), ("tests/smoke.rs", test_before)],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+        fs::write(dir.join("tests/smoke.rs"), test_after).expect("test after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("--test smoke"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_stale_hunk_count_is_recounted() {
     let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
     let after = "pub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";

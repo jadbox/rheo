@@ -597,8 +597,9 @@ rheo heal --diff change.patch --write
 - **The subject is the changed code.** Every changed function with a `///` doc
   is checked. `--goal` only narrows to the function it names; omit it and each
   changed doc is the claim. A goal naming no changed function is a clarify.
-- **The gate** reads the doc, runs the suite, reverts the production for the
-  red-before, and copies back only on green, with a
+- **The gate** reads the doc, runs the changed test target (an integration
+  file runs `--test stem`; a `src` file runs `--lib`/`--bins`), reverts the
+  production for the red-before, and copies back only on green, with a
   `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt. A
   `tests/*.rs` change is a coverage write gated by the suite; a production body
   still needs the inline witness. A whole-file `.py` write is syntax-gated by
@@ -628,7 +629,9 @@ reason: the test passes on the reverted production (UnknownWeakOracle)
 
 A green suite says “this code passes these tests.” The red-before says “these
 tests would notice if this code were wrong.” That counterfactual is the part a
-linter cannot check.
+linter cannot check. The gate runs the target that can witness the change, not
+every test in the crate: a timing test in another module is not a red-before
+oracle for a geometry split.
 
 The same gate is the preview: drop `--write` for the diff and the plan. For a
 patch you did not author, `rheo receipt --diff change.patch` is the read-only

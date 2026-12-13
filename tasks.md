@@ -653,7 +653,10 @@ the Undivided book **direct 69**, a **hypothetical** property
   is created. Tests `mcp` 15, `diff_write` 12.
 - [x] **Patch tolerance.** `git apply --recount` and a supplied final newline
   accept a stale hunk count; a genuine context mismatch still refuses. Test
-  `diff_write` 12.
+  `diff_write` 13.
+- [x] **Scoped witness suite.** A changed integration test runs `--test stem`;
+  a `src` file runs `--lib`/`--bins`; an unrelated timing test is not the red
+  oracle. Test `diff_write` 13.
 - [x] **Python write gate.** A whole-file `.py` write is syntax-gated by
   `ast.parse` with a backup and receipt (`red: none (syntax)`); the diff write
   still refuses `.py`. Tests `content_gate` 10.
