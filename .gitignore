@@ -115,5 +115,6 @@ colmap/
 /crates/rheo-read/tests/gold/undivided-core.tsv
 /experiments/extractor-gold/
 
-# Local feedback log; the resolved retests stay tracked.
+# Local feedback logs; both stay on disk, neither is versioned.
 /feedback.md
+/feedback-resolved.md
