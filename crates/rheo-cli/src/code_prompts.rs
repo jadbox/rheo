@@ -369,6 +369,11 @@ fn narrow_report(
 /// One body has one verdict, not a census: the counts in `print_check` are the
 /// file's, and borrowing them for a selection would misattribute them.
 fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contract: Option<&str>) {
+    // The contract verdict leads: the round-trip says the body re-emits, and
+    // `exact` alone was read as "the doc holds". A finding is the headline.
+    if let Some(contract) = contract {
+        println!("  contract: {contract}");
+    }
     if !report.exact.is_empty() {
         println!("{label}: exact");
     }
@@ -380,13 +385,6 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     }
     for (_, reason) in &report.unread {
         println!("{label}: unread: {reason}");
-    }
-    // The round-trip verdict above says the body re-emits; the contract
-    // verdict says it satisfies its own doc. Agents read `exact` as the
-    // second — so both are printed, labelled, whenever a doc contract
-    // exists (the explain surface's law, on the check surface too).
-    if let Some(contract) = contract {
-        println!("  contract: {contract}");
     }
 }
 

@@ -1,7 +1,13 @@
 # Phases
 
-**Status:** Phase 1 `[~]` started 2026-12-13: the pilot harness is live (5/7 on the authored contract corpus; two misses named in `bench/results.md`). The 30–50 real-task corpus and the candidate baseline are the remaining Phase 1 work. The phases replace the earlier "week"
-labels; a phase ends only when its gate is measured.
+**Status:** Phase 1 `[~]` started 2026-12-13. A phase ends only when its gate
+is measured; these labels replace the earlier "week" plan.
+
+The pilot harness and the candidate baseline are live: 6/7 on the authored
+contract corpus, and a local `gemma-4-12B` candidate is also 6/7 with no
+receipt and one loop. The 30–50 real-task corpus, the pinned revisions, and
+the candidate→`check` admission path are the remaining Phase 1 work.
+`bench/results.md` holds the run.
 
 ## Phase 1 — external proof
 

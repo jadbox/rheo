@@ -2,38 +2,90 @@
 
 ## Phase 1 pilot — 2026-12-13
 
-Command: `scripts/bench.sh` (binary `target/debug/rheo`, authored contract
-corpus, 7 functions). This is the control, not the 30–50 real tasks.
+Control corpus: 7 authored functions
+(`crates/rheo-read/tests/gold/contract-corpus/lib.rs`). Candidate: local
+`gemma-4-12B` QAT Q4 via `llama-server` (greedy, 1536-token cap). This is a
+pilot, not a benchmark: the real 30–50 task set and the pinned revisions are
+still missing.
+
+### Engine
 
 ```text
-bench: 5/7 tasks
-  ok   echoed                 expected=holds    got=holds    0.01s
-  ok   at-least-five          expected=holds    got=holds    0.01s
-FAIL   wrong-threshold        expected=violated got=none     0.01s
-  ok   conjunction            expected=holds    got=holds    0.01s
-FAIL   conjunction-wrong      expected=violated got=none     0.01s
-  ok   panics-when-negative   expected=holds    got=holds    0.01s
-  ok   value-claim            expected=violated got=violated 0.01s
-p50=0.009s p95=0.012s
+$ scripts/bench-phase1.sh
+bench: 6/7 tasks
+  ok   echoed                 holds     0.01s
+  ok   at-least-five          holds     0.01s
+  ok   wrong-threshold        violated  0.01s
+  ok   conjunction            holds     0.01s
+FAIL   conjunction-wrong      none      0.01s
+  ok   panics-when-negative   holds     0.01s
+  ok   value-claim            violated  0.01s
+p50=0.008s p95=0.01s
 ```
 
-### Misses
+`wrong_threshold` was a miss in the first pilot run. The cause was a
+one-sided admission: the worded-threshold agreement law proved equality and
+let a different bound fall through to the section law, where it surfaced as
+`no # Panics, # Safety, or # Errors section` and the CLI hid it. It is now a
+two-citation finding:
 
-- **`wrong_threshold`**: doc says `count(x) >= 7`, body says `>= 5`; `check`
-  reports `exact` with no contract line. The CLI checker did not surface the
-  contradiction.
-- **`conjunction_wrong`**: doc says the tail is empty; the body returns `None`
-  on empty. The corpus labels it a mismatch; `check` has no contract line.
-  This one needs a semantic decision before it is called a checker miss.
+```text
+contract: violated `return-predicate` at line 18:
+  `count(x)`: the doc says `>= 7`, the body says `>= 5`
+  (doc crates/rheo-read/tests/gold/contract-corpus/lib.rs)
+```
 
-`value_claim` is detected (`contract: violated`), so the two-sided receipt path
-works for a signature/value mismatch.
+The constraint is exact: same subject, same operator, different number. A
+different subject is still a refusal, and the corpus test pins both sides.
+
+`conjunction_wrong` remains a named refusal (the changed-atom conjunction).
+The authored corpus already records it as "no finding invented": a worded
+conjunction whose atom differs is a paraphrase the reader cannot compare
+exactly. It is the next candidate law, not a silent pass.
+
+### Candidate
+
+```text
+$ python3 bench/candidate.py
+candidate: 6/7 right, 1 abstentions; rheo: 6/7 right
+  ok   echoed                 holds     3.3s
+  ok   at-least-five          holds     2.2s
+  ok   wrong-threshold        violated  2.4s
+MISS   conjunction            none     24.7s
+  ok   conjunction-wrong      violated  9.4s
+  ok   panics-when-negative   holds     5.2s
+  ok   value-claim            violated  4.5s
+p50=4.5s
+```
+
+The candidate is also 6/7, but the two systems fail differently:
+
+| task | candidate | engine |
+|---|---|---|
+| `wrong-threshold` | violated (right after the pilot exposed it) | violated, two spans |
+| `conjunction` | no answer: a 25 s reasoning loop hits the token cap | holds |
+| `conjunction-wrong` | violated | refusal |
+| `value-claim` | violated | violated, two spans |
+
+Every engine verdict carries a law and two cited spans; the candidate's carry
+none, and one task ends without a verdict at all.
+
+### What the pilot proves, and what it does not
+
+- A worded doc/body contradiction can be found without an LLM, deterministically
+  and in ~10 ms, with two citations.
+- The candidate is a useful *proposer*: it agreed with the engine on the
+  contradictions and was faster to reach `wrong-threshold` than the engine's
+  first pass — but it cannot witness, and it can loop.
+- It does **not** prove a general advantage: 7 authored functions, one model,
+  one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
+  are the rest of Phase 1.
 
 ### Phase 2 first targets
 
-1. Make the Rust worded-condition checker reachable from `check` for
-   `wrong_threshold` (or name the refusal and why).
-2. Decide `conjunction_wrong`: if the doc/body agree, update the corpus; if not,
-   add the missing guard/condition law.
-3. Replace the pilot with 30 real Rust doc/body tasks pinned by revision and
-   seed, and add the candidate (LLM) baseline.
+1. A changed-atom conjunction: decide `conjunction_wrong` with a two-citation
+   law, or keep the refusal and say why in the corpus.
+2. Replace the pilot with 30–50 real Rust doc/body tasks, pinned by revision
+   and seed; add the candidate-proposal → `check` admission path.
+3. Fix the pre-existing `compaction_prompts` row `code_file_query_refusal`
+   (expected exit 1, got 0 with `matched: []`); it fails on a clean `main`.

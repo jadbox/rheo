@@ -3553,6 +3553,26 @@ fn boolean_call_cue(doc: &str) -> bool {
     false
 }
 
+/// A worded threshold doc against a body threshold on the same subject. The
+/// agreement law proves; this names the disagreement, constrained to the one
+/// pair it can compare exactly: same subject, same operator, different number.
+/// A paraphrase or a different subject stays a refusal.
+fn worded_threshold_difference(doc: &str, body: &str) -> Option<String> {
+    let (doc_op, doc_value) = doc_condition_facts(doc).compare?;
+    let (lhs, body_op, body_value) = threshold(body)?;
+    if doc_op != body_op || doc_value == body_value {
+        return None;
+    }
+    let subject = collapse_whitespace(&lhs);
+    let stated = collapse_whitespace(&doc.to_lowercase().replace('`', ""));
+    if !stated.contains(&subject) {
+        return None;
+    }
+    Some(format!(
+        "`{subject}`: the doc says `{doc_op} {doc_value}`, the body says `{body_op} {body_value}`"
+    ))
+}
+
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
     // A boolean sentence is only a contract when the function returns a bool.
     // A machine-written `Returns `true` when `Vec::new()`` on a `Vec<T>`
@@ -3608,9 +3628,28 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
             }
             if let Some((rest, _)) = return_cue_rest(doc)
                 && let Some((body_text, _)) = body_return_predicate(source, name)
-                && condition_agrees(&rest, &body_text)
             {
-                return Some(Verdict::Satisfied);
+                if condition_agrees(&rest, &body_text) {
+                    return Some(Verdict::Satisfied);
+                }
+                // The agreement law is one-sided: a different number used to
+                // fall through to the section law and vanish. A worded
+                // threshold and a body threshold on the same subject are a
+                // two-citation pair, so a different bound is a finding.
+                if let Some(difference) = worded_threshold_difference(&rest, &body_text) {
+                    // Cite this definition's line, not an earlier body that
+                    // happens to print the same comparison.
+                    let from = definition_offset(source, name).unwrap_or(0);
+                    let line = source[from..]
+                        .find(&body_text)
+                        .map(|at| source[..from + at].matches('\n').count() + 1)
+                        .unwrap_or(0);
+                    return Some(Verdict::Violated {
+                        law: "return-predicate",
+                        doc_span: doc_span.to_string(),
+                        source_span: format!("line {line}: {difference}"),
+                    });
+                }
             }
             return None;
         }
@@ -9423,6 +9462,40 @@ mod tests {
             )
         );
         assert!(has_delegated_flag_return(doc));
+    }
+
+    #[test]
+    fn a_worded_threshold_with_a_different_bound_is_a_two_citation_finding() {
+        let doc = "Returns `true` when count(x) is greater than or equal to 7.";
+        let body = "pub fn wrong(x: i32) -> bool {\n    count(x) >= 5\n}\n";
+        match check_in_file(doc, body, "wrong", "src.rs:1") {
+            Verdict::Violated {
+                law,
+                doc_span,
+                source_span,
+            } => {
+                assert_eq!(law, "return-predicate");
+                assert_eq!(doc_span, "src.rs:1");
+                assert!(source_span.contains("the doc says `>= 7`"), "{source_span}");
+                assert!(
+                    source_span.contains("the body says `>= 5`"),
+                    "{source_span}"
+                );
+            }
+            other => panic!("expected a finding, got {other:?}"),
+        }
+        // A different subject is a different claim: no finding invented.
+        let other_subject = "pub fn wrong(x: i32) -> bool {\n    other(x) >= 5\n}\n";
+        assert!(!matches!(
+            check_in_file(doc, other_subject, "wrong", "src.rs:1"),
+            Verdict::Violated { .. }
+        ));
+        // The same bound is the agreement law.
+        let agreed = "pub fn wrong(x: i32) -> bool {\n    count(x) >= 7\n}\n";
+        assert!(matches!(
+            check_in_file(doc, agreed, "wrong", "src.rs:1"),
+            Verdict::Satisfied
+        ));
     }
 
     #[test]

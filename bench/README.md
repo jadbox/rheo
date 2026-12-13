@@ -33,10 +33,14 @@ claim, not a unit test:
 ```bash
 python3 bench/run.py --json
 # or: scripts/bench-phase1.sh
+
+python3 bench/candidate.py --json   # the LLM baseline
 ```
 
-The runner calls `rheo ask "check <file>:<function>"` and parses the
-`contract:` line. It reports `pass`, `fail`, `refused`, and the wall time.
+`run.py` calls `rheo ask "check <file>:<function>"` and parses the `contract:`
+line. `candidate.py` asks a local `llama-server` the same question, then
+records the candidate answer, the engine answer, and the wall time. The
+candidate is a proposal: it has no receipt and may return no verdict.
 
 ## Metrics
 

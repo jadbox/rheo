@@ -530,6 +530,32 @@ the Undivided book **direct 69**, a **hypothetical** property
 (`explicate order is universal via general order`), alias
 (`general order = implicate order`), arguments 542 / 18 stated. Clippy 0.
 
+2. **The Phase 1 benchmark: candidate → gate.**
+   **Landed (2026-12-13).** `bench/run.py` (via `scripts/bench-phase1.sh`) and
+   `bench/candidate.py` run the same 7 authored contract tasks through
+   `rheo ask "check FILE:FN"` and through a local `llama-server`
+   (`gemma-4-12B` QAT Q4, greedy). Both score **6/7**; the errors differ.
+   `wrong-threshold` is a two-citation finding after the pilot exposed a
+   one-sided admission; `conjunction-wrong` stays a named refusal (the
+   changed-atom conjunction) and the candidate loops 25 s to no verdict on
+   `conjunction`. Engine p50 **0.008 s**; candidate p50 **4.5 s**. The candidate
+   has no receipt and can abstain only by truncation.
+   **Law.** A worded threshold doc and a body threshold on the same subject
+   with the same operator and a different number are a finding
+   (`return-predicate`); a different subject or operator stays a refusal.
+   Witness: `wrong_threshold` cites doc line 16 and body line 18; the authored
+   corpus moved from 1 finding / 2 refusals to 2 findings / 1 refusal, matching
+   its own header. Tests:
+   `a_worded_threshold_with_a_different_bound_is_a_two_citation_finding`,
+   `the_authored_corpus_judges_each_side_as_labelled`.
+   **Boundary.** 7 authored functions, one model, one prompt: a pilot, not the
+   benchmark. Missing: 30–50 real tasks pinned by revision and seed, a digest,
+   and the candidate → `check` admission path.
+   **Falsifier.** A task whose doc and body agree is reported `violated`, or a
+   correct sighting is admitted without two citations.
+   **Adjacent red.** `compaction_prompts` row `code_file_query_refusal` expects
+   exit 1 and gets 0 (`matched: []`); it fails on a clean `main`.
+
 ### P1 — Close the measured gaps
 
 6. **The `last_segment` escaped-separator lexer.**

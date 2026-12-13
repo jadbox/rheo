@@ -48,11 +48,13 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
     );
     // The authored corpus records the fragment's boundary, not a wish:
     //   proofs 4   worded threshold, worded conjunction, # Panics guard, echo
-    //   findings 1 a boolean sentence on a `Vec` return claims a boolean the
-    //              signature cannot return (the false-proof class found)
-    //   refusals 2 the wrong threshold and the changed-atom conjunction
+    //   findings 2 the wrong threshold (same subject, same operator, a
+    //              different number) and the boolean sentence on a `Vec`
+    //              return (the false-proof class found)
+    //   refusals 1 the changed-atom conjunction: a paraphrase the reader
+    //              cannot compare exactly, so no finding is invented
     assert_eq!(report.proofs.len(), 4, "{report:?}");
-    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert_eq!(report.findings.len(), 2, "{report:?}");
     assert!(
         report
             .findings
@@ -65,7 +67,22 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
                     .is_some_and(|cite| cite.quote.contains("value_claim"))),
         "{report:?}"
     );
-    assert_eq!(report.refusals.len(), 2, "{report:?}");
+    // The wrong threshold is a two-citation finding: the doc says `>= 7`, the
+    // body says `>= 5`. The agreement law once swallowed the difference and
+    // the section law reported silence; the pair is exact, so it is a finding.
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.law == "return-predicate"
+                && finding.doc.ends_with(":16")
+                && finding
+                    .receipt
+                    .right
+                    .as_ref()
+                    .is_some_and(|cite| cite.quote.contains("the doc says `>= 7`"))
+        }),
+        "{report:?}"
+    );
+    assert_eq!(report.refusals.len(), 1, "{report:?}");
     assert!(
         report
             .proofs
@@ -73,13 +90,12 @@ fn the_authored_corpus_judges_each_side_as_labelled() {
             .any(|proof| proof.name == "echoed" && proof.law == "echo"),
         "an echo is labelled, never judged: {report:?}"
     );
-    // A wrong prose threshold is a named refusal, not a finding: its doc
-    // block is cited at line 16 and the cause is the section law.
+    // The changed-atom conjunction stays a named refusal, cited by its doc.
     assert!(
         report
             .refusals
             .iter()
-            .any(|refusal| refusal.doc.ends_with(":16")),
+            .any(|refusal| refusal.doc.ends_with(":33")),
         "{report:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);

@@ -418,9 +418,16 @@ fn call(params: &Value) -> Result<Value, String> {
     };
     let mut content = String::from_utf8_lossy(&output.stdout).to_string();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
+    // `ask` answers with a verdict: a contract finding exits 1 and is the
+    // answer, not a failed tool call. A write that refuses stays an error.
+    let is_error = if name == "rheo_ask" {
+        content.trim().is_empty()
+    } else {
+        !output.status.success()
+    };
     Ok(json!({
         "content": [{"type": "text", "text": content}],
-        "isError": !output.status.success()
+        "isError": is_error
     }))
 }
 

@@ -67,6 +67,11 @@ fn check_reports_the_contract_verdict_beside_round_trip() {
     assert!(text.contains(": exact"), "{text}");
     assert!(text.contains("contract: violated"), "{text}");
     assert!(text.contains("1.8"), "{text}");
+    // The finding leads: `exact` is the round-trip, not the verdict.
+    assert!(
+        text.trim_start().starts_with("contract: violated"),
+        "{text}"
+    );
     let green = "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    energy >= 1.8\n}\n";
     fs::write(&file, green).unwrap();
     let (ok, text) = run(&format!("check {}:cleave", file.display()));
