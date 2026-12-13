@@ -114,3 +114,6 @@ colmap/
 /crates/rheo-reason/tests/gold/html5-*
 /crates/rheo-read/tests/gold/undivided-core.tsv
 /experiments/extractor-gold/
+
+# Local feedback log; the resolved retests stay tracked.
+/feedback.md
