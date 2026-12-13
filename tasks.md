@@ -2,7 +2,7 @@
 
 > **Fresh list, 2026-12-11.** The previous six-act ledger is archived at
 > [`docs/archive/tasks-2026-12-11-six-acts.md`](./docs/archive/tasks-2026-12-11-six-acts.md).
-> The measurement narrative stays in [`log.md`](./log.md).
+> The measurement narrative lives in this file.
 >
 > **The category.** Rheo is a **Language Derivation Engine (LDE)**: a partial
 > function from a prompt to `(answer, support, status)` over one attested
@@ -19,6 +19,21 @@
 >
 > **Legend.** `[x]` landed with a test and a gate, or a measured boundary;
 > `[~]` a first slice landed, the rest open; `[ ]` open.
+
+## Public release
+
+- [x] Derived lexicons are local (`scripts/install-lexicons.sh`) and gated by
+  the `derived-lexicons` feature.
+- [x] Book-derived gold is local under `tests/golds/untracked/` and gated by
+  `derived-gold`; `scripts/install-golds.sh` links it back.
+- [x] History purged of the derived lexicons, Dune profile, `web/`, `tmpagent/`,
+  `log.md`, tracked `target/`, and the 46 derived gold files; force-pushed.
+- [x] `THIRD_PARTY.md` covers the Rust Reference, forallx, and Rust ownership
+  claims.
+- [x] `AGENTS.md` is 279 lines and has no personal paths.
+- [ ] P1: `.cargo/config.toml` forces `lld` and 13 threads.
+- [ ] P1: `experiments/` and `docs/experiments/` excerpt review.
+- [ ] P1: `librechat.sh` targets a sibling author-only repo by design.
 
 ## The contract
 
