@@ -43,9 +43,16 @@ records the candidate answer, the engine answer, and the wall time. The
 candidate is a proposal: it has no receipt and may return no verdict.
 
 `mutate.py` is the independent label: it copies a real source file, applies one
-literal body change, leaves the doc untouched, and expects `violated`. A
-refusal is a named coverage gap; a `holds` on the mutant is a false admit and
-the only failure. Run `scripts/bench-mutations.sh`.
+literal body change, and leaves the doc untouched. Two kinds:
+
+- **mutant** changes the meaning; the doc now contradicts it, so `violated` is
+  the detection.
+- **equivalent** rewrites without changing the meaning (operands exchanged);
+  `holds` is the preservation.
+
+A refusal is a named coverage gap; a `holds` on a mutant is a false admit, a
+`violated` on an equivalent is a false alarm, and either is the only failure.
+Run `scripts/bench-mutations.sh`.
 
 ## Metrics
 

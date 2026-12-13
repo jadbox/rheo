@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Phase 1 real-code detection bench: seed a body change, keep the doc.
+"""Phase 1 real-code bench: seed a change, keep the doc, judge both axes.
 
-Each row names a real function, a literal in its body, and the replacement.
-The label is independent of the engine: the doc is untouched, the body now
-disagrees. `violated` is the detection; `refused` is a named coverage gap (not
-a pass); `holds` is a false admit and the only fatal outcome.
+A **mutant** row changes the body's meaning; the doc now contradicts it, so the
+expected verdict is `violated`. An **equivalent** row rewrites the body without
+changing its meaning (operands exchanged); the expected verdict is `holds`.
+
+Labels are independent of the engine: the mutation is the oracle.
+
+- mutant -> `violated` (detected), `refused` (named gap), `holds` (false admit).
+- equivalent -> `holds` (preserved), `refused` (named gap), `violated` (false alarm).
+
+A false admit or a false alarm is the only failure; a refusal is a measured gap.
 
 Usage: python3 bench/mutate.py [--json]
 Env: RHEO_BIN.
@@ -13,7 +19,7 @@ Env: RHEO_BIN.
 from __future__ import annotations
 
 import json
-import shutil
+import os
 import statistics
 import subprocess
 import sys
@@ -23,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROWS = Path(__file__).with_name("mutations.json")
-RHEO = Path(__import__("os").environ.get("RHEO_BIN", ROOT / "target" / "debug" / "rheo"))
+RHEO = Path(os.environ.get("RHEO_BIN", ROOT / "target" / "debug" / "rheo"))
 
 
 def verdict(text: str) -> str:
@@ -62,36 +68,47 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="rheo-mut-") as tmp:
             original = Path(tmp) / Path(row["file"]).name
             original.write_text(source)
-            mutant = Path(tmp) / ("mutant_" + Path(row["file"]).name)
-            mutant.write_text(source.replace(row["from"], row["to"], 1))
+            changed = Path(tmp) / ("changed_" + Path(row["file"]).name)
+            changed.write_text(source.replace(row["from"], row["to"], 1))
             start = time.perf_counter()
             before, _ = check(original, row["function"])
-            after, detail = check(mutant, row["function"])
+            after, detail = check(changed, row["function"])
             elapsed = time.perf_counter() - start
         times.append(elapsed)
+        kind = row.get("kind", "mutant")
+        if kind == "mutant":
+            ok, wrong = after == "violated", after == "holds"
+        else:
+            ok, wrong = after == "holds", after == "violated"
         out.append(
             {
                 "id": row["id"],
+                "kind": kind,
                 "function": row["function"],
                 "original": before,
-                "mutant": after,
-                "detected": after == "violated",
-                "false_admit": after == "holds",
+                "after": after,
+                "ok": ok,
+                "wrong": wrong,
                 "gap": after in ("refused", "none"),
                 "seconds": round(elapsed, 3),
-                "predicted": row["expect"],
                 "detail": detail.splitlines()[0] if detail else "",
             }
         )
 
-    detected = sum(row["detected"] for row in out)
-    refused = sum(row["gap"] for row in out)
-    false = sum(row["false_admit"] for row in out)
+    mutants = [row for row in out if row["kind"] == "mutant"]
+    equivalents = [row for row in out if row["kind"] == "equivalent"]
+    detected = sum(row["ok"] for row in mutants)
+    preserved = sum(row["ok"] for row in equivalents)
+    gaps = sum(row["gap"] for row in out)
+    wrong = sum(row["wrong"] for row in out)
     summary = {
         "rows": len(out),
+        "mutants": len(mutants),
         "detected": detected,
-        "refused": refused,
-        "false_admit": false,
+        "equivalents": len(equivalents),
+        "preserved": preserved,
+        "gaps": gaps,
+        "false": wrong,
         "p50_seconds": round(statistics.median(times), 3) if times else None,
         "results": out,
     }
@@ -99,18 +116,20 @@ def main() -> int:
         print(json.dumps(summary, indent=2))
     else:
         print(
-            f"mutations: {len(out)} rows | detected {detected} | "
-            f"refused {refused} | false-admit {false}"
+            f"mutations: {len(out)} rows | mutants {detected}/{len(mutants)} detected"
+            f" | equivalents {preserved}/{len(equivalents)} preserved"
+            f" | gaps {gaps} | false {wrong}"
         )
         for row in out:
-            mark = "ok  " if row["detected"] else ("FAIL" if row["false_admit"] else "gap ")
+            mark = "ok  " if row["ok"] else ("FAIL" if row["wrong"] else "gap ")
             print(
-                f"  {mark} {row['id']:<22} original={row['original']:<6} "
-                f"mutant={row['mutant']:<8} {row['seconds']:.2f}s"
+                f"  {mark} {row['id']:<24} {row['kind']:<10} "
+                f"original={row['original']:<6} after={row['after']:<8} "
+                f"{row['seconds']:.2f}s"
             )
         print(f"  p50={summary['p50_seconds']}s")
-    # A refusal is a measured gap; a false admit is the failure.
-    return 1 if false else 0
+    # A refusal is a measured gap; a false verdict is the failure.
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":

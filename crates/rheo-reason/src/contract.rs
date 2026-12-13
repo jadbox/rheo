@@ -424,9 +424,16 @@ fn threshold(text: &str) -> Option<(String, String, String)> {
                     if text[at..].starts_with(op) {
                         let lhs = text[..at].trim();
                         let rhs = text[at + op.len()..].trim();
-                        if let Some(value) = canonical_number(rhs)
-                            && !lhs.is_empty()
-                        {
+                        // A number may sit on the left (`0 < count`); the
+                        // relation is the same with the subject first. A
+                        // refactor that swaps the operands must not lose the
+                        // contract.
+                        let (lhs, op, value) = match (canonical_number(rhs), canonical_number(lhs)) {
+                            (Some(value), _) => (lhs, op, value),
+                            (None, Some(value)) => (rhs, flip_operator(op), value.to_string()),
+                            _ => continue,
+                        };
+                        if !lhs.is_empty() {
                             return Some((collapse_whitespace(lhs), op.to_string(), value));
                         }
                     }
@@ -437,6 +444,19 @@ fn threshold(text: &str) -> Option<(String, String, String)> {
         at += 1;
     }
     None
+}
+
+/// The same relation with the operands exchanged.
+fn flip_operator(op: &str) -> &'static str {
+    match op {
+        ">" => "<",
+        "<" => ">",
+        ">=" => "<=",
+        "<=" => ">=",
+        "==" => "==",
+        "!=" => "!=",
+        _ => unreachable!("operator table"),
+    }
 }
 
 /// A decimal literal as canonical text: `1.80` -> `1.8`, `1.0` -> `1`.
@@ -3611,6 +3631,26 @@ fn worded_threshold_difference(doc: &str, body: &str) -> Option<String> {
     None
 }
 
+/// The worded threshold already agrees with the body's (normalized) pair.
+/// `condition_agrees` reads facts, not the normalized relation, so a body
+/// with the literal on the left needs this exact pair.
+fn worded_threshold_agrees(doc: &str, body: &str) -> bool {
+    let Some((doc_op, doc_value)) = doc_condition_facts(doc).compare else {
+        return false;
+    };
+    let stated = collapse_whitespace(&doc.to_lowercase().replace('`', ""));
+    let mut candidates = vec![body.to_string()];
+    candidates.extend(split_boolean(body));
+    candidates.into_iter().any(|candidate| {
+        let Some((lhs, body_op, body_value)) = threshold(&candidate) else {
+            return false;
+        };
+        stated.contains(&collapse_whitespace(&lhs))
+            && doc_op == body_op
+            && doc_value == body_value
+    })
+}
+
 /// Split a condition on top-level `&&`/`||`, keeping parenthesized groups.
 fn split_boolean(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
@@ -3703,7 +3743,9 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
             if let Some((rest, _)) = return_cue_rest(doc)
                 && let Some((body_text, _)) = body_return_predicate(source, name)
             {
-                if condition_agrees(&rest, &body_text) {
+                if condition_agrees(&rest, &body_text)
+                    || worded_threshold_agrees(&rest, &body_text)
+                {
                     return Some(Verdict::Satisfied);
                 }
                 // The agreement law is one-sided: a different number used to
@@ -3979,9 +4021,17 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         // The worded condition lives in the prose part, not in the fenced
         // `true`; a threshold pair on the same subject is still exact.
         // Measured: `contains_word_ci` with the body changed from `> 0` to
-        // `> 1` refused instead of finding.
-        if let Some((rest, _)) = return_cue_rest(doc)
-            && let Some(difference) = worded_threshold_difference(&rest, &body_text)
+        // `> 1` refused instead of finding, and an equivalent `0 < count`
+        // refused instead of holding.
+        let worded = return_cue_rest(doc);
+        if worded
+            .as_ref()
+            .is_some_and(|(rest, _)| worded_threshold_agrees(rest, &body_text))
+        {
+            (None, None)
+        } else if let Some(difference) = worded
+            .as_ref()
+            .and_then(|(rest, _)| worded_threshold_difference(rest, &body_text))
         {
             (Some(difference), None)
         } else if let Some(difference) = partial_difference(&doc_pred, &body_pred) {
@@ -6569,6 +6619,21 @@ fn normalize_atom(atom: &str) -> String {
     }
     if let Some(receiver) = atom.strip_suffix(".is_none()") {
         return format!("!({}.is_some())", receiver.trim());
+    }
+    // `left != right` and `right != left` are one atom: equality and
+    // inequality are symmetric, and a refactor that exchanges the operands
+    // must not lose the contract. Parenthesized operands keep their spelling.
+    if !atom.contains('(') && !atom.contains(')') {
+        for op in [" == ", " != "] {
+            if let Some((left, right)) = atom.split_once(op) {
+                let (left, right) = if left.trim() <= right.trim() {
+                    (left.trim(), right.trim())
+                } else {
+                    (right.trim(), left.trim())
+                };
+                return format!("{left}{op}{right}");
+            }
+        }
     }
     atom.to_string()
 }
@@ -9645,6 +9710,33 @@ mod tests {
             check_in_file(doc, agreed, "wrong", "src.rs:1"),
             Verdict::Satisfied
         ));
+    }
+
+    #[test]
+    fn an_equivalent_comparison_swap_still_holds() {
+        let doc = "Returns `true` when count is greater than 0.";
+        let body = "pub fn positive(count: i32) -> bool {\n    0 < count\n}\n";
+        assert!(matches!(
+            check_in_file(doc, body, "positive", "src.rs:1"),
+            Verdict::Satisfied
+        ));
+        assert_eq!(
+            normalize_atom("left != right"),
+            normalize_atom("right != left")
+        );
+        assert_eq!(normalize_atom("a == b"), normalize_atom("b == a"));
+    }
+
+    #[test]
+    fn a_threshold_with_the_literal_on_the_left_normalizes() {
+        assert_eq!(
+            threshold("0 < count"),
+            Some(("count".to_string(), ">".to_string(), "0".to_string()))
+        );
+        assert_eq!(
+            threshold("1.8 >= energy"),
+            Some(("energy".to_string(), "<=".to_string(), "1.8".to_string()))
+        );
     }
 
     #[test]

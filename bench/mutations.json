@@ -26,6 +26,24 @@
       "to": "INTERROGATIVES.contains",
       "expect": "violated",
       "note": "the doc names a determiner; the body tests a different set"
+    },
+    {
+      "id": "contains-word-flip",
+      "kind": "equivalent",
+      "file": "crates/rheo-read/src/ops.rs",
+      "function": "contains_word_ci",
+      "from": "count > 0",
+      "to": "0 < count",
+      "note": "the same relation with the literal on the left"
+    },
+    {
+      "id": "exclusive-symmetry",
+      "kind": "equivalent",
+      "file": "crates/rheo-read/src/exclusive.rs",
+      "function": "contains",
+      "from": "left != right",
+      "to": "right != left",
+      "note": "inequality is symmetric; an operand swap is not a new contract"
     }
   ]
 }

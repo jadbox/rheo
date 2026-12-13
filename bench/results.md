@@ -88,10 +88,12 @@ doc untouched. The label is the mutation, not the engine.
 
 ```text
 $ scripts/bench-mutations.sh
-mutations: 3 rows | detected 3 | refused 0 | false-admit 0
-  ok   contains-word-threshold original=holds mutant=violated 5.05s
-  ok   exclusive-neq          original=holds mutant=violated 0.05s
-  ok   determiner-set         original=holds mutant=violated 0.01s
+mutations: 5 rows | mutants 3/3 detected | equivalents 2/2 preserved | gaps 0 | false 0
+  ok   contains-word-threshold  mutant     original=holds after=violated 5.09s
+  ok   exclusive-neq            mutant     original=holds after=violated 0.04s
+  ok   determiner-set           mutant     original=holds after=violated 0.01s
+  ok   contains-word-flip       equivalent original=holds after=holds    4.99s
+  ok   exclusive-symmetry       equivalent original=holds after=holds    0.05s
 ```
 
 - `contains_word_ci`: doc `count > 0`, body seeded to `count > 1` → a finding.
@@ -107,7 +109,13 @@ mutations: 3 rows | detected 3 | refused 0 | false-admit 0
   `INTERROGATIVES`). The noun-to-set binding is now two-sided: the doc and the
   function's name derive the plural noun, and a different set is a finding.
 
-**Zero false admits, zero gaps** on these rows.
+**Zero false admits, zero false alarms, zero gaps** on these rows.
+
+The equivalent rows found two real-world losses and closed them: a comparison
+with the literal on the left (`0 < count`) and a swapped inequality
+(`right != left`) both refused before. `threshold` now normalizes the relation
+to the subject on the left, and `normalize_atom` sorts the operands of `==` and
+`!=`. A refactor that swaps operands keeps its contract.
 
 ## Real-code pass — 2026-12-13
 
