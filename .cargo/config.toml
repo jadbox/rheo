@@ -12,7 +12,7 @@
 RUST_TEST_THREADS = { value = "13", force = false }
 
 [alias]
-serve = "run --quiet -p rheo-cli --bin rheo -- serve restart --reader books"
+serve = "run --quiet -p rheo-cli --bin rheo -- serve restart"
 
 # Link 136 test binaries with lld instead of the default GNU ld.
 [target.x86_64-unknown-linux-gnu]

@@ -164,14 +164,16 @@ Options:
   --knowledge-dir DIR  global library directory (alias of $RHEO_LIBRARY_DIR; default: XDG config)
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
-  --reader NAME     answer prose questions from a library entry or text file
+  --reader NAME     answer prose questions from one library entry or text file
+                    (default: every text resource in the global library)
   --profile DIR     answer through the CLI's document profile (`rheo ask --profile`)
   --mcp NAME=CMD    configure a stdio MCP server (repeatable)
   --plain           disable self-reflective wording of text answers
   -h, --help        show this help
 
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
-Prose: with --reader NAME, a normal question goes to rheo-read (same as the CLI).
+Prose: without --reader, a normal question goes to every text resource in the
+       global library; --reader NAME narrows the scope to one entry or file.
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
 Tools: rheo_query, rheo_check, rheo_contract_check, rheo_add_function, rheo_modify_function,
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
@@ -2071,7 +2073,9 @@ impl Server {
         if allow_tools
             && looks_like_question(&user)
             && self.reader.is_none()
-            && !(documents.is_empty() && target.is_none() && self.library_scope(question).is_some())
+            && !(documents.is_empty()
+                && target.is_none()
+                && !self.library_text_paths().unwrap_or_default().is_empty())
             && let Some(name) = research_tool(catalog)
         {
             return Ok(Intent::ToolCall {
@@ -2191,47 +2195,38 @@ impl Server {
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
         }
-        // No attachment and no configured reader: the ranked global-library
-        // entry is the document. The answer names the entry.
-        if documents.is_empty()
-            && target.is_none()
-            && let Some(scope) = self.library_scope(question)
-        {
-            let source = scope.path.to_string_lossy().to_string();
-            return match self.reader_answer(
-                &source,
-                question,
-                documents,
-                None,
-                json,
-                Some(&scope.entry),
-            ) {
-                Ok(answer) if json => {
-                    // The chat API's JSON mode is the clean envelope, not the
-                    // reader's wire form: the rows' details are the answer and
-                    // the library entry is the citation.
-                    let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
-                    let (text, cites) = reader_envelope_view(&value);
-                    let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
-                        "supported"
-                    } else {
-                        "refused"
-                    };
-                    let source = value.get("source").cloned().unwrap_or(Value::Null);
-                    Ok(Intent::Direct(json!({
-                        "status": status,
-                        "kind": "comparison",
-                        "answer": text,
-                        "cites": cites,
-                        "source": source,
-                    })))
-                }
-                Ok(answer) => Ok(Intent::Observed(format!(
-                    "source: library {}\n{answer}",
-                    scope.entry
-                ))),
-                Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
-            };
+        // No attachment and no configured reader: every text resource in the
+        // global library is the scope.
+        if documents.is_empty() && target.is_none() {
+            let paths = self.library_text_paths().unwrap_or_default();
+            if !paths.is_empty() {
+                return match self.reader_answer_paths(&paths, question, documents, json, None) {
+                    Ok(answer) if json => {
+                        // The chat API's JSON mode is the clean envelope, not the
+                        // reader's wire form: the rows' details are the answer and
+                        // the library is the citation.
+                        let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+                        let (text, cites) = reader_envelope_view(&value);
+                        let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                            "supported"
+                        } else {
+                            "refused"
+                        };
+                        let source = value.get("source").cloned().unwrap_or(Value::Null);
+                        Ok(Intent::Direct(json!({
+                            "status": status,
+                            "kind": "comparison",
+                            "answer": text,
+                            "cites": cites,
+                            "source": source,
+                        })))
+                    }
+                    Ok(answer) => Ok(Intent::Observed(format!(
+                        "source: global library\n{answer}"
+                    ))),
+                    Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
+                };
+            }
         }
         // Last resort: an essence/similarity/attribution inquiry delegated
         // to the CLI. This sits after the deterministic local branches
@@ -3920,10 +3915,6 @@ impl Server {
         json: bool,
         library_entry: Option<&str>,
     ) -> Result<String, String> {
-        let question = question.trim();
-        if question.is_empty() {
-            return Err("empty question".to_string());
-        }
         let paths = if !documents.is_empty() {
             self.upload_paths(documents)?
         } else if let Some(path) = target {
@@ -3931,6 +3922,51 @@ impl Server {
         } else {
             self.reader_paths(source)?
         };
+        self.reader_answer_paths(&paths, question, documents, json, library_entry)
+    }
+
+    /// Every readable text resource in the global library, in entry order.
+    ///
+    /// The default scope when no reader is configured: the library is a
+    /// document set, not a single ranked winner. A PDF without a text mirror
+    /// is not a readable resource and is skipped.
+    fn library_text_paths(&self) -> Result<Vec<PathBuf>, String> {
+        if !self.host.library_enabled() {
+            return Ok(Vec::new());
+        }
+        let entries = rheo_library::enumerate().map_err(|error| format!("library: {error}"))?;
+        let mut paths = Vec::new();
+        for entry in entries {
+            match entry.kind {
+                rheo_library::EntryKind::File if rheo_library::is_text_path(&entry.path) => {
+                    paths.push(entry.path);
+                }
+                rheo_library::EntryKind::Folder => paths.extend(
+                    entry
+                        .docs
+                        .iter()
+                        .filter(|doc| doc.is_text)
+                        .map(|doc| doc.text_path.clone()),
+                ),
+                _ => {}
+            }
+        }
+        Ok(paths)
+    }
+
+    /// Run the reader over resolved paths.
+    fn reader_answer_paths(
+        &self,
+        paths: &[PathBuf],
+        question: &str,
+        documents: &[Document],
+        json: bool,
+        library_entry: Option<&str>,
+    ) -> Result<String, String> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Err("empty question".to_string());
+        }
         let reader = reader_binary().ok_or_else(|| {
             "cannot find `rheo-read`; build the workspace or set RHEO_READ_BIN".to_string()
         })?;
@@ -3944,7 +3980,7 @@ impl Server {
         let mut command = self.reader_command(
             &reader,
             question,
-            &paths,
+            paths,
             &wordnet,
             verbnet.as_deref(),
             json,
@@ -7865,7 +7901,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_question_answers_from_the_automatic_library_entry() {
+    fn a_plain_question_answers_from_the_global_library() {
         let _env = LIBRARY_ENV.lock().unwrap();
         let dir = rheo_host::test_support::temp_crate(
             "auto-answer",
@@ -7908,7 +7944,7 @@ mod tests {
         let content = reply["choices"][0]["message"]["content"]
             .as_str()
             .expect("content");
-        assert!(content.contains("source: library door.md"), "{content}");
+        assert!(content.contains("source: global library"), "{content}");
         assert!(content.contains("definition: door = open"), "{content}");
         assert!(!content.contains("exact engine"), "{content}");
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
@@ -7916,7 +7952,7 @@ mod tests {
     }
 
     #[test]
-    fn the_json_automatic_library_answer_names_the_entry_in_its_basis() {
+    fn the_json_automatic_library_answer_names_the_scope_in_its_basis() {
         let _env = LIBRARY_ENV.lock().unwrap();
         let dir = rheo_host::test_support::temp_crate(
             "auto-json",
@@ -7960,8 +7996,12 @@ mod tests {
             .as_str()
             .expect("content");
         let envelope: Value = serde_json::from_str(content).expect("reader envelope");
-        assert_eq!(envelope["source"]["kind"], "library", "{content}");
-        assert_eq!(envelope["source"]["entry"], "door.md", "{content}");
+        assert_eq!(envelope["status"], "supported", "{content}");
+        assert_eq!(envelope["source"]["kind"], "explicit", "{content}");
+        let target = envelope["source"]["target"]
+            .as_str()
+            .expect("source target");
+        assert!(target.ends_with("library/door.md"), "{content}");
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
     }

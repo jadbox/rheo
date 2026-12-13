@@ -789,6 +789,48 @@ fn reader_answers_a_normal_prompt() {
 }
 
 #[test]
+fn no_reader_answers_from_every_library_text_resource() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-all-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(&script, "#!/bin/sh\nprintf 'scope: %s\\n' \"$*\"\n").expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader-all",
+        &[],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    fs::write(service.library.join("one.md"), "The door is red.\n").expect("first doc");
+    fs::write(service.library.join("two.md"), "The door is not red.\n").expect("second doc");
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"who was possessed?"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("source: global library"), "{content}");
+    assert!(content.contains("--any"), "{content}");
+    assert_eq!(content.matches("--scope-text").count(), 2, "{content}");
+    assert!(content.contains("one.md"), "{content}");
+    assert!(content.contains("two.md"), "{content}");
+
+    let _ = fs::remove_file(&script);
+}
+
+#[test]
 fn a_json_request_passes_the_reader_envelope_through() {
     // The reader is the one writer of the envelope: with `response_format:
     // json_object`, the service asks for `--json` and returns the reader's

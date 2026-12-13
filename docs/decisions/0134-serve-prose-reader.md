@@ -61,3 +61,8 @@ to the user was a UX mistake; the missing reader was the cause.
 invents a fact or drops a citation; the exact JSON path is intercepted; a
 missing reader or WordNet returns a silent empty answer; a model is added to
 the reader path.
+
+**Amendment (2026-12-13).** Without `--reader`, the scope is every readable
+text resource in the global library (`--scope-text` per text mirror, `--any`);
+`--reader NAME` narrows it to one entry or file. The `cargo serve` alias no
+longer pins `--reader books`: deployment policy stays out of the build config.

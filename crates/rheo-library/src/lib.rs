@@ -18,8 +18,8 @@ pub mod ops;
 
 pub use dir::library_dir;
 pub use entry::{
-    Entry, EntryKind, FolderDoc, enumerate, folder_pdfs, has_entries, scan_folder,
-    supported_extension, text_mirror, text_mirror_fresh,
+    Entry, EntryKind, FolderDoc, enumerate, folder_pdfs, has_entries, is_text_path,
+    scan_folder, supported_extension, text_mirror, text_mirror_fresh,
 };
 pub use ledger::{Ledger, SyncOutcome, load_default};
 pub use ops::{
